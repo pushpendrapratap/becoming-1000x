@@ -46,5 +46,5 @@ test-%:
 
 # Cadence runs build/study-helper, so that one file stays.
 clean:
-	@find apps/*/build -mindepth 1 -maxdepth 1 ! -name study-helper -exec rm -rf {} +
+	@for folder in apps/*/build(N); do find $$folder -mindepth 1 -maxdepth 1 ! -name study-helper -exec rm -rf {} +; done
 	@echo "Deleted intermediate build files"
