@@ -24,6 +24,8 @@ For the owner, some time from now, without help.
 | `FAILED … does not match its SHA-256` | The file at that address changed or the network replaced it. Do not edit the hash to make the message go away. Try another network, or copy the file from another Mac into `models/` and run the script again |
 | Python errors in Cadence after a macOS update | Delete `apps/cadence/.venv` and run `make cadence` |
 | Compiler errors after a macOS update, a Command Line Tools update or moving this folder | Run `make clean build`. The compiler's cache remembers its place. If it still fails, read the first error only. The later ones usually follow from it |
+| An app starts without a window, or its library is suddenly empty | Look for a macOS question about access to your Documents folder and allow it. If you refused it earlier, switch it on in System Settings, Privacy & Security, Files & Folders. macOS can ask again after each rebuild |
+| macOS opens an old copy of an app | Open the right copy once from its folder in `apps/`. Delete the old one when you no longer need it |
 | An app opens and closes at once | Start the program inside it from Terminal to see the error, for example `apps/cadence/Cadence.app/Contents/MacOS/Cadence` |
 | macOS keeps asking for permissions | In System Settings, Privacy & Security, remove the app's entry and allow it again |
 | Another app cannot be found | The apps look for each other inside this folder. Build the missing one and leave it where it was built |

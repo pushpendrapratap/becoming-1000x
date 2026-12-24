@@ -24,6 +24,8 @@ make setup
 
 Setup can be repeated safely. It skips what is already there and continues interrupted downloads.
 
+If this folder is inside Documents, Desktop or Downloads, macOS asks on first launch whether the app may access files there. **Click Allow.** The app needs the files around it, and its window stays away until you answer.
+
 macOS asks for the microphone, and for Voice to Work also other permissions, the first time you use them. Permissions belong to one build of an app. If macOS asks again after you rebuild, allow it again.
 
 ## On an office laptop
