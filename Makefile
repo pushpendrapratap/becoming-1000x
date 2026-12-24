@@ -44,5 +44,7 @@ test-%:
 	@echo "== $*"
 	@apps/$*/test.sh
 
+# Cadence runs build/study-helper, so that one file stays.
 clean:
-	rm -rf apps/*/build
+	@find apps/*/build -mindepth 1 -maxdepth 1 ! -name study-helper -exec rm -rf {} +
+	@echo "Deleted intermediate build files"
