@@ -102,7 +102,7 @@ import Security
         let alert = NSAlert()
         alert.messageText = "Who grades your answers?"
         alert.informativeText =
-            "Online grading sends the submitted text, question and criteria to the selected provider. Audio stays on this Mac. The provider’s terms and data policies apply."
+            "Online grading sends the submitted text, question and criteria to the selected provider. These can include short passages of the book or code. Audio stays on this Mac. The provider’s terms and data policies apply."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 466, height: 282))

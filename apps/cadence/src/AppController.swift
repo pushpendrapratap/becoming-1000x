@@ -55,6 +55,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
     /// True after a failed save, until a later save succeeds or the user discards the changes.
     var unsaved = false
+    /// True while the open edition has a progress.json that cannot be read. Nothing is saved then,
+    /// because the page starts empty and saving that would destroy what the file still holds.
+    var progressUnreadable = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()

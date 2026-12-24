@@ -53,7 +53,9 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 |---|---|
 | Change text, layout or shortcuts | `reader/*.js` and `reader/style.css`. Reopen the app to see it. No build needed |
 | Fix how a word is pronounced | `PRONUNCIATIONS` and `SPELLED_OUT` in `pipeline/voice.py`. Applies to audio made from now on. Delete an edition's `audio/` folder to record it again |
-| Change how PDFs are split into chapters | `plan_route` in `pipeline/import_pdf.py`. Reading a page is in `pdf_pages.py` |
+| Change how PDFs are split into chapters | `plan_route` in `pipeline/import_pdf.py` |
+| Fix a PDF that is read badly | `pipeline/pdf_paragraphs.py` decides which lines belong together, and `pdf_pages.py` what is code, a page number or a scan. First add the layout to `tests/python/test_pdf_layouts.py`, so that it stays fixed |
+| Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
 | Support another programming language | `DECLARATION` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
 | Add a message between page and app | `src/Bridge.swift` and `send(...)` in `reader/` (`library.js` for the Library dialog), then the table in `docs/architecture.md` |
@@ -82,7 +84,7 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 
 ## Known limits
 
-- PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page.
+- PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken or text is unreadable, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
 - Generated questions and AI grades can be wrong.
 - The neural voice and the exercises work best in English.
 - The Mac app and helper programs need this folder. Moving `Cadence.app` out of it leaves the app without its reader.

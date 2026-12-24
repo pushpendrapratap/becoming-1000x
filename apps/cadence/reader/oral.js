@@ -49,20 +49,21 @@ function startOral(choice = null) {
   oralScreen()
 }
 function oralTask() {
-  const { ch, id, q } = currentQuestion(),
+  const { ch, id, q, p } = currentQuestion(),
     o = activeOral(),
     r = rubrics[ch]
   if (o.stage === 'repair') {
     const [prompt, criterion] = repairs[ch][id]
-    return { label: 'Work through the mistake', prompt, criteria: [criterion] }
+    return { label: 'Work through the mistake', prompt, criteria: [criterion], source: p }
   }
   if (o.stage === 'initial')
-    return { label: 'Explain your reasoning', prompt: q, criteria: r.slice(0, 3).map((x) => x[1]) }
+    return { label: 'Explain your reasoning', prompt: q, criteria: r.slice(0, 3).map((x) => x[1]), source: p }
   const index = o.stage === 'transfer' ? 3 : o.index
   return {
     label: index === 3 ? 'Apply it to a new case' : 'Follow-up · ' + r[index][0],
     prompt: r[index][2],
     criteria: [r[index][1]],
+    source: r[index][3] ?? p, // Editions made before follow-ups had a source of their own.
   }
 }
 // Keep the learner's transcript distinct from the examiner's interpretation.
@@ -91,7 +92,7 @@ function examinerPrivacy() {
     return 'Online grading may share repository excerpts in questions, criteria and your answer. Offline cases stay local.'
   return window.examinerLabel === 'On this Mac'
     ? 'Local grading only. Audio is deleted after transcription.'
-    : 'Online grading shares answer text, question and criteria with the selected provider. Audio stays local.'
+    : 'Online grading shares your answer, the question and its criteria with the selected provider. These can include short passages of the book. Audio stays local.'
 }
 function onlineFeedback(o) {
   const last = o.history.at(-1)
@@ -104,7 +105,7 @@ function onlineFeedback(o) {
 }
 function oralScreen(edit = false) {
   cancelOral()
-  const { ch, id, q, why, options, p } = currentQuestion(),
+  const { ch, id, q, why, options } = currentQuestion(),
     o = activeOral(),
     task = oralTask()
   const last = o.history.at(-1)
@@ -142,7 +143,9 @@ function oralScreen(edit = false) {
       '</p><strong>' +
       esc(feedback.followUp) +
       '</strong></div>'
-  const limitReached = retry && sameTask(o.history.at(-2)) && !o.history.at(-2).pass
+  // Two misses in one sitting are enough. Those from before a deferral do not count.
+  const recent = o.history.slice(o.priorTurns || 0)
+  const limitReached = retry && sameTask(recent.at(-2)) && !recent.at(-2).pass
   if (limitReached && !edit && !feedback) {
     session.script = 'Let’s revisit this tomorrow. ' + correction
     panel(
@@ -212,7 +215,7 @@ function oralScreen(edit = false) {
       '</span></div>'
   body +=
     '<div class="actions">' +
-    btn(book.code ? sourceLabel(p) : 'PDF · ' + p, 'oralSource()', 'ghost source') +
+    btn(sourceLabel(task.source), 'oralSource()', 'ghost source') +
     btn('Review tomorrow', 'deferOral()', 'ghost defer') +
     btn('Check answer →', 'checkAnswer()', 'solid check') +
     '</div>'
@@ -226,7 +229,7 @@ function oralScreen(edit = false) {
   document.querySelector('.check').disabled = !bridge || !o.draft.trim()
 }
 function oralSource() {
-  page(currentQuestion().p, () => oralScreen(true))
+  page(oralTask().source, () => oralScreen(true))
 }
 function storeDraft() {
   const o = activeOral()
@@ -417,6 +420,10 @@ function deferOral() {
   const { key } = currentQuestion(),
     o = activeOral()
   delete S.oral[key]
+  // A test keeps the draft with its result. A review has no result, so the card keeps the whole attempt
+  // and question() restores it when the card is due. With nothing written, a fresh start is better.
+  if (session.review && (o.draft || o.history.length))
+    S.cards[key].deferred = { ...o, review: true, priorTurns: o.history.length }
   grade(false, { history: o.history, draft: o.draft, choice: o.choice })
 }
 

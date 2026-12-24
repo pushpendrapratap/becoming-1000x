@@ -1,8 +1,9 @@
 """Decide which files of a repository become part of an edition, and read them.
 
-Handles a local folder, a local Git checkout and a public GitHub repository. Nothing in a
-repository is ever run. The filters below keep out bulk and obvious secrets, but they cannot
-recognize every secret, so treat an edition as being as private as its source.
+Handles a local folder, a local Git checkout or a folder inside one, and a public GitHub
+repository. Files that Git ignores are never read. Nothing in a repository is ever run. The
+filters below keep out bulk and obvious secrets, but they cannot recognize every secret, so
+treat an edition as being as private as its source.
 """
 
 import io
@@ -56,21 +57,35 @@ def is_allowed(name):
 
 
 def _open_folder(folder, skipped):
-    if (folder / ".git").exists():
-        names, revision = _list_git_files(folder)
-    else:
-        names, revision = _list_all_files(folder), ""
+    checkout = next((f for f in (folder, *folder.parents) if (f / ".git").exists()), None)
+    if not checkout:
+        return folder.name, "", _read_files(folder, _list_all_files(folder), skipped)
+    names, revision = _list_git_files(folder)
+    if not names:
+        raise ValueError(
+            "Git ignores every file in this folder, or it is empty. To import ignored files,"
+            " copy the folder to a place outside the checkout."
+        )
+    if checkout != folder:
+        # The revision is part of the edition key. Commits elsewhere in the checkout should not
+        # make a new edition of a folder that stayed the same.
+        revision = ""
     return folder.name, revision, _read_files(folder, names, skipped)
 
 
 def _git(folder, *arguments):
     # fsmonitor is off because a repository could configure it to run a program.
     command = ["/usr/bin/git", "-c", "core.fsmonitor=false", "-C", str(folder), *arguments]
-    return subprocess.check_output(command, stderr=subprocess.DEVNULL)
+    return subprocess.run(command, capture_output=True, check=True).stdout
 
 
 def _list_git_files(folder):
-    """Tracked files, or everything that is not ignored when nothing is tracked yet."""
+    """Tracked files in folder, or all that are not ignored when none is tracked yet.
+
+    folder can be a whole checkout or any folder inside one. When Git cannot answer, for example
+    because someone else owns the checkout, this fails: other ways to list the files would
+    include the ignored ones, which are often private.
+    """
     revision = ""
     try:
         names = _git(folder, "ls-files", "-z", "--cached")
@@ -81,8 +96,9 @@ def _list_git_files(folder):
                 pass  # Newly staged project with no commits yet.
         else:
             names = _git(folder, "ls-files", "-z", "--others", "--exclude-standard")
-    except subprocess.CalledProcessError as error:
-        raise ValueError("Could not list the files in this Git checkout.") from error
+    except (OSError, subprocess.CalledProcessError) as error:
+        reason = getattr(error, "stderr", b"").decode(errors="replace").strip() or error
+        raise ValueError(f"Git could not list the files in {folder}. {reason}") from error
     return sorted({os.fsdecode(name) for name in names.split(b"\0") if name}), revision
 
 
@@ -90,6 +106,12 @@ def _list_all_files(folder):
     names = []
     for parent, folders, files in os.walk(folder):
         parent = Path(parent)
+        if ".git" in folders or ".git" in files:
+            # A checkout inside the chosen folder has ignored files of its own.
+            checkout = parent.relative_to(folder)
+            names.extend(str(checkout / name) for name in _list_git_files(parent)[0])
+            folders.clear()
+            continue
         # Editing the list in place tells os.walk not to enter the others.
         folders[:] = [f for f in folders if is_allowed(f) and not (parent / f).is_symlink()]
         names.extend(str((parent / file).relative_to(folder)) for file in files)

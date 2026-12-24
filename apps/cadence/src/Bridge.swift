@@ -36,6 +36,11 @@ extension AppController {
             if let state = data["value"] as? String {
                 saveProgress(state, isRetry: data["retry"] as? Bool == true)
             }
+        case "reloadProgress":
+            unsaved = false  // Nothing was saved since the page opened, by design.
+            select(key)
+        case "showProgress": NSWorkspace.shared.activateFileViewerSelecting([stateFile])
+        case "resetProgress": setProgressAside()
 
         // Narration
         case "warm":
@@ -77,12 +82,33 @@ extension AppController {
 
     private func saveProgress(_ state: String, isRetry: Bool) {
         guard !key.isEmpty else { return }
+        guard !progressUnreadable else {
+            unsaved = true
+            js("saveFailed()")
+            return
+        }
         do {
             try Data(state.utf8).write(to: stateFile, options: .atomic)
             if unsaved || isRetry { js("saveRecovered()") }
             unsaved = false
         } catch {
             unsaved = true
+            js("saveFailed()")
+        }
+    }
+
+    /// Start over after an unreadable progress.json. The file is renamed, never deleted.
+    private func setProgressAside() {
+        guard progressUnreadable else { return }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd-HHmmss"
+        let name = "progress-unreadable-\(format.string(from: Date())).json"
+        do {
+            try FileManager.default.moveItem(at: stateFile, to: edition.appendingPathComponent(name))
+            progressUnreadable = false
+            js("progressReset(\(encoded(name)))")
+        } catch {
             js("saveFailed()")
         }
     }

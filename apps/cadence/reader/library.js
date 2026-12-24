@@ -49,6 +49,8 @@ function importGithub() {
   send('github', { url })
 }
 function importing(status, code = false) {
+  // This panel replaces the one with the recording controls, so the microphone must be off.
+  if (!$('importStatus')) cancelOral()
   if (code && !$('importStatus'))
     panel(
       'Codebase Cadence',
@@ -69,6 +71,41 @@ function importing(status, code = false) {
     )
   $('importStatus').textContent = status
 }
+
+// Signs of a badly read PDF, found by find_problems in import_pdf.py. Shown until you start
+// listening, because it is better to know before spending hours on the book.
+function showProblems() {
+  panel(
+    'Check this book',
+    '<h2>Some of this may sound wrong</h2><p class="summary">Cadence had trouble reading this PDF.</p>' +
+      book.problems.map((problem) => '<p>' + esc(problem) + '</p>').join('') +
+      '<p class="summary">While you listen, press P to see the original page. Another copy of the book, such as a different PDF, may read better.</p><div class="actions">' +
+      btn('Continue', 'closePanel()', 'solid') +
+      '</div>',
+  )
+}
+
+// progress.json is there but damaged or locked. The app saves nothing until one of these is chosen.
+function showUnreadable() {
+  panel(
+    'Progress',
+    '<h2>Your progress can’t be read</h2><p class="summary">The file with your place, notes and test answers is damaged or can’t be opened. Cadence hasn’t changed it, and saves nothing until you decide.</p><p>To recover it, choose <b>Show file</b>, replace progress.json with a copy from a backup such as Time Machine, then choose <b>Try again</b>. <b>Start over</b> keeps the old file under another name.</p><div class="actions">' +
+      btn('Try again', "send('reloadProgress')", 'solid') +
+      btn('Show file', "send('showProgress')") +
+      btn('Start over', "send('resetProgress')") +
+      '</div>',
+  )
+}
+function progressReset(name) {
+  window.progressUnreadable = saveIssue = false
+  $('saveWarning').innerHTML = ''
+  $('saveWarning').hidden = true
+  closePanel()
+  save()
+  toast('Started over. The old file is now ' + name)
+}
+if (window.progressUnreadable) showUnreadable()
+else if (book.problems?.length && !Object.keys(S.seen).length) showProblems()
 
 function shareMoment() {
   const q = cur()
@@ -106,6 +143,7 @@ function openMoment(position, id, suffix) {
     (kind === 'file' && (!book.code || !files[+file] || +line < 1 || +line > files[+file].size))
   )
     return toast('Source unavailable in this snapshot.')
+  cancelOral()
   pause()
   jump(position)
   if (kind === 'pdf') page(+file)

@@ -29,11 +29,14 @@ reader_tests() {
     pdf=$(echo | .venv/bin/python3 "$work/pipeline/import_pdf.py" "$work/fixture.pdf" --interactive | sed -n 's/^OPEN //p')
     repository=$(.venv/bin/python3 "$work/pipeline/import_repo.py" "$work/fixture-repo" | sed -n 's/^OPEN //p')
     local editions=("$work/reader/library/$pdf" "$work/reader/library/$repository")
+    node tests/js/import-problems.test.js "$work/reader/library/$pdf"
     # The Evals edition is optional because it needs your own copy of the book.
     [[ -f reader/library/evals/book.js ]] && editions+=(reader/library/evals)
     for edition in $editions; do
         node tests/js/completion.test.js "$edition"
         node tests/js/shared-moments.test.js "$edition"
+        node tests/js/study-progress.test.js "$edition"
+        node tests/js/study-tools.test.js "$edition"
     done
 }
 

@@ -31,6 +31,32 @@ run(`
   draw()
   assert.doesNotMatch($('stage').innerHTML, finished)
 
+  // The last chapter's test was taken early, from the sidebar. Reaching it finishes the course.
+  const lastStop = A.findLastIndex((passage) => passage.quiz)
+  S.seen[1] = true
+  delete S.seen[lastStop]
+  S.i = lastStop
+  openTest()
+  assert.ok(S.seen[lastStop])
+  draw()
+  assert.match($('stage').innerHTML, finished)
+  closePanel()
+
+  // An import covers the recording controls, so it stops a recording. Its later progress messages
+  // do not, because by then another answer may be under way.
+  const cancelled = () => sent.filter((message) => message.op === 'cancelOral').length
+  const find = document.getElementById
+  document.getElementById = (id) =>
+    id === 'importStatus' && !find('panel').innerHTML.includes(id) ? null : find(id)
+  for (const status of ['Opening PDF…', 'Reading page 5']) {
+    oralBusy = true
+    importing(status)
+    assert.equal(cancelled(), 1, status)
+  }
+  oralBusy = false
+  document.getElementById = find
+  closePanel()
+
   // Questions are read aloud only when the learner asks.
   S.tests[1] = []
   S.i = A.findIndex((passage) => passage.quiz)

@@ -54,7 +54,7 @@ def skip_requested():
 
 
 def _claims(source):
-    """Complete sentences of a useful length, or the closest thing the chapter has."""
+    """Different complete sentences of a useful length, or the closest the chapter has."""
     claims = [
         (page, sentence)
         for page, text in source
@@ -63,11 +63,16 @@ def _claims(source):
         and sentence.endswith((".", "?", "!"))
         and len(sentence.split()) >= 7
     ]
-    return (
+    claims = (
         claims
         or [(page, text[:240]) for page, text in source if text]
         or [(1, "Page illustration")]
     )
+    # A sentence that returns on later pages is still only worth one question.
+    first_pages = {}
+    for page, text in claims:
+        first_pages.setdefault(text, page)
+    return [(page, text) for text, page in first_pages.items()]
 
 
 def _pick_passages(claims):
@@ -122,16 +127,22 @@ def _run_model(prompt):
 
 
 def _missing_word_questions(passages, claims):
-    """Hide a long, frequent word of each passage and offer two other words of the chapter."""
+    """Hide a long, frequent word of each passage and offer two other words of the chapter.
+
+    A chapter with fewer than four sentences gives some of them more than once. Then another
+    word is hidden each time, until the passage has no words left.
+    """
     words = Counter(re.findall(r"\b[^\W\d_]{5,}\b", " ".join(text for _, text in claims)))
     common = [word for word, _ in words.most_common() if word.islower()]
     questions = []
+    asked = set()
     for page, text in passages:
-        candidates = re.findall(r"\b[^\W\d_]{4,}\b", text)
-        if candidates:
-            answer = max(candidates, key=lambda word: len(word) + min(4, words[word]))
-        else:
-            answer = text.split()[0]
+        candidates = re.findall(r"\b[^\W\d_]+\b", text) or text.split()
+        unasked = [word for word in candidates if (text, word.lower()) not in asked]
+        answer = max(unasked or candidates, key=lambda word: len(word) + min(4, words[word]))
+        asked.add((text, answer.lower()))
+        # Whole words only, so that hiding "work" does not turn "workers" into "____ers".
+        hidden = re.compile(rf"(?<!\w){re.escape(answer)}(?!\w)")
         others = [
             word
             for word in dict.fromkeys([*common, "context", "process", "outcome"])
@@ -141,12 +152,12 @@ def _missing_word_questions(passages, claims):
             Question(
                 page=page,
                 label=f"Page {page}",
-                prompt="Complete the passage. " + text.replace(answer, "____"),
+                prompt="Complete the passage. " + hidden.sub("____", text),
                 answer=answer,
                 wrong=others[0],
                 other=others[1],
                 reason=text,
-                misconception=text.replace(answer, others[0]),
+                misconception=hidden.sub(others[0], text),
             )
         )
     return questions

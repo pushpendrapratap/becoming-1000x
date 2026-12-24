@@ -7,10 +7,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import support
+import narrate
 from build_edition import build_edition
-from edition import edition_html, write_script
+from edition import Question, QuestionBanks, edition_html, write_script
 from voice import audio_id, normalize
 
 
@@ -60,6 +62,24 @@ class EditionTests(unittest.TestCase):
                     self.assertEqual([worker.stdout.readline().strip() for _ in answers], answers)
                 worker.stdin.close()
                 self.assertEqual(worker.wait(timeout=10), 0)
+
+    def test_narration_after_the_audio_folder_was_deleted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            audio = Path(folder) / "audio"
+            with patch("narrate.synthesize", return_value=bytes(narrate.MINIMUM_BYTES)):
+                narrate.create_audio(dict(id="passage", t="Record this again."), audio)
+            self.assertEqual([file.name for file in audio.iterdir()], ["passage.wav"])
+
+    def test_every_idea_names_its_own_source(self):
+        """The follow-up on the last idea used to open the page of the first question."""
+        questions = [
+            Question(page, f"Page {page}", "Which?", "a", "b", "c", "Because.", "Not so.")
+            for page in (2, 4, 6, 8)
+        ]
+        banks = QuestionBanks()
+        banks.add_test(questions, "Teach this.", "Explain.")
+        self.assertEqual(banks.rubrics[1][3], ["Page 8", "Because.", "Which?", 8])
+        self.assertEqual([idea[3] for idea in banks.rubrics[1]], [2, 4, 6, 8])
 
     def test_hand_made_edition_refuses_other_files(self):
         with tempfile.TemporaryDirectory() as folder:

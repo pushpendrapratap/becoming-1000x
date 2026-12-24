@@ -2,7 +2,7 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, repository and save (under a minute)
+#   tests/ui/run.sh                       library, repository, save and damaged (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -13,7 +13,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library repository save)
+(( ${#names} )) || names=(library repository save damaged)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -36,7 +36,8 @@ run_test() {
     fi
     if [[ $name == (course|offline|oral|retry) ]]; then
         [[ -f reader/library/evals/book.js ]] || { echo "$name needs the Evals edition." >&2; return 1; }
-        cp -cR reader/library/evals "$box/reader/library/evals"
+        # -L copies what links point to. A copied link would lead the tests to your real progress.
+        cp -cRL reader/library/evals "$box/reader/library/evals"
         rm -f "$box/reader/library/evals/progress.json"
     fi
     if [[ $name == oral ]]; then
@@ -49,17 +50,33 @@ run_test() {
         case $name in
             save)
                 edition=$(CADENCE_MODELS="$app/../../models" .venv/bin/python3 pipeline/import_repo.py fixture-repo | sed -n 's/^OPEN //p')
-                mkdir "reader/library/$edition/progress.json"
+                chmod a-w "reader/library/$edition"
                 { launch save & } | while read -r line; do
                     echo "$line"
-                    [[ "$line" == BLOCKED ]] && rmdir "reader/library/$edition/progress.json"
+                    [[ "$line" == BLOCKED ]] && chmod u+w "reader/library/$edition"
                 done
                 launch save ;;
+            damaged)
+                edition=$(CADENCE_MODELS="$app/../../models" .venv/bin/python3 pipeline/import_repo.py fixture-repo | sed -n 's/^OPEN //p')
+                folder="reader/library/$edition"
+                print -n '{"i":7,"notes":{"my' > $folder/progress.json
+                cp $folder/progress.json $folder/damaged-original
+                { launch damaged & } | while read -r line; do
+                    echo "$line"
+                    if [[ "$line" == "CHECK FILE" ]]; then
+                        cmp $folder/progress.json $folder/damaged-original && echo "PASS damaged file untouched" || echo "FAIL damaged file changed"
+                    fi
+                done
+                cmp $folder/progress-unreadable-*.json $folder/damaged-original && echo "PASS damaged file kept" || echo "FAIL damaged file lost"
+                launch damaged ;;
             course) launch course; launch course ;;
             *) launch "$name" ;;
         esac
     ) > "$log" 2>&1 || true
-    if grep -q '^FAIL\|TESTS · [1-9]' "$log" || ! grep -qE 'TEST COMPLETE|OFFLINE COMPLETE|ORAL TESTS COMPLETE|RETRY TESTS|on-demand synthesis' "$log"; then
+    # These two launch the app twice, and both must finish.
+    local finished=1
+    [[ $name == (save|damaged) ]] && finished=2
+    if (( $(grep -c 'COMPLETE\|RETRY TESTS\|on-demand synthesis' "$log") < finished )) || grep -q '^FAIL\|TESTS · [1-9]' "$log" || ! grep -qE 'TEST COMPLETE|OFFLINE COMPLETE|ORAL TESTS COMPLETE|RETRY TESTS|on-demand synthesis' "$log"; then
         echo "FAIL $name. Log and screenshots: $box"
         tail -5 "$log"
         return 1

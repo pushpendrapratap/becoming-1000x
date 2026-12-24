@@ -12,16 +12,16 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 
 ## An edition
 
-`reader/library/<id>/` where `<id>` is the SHA-256 of the PDF, or of a repository's files and revision. The same source always gives the same id, so importing twice opens the existing edition. The hand-made edition's id is `evals`.
+`reader/library/<id>/` where `<id>` is the SHA-256 of the PDF, or of a repository's files and revision. The same source always gives the same id, so importing twice opens the existing edition. For a folder inside a Git checkout the revision is left out, so commits elsewhere do not create a new edition. The hand-made edition's id is `evals`.
 
 | File | Contents |
 |---|---|
 | `meta.json` | Title and counts for the library list. A folder without it is ignored |
 | `index.html` | Copy of `reader/edition.html`. Loads shared code from `../../` and data from this folder |
-| `book.js` | `book`: chapters, passages and, for repositories, source references |
+| `book.js` | `book`: chapters, passages and, for repositories, source references. For a PDF, `book.problems` lists what may have been read badly, and the app shows it when the book opens |
 | `pages.js` | `pageText` (text of every page), or `files` for a repository |
 | `tests.js` | `tests[chapter][question]` = `[page, question, explanation, correct, wrong, wrong]`. The fourth question has no options: it is explained aloud |
-| `rubrics.js` | `rubrics[chapter][idea]` = `[skill, what a good answer contains, follow-up question]` |
+| `rubrics.js` | `rubrics[chapter][idea]` = `[skill, what a good answer contains, follow-up question, page or source reference]`. The last value is absent in the Evals edition and in older ones. The reader then uses the page of the test question |
 | `repairs.js` | `repairs[chapter][question]` = `[question, criterion]`, asked after a wrong answer |
 | `cases.js` | `caseBank[chapter][n]` = `[action, wrong action, reason, misconception]` for offline cases |
 | `pages/`, `figures/` | Page images and the cover |
@@ -50,12 +50,15 @@ A passage in `book.items`:
 | `rate`, `voice` | Playback settings |
 | `seen`, `marks` | Passages heard, and bookmarks, by passage number |
 | `tests` | Finished answers by chapter |
-| `cards` | Review schedule by `"chapter-question"`: `level` and `due` |
+| `retakes` | Answers of a test being taken again, by chapter. They replace the entry in `tests` when complete |
+| `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds a review put off before it was finished |
 | `oral` | Unfinished spoken answers |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
 
-Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7.
+Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7. An independent answer before the due date changes nothing.
+
+If `progress.json` exists but cannot be read, the app sets `window.progressUnreadable` and refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. **Start over** renames the file to `progress-unreadable-<date>.json`.
 
 Adding a field is safe if the reader handles it being absent (`S.newField ??= {}`). Renaming one loses that part of everyone's saved progress.
 
@@ -66,6 +69,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `op` | Data | Effect |
 |---|---|---|
 | `save` | `value`, `retry` | Write `progress.json` |
+| `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside |
 | `warm` | `ids`, `keys` | Generate audio for up to 8 passages. Replaces the previous request |
 | `speak`, `stop` | `t`, `token`, `voice`, `rate` | Mac system voice |
 | `playing` | `title`, `active` | Update Control Center |
@@ -86,12 +90,13 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `spoken(token)` | The system voice finished |
 | `oralEvent(token, kind, value)` | `recording`, `transcribing`, `text`, `online`, `graded`, `unscored` or `error` |
 | `saveFailed()`, `saveRecovered()` | Result of a save, reported only when it changes |
+| `progressReset(name)` | The unreadable `progress.json` was renamed to `name`, and saving works again |
 | `shelf(books, current)` | Reply to `library` |
 | `importing(status, isCode)` | Import progress |
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
 | `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs |
 
-Before a page loads, the app also sets `window.savedState`, `window.localVoices` and `window.examinerLabel`.
+Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices` and `window.examinerLabel`.
 
 ## Python scripts
 
@@ -106,7 +111,7 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 
 `import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `edition.py` describes the files of an edition, and `paths.py` holds every location.
 
-Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library.
+Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 
 ## Rules worth keeping
 

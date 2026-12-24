@@ -472,11 +472,14 @@ function renderLines() {
   const box = $('sourceView'),
     focus = box.querySelector('.anchor')
   box.scrollTop = focus.offsetTop - box.clientHeight * 0.3
+  // Generated files can hold one enormous line. The word boundary keeps the search linear, and names
+  // far along such a line are not nearby anyway.
   const calls =
     lines
       .slice(Math.max(n - 3, 0), n + 12)
+      .map((l) => l.slice(0, 2000))
       .join('\n')
-      .match(/[a-zA-Z_]\w*(?=\s*\()/g) || []
+      .match(/\b[a-zA-Z_]\w*(?=\s*\()/g) || []
   const names = [...new Set(calls)].filter((s) => named.has(s)).slice(0, 6)
   $('related').innerHTML = names.length
     ? 'Definitions nearby' + names.map((s) => btn(esc(s), "definitions('" + s + "')")).join('')
@@ -551,6 +554,7 @@ async function practice(i) {
       .sort((a, b) => Math.abs(a.length - term.length) - Math.abs(b.length - term.length))
       .slice(0, 2),
   ]
+  const order = [0, 1, 2].sort((a, b) => Math.sin(i + attempts + a) - Math.sin(i + attempts + b))
   drill = { i, n, attempts, options, cursor, start, excerpt }
   const masked = excerpt.map((l) => l.replaceAll(term, '____'))
   target.innerHTML =
@@ -560,10 +564,7 @@ async function practice(i) {
     question +
     '</p>' +
     listing(masked, start, n) +
-    [0, 1, 2]
-      .sort((a, b) => Math.sin(i + attempts + a) - Math.sin(i + attempts + b))
-      .map((k) => btn(esc(options[k]), 'scoreFile(' + k + ')', 'answer'))
-      .join('') +
+    order.map((k) => btn(esc(options[k]), 'scoreFile(' + k + ')', 'answer')).join('') +
     '<div class="actions">' +
     btn('Files', 'backToIndex()') +
     btn('Hear prompt', 'sayText(drill.prompt)') +
@@ -575,7 +576,7 @@ async function practice(i) {
     (related ? 'Follow its imports to ' + related + '. ' : '') +
     question +
     ' ' +
-    options.join('. ') +
+    order.map((k) => options[k]).join('. ') +
     '.'
 }
 function scoreFile(k) {

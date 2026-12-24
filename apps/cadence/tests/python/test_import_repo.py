@@ -2,6 +2,8 @@
 
 import contextlib
 import io
+import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 import support
 import import_repo
+import vllm_course
 from edition import read_script
 
 
@@ -24,6 +27,10 @@ class ImportRepoTests(unittest.TestCase):
         progress = contextlib.redirect_stdout(io.StringIO())
         progress.__enter__()
         self.addCleanup(progress.__exit__, None, None, None)
+        # Git settings of whoever runs the tests could change commit ids and ignored files.
+        environment = patch.dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def install(self):
         return self.library / import_repo.install(str(self.repo), self.library)
@@ -69,6 +76,141 @@ class ImportRepoTests(unittest.TestCase):
             self.install().name,
             "6b6714ef1bdd1180f99932c487624d75484dff44e0fff1a1b3ced2164f62f603",
         )
+
+    def git(self, folder, *arguments, **options):
+        subprocess.run(["git", "-C", str(folder), *arguments], check=True, **options)
+
+    def commit(self, folder):
+        """Commit what is staged, with the same commit id on every run."""
+        date = "2026-01-01T00:00:00Z"
+        environment = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+        self.git(folder, *identity, "commit", "-qm", "Example", env=environment)
+
+    def make_checkout(self):
+        """A checkout with a private, ignored file in service/ and an ignored folder."""
+        self.git(self.repo, "init", "-q")
+        for name, text in {
+            ".gitignore": "local.json\nprivate/\n",
+            "main.py": "def run(job):\n    return submit(job)\n",
+            "service/api.py": "def answer(request):\n    return find(request)\n",
+            "service/deep/find.py": "def find(request):\n    return request.id\n",
+            "service/local.json": '{"password": "hunter2"}',
+            "private/notes.py": "password = 'hunter2'\n",
+        }.items():
+            file = self.repo / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+        self.git(self.repo, "add", ".")
+
+    def install_folder(self, folder):
+        """Import folder. Returns the edition key and the paths of the saved files."""
+        key = import_repo.install(str(folder), self.library)
+        return key, [file["path"] for file in read_script(self.library / key / "pages.js")]
+
+    def test_checkout_key_is_stable(self):
+        """As above, for a checkout with a commit, whose id is part of the key."""
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        self.git(self.repo, "init", "-q")
+        self.git(self.repo, "add", ".")
+        self.commit(self.repo)
+        self.assertEqual(
+            self.install().name,
+            "70aa945943716ee21d9f00ba33cd9524dfa5b8aaea11fa5f348e6d1ecf17c7d6",
+        )
+
+    def test_folder_inside_a_checkout(self):
+        self.make_checkout()
+        key, files = self.install_folder(self.repo / "service")
+        self.assertEqual(files, ["api.py", "deep/find.py"])
+        self.assertEqual(self.install_folder(self.repo / "service/deep")[1], ["find.py"])
+
+        # The same key as outside Git, and after commits, so that nobody loses their progress.
+        self.commit(self.repo)
+        self.assertEqual(self.install_folder(self.repo / "service")[0], key)
+        plain = self.repo.parent / "service"
+        shutil.copytree(self.repo / "service", plain)
+        (plain / "local.json").unlink()
+        self.assertEqual(self.install_folder(plain)[0], key)
+
+    def test_new_folder_inside_a_checkout(self):
+        self.make_checkout()
+        new = self.repo / "new"
+        new.mkdir()
+        (new / "tool.py").write_text("def tool():\n    return build()\n")
+        (new / "local.json").write_text('{"password": "hunter2"}')
+        self.assertEqual(self.install_folder(new)[1], ["tool.py"])
+
+    def test_ignored_folder_is_refused(self):
+        self.make_checkout()
+        with self.assertRaisesRegex(ValueError, "Git ignores every file"):
+            self.install_folder(self.repo / "private")
+        self.assertEqual(list(self.library.iterdir()), [])
+
+    def test_git_failure_is_not_a_reason_to_read_everything(self):
+        self.make_checkout()
+        with (
+            patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"),
+            self.assertRaisesRegex(ValueError, "dubious ownership"),
+        ):
+            self.install_folder(self.repo / "service")
+        with (
+            patch("repo_files.subprocess.run", side_effect=FileNotFoundError("no git")),
+            self.assertRaisesRegex(ValueError, "no git"),
+        ):
+            self.install_folder(self.repo / "service")
+
+    def test_checkouts_inside_the_chosen_folder(self):
+        self.make_checkout()
+        parent = self.repo.parent / "projects"
+        parent.mkdir()
+        self.repo.rename(parent / "example")
+        (parent / "notes.md").write_text("Compare these projects.")
+        expected = [
+            "example/.gitignore",
+            "example/main.py",
+            "example/service/api.py",
+            "example/service/deep/find.py",
+            "notes.md",
+        ]
+        self.assertEqual(self.install_folder(parent)[1], expected)
+
+    def test_submodule(self):
+        self.make_checkout()
+        self.commit(self.repo)
+        outer = self.repo.parent / "outer"
+        outer.mkdir()
+        self.git(outer, "init", "-q")
+        allow = ["-c", "protocol.file.allow=always"]
+        self.git(outer, *allow, "submodule", "--quiet", "add", str(self.repo), "libs/example")
+        submodule = outer / "libs/example"
+        (submodule / "service/local.json").write_text('{"password": "hunter2"}')
+        self.assertEqual(
+            self.install_folder(submodule / "service")[1], ["api.py", "deep/find.py"]
+        )
+        self.assertEqual(self.install_folder(submodule)[1][:2], [".gitignore", "main.py"])
+
+    def test_every_idea_names_its_own_source(self):
+        """For generated lessons and for the hand-written ones about vLLM."""
+        (self.repo / "main.py").write_text(
+            "def run(job):\n    if not job:\n        return False\n    return submit(job)\n"
+        )
+        for path, anchor, *_ in vllm_course.CHAPTERS[0][2]:
+            file = self.repo / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open("a") as text:
+                text.write(anchor + "\n")
+        edition = self.install()
+        chapters = read_script(edition / "book.js")["chapters"]
+        self.assertTrue(chapters[1]["authored"])
+        self.assertFalse(chapters[-1]["authored"])
+        tests = read_script(edition / "tests.js")
+        rubrics = read_script(edition / "rubrics.js")
+        for chapter in range(1, len(chapters)):
+            sources = [idea[3] for idea in rubrics[chapter]]
+            first = chapters[chapter]["page"]
+            self.assertEqual(sources, [first, first + 1, first + 2, first + 3])
+            self.assertEqual(sources[:3], [question[0] for question in tests[chapter][:3]])
 
     def test_github_archive(self):
         archive = io.BytesIO()

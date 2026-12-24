@@ -14,7 +14,8 @@
       for (let i = 0; i < 200; i++) {
         await wait(200)
         const status = document.getElementById('status').innerText
-        if (status.includes('Building')) tell('quick')
+        const quick = document.getElementById('quick')
+        if (status.includes('Building') && !quick.disabled) quick.click()
         if (status.includes('Couldn’t')) throw Error(status)
       }
       throw Error('import timed out')

@@ -41,24 +41,31 @@ extension AppController {
                 handle.readabilityHandler = nil
                 return
             }
-            guard let process, self?.narrator === process, let text = String(data: data, encoding: .utf8)
-            else {
-                return
-            }
+            guard let process, let text = String(data: data, encoding: .utf8) else { return }
             for line in text.split(separator: "\n") {
                 if let item = Int(line) {
-                    self?.js("ready(\(item))")
+                    self?.tellPage("ready(\(item))", from: process)
                 } else if line == "error" {
-                    self?.js("fallback()")
+                    self?.tellPage("fallback()", from: process)
                 }
             }
         }
         process.terminationHandler = { [weak self] process in
-            if process.terminationStatus != 0 { self?.js("fallback()") }
+            if process.terminationStatus != 0 { self?.tellPage("fallback()", from: process) }
         }
         try process.run()
         narrator = process
         narratorInput = input
+    }
+
+    /// Pass on a worker's message, which arrives on a background thread. By the time the main
+    /// thread gets to it another edition may be open, whose passage numbers mean something else.
+    /// Worker and page are only ever replaced on the main thread, so checking there is enough.
+    private func tellPage(_ code: String, from worker: Process) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.narrator === worker else { return }
+            self.view.evaluateJavaScript(code, completionHandler: nil)
+        }
     }
 
     func stopNarrator() {

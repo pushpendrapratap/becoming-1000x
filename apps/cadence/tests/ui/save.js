@@ -1,5 +1,5 @@
 // A failed save shows a warning that survives redraws, and Retry recovers it.
-// run.sh blocks progress.json with a folder, removes it after "BLOCKED", then launches a second time.
+// run.sh makes the edition's folder read-only until "BLOCKED", then launches a second time.
 ;(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const report = (value) => send('report', { value })

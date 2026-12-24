@@ -32,8 +32,21 @@ extension AppController {
         view.loadFileURL(page, allowingReadAccessTo: Locations.reader)
     }
 
-    /// Defines three globals before the page's own scripts run:
-    /// `examinerLabel`, `localVoices` and `savedState` (see the top of reader/app.js).
+    /// The contents of progress.json, "null" for a new edition, or nil when there is a file but it
+    /// is damaged or cannot be opened. Those must not look the same: see `progressUnreadable`.
+    private func savedProgress() -> Data? {
+        do {
+            let data = try Data(contentsOf: stateFile)
+            return try JSONSerialization.jsonObject(with: data) is [String: Any] ? data : nil
+        } catch CocoaError.fileReadNoSuchFile {
+            return Data("null".utf8)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Defines four globals before the page's own scripts run: `examinerLabel`, `localVoices`,
+    /// `progressUnreadable` and `savedState` (see the top of reader/app.js).
     private func startupScript() -> String {
         let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
         let voices = AVSpeechSynthesisVoice.speechVoices().filter {
@@ -41,11 +54,14 @@ extension AppController {
                 || ($0.language.hasPrefix("en")
                     && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue)
         }.map { ["name": $0.name, "id": $0.identifier, "lang": $0.language] }
+        let progress = savedProgress()
+        progressUnreadable = progress == nil
         // Base64 keeps notes and transcripts from being read as JavaScript.
-        let saved = ((try? Data(contentsOf: stateFile)) ?? Data("null".utf8)).base64EncodedString()
+        let saved = (progress ?? Data("null".utf8)).base64EncodedString()
         return """
             window.examinerLabel = \(encoded(Provider.label));
             window.localVoices = \(encoded(voices));
+            window.progressUnreadable = \(progressUnreadable);
             window.savedState = JSON.parse(new TextDecoder().decode(
               Uint8Array.from(atob('\(saved)'), c => c.charCodeAt(0))));
             """

@@ -161,8 +161,9 @@ function showSaveIssue(repeated = false) {
   banner.hidden = false
   const text = repeated ? 'Still unsaved.' : 'Progress isn’t saved.'
   if (!banner.querySelector('span'))
-    banner.innerHTML =
-      '<span></span> Check folder access or disk space. <button onclick="save()">Retry save</button>'
+    banner.innerHTML = window.progressUnreadable
+      ? '<span></span> Your earlier progress can’t be read. <button onclick="showUnreadable()">Choose what to do</button>'
+      : '<span></span> Check folder access or disk space. <button onclick="save()">Retry save</button>'
   const label = banner.querySelector('span')
   if (label) label.textContent = text
 }
@@ -566,6 +567,12 @@ function openTest() {
   S.wait = true
   S.at = 0
   loaded = -1
+  // A test taken early from the sidebar leaves this stop unheard, and the course unfinished.
+  const { quiz, ch } = cur()
+  if (quiz && S.tests[ch]?.length === tests[ch].length) {
+    S.seen[S.i] = true
+    save()
+  }
   if (atBookEnd()) return week()
   test(atFinalReview() ? finalTest : cur().ch)
 }

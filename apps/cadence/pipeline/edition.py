@@ -29,6 +29,20 @@ from typing import NamedTuple
 
 import paths
 
+# What the app needs to open a PDF edition. Audio is made later, and progress.json by the app.
+PDF_EDITION_PARTS = (
+    "index.html",
+    "book.js",
+    "pages.js",
+    "tests.js",
+    "rubrics.js",
+    "repairs.js",
+    "cases.js",
+    "meta.json",
+    "pages",
+    "figures",
+)
+
 
 class Question(NamedTuple):
     """One multiple-choice question and what is needed to discuss it afterwards."""
@@ -50,7 +64,7 @@ class QuestionBanks:
     slot asks the reader to explain all three.
 
     tests    [page, prompt, reason, answer, wrong, other], then [page, prompt, reason]
-    rubrics  [label, what a good spoken answer contains, prompt]
+    rubrics  [label, what a good spoken answer contains, prompt, page]
     repairs  [follow-up prompt, what a good answer contains], asked after a wrong choice
     cases    [answer, wrong, reason, misconception], the offline alternative to speaking.
              Three for the follow-ups and then four for the explanation.
@@ -76,7 +90,7 @@ class QuestionBanks:
                 ]
             ]
         )
-        self.rubrics.append([[q.label, q.reason, q.prompt] for q in questions])
+        self.rubrics.append([[q.label, q.reason, q.prompt, q.page] for q in questions])
         self.repairs.append([[f"{q.prompt} {explain}", q.reason] for q in choices])
         self.cases.append(cases[:3] + cases)
 
@@ -85,6 +99,11 @@ class QuestionBanks:
         write_script(folder / "rubrics.js", "rubrics", self.rubrics, **json_options)
         write_script(folder / "repairs.js", "repairs", self.repairs, **json_options)
         write_script(folder / "cases.js", "caseBank", self.cases, **json_options)
+
+
+def is_complete(folder):
+    """Whether folder is a PDF edition that the app can open, not one that was cut short."""
+    return all((folder / part).exists() for part in PDF_EDITION_PARTS)
 
 
 def write_script(path, variable, value, **json_options):

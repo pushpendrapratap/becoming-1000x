@@ -32,6 +32,8 @@ def create_audio(item, audio_folder):
     samples = synthesize(item["t"])
     if len(samples) < MINIMUM_BYTES:
         raise ValueError("Silent segment")
+    # Deleting audio/ is the documented way to record an edition again.
+    audio_folder.mkdir(exist_ok=True)
     # The app plays a file as soon as it exists, so it must appear complete.
     unfinished = file.with_suffix(f".{os.getpid()}.part")
     write_wav(unfinished, samples)

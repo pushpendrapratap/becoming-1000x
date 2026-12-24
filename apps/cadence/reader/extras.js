@@ -294,15 +294,24 @@ function help() {
   )
 }
 let session = null
+// Answers of a test being taken again. The finished attempt in S.tests stays until all of these exist.
+S.retakes ??= {}
 function test(ch) {
   const answers = S.tests[ch] || []
   if (answers.length === 4) return result(ch)
   session = { ch, keys: tests[ch].map((_, i) => ch + '-' + i), index: answers.length }
   question()
 }
+function retake(ch) {
+  const answers = (S.retakes[ch] ??= [])
+  session = { ch, keys: tests[ch].map((_, i) => ch + '-' + i), index: answers.length, retake: true }
+  question()
+}
 function review() {
+  // An answer begun in a first attempt is finished there. A retake may never be resumed, so it must
+  // not hold a review back.
   let keys = due()
-    .filter((k) => !S.oral[k] || S.oral[k].review)
+    .filter((k) => !S.oral[k] || S.oral[k].review || S.retakes[k.split('-')[0]])
     .slice(0, 8)
   if (!keys.length) return toast('You’re caught up')
   session = { keys, index: 0, review: true, correct: 0 }
@@ -316,6 +325,11 @@ function currentQuestion() {
 }
 function question() {
   const { ch, id, p, q, why, options, key } = currentQuestion()
+  // A review put off earlier continues where it was left.
+  if (session.review && !S.oral[key] && S.cards[key]?.deferred) {
+    S.oral[key] = S.cards[key].deferred
+    delete S.cards[key].deferred
+  }
   if (S.oral[key]?.stage === 'passed') return oralDone()
   if (!options.length || S.oral[key]) return startOral()
   const seq = options.map((v, k) => k)
@@ -387,15 +401,25 @@ function evidence() {
 }
 function grade(ok, detail = {}) {
   const { key, ch } = currentQuestion(),
-    prev = S.cards[key]
-  let level = ok && !detail.coached ? (prev?.level || 0) + 1 : 0
-  S.cards[key] = { level, due: today() + (level === 0 ? 1 : level === 1 ? 3 : 7) }
+    independent = ok && !detail.coached,
+    card = (S.cards[key] ??= { level: 0, due: today() })
+  // Answering again before the due date shows little about memory, so a success then changes nothing.
+  // A miss or a coached answer always returns tomorrow.
+  if (!independent || card.due <= today()) {
+    card.level = independent ? card.level + 1 : 0
+    card.due = today() + (card.level === 0 ? 1 : card.level === 1 ? 3 : 7)
+    if (independent) delete card.deferred
+  }
   if (!session.review) {
-    S.tests[ch] ??= []
-    S.tests[ch].push({ ok, ...detail })
+    const answers = session.retake ? S.retakes[ch] : (S.tests[ch] ??= [])
+    answers.push({ ok, ...detail })
+    if (session.retake && answers.length === session.keys.length) {
+      S.tests[ch] = answers
+      delete S.retakes[ch]
+    }
   } else {
     session.correct += Number(ok)
-    if (detail.history) S.cards[key].lastReview = detail.history
+    if (detail.history) card.lastReview = detail.history
   }
   session.index++
   save()
@@ -416,7 +440,8 @@ function grade(ok, detail = {}) {
 function result(ch) {
   const r = S.tests[ch],
     independent = r.filter((x) => x.ok && !x.coached).length,
-    coached = r.filter((x) => x.coached).length
+    coached = r.filter((x) => x.coached).length,
+    again = S.retakes[ch]?.length
   const here = ch < finalTest && cur().quiz && cur().ch === ch
   if (here && ch === lastChapter) {
     S.seen[S.i] = true
@@ -442,7 +467,7 @@ function result(ch) {
         )
         .join('') +
       '<div class="actions">' +
-      btn('Try again', 'S.tests[' + ch + ']=[];save();test(' + ch + ')') +
+      btn(again ? 'Resume new attempt · ' + again + ' of 4' : 'Try again', 'retake(' + ch + ')') +
       (here && atBookEnd()
         ? btn('Done', 'closePanel()', 'solid')
         : here
@@ -503,7 +528,9 @@ document.addEventListener('keydown', (e) => {
       page(pageNo + (e.key === 'ArrowLeft' ? -1 : 1), returnPage)
       return
     }
-    if (/^[123]$/.test(e.key) && document.querySelector('.answer')) answer(session.order[+e.key - 1])
+    // Press the button itself: tests, offline cases and file practice each handle their own answers.
+    const choice = /^[123]$/.test(e.key) && !e.repeat && dlg.querySelectorAll('.answer')[e.key - 1]
+    if (choice && !choice.disabled && choice.offsetParent !== null) choice.click()
     return
   }
   const fn = {

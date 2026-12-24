@@ -17,7 +17,8 @@ cd apps/cadence
 
 This takes about two minutes and writes `reader/library/evals/`, which Git ignores. Then choose
 "Evals for AI Engineers" in Cadence's Library, or restart Cadence if your library was empty. You can run the command again at any time. It replaces what it
-generates and keeps your `progress.json` and the recorded `audio/`.
+generates and keeps your `progress.json` and the recorded `audio/`. If a build fails or you stop it, the
+previous edition stays. If it was killed, run it again to repair the edition.
 
 The visual stops refer to text by page and block number, so they fit exactly one file: 387 pages, with the
 SHA-256 in `EXPECTED_SHA256`. For any other file the command stops and changes nothing. You can still import

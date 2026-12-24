@@ -32,6 +32,14 @@
         color: white;
         background: #174f44;
       }
+      button:disabled {
+        opacity: 0.5;
+      }
+      input {
+        font: inherit;
+        width: 20em;
+        padding: 8px 12px;
+      }
       #status {
         min-height: 3em;
         max-width: 32em;
@@ -44,16 +52,51 @@
       <p>Turn a PDF or a code repository into a course you can listen to.<br />Drop one here to start.</p>
       <button onclick="send('import')">Import PDF</button>
       <button onclick="send('repo')">Open repository</button>
+      <button onclick="githubForm()">GitHub URL</button>
+      <form id="github" onsubmit="importGithub(event)" hidden>
+        <input id="url" type="url" aria-label="Public GitHub repository" placeholder="https://github.com/owner/repo" />
+        <button>Download &amp; study</button>
+      </form>
       <div id="status" role="status"></div>
+      <div id="controls" hidden>
+        <button id="quick" onclick="useTextRecall()">Use text recall for remaining tests</button>
+        <button onclick="send('cancelImport')">Cancel import</button>
+      </div>
     </main>
     <script>
-      const send = (op) => window.webkit?.messageHandlers.cadence.postMessage({ op })
-      const status = document.getElementById('status')
+      const send = (op, data = {}) => window.webkit?.messageHandlers.cadence.postMessage({ op, ...data })
+      const [status, controls, quick, github, url] = ['status', 'controls', 'quick', 'github', 'url'].map((id) =>
+        document.getElementById(id),
+      )
       const esc = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-      const importing = (text) => (status.textContent = text)
-      const toast = importing
-      const closePanel = () => (status.textContent = '')
+      const toast = (text) => (status.textContent = text)
+      const importing = (text, code = false) => {
+        if (controls.hidden) quick.disabled = false
+        controls.hidden = false
+        quick.hidden = code // a repository import has no slow questions to skip
+        toast(text)
+      }
+      const closePanel = () => {
+        controls.hidden = true
+        toast('')
+      }
       const panel = (title, html) => (status.innerHTML = html)
+      function useTextRecall() {
+        send('quick')
+        quick.disabled = true
+      }
+      function githubForm() {
+        github.hidden = false
+        url.focus()
+      }
+      function importGithub(event) {
+        event.preventDefault()
+        const address = url.value.trim()
+        if (!address.startsWith('https://github.com/'))
+          return toast('Enter a public https://github.com/owner/repo URL.')
+        github.hidden = true
+        send('github', { url: address })
+      }
     </script>
   </body>
 </html>
