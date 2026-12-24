@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- Template for every edition. pipeline/edition.py copies it to library/<edition>/index.html, so
+     "../../" is this folder and plain names are that edition's own generated data.
+     The scripts share global names. Their order matters. See docs/architecture.md. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cadence · Evals for AI Engineers</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="../../style.css" />
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <svg
+          width="34"
+          height="34"
+          viewBox="0 0 34 34"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3.3"
+          stroke-linecap="round"
+        >
+          <path d="M3 14v6m6-12v18M15 3v28m6-22v17m6-12v8m5-6v3" /></svg
+        >Cadence<button id="library" hidden onclick="openLibrary()">Library</button>
+      </div>
+      <div class="bookname">Evals for AI Engineers</div>
+      <div class="authors">Shreya Shankar & Hamel Husain</div>
+      <div id="totals"></div>
+      <nav>
+        <button onclick="side(0)">Chapters</button><button onclick="side(1)">Saved</button
+        ><button onclick="side(2)">Tests</button>
+      </nav>
+      <div id="list"></div>
+      <div class="lower">
+        <button onclick="settings()" id="settings"></button
+        ><button onclick="help()" aria-label="Help" title="Keyboard shortcuts">?</button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button id="week" onclick="week()"></button>
+        <div class="row">
+          <button
+            hidden
+            id="returnBtn"
+            title="Return to where you jumped from"
+            onclick="returnToPlace()"
+          ></button
+          ><button id="due" onclick="review()"></button><button id="pdf" onclick="page()"></button>
+        </div>
+      </header>
+      <div id="stage"></div>
+      <footer>
+        <div class="row tracktitle">
+          <span id="trackName"></span><button id="nextLook" onclick="looks()"></button>
+        </div>
+        <input id="seek" type="range" min="0" aria-label="Chapter position" />
+        <div class="row times"><span id="elapsed"></span><span id="left"></span></div>
+        <div class="transport">
+          <div class="row">
+            <button onclick="settings()" id="speed"></button
+            ><button id="timer" onclick="timerMenu()" title="Focus timer"></button>
+          </div>
+          <div class="row middle">
+            <button id="previous" onclick="step(-1)" title="Previous passage  ←"></button
+            ><button onclick="toggle()" id="play"></button
+            ><button onclick="step(1)" id="next" title="Next passage  →"></button>
+          </div>
+          <div class="row end">
+            <button id="replay" onclick="restart()" title="Replay passage  R"></button
+            ><button id="save" onclick="mark()" title="Bookmark  B"></button>
+          </div>
+        </div>
+        <div id="hint"></div>
+      </footer>
+    </main>
+    <dialog id="modal"><div id="panel"></div></dialog>
+    <div id="toast"></div>
+    <audio id="audio" preload="auto"></audio>
+    <script src="book.js"></script>
+    <script src="pages.js"></script>
+    <script src="tests.js"></script>
+    <script src="../../app.js"></script>
+    <script src="rubrics.js"></script>
+    <script src="repairs.js"></script>
+    <script src="cases.js"></script>
+    <script src="../../oral.js"></script>
+    <script src="../../extras.js"></script>
+    <script src="../../library.js"></script>
+  </body>
+</html>

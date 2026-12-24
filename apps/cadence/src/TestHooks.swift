@@ -1,0 +1,56 @@
+#if UITEST
+    import AppKit
+    import WebKit
+
+    /// Compiled only into the UI test program built by tests/ui/run.sh.
+    ///
+    /// CADENCE_TEST names a script in tests/ui/. It is injected into every page and drives the
+    /// real interface. It prints with `report` and ends the program with `done`.
+    extension AppController {
+        func addTestScript(to config: WKWebViewConfiguration) {
+            let name = ProcessInfo.processInfo.environment["CADENCE_TEST"]!
+            let file = Locations.home.appendingPathComponent("tests/ui/" + name + ".js")
+            config.userContentController.addUserScript(
+                WKUserScript(
+                    source: try! String(contentsOf: file, encoding: .utf8), injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true))
+            // A stuck test must not leave a window open.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 150) { NSApp.terminate(nil) }
+        }
+
+        func handleTestMessage(_ op: String, _ data: [String: Any]) -> Bool {
+            let build = Locations.home.appendingPathComponent("build")
+            switch op {
+            case "report":
+                print(data["value"] ?? "")
+                fflush(stdout)
+            case "importFixture":
+                importSource(
+                    Locations.home.appendingPathComponent(
+                        data["repository"] as? Bool == true ? "fixture-repo" : "fixture.pdf",
+                        isDirectory: data["repository"] as? Bool == true))
+            case "transcribeFixture":
+                // Stands in for the microphone.
+                cancelOral()
+                oralToken = data["token"] as! Int
+                let copy = build.appendingPathComponent("answer-copy.wav")
+                try? FileManager.default.removeItem(at: copy)
+                try! FileManager.default.copyItem(at: build.appendingPathComponent("answer.wav"), to: copy)
+                recordingURL = copy
+                transcribe(copy, oralToken)
+            case "snap":
+                guard let name = data["name"] as? String else { return true }
+                view.takeSnapshot(with: nil) { image, _ in
+                    if let tiff = image?.tiffRepresentation,
+                        let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+                    {
+                        try? png.write(to: build.appendingPathComponent(name + ".png"))
+                    }
+                }
+            case "done": NSApp.terminate(nil)
+            default: return false
+            }
+            return true
+        }
+    }
+#endif

@@ -1,0 +1,71 @@
+# Maintenance
+
+For the owner, some time from now, without help.
+
+## Routine
+
+- **On a new clone, once:** tell Git who you are, or commits fail or carry the wrong name. This address keeps your real one private:
+
+  ```sh
+  git config user.name "Pushpendra Pratap"
+  git config user.email "9404205+pushpendrapratap@users.noreply.github.com"
+  ```
+
+- **Before a change:** `git pull`, then run the app's `test.sh` to confirm that it worked before you touched it. `make test` runs all of them and needs every app to be built.
+- **After a change:** the app's `build.sh` and `test.sh`. Also run `make test` if you changed `shared/`.
+- **Your data is not in Git.** Pushing code does not back up your books, notes or plans. Time Machine does, or copy the folders listed in [new-mac.md](new-mac.md#bring-your-data).
+
+## When something breaks
+
+| You see | Do this |
+|---|---|
+| Any setup problem | `make doctor` |
+| `Missing models/…` | `scripts/fetch-models.sh`. It repairs damaged files too |
+| `FAILED … does not match its SHA-256` | The file at that address changed or the network replaced it. Do not edit the hash to make the message go away. Try another network, or copy the file from another Mac into `models/` and run the script again |
+| Python errors in Cadence after a macOS update | Delete `apps/cadence/.venv` and run `make cadence` |
+| Compiler errors after a macOS update, a Command Line Tools update or moving this folder | Run `make clean build`. The compiler's cache remembers its place. If it still fails, read the first error only. The later ones usually follow from it |
+| An app opens and closes at once | Start the program inside it from Terminal to see the error, for example `apps/cadence/Cadence.app/Contents/MacOS/Cadence` |
+| macOS keeps asking for permissions | In System Settings, Privacy & Security, remove the app's entry and allow it again |
+| Another app cannot be found | The apps look for each other inside this folder. Build the missing one and leave it where it was built |
+
+To find the change that broke something, use `git bisect` with the failing test.
+
+## Update things
+
+**Python packages in Cadence.** `requirements.txt` holds the few packages that Cadence uses directly. `requirements.lock` pins those and everything they need. To update:
+
+```sh
+cd apps/cadence
+.venv/bin/python3 -m venv /tmp/cadence-update
+/tmp/cadence-update/bin/pip install -r requirements.txt
+/tmp/cadence-update/bin/pip freeze > requirements.lock
+rm -rf .venv
+./setup.sh && ./test.sh
+```
+
+If a test fails, `git checkout requirements.lock`, `rm -rf .venv` and `./setup.sh` bring the old versions back.
+
+**A model.** Change its line in `scripts/models.tsv`. The new hash is `shasum -a 256 <file>`, and it should match the one its publisher shows. Other checkouts see the new hash and download the file again. Keep the file name, or search for the old one in the app's source and change it there too. Then run the slower evaluation of the app that uses it, because a different model gives different answers.
+
+**The oldest macOS version you support.** It is `-target arm64-apple-macos26.0` in the build and test scripts and `LSMinimumSystemVersion` in each `Info.plist`. `grep -rn macos26 apps` and `grep -rn LSMinimum apps` find them all. Also change the check in `scripts/doctor.sh`.
+
+## Names you cannot change
+
+These appear in data that already exists on your Macs. Changing one makes old data unreachable unless you also convert it.
+
+| Name | Where | What depends on it |
+|---|---|---|
+| `local.becoming1000x.Cadence` and the other bundle identifiers | each `resources/Info.plist` | Settings, Keychain items and macOS permissions |
+| `heart-103-v2` | `apps/cadence/pipeline/voice.py` | Names of new audio files. After a change, a rebuilt Evals edition no longer finds its recordings |
+| `codebase-v3` | `apps/cadence/pipeline/import_repo.py` | Folder names of imported repositories. After a change, importing the same code again makes a second copy |
+| Question and passage IDs | `reader/library/*/progress.json` | Your scores and bookmarks |
+| `cadence-moment://` links | `shared/Handoff.swift`, Cadence | Links saved in notes and plans |
+| `~/Library/Application Support/Cadence Handoffs/` and version 1 of the message format | `shared/Handoff.swift`, `apps/overnight/src/handoff.py` | Messages not opened yet |
+| `.chief-data`, `.Memory.noindex`, `VoiceToWork` | the apps that own them | All of their data |
+
+## Add another app
+
+1. Create `apps/<name>/` with the same shape as the others: `README.md`, `build.sh`, `test.sh`, `src/`, `tests/`, `.gitignore`.
+2. Add the name to `APPS` in the `Makefile` and to the table in the root `README.md`.
+3. List what it writes in its `.gitignore` before you run it for the first time.
+4. To let other apps open it, add it to `shared/Repository.swift`. To let it receive messages, follow [handoff.md](handoff.md).

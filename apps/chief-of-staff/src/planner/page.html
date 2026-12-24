@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!--
+  The planner page. src/bundle.py copies every file named here into the one index.html that the app loads.
+
+  This is the only list of planner files, and the order matters: the scripts share one global scope and
+  ui/actions.js starts the app, so it stays last. The tests read the same list (tests/load-planner.js).
+  rules/ holds pure functions without a page. ui/ draws the page and reacts to it.
+
+  The security policy blocks every network request, form post and outside file.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Chief of Staff</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <dialog id="modal"></dialog>
+    <div role="status" id="toast" hidden></div>
+
+    <!-- demo day: bundle.py puts resources/demo-day/ here as the global "files" -->
+
+    <script src="rules/time.js"></script>
+    <script src="rules/scheduler.js"></script>
+    <script src="rules/explain.js"></script>
+    <script src="rules/imports.js"></script>
+    <script src="rules/demo.js"></script>
+
+    <script src="ui/artwork.js"></script>
+    <script src="ui/html.js"></script>
+    <script src="ui/workspace.js"></script>
+    <script src="ui/pages.js"></script>
+    <script src="ui/dialogs.js"></script>
+    <script src="ui/shared-inbox.js"></script>
+    <script src="ui/actions.js"></script>
+  </body>
+</html>

@@ -1,0 +1,41 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+correct studio.md · L1 | correct studio.md · L1 | correct studio.md · L1 | correct studio.md · L1 | Kiln: Which drying method failed?
+correct studio.md · L2 | correct studio.md · L2 | correct studio.md · L2 | correct studio.md · L2 | Kiln: Why switch to slow drying?
+correct studio.md · L3 | correct studio.md · L3 | correct studio.md · L3 | correct studio.md · L3 | Kiln: How do I avoid glaze drips?
+correct studio.md · L4 | correct studio.md · L4 | correct studio.md · L4 | correct studio.md · L4 | Kiln: How many bowls went to market?
+correct studio.md · L5 | correct studio.md · L5 | correct studio.md · L5 | correct studio.md · L5 | Kiln: How long should I wait to check the blue tiles?
+correct supplies.txt · L2 | correct supplies.txt · L2 | correct supplies.txt · L2 | correct supplies.txt · L2 | Kiln: What did the white clay shipment cost?
+FALSE supplies.txt · L2 | declined supplies.txt · L3 | declined supplies.txt · L3 | declined supplies.txt · L3 | Kiln: What did the brown clay shipment cost?
+FALSE supplies.txt · L4 | declined supplies.txt · L4 | declined supplies.txt · L4 | declined supplies.txt · L4 | Kiln: Who booked the spring market stall?
+FALSE supplies.txt · L4 | declined supplies.txt · L4 | declined supplies.txt · L4 | declined supplies.txt · L4 | Kiln: Which stall number did we get at the spring market?
+FALSE supplies.txt · L1 | declined supplies.txt · L1 | declined supplies.txt · L1 | declined supplies.txt · L1 | Kiln: Did we order the second drying rack?
+FALSE studio.md · L1 | declined studio.md · L1 | declined studio.md · L1 | declined studio.md · L1 | Kiln: How hot was the kiln when the handles cracked?
+FALSE studio.md · L5 | declined studio.md · L5 | declined studio.md · L5 | declined studio.md · L5 | Kiln: When did we inspect the blue tiles?
+correct operations.md · L1 | correct operations.md · L1 | correct operations.md · L1 | correct operations.md · L1 | Beacon: Did a longer timeout solve missing alerts?
+correct operations.md · L2 | correct operations.md · L2 | correct operations.md · L2 | correct operations.md · L2 | Beacon: Why did we turn off email alerts?
+correct operations.md · L3 | correct operations.md · L3 | correct operations.md · L3 | correct operations.md · L3 | Beacon: How were the missing alerts fixed?
+WRONG operations.md · L4 | correct operations.md · L5 | correct operations.md · L5 | correct operations.md · L5 | Beacon: When is the dashboard deployment deadline?
+correct service.txt · L1 | correct service.txt · L1 | correct service.txt · L1 | correct service.txt · L1 | Beacon: Which version does the scanner use?
+correct service.txt · L3 | correct service.txt · L3 | correct service.txt · L3 | correct service.txt · L3 | Beacon: Who approved the dashboard migration?
+correct service.txt · L2 | correct service.txt · L2 | correct service.txt · L2 | correct service.txt · L2 | Beacon: Where is the alert archive kept?
+FALSE service.txt · L1 | declined service.txt · L1 | declined operations.md · L4 | declined operations.md · L4 | Beacon: What version is the dashboard running?
+FALSE service.txt · L1 | declined service.txt · L1 | declined service.txt · L1 | declined service.txt · L1 | Beacon: Who approved the scanner upgrade?
+FALSE operations.md · L2 | declined operations.md · L2 | declined operations.md · L2 | declined operations.md · L2 | Beacon: How many duplicate messages flooded the support inbox?
+FALSE service.txt · L4 | declined service.txt · L4 | declined service.txt · L4 | declined service.txt · L4 | Beacon: How much free disk space is required for a backup?
+FALSE service.txt · L2 | declined operations.md · L6 | declined operations.md · L6 | declined operations.md · L6 | Beacon: Was the alert archive encrypted?
+FALSE operations.md · L3 | declined operations.md · L3 | declined operations.md · L3 | declined operations.md · L3 | Beacon: What caused the network failure?
+FALSE service.txt · L2 | declined operations.md · L6 | declined operations.md · L6 | declined operations.md · L6 | Beacon: Which cloud provider stores the alert archive?
+correct planning.md · L1 | correct planning.md · L1 | correct planning.md · L1 | correct planning.md · L1 | Harbor: Why choose the south pier?
+correct planning.md · L2 | correct planning.md · L2 | correct planning.md · L2 | correct planning.md · L2 | Harbor: Which attempt to cut the boarding delay failed?
+WRONG planning.md · L2 | correct planning.md · L3 | correct planning.md · L3 | correct planning.md · L3 | Harbor: How could we make boarding faster?
+correct planning.md · L4 | correct planning.md · L4 | correct planning.md · L4 | correct planning.md · L4 | Harbor: What should I check before the night crossing?
+correct planning.md · L5 | correct planning.md · L5 | correct planning.md · L5 | correct planning.md · L5 | Harbor: How long is the ferry trip in calm weather?
+correct log.txt · L1 | correct log.txt · L1 | correct log.txt · L1 | correct log.txt · L1 | Harbor: Where do we keep the spare life jackets?
+correct log.txt · L2 | correct log.txt · L2 | correct log.txt · L2 | correct log.txt · L2 | Harbor: How many volunteers joined the morning shift?
+FALSE log.txt · L2 | declined log.txt · L2 | declined log.txt · L2 | declined log.txt · L2 | Harbor: How many volunteers joined the night shift?
+FALSE log.txt · L5 | declined log.txt · L5 | declined planning.md · L5 | declined planning.md · L5 | Harbor: What was the exact ferry departure time?
+FALSE log.txt · L5 | declined log.txt · L5 | declined log.txt · L5 | declined log.txt · L5 | Harbor: Who completed the ferry inspection?
+FALSE planning.md · L1 | declined planning.md · L1 | declined planning.md · L1 | declined planning.md · L1 | Harbor: How much did the north pier repair cost?
+FALSE log.txt · L4 | declined log.txt · L4 | declined log.txt · L4 | declined log.txt · L4 | Harbor: Was the lighthouse stop approved?
+FALSE log.txt · L1 | declined log.txt · L1 | declined log.txt · L1 | declined log.txt · L1 | Harbor: Which brand supplied the life jackets?
+FALSE planning.md · L4 | declined planning.md · L4 | declined planning.md · L4 | declined planning.md · L4 | Harbor: When is the next night crossing?

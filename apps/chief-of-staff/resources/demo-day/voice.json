@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "source": "Voice-to-Work · sample",
+  "stamp": "2026-12-22T08:38",
+  "items": [
+    {
+      "id": "pilot",
+      "kind": "task",
+      "title": "Prepare the pilot handoff",
+      "minutes": 40,
+      "priority": 3,
+      "goal": true,
+      "due": "2026-12-22T10:30",
+      "hard": true,
+      "detail": "I promised Mira a handoff at the 10:30 review. Write the three acceptance checks and flag anything still unverified."
+    },
+    {
+      "id": "decision",
+      "kind": "decision",
+      "title": "Choose the pilot rollout size",
+      "minutes": 10,
+      "priority": 2,
+      "due": "2026-12-22T12:00",
+      "hard": true,
+      "detail": "Only I can approve five versus twenty seats. Check the support budget first."
+    },
+    {
+      "id": "draft",
+      "kind": "task",
+      "title": "Draft the field guide",
+      "minutes": 90,
+      "priority": 2,
+      "goal": true,
+      "detail": "Draft a one-page setup guide for the pilot group."
+    },
+    {
+      "id": "idea",
+      "kind": "idea",
+      "title": "Explore a new capture widget",
+      "detail": "Maybe try a menu bar shortcut next week."
+    }
+  ]
+}

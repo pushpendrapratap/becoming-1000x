@@ -1,0 +1,33 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Marlow Harbor Radio: Why did the jazz hour change days?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Marlow Harbor Radio: Who hosts the jazz hour now that it airs on Sunday?
+correct notes.md · L2 | missed notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Marlow Harbor Radio: What knocked the station off the air on March 9?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Marlow Harbor Radio: How long was the station off the air during the March 9 outage?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Marlow Harbor Radio: What has to be done before callers can be let through to the studio?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Marlow Harbor Radio: What should the producer do if the seven second delay stops working in the middle of a call?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Marlow Harbor Radio: How many people gave money in the spring pledge drive?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Marlow Harbor Radio: How much money was the spring pledge drive aiming to raise?
+correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Marlow Harbor Radio: Who fixed the old mixing desk?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Marlow Harbor Radio: How much did it cost to repair the old mixing desk?
+correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Marlow Harbor Radio: When was the broadcast license renewed?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Marlow Harbor Radio: On what date does the renewed broadcast license expire?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Marlow Harbor Radio: What should the archive team work on next?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Marlow Harbor Radio: Who was interviewed on the 1987 tapes?
+correct notes.md · L8 | missed notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Marlow Harbor Radio: What proposal did the board turn down?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Marlow Harbor Radio: Why did the board vote against selling overnight airtime?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Lanternfish Notes: What was the reason for picking SQLite for the desktop client?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Lanternfish Notes: Which version of SQLite does the desktop client use?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Lanternfish Notes: What went wrong that led to release 2.3 being withdrawn?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Lanternfish Notes: Who made the decision to pull the 2.3 release?
+correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Lanternfish Notes: When replacing the signing key, what is the first step?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Lanternfish Notes: How often does the signing key need to be rotated?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Lanternfish Notes: What is the largest number of rows an import file can have?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Lanternfish Notes: What error message appears when an import file goes over the row cap?
+correct notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | Lanternfish Notes: Who originally built the conflict resolver?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Lanternfish Notes: Who rewrote the conflict resolver for its second version?
+correct notes.md · L6 | missed notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Lanternfish Notes: When could people outside the team first try the beta?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Lanternfish Notes: How many outside testers joined the beta?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Lanternfish Notes: What will Priya work on after the search index rebuild?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Lanternfish Notes: When is the French translation due to be finished?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Lanternfish Notes: Why did the nightly backups stop working?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Lanternfish Notes: Which storage provider holds the nightly backups?

@@ -1,0 +1,41 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+correct notes.md · L1 | missed notes.md · L9 | correct notes.md · L1 | correct notes.md · L1 | Marrowfield Cidery: What put us off using the store-bought yeast this fall?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Marrowfield Cidery: What brand was the cultured strain we tried?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Marrowfield Cidery: How much does tank 3 hold?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Marrowfield Cidery: How much does tank 2 hold?
+missed - | missed - | missed notes.md · L3 | missed notes.md · L3 | Marrowfield Cidery: How did we get rid of that sulfur stink?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Marrowfield Cidery: What caused the rotten egg smell in the April batch?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Marrowfield Cidery: How long do the pears need to soften before pressing?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Marrowfield Cidery: How long do the apples need to soften before pressing?
+missed - | missed notes.md · L9 | correct notes.md · L5 | correct notes.md · L5 | Marrowfield Cidery: Who's getting the sticker artwork over to the print shop?
+declined - | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Marrowfield Cidery: Who designed the labels?
+missed - | missed - | correct notes.md · L6 | correct notes.md · L6 | Marrowfield Cidery: What bottle size did we settle on?
+FALSE notes.md · L6 | FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Marrowfield Cidery: What are we charging for a 500 ml bottle?
+WRONG notes.md · L5 | missed notes.md · L5 | correct notes.md · L7 | correct notes.md · L7 | Marrowfield Cidery: When is our rental agreement for the underground space up?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Marrowfield Cidery: How much deposit did we pay Harlan for the cellar?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Marrowfield Cidery: Why did the bottling line keep jamming?
+FALSE notes.md · L6 | declined notes.md · L8 | declined notes.md · L6 | declined notes.md · L6 | Marrowfield Cidery: How many bottles did we lose when the line jammed?
+missed - | missed - | correct notes.md · L9 | correct notes.md · L9 | Marrowfield Cidery: Which containers ruined the flavor on us?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Marrowfield Cidery: Who sold us the blue drums?
+correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Marrowfield Cidery: What do we still need to renew before the county fair?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Marrowfield Cidery: What date is the county fair?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Pocket Heron: Why did we pick SQLite over Realm?
+FALSE notes.md · L1 | declined notes.md · L9 | declined notes.md · L1 | declined notes.md · L1 | Pocket Heron: Which version of SQLite are we shipping?
+missed - | missed - | correct notes.md · L2 | correct notes.md · L2 | Pocket Heron: What's the longest clip someone can capture?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L3 | declined notes.md · L3 | Pocket Heron: How many clips can someone keep on their phone?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Pocket Heron: What caused the crash on older Pixel phones?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Pocket Heron: What caused the crash on older iPhones?
+missed - | missed - | correct notes.md · L4 | correct notes.md · L4 | Pocket Heron: Where should we be showing newcomers how stuff works instead?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Pocket Heron: How many beta testers did we have?
+correct notes.md · L5 | missed notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Pocket Heron: Who is retraining the owl model?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Pocket Heron: Who is labeling the winter clips?
+missed - | missed - | missed notes.md · L6 | missed notes.md · L6 | Pocket Heron: What made us push back the geography screen?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Pocket Heron: When is version 2.4 supposed to ship?
+correct notes.md · L7 | missed notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Pocket Heron: What time does the staging server restart each night?
+FALSE notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Pocket Heron: Which region is the production server in?
+WRONG notes.md · L10 | missed notes.md · L10 | missed notes.md · L10 | missed notes.md · L10 | Pocket Heron: How did we stop the app hearing drumming birds that weren't there?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Pocket Heron: What's the false match rate for owls?
+correct notes.md · L9 | missed notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Pocket Heron: How long did the login outage sit unnoticed?
+FALSE notes.md · L9 | FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Pocket Heron: What caused the login outage?
+WRONG notes.md · L4 | missed notes.md · L4 | correct notes.md · L10 | correct notes.md · L10 | Pocket Heron: Which marketplace gets our release first?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Pocket Heron: Who is signing off on the privacy review?

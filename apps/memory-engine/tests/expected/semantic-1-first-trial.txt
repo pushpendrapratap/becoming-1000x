@@ -1,0 +1,49 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+missed - | missed - | correct notes.md · L1 | correct notes.md · L1 | Wrenfold Organ Revival: What did we use to mend that torn air reservoir?
+FALSE notes.md · L1 | FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Wrenfold Organ Revival: What pressure reading had been reached when the swell bellows leather split on Monday?
+missed - | missed notes.md · L7 | correct notes.md · L2 | correct notes.md · L2 | Wrenfold Organ Revival: Why did the big wind chamber job get pushed back?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Wrenfold Organ Revival: How many sheepskins did we order from the Northampton tannery for the great bellows?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Wrenfold Organ Revival: How many pipes in the trumpet rank were crushed at the foot?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Wrenfold Organ Revival: How many pipes in the oboe rank were crushed at the foot?
+missed - | missed - | missed notes.md · L4 | missed notes.md · L4 | Wrenfold Organ Revival: If those reeds we sent away got wrecked, what sum would we be able to claim?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Wrenfold Organ Revival: What date is Falk Voicing Works due to return the oboe rank?
+WRONG notes.md · L12 | missed notes.md · L12 | correct notes.md · L5 | correct notes.md · L5 | Wrenfold Organ Revival: What turned out to be behind that one note that would not shut up?
+FALSE notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Wrenfold Organ Revival: Which note on the great manual kept sounding after release?
+correct notes.md · L6 | missed notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Wrenfold Organ Revival: What frequency is A set to for the tuning?
+FALSE notes.md · L2 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Wrenfold Organ Revival: What frequency was A tuned to before the restoration began?
+missed - | missed - | correct notes.md · L7 | correct notes.md · L7 | Wrenfold Organ Revival: When are we supposed to keep the noise down for the bereavement support group?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Wrenfold Organ Revival: Who leads the grief circle that meets in the side chapel?
+WRONG notes.md · L12 | missed notes.md · L12 | missed notes.md · L8 | missed notes.md · L8 | Wrenfold Organ Revival: What is the plan to stop the fan motor cutting out when the church is being warmed up?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Wrenfold Organ Revival: What date is the electrician booked to run the new blower line?
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Wrenfold Organ Revival: What did Odalys label the tracker rods with after the masking tape fell off?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Wrenfold Organ Revival: How many tracker rods did Odalys label in the organ loft?
+missed - | missed notes.md · L12 | correct notes.md · L10 | correct notes.md · L10 | Wrenfold Organ Revival: Which decorative bit did the money people turn down?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Wrenfold Organ Revival: How much was the quote for restoring the carved angels?
+correct notes.md · L11 | missed notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | Wrenfold Organ Revival: Who will play the rededication recital?
+FALSE notes.md · L11 | FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Wrenfold Organ Revival: Which piece will be played first at the rededication recital on 17 May?
+correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Wrenfold Organ Revival: Where did the missing Vox Humana stop knob turn up?
+FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Wrenfold Organ Revival: Who found the missing Vox Humana stop knob?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Sallow Weir Eel Watch: How many silver eels did the lower fish pass counter log on the night of the new moon?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Sallow Weir Eel Watch: How many silver eels did the upper fish pass counter log on the night of the new moon?
+missed - | missed - | missed notes.md · L9 | missed notes.md · L9 | Sallow Weir Eel Watch: What was blocking the view of the sensor further upstream?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Sallow Weir Eel Watch: What was the first date on which the upper fish pass counter went blind?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Sallow Weir Eel Watch: How long does our rubber gear have to soak before we get in the water?
+FALSE notes.md · L3 | FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Sallow Weir Eel Watch: What concentration should the disinfectant for the wader dip be mixed to?
+WRONG notes.md · L6 | missed notes.md · L6 | correct notes.md · L4 | correct notes.md · L4 | Sallow Weir Eel Watch: What has to happen for the electricity company to switch its machine off overnight for us?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Sallow Weir Eel Watch: How much compensation does Tollbrook Generation receive for shutting the turbine at night?
+correct notes.md · L5 | missed notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Sallow Weir Eel Watch: How long after release was E-407 picked up by the estuary receiver?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Sallow Weir Eel Watch: How much did tagged female E-407 weigh at release?
+WRONG notes.md · L1 | missed notes.md · L1 | correct notes.md · L6 | correct notes.md · L6 | Sallow Weir Eel Watch: How did we manage to get back the tracking gadget that came off one of the fish?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Sallow Weir Eel Watch: How many kilometres had tagged male E-412 covered before it shed its transmitter?
+missed - | missed - | correct notes.md · L7 | correct notes.md · L7 | Sallow Weir Eel Watch: What was wrong with the previous climbing route for the babies?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Sallow Weir Eel Watch: Which company supplied the nylon bristle mats for the elver ladder?
+WRONG notes.md · L5 | missed notes.md · L12 | correct notes.md · L8 | correct notes.md · L8 | Sallow Weir Eel Watch: Who ended up holding on to the illegal traps somebody stumbled across?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Sallow Weir Eel Watch: Who set the two unmarked fyke nets under the railway bridge?
+WRONG notes.md · L3 | missed notes.md · L3 | correct notes.md · L9 | correct notes.md · L9 | Sallow Weir Eel Watch: How long can we leave the thermometer gadget alone before it has no room left?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Sallow Weir Eel Watch: What was the water temperature at the weir on the night of the highest eel tally?
+correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Sallow Weir Eel Watch: How many pupils is the school visit on 3 November capped at?
+FALSE notes.md · L10 | FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Sallow Weir Eel Watch: What is the name of the school visiting on 3 November?
+correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | Sallow Weir Eel Watch: When does our licence to handle live eels expire?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Sallow Weir Eel Watch: What is the fee for renewing our licence to handle live eels?
+correct notes.md · L12 | missed notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Sallow Weir Eel Watch: What size are the gaps in the guard grid over the holding box entrance?
+FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Sallow Weir Eel Watch: How many eels did the otter take before Ngaire fitted the guard grid?

@@ -1,0 +1,89 @@
+import AppKit
+import WebKit
+
+/// Messages from the page. JavaScript calls `send(op, data)` (reader/app.js), which arrives here.
+/// Replies go back as function calls through `js(_:)`. docs/architecture.md lists both directions.
+/// Treat every value as untrusted: check its type and ignore anything unexpected.
+extension AppController {
+    func userContentController(
+        _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+        guard message.webView === view, message.frameInfo.isMainFrame,
+            let data = message.body as? [String: Any], let op = data["op"] as? String
+        else { return }
+        #if UITEST
+            if handleTestMessage(op, data) { return }
+        #endif
+
+        switch op {
+        // Library
+        case "library": js("shelf(\(encoded(books())),\(encoded(key)))")
+        case "select": if let id = data["key"] as? String { select(id) }
+        case "import": choosePDF()
+        case "repo": chooseRepo()
+        case "github":
+            if let url = data["url"] as? String, url.hasPrefix("https://github.com/") {
+                runImporter(url, code: true)
+            }
+        case "quick": skipGeneratedQuestions()
+        case "cancelImport":
+            stopImport()
+            js("closePanel()")
+        case "pdf": NSWorkspace.shared.open(edition.appendingPathComponent("source.pdf"))
+
+        // Progress
+        case "save":
+            if let state = data["value"] as? String {
+                saveProgress(state, isRetry: data["retry"] as? Bool == true)
+            }
+
+        // Narration
+        case "warm":
+            if let items = data["ids"] as? [Int], items.count <= 8, let ids = data["keys"] as? [String],
+                ids.count == items.count
+            {
+                warm(items, audioIDs: ids)
+            }
+        case "speak":
+            if let text = data["t"] as? String, let token = data["token"] as? Int {
+                speakWithSystemVoice(
+                    text, voice: data["voice"] as? String ?? "",
+                    rate: (data["rate"] as? NSNumber)?.floatValue ?? 1, token: token)
+            }
+        case "stop": stopSystemVoice()
+        case "playing":
+            showNowPlaying(
+                title: data["title"] as? String ?? "Cadence", active: data["active"] as? Bool == true)
+
+        // Spoken answers
+        case "record": if let token = data["token"] as? Int { beginAnswer(token) }
+        case "finishAnswer": if data["token"] as? Int == oralToken { recorder?.stop() }
+        case "cancelOral": cancelOral()
+        case "assess": if let token = data["token"] as? Int { examine(token, data) }
+        case "examSettings": examSettings()
+
+        // Other apps
+        case "shareMoment":
+            if let position = data["position"] as? Int, let segment = data["segment"] as? String,
+                let location = data["location"] as? String, let text = data["text"] as? String
+            {
+                shareMoment(
+                    position: position, segment: segment, location: location, text: text,
+                    suffix: data["suffix"] as? String ?? "", isCode: data["code"] as? Bool == true)
+            }
+        default: break
+        }
+    }
+
+    private func saveProgress(_ state: String, isRetry: Bool) {
+        guard !key.isEmpty else { return }
+        do {
+            try Data(state.utf8).write(to: stateFile, options: .atomic)
+            if unsaved || isRetry { js("saveRecovered()") }
+            unsaved = false
+        } catch {
+            unsaved = true
+            js("saveFailed()")
+        }
+    }
+}

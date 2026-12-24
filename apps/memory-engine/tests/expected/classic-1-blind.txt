@@ -1,0 +1,33 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Larkspur: Why was SQLite picked instead of Postgres?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Larkspur: Why was SQLite picked instead of MySQL?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Larkspur: Who signed off on the refund policy?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Larkspur: Who signed off on the privacy policy?
+correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Larkspur: What fixed the duplicate tickets?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Larkspur: What fixed the missing tickets?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Larkspur: How do I reset a gate scanner?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Larkspur: How do I calibrate a gate scanner?
+correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Larkspur: How long after departure does a boarding pass stay valid?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Larkspur: How long before departure does a boarding pass become valid?
+correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Larkspur: How long can a dock kiosk run on its battery?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Larkspur: How long does a dock kiosk take to charge its battery?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Larkspur: What are we waiting for before starting the loyalty program?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Larkspur: What are we waiting for before starting the referral program?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Larkspur: Where do the nightly manifest backups go?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Larkspur: Who checks the nightly manifest backups?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Quillmoor: What killed the basil seedlings?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Quillmoor: What killed the tomato seedlings?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Quillmoor: What should I do before opening the roof vents?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Quillmoor: What should I do after opening the roof vents?
+correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Quillmoor: Who wrote the moisture sensor firmware?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Quillmoor: Who audited the moisture sensor firmware?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Quillmoor: Why did the group prefer sodium lamps to LED strips?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Quillmoor: Why did the group prefer sodium lamps to halogen bulbs?
+correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Quillmoor: What is the capacity of nutrient tank B?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Quillmoor: What is the capacity of nutrient tank A?
+correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Quillmoor: How were the false frost alarms resolved?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Quillmoor: How were the false smoke alarms resolved?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Quillmoor: When does the harvest data export run?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Quillmoor: When does the payroll data export run?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Quillmoor: What was the pilot site originally named?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Quillmoor: Who originally named the pilot site?

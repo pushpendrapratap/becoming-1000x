@@ -1,0 +1,16 @@
+Larkspur|The team chose SQLite over Postgres because ferries often lose network access.|Why was SQLite picked instead of Postgres?|ferries often lose network access|Why was SQLite picked instead of MySQL?
+Larkspur|Nadia Brandt approved the refund policy on March 4.|Who signed off on the refund policy?|Nadia Brandt|Who signed off on the privacy policy?
+Larkspur|Duplicate tickets stopped after Omar added an idempotency key to checkout.|What fixed the duplicate tickets?|an idempotency key|What fixed the missing tickets?
+Larkspur|To reset a gate scanner, hold the blue button for nine seconds.|How do I reset a gate scanner?|hold the blue button for nine seconds|How do I calibrate a gate scanner?
+Larkspur|Boarding passes expire 45 minutes after departure.|How long after departure does a boarding pass stay valid?|45 minutes|How long before departure does a boarding pass become valid?
+Larkspur|The dock kiosks run on a battery that lasts 14 hours.|How long can a dock kiosk run on its battery?|14 hours|How long does a dock kiosk take to charge its battery?
+Larkspur|We postponed the loyalty program until the winter timetable is final.|What are we waiting for before starting the loyalty program?|the winter timetable is final|What are we waiting for before starting the referral program?
+Larkspur|Crew manifests are backed up nightly to a server in Tromso.|Where do the nightly manifest backups go?|a server in Tromso|Who checks the nightly manifest backups?
+Quillmoor|Basil seedlings died because the misting valve was stuck shut.|What killed the basil seedlings?|the misting valve was stuck shut|What killed the tomato seedlings?
+Quillmoor|Before opening the roof vents, switch the fans to manual mode.|What should I do before opening the roof vents?|switch the fans to manual mode|What should I do after opening the roof vents?
+Quillmoor|Ivo Lantry designed the moisture sensor, and Petra Osei wrote its firmware.|Who wrote the moisture sensor firmware?|Petra Osei|Who audited the moisture sensor firmware?
+Quillmoor|The group rejected LED strips in favor of sodium lamps to keep the beds warm.|Why did the group prefer sodium lamps to LED strips?|to keep the beds warm|Why did the group prefer sodium lamps to halogen bulbs?
+Quillmoor|Nutrient tank B holds 320 liters.|What is the capacity of nutrient tank B?|320 liters|What is the capacity of nutrient tank A?
+Quillmoor|False frost alarms ended once the probe was moved away from the door.|How were the false frost alarms resolved?|the probe was moved away from the door|How were the false smoke alarms resolved?
+Quillmoor|Harvest data is exported as CSV every Friday at noon.|When does the harvest data export run?|every Friday at noon|When does the payroll data export run?
+Quillmoor|The pilot site was renamed from Fernhill to Quillmoor in 2021.|What was the pilot site originally named?|Fernhill|Who originally named the pilot site?

@@ -1,0 +1,210 @@
+/* Repository editions only: code listings, file explorer, practice. */
+.repository #stage {
+  padding-top: 4px;
+}
+.repository .intro {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 5% 6%;
+  min-height: 185px;
+  flex: none;
+}
+.intro .art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.intro h1,
+.codeTitle,
+.sourcePath,
+.repository #list button span,
+.repository .line span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.intro h1 {
+  max-width: 80%;
+}
+.facts {
+  font-size: 14px;
+  font-weight: 550;
+}
+.codeTitle {
+  font-size: clamp(28px, 3.5vw, 44px);
+  margin: 7px 0;
+}
+.cue {
+  font: clamp(18px, 1.65vw, 23px)/1.4 Georgia;
+  overflow-wrap: anywhere;
+}
+.sourceBar,
+.tools,
+.predict,
+.filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 12px 0;
+}
+.sourceBar {
+  justify-content: space-between;
+  font:
+    13px ui-monospace,
+    monospace;
+  color: var(--accent);
+}
+.sourceBar button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.predict button {
+  flex: 1;
+  align-self: stretch;
+  min-width: 110px;
+  padding: 11px;
+  border: 1px solid #bbcec3;
+  border-radius: 12px;
+  background: white;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.predict button:hover {
+  background: #eaf4ed;
+}
+.predict button:disabled {
+  opacity: 0.7;
+}
+.predict .right:disabled {
+  background: #cbefd6;
+  opacity: 1;
+}
+.predict .miss:disabled {
+  background: #ffdfbc;
+}
+.listing {
+  overflow: auto;
+  flex: none;
+  background: #123b36;
+  color: #e3f4e7;
+  padding: 12px 0;
+  border-radius: 14px;
+  font:
+    13px/1.56 ui-monospace,
+    Menlo,
+    monospace;
+  tab-size: 4;
+  user-select: text;
+}
+.listing > div {
+  display: flex;
+  align-items: baseline;
+}
+.listing i {
+  width: 62px;
+  flex: none;
+  text-align: right;
+  padding-right: 17px;
+  color: #94b7ad;
+  font-style: normal;
+  user-select: none;
+}
+.listing code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-right: 14px;
+  font: inherit;
+}
+.listing .anchor {
+  background: #305c50;
+  color: #ffde9c;
+}
+.verdict {
+  padding: 12px 0;
+  line-height: 1.5;
+}
+.repository #panel .line span:last-child {
+  max-width: 44%;
+}
+.repository .question {
+  white-space: pre-line;
+}
+.repository #panel .answer {
+  overflow-wrap: anywhere;
+}
+.filters input,
+.filters select,
+.tools select,
+.tools input {
+  font-size: 14px;
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid #c4d4ca;
+  background: white;
+}
+.filters input {
+  flex: 1;
+  min-width: 180px;
+}
+.filters select,
+.tools select {
+  max-width: 36%;
+}
+.tools input {
+  width: 92px;
+}
+.sourcePath {
+  font:
+    15px/1.4 ui-monospace,
+    monospace;
+  margin-top: 8px;
+}
+#sourceView {
+  height: 50vh;
+  position: relative;
+  overflow: auto;
+  background: #123b36;
+  border-radius: 14px;
+}
+#sourceView button {
+  color: white;
+  margin: 10px;
+}
+#related {
+  font-size: 13px;
+}
+#related button {
+  max-width: 230px;
+  overflow-wrap: anywhere;
+}
+#blocks {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 4px;
+}
+#blocks i {
+  height: 22px;
+  border-radius: 4px;
+  background: var(--gold);
+}
+#blocks .used {
+  background: var(--accent);
+}
+@media (max-height: 720px) {
+  .repository header {
+    height: 62px;
+  }
+  .repository .listing {
+    font-size: 12px;
+  }
+  .repository #play {
+    height: 52px;
+  }
+  .repository footer {
+    padding-bottom: 9px;
+  }
+}

@@ -1,0 +1,193 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+missed - | missed - | missed notes.md · L1 | missed notes.md · L1 | Quillfen Lift Bridge: What was wrong with the paperwork that made us send back those pivot sleeves?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Quillfen Lift Bridge: Which supplier provided the bronze trunnion bushings that Odalys Brenk rejected?
+correct notes.md · L2 | missed notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Quillfen Lift Bridge: Who accepted the replacement trunnion bushings after a trial fit?
+FALSE notes.md · L2 | FALSE notes.md · L2 | FALSE notes.md · L2 | FALSE notes.md · L2 | Quillfen Lift Bridge: What was the nominal bore of the replacement trunnion bushings in millimetres?
+WRONG notes.md · L12 | missed notes.md · L12 | WRONG notes.md · L4 | WRONG notes.md · L4 | Quillfen Lift Bridge: How much electricity was the less hungry of the two drives pulling when we first raised both halves?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Quillfen Lift Bridge: How many seconds did the north leaf motor take to finish the 11 April lift test?
+correct notes.md · L4 | missed notes.md · L4 | missed notes.md · L4 | missed notes.md · L4 | Quillfen Lift Bridge: What current did the north leaf motor draw in the second lift test?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L3 | declined notes.md · L3 | Quillfen Lift Bridge: What current did the south leaf motor draw in the second lift test on 18 April?
+missed - | missed - | missed notes.md · L4 | missed notes.md · L4 | Quillfen Lift Bridge: What scare led us to shift the electrics box somewhere higher?
+FALSE notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Quillfen Lift Bridge: How deep was the floodwater at the west abutment on 2 May?
+WRONG notes.md · L2 | missed notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Quillfen Lift Bridge: What was the winter advantage that won us over to the heavier road surface?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Quillfen Lift Bridge: What was the price difference between the galvanized deck grating and the fibreglass panels?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Quillfen Lift Bridge: Which limit switch was replaced on 23 May?
+FALSE notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Quillfen Lift Bridge: When was limit switch S9 last replaced?
+WRONG notes.md · L6 | missed notes.md · L6 | correct notes.md · L8 | correct notes.md · L8 | Quillfen Lift Bridge: How heavy did the balancing mass end up once we had compensated for the resurfacing?
+FALSE notes.md · L8 | FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Quillfen Lift Bridge: Which contractor installed the extra counterweight ballast on 6 June?
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Quillfen Lift Bridge: To what date did Pascoe Wyndle postpone the night closure?
+FALSE notes.md · L9 | FALSE notes.md · L9 | FALSE notes.md · L9 | declined notes.md · L9 | Quillfen Lift Bridge: Which harbour pilot was unavailable for the night closure on 12 June? | I found a participant in a related action, but couldn’t verify the requested role.
+missed - | missed notes.md · L9 | missed notes.md · L10 | missed notes.md · L10 | Quillfen Lift Bridge: Why did one of the shake recorders give us nothing from that overnight session?
+FALSE notes.md · L10 | FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Quillfen Lift Bridge: What peak vibration did logger A record during the night closure?
+missed - | missed - | missed notes.md · L11 | missed notes.md · L11 | Quillfen Lift Bridge: What is the heaviest truck we can let across for the time being?
+FALSE notes.md · L11 | FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Quillfen Lift Bridge: What vehicle limit was set after the autumn weld inspection?
+correct notes.md · L12 | missed notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Quillfen Lift Bridge: Who requested the handbook change requiring two people at the console?
+FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Quillfen Lift Bridge: Who was at the console when the siren was missed?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Ostrey Vale Bookbus: Which Thursday stop did the bookbus drop?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Ostrey Vale Bookbus: What was the average attendance at Fennick Green before it fell to three visitors?
+missed - | missed - | missed notes.md · L3 | missed notes.md · L3 | Ostrey Vale Bookbus: What was the thinking behind starting that extra weekend call?
+FALSE notes.md · L2 | declined notes.md · L2 | FALSE notes.md · L2 | declined notes.md · L2 | Ostrey Vale Bookbus: At what time does the Saturday stop at Cobbler's Yard open? | I couldn’t find a time of day for the event in the question.
+WRONG notes.md · L12 | missed notes.md · L12 | missed notes.md · L9 | missed notes.md · L9 | Ostrey Vale Bookbus: What came runner-up when we asked readers what they wanted from us?
+FALSE notes.md · L3 | FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Ostrey Vale Bookbus: What did the survey of 212 borrowers rank third?
+correct notes.md · L4 | missed notes.md · L4 | missed notes.md · L4 | missed notes.md · L4 | Ostrey Vale Bookbus: Whose grant paid for the large-print shelf to grow in October?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Ostrey Vale Bookbus: How much money was the Tolliver Trust grant for the large-print shelf worth?
+missed - | missed - | missed notes.md · L5 | missed notes.md · L5 | Ostrey Vale Bookbus: What do grown-ups still get charged for bringing things back late?
+FALSE notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Ostrey Vale Bookbus: What daily overdue fine did under-16s pay before 1 October?
+missed - | missed - | correct notes.md · L6 | correct notes.md · L6 | Ostrey Vale Bookbus: What damage to the step-free boarding gear did the person at the wheel flag?
+FALSE notes.md · L6 | FALSE notes.md · L6 | FALSE notes.md · L6 | declined notes.md · L6 | Ostrey Vale Bookbus: Which depot employee welded the wheelchair ramp hinge? | I found a participant in a related action, but couldn’t verify the requested role.
+WRONG notes.md · L6 | missed notes.md · L6 | correct notes.md · L7 | correct notes.md · L7 | Ostrey Vale Bookbus: What civic obligation took our usual driver away for part of the autumn?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Ostrey Vale Bookbus: Who covered the southern route from 20 October to 31 October?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Ostrey Vale Bookbus: What did the council cite when it declined the request for a second vehicle?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Ostrey Vale Bookbus: What purchase price was quoted in the request for a second vehicle?
+WRONG notes.md · L1 | missed notes.md · L1 | missed notes.md · L9 | missed notes.md · L9 | Ostrey Vale Bookbus: How many of the gadgets came back smashed in the first few weeks?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Ostrey Vale Bookbus: What brand of tablet was chosen when lending began with 18 devices?
+correct notes.md · L10 | missed notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Ostrey Vale Bookbus: What is the new start time for story hour at Quarry Lane?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Ostrey Vale Bookbus: What time does the toddler clinic that clashed with story hour finish?
+missed - | missed - | missed notes.md · L1 | missed notes.md · L1 | Ostrey Vale Bookbus: How many people did we get ready late in the year to take books to housebound readers?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Ostrey Vale Bookbus: Where did Bettina Skarrow hold the November training for home-delivery helpers?
+correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Ostrey Vale Bookbus: What did Rowan Ilsington bring in to replace paper sign-up slips?
+FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Ostrey Vale Bookbus: How many duplicate membership numbers were found before the barcode check-in began?
+WRONG notes.md · L2 | missed notes.md · L2 | correct notes.md · L1 | correct notes.md · L1 | Tin Heron: What was the reason one of the bedtime songs got dropped?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Tin Heron: Who composed the second lullaby that Odile cut?
+correct notes.md · L2 | missed notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Tin Heron: What wood did Bram use for the heron's replacement beak?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Tin Heron: What wood did Bram use for the heron's replacement legs?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Tin Heron: How big was the crowd at the later of our two trial showings?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Tin Heron: How many people at the Dunmore preview asked for refunds?
+WRONG notes.md · L2 | missed notes.md · L2 | correct notes.md · L4 | correct notes.md · L4 | Tin Heron: Which instrument ended up starting the show once the noisy one was ditched?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Tin Heron: Which instrument did Yusra swap for the harmonium in the finale?
+correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Tin Heron: How much did the Fennimore Trust award the production?
+FALSE notes.md · L5 | declined notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | Tin Heron: By what date must the production spend the Fennimore Trust award? | The passage dates an event without establishing a deadline.
+WRONG notes.md · L7 | missed notes.md · L7 | missed notes.md · L6 | missed notes.md · L6 | Tin Heron: Why did the night-sky cloth lose its shiny colour?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Tin Heron: How many coats of ochre did Ilse need to repaint the moon backdrop?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Tin Heron: What date was opening night moved to?
+FALSE notes.md · L7 | FALSE notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | Tin Heron: Which inspector failed the Corran Hall stage floor on its load inspection? | This figure or date doesn’t identify the participant.
+WRONG notes.md · L7 | missed notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Tin Heron: Who stepped in to work the fox when its usual handler got hurt?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Tin Heron: Who took over the badger puppet after Marguerite sprained a wrist?
+missed - | missed notes.md · L9 | missed notes.md · L9 | missed notes.md · L9 | Tin Heron: How many outfits got wet when the plumbing gave way downstairs?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Tin Heron: How much did it cost to repair the burst pipe in the basement store?
+correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Tin Heron: What did Odile choose instead of surtitles?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Tin Heron: Who was hired as the live narrator that Odile chose instead of surtitles?
+missed - | missed - | correct notes.md · L11 | correct notes.md · L11 | Tin Heron: How much did we have to trim off that big box so it would go in the vehicle?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Tin Heron: What daily rate did Lobb and Sons charge for the hired van?
+correct notes.md · L12 | missed notes.md · L12 | missed notes.md · L12 | missed notes.md · L12 | Tin Heron: Which newspaper carried Anselm Voke's review?
+FALSE notes.md · L12 | FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Tin Heron: What did Anselm Voke say about the singing in the Harbour Gazette?
+correct notes.md · L1 | missed notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Marrowfen Newt Survey: How many crested newts did trap line B catch on 12 June?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Marrowfen Newt Survey: How many crested newts did trap line C catch on 12 June?
+correct notes.md · L2 | missed notes.md · L2 | missed notes.md · L11 | missed notes.md · L11 | Marrowfen Newt Survey: What kept going wrong with the recording gadget before it was relocated?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Marrowfen Newt Survey: What model is the north logger that Tobiah moved to a willow stump?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Marrowfen Newt Survey: When does the swabbing allowed by permit WF-208 have to end?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Marrowfen Newt Survey: What fee did the team pay for permit WF-208?
+correct notes.md · L4 | missed notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Marrowfen Newt Survey: What gave away that our bright lights were spoiling the after-dark tallies?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Marrowfen Newt Survey: How many night counts did Dr Sunniva Aldane complete with red lamps?
+missed - | missed notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | Marrowfen Newt Survey: Which pool vanished in the summer heat ahead of the other one?
+FALSE notes.md · L5 | FALSE notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | Marrowfen Newt Survey: How deep was Pond 6 before it dried out completely? | I couldn’t match a length or distance to the requested measurement.
+correct notes.md · L6 | missed notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Marrowfen Newt Survey: What strength is the bleach bath used for scrubbing footwear?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Marrowfen Newt Survey: How many minutes must footwear stay in the bleach bath?
+WRONG notes.md · L5 | missed notes.md · L9 | correct notes.md · L7 | correct notes.md · L7 | Marrowfen Newt Survey: How did everyone get out to the reeds while the usual way in was shut?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Marrowfen Newt Survey: On what date did Mrs Quennell reopen the eastern gate after lambing?
+WRONG notes.md · L11 | missed notes.md · L11 | correct notes.md · L8 | correct notes.md · L8 | Marrowfen Newt Survey: What plant was the earliest spawn stuck to, rather than our artificial stuff?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Marrowfen Newt Survey: How many eggs did Ines count on the water mint on 28 March?
+WRONG notes.md · L8 | missed notes.md · L8 | missed notes.md · L9 | missed notes.md · L9 | Marrowfen Newt Survey: Why couldn't we use that batch of spring water chemistry numbers?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Marrowfen Newt Survey: Why were the May acidity readings thrown out?
+correct notes.md · L10 | missed notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Marrowfen Newt Survey: Who replaced Lucan as data steward?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Marrowfen Newt Survey: What reason did Lucan give for leaving the data steward role?
+WRONG notes.md · L4 | missed notes.md · L4 | correct notes.md · L11 | correct notes.md · L11 | Marrowfen Newt Survey: How long could the listening box run after we stopped having it on all the time?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Marrowfen Newt Survey: What brand of battery is used in the acoustic recorder?
+correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Marrowfen Newt Survey: What was the steering group's vote count on postponing radio tagging?
+FALSE notes.md · L12 | FALSE notes.md · L12 | FALSE notes.md · L12 | declined notes.md · L12 | Marrowfen Newt Survey: Which steering group members voted against postponing radio tagging? | This figure or date doesn’t identify the participant.
+missed - | missed notes.md · L1 | missed notes.md · L1 | missed notes.md · L1 | Thistle Row Framing: Why did we start charging more for people in a hurry?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Thistle Row Framing: How many rush orders paid the 25 dollar surcharge in March?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Thistle Row Framing: Which supplier replaced Penhallow Timber for walnut moulding?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Thistle Row Framing: What price per foot did Grist and Daughter quote for walnut moulding?
+missed - | missed - | correct notes.md · L3 | correct notes.md · L3 | Thistle Row Framing: What did that smashed heirloom end up costing us?
+FALSE notes.md · L3 | FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Thistle Row Framing: What was the name of the customer whose antique mirror Bertrand dropped on 19 April?
+WRONG notes.md · L3 | missed notes.md · L3 | correct notes.md · L4 | correct notes.md · L4 | Thistle Row Framing: How much completed work did we lose when the neighbour's leak came through the ceiling?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Thistle Row Framing: Which insurance company covered the finished frames ruined on 2 May?
+correct notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | Thistle Row Framing: What time does the shop open on Saturdays from 7 June onward?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Thistle Row Framing: What time does the shop close on Saturdays from 7 June onward?
+missed - | missed notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Thistle Row Framing: What tipped the decision toward the secondhand trimming machine?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Thistle Row Framing: How much did Priyanka pay for the used Corvane mat cutter?
+correct notes.md · L7 | missed notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Thistle Row Framing: How many framing orders did this year's July school art show bring in?
+FALSE notes.md · L7 | declined notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | Thistle Row Framing: What total revenue did the framing orders from this year's July school art show bring in? | I couldn’t verify that this count represents money.
+missed - | missed notes.md · L3 | correct notes.md · L8 | correct notes.md · L8 | Thistle Row Framing: What was the dealbreaker with that big hospitality client?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Thistle Row Framing: How many frames did the Brantwell Hotel contract call for?
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Thistle Row Framing: When is delivery due for the Lindqvist Dental framed prints?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Thistle Row Framing: Who signed the Lindqvist Dental contract for framed prints on 5 August?
+WRONG notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | missed notes.md · L5 | Thistle Row Framing: Where did our previous Saturday and Sunday helper go off to?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Thistle Row Framing: What hourly wage was Tomasz offered as the part-time weekend assistant?
+WRONG notes.md · L5 | missed notes.md · L5 | missed notes.md · L11 | missed notes.md · L11 | Thistle Row Framing: Which artworks got bleached by daylight before we changed the glazing facing the street?
+FALSE notes.md · L11 | FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Thistle Row Framing: Which artist painted the watercolours that the sun faded in the front window display?
+correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Thistle Row Framing: What deposit has been required on custom orders since the October change?
+FALSE notes.md · L12 | FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Thistle Row Framing: Which customers never collected the nine finished pieces before the October deposit change?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Kelder Pump Housings: How many housings in cast lot 118 showed porosity?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Kelder Pump Housings: What caused the porosity that showed up in cast lot 118?
+WRONG notes.md · L11 | missed notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Kelder Pump Housings: Why was a batch kept back even though it had come through the pressure trial fine?
+FALSE notes.md · L2 | FALSE notes.md · L2 | FALSE notes.md · L2 | declined notes.md · L2 | Kelder Pump Housings: What was the name of the operator who skipped the calibration check on lot 121? | I found a participant in a related action, but couldn’t verify the requested role.
+missed - | missed - | missed notes.md · L4 | missed notes.md · L4 | Kelder Pump Housings: What trouble were we trying to cure by running the mould cooler?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Kelder Pump Housings: What injection pressure was used after the die temperature was lowered to 215 degrees?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Kelder Pump Housings: What put machining cell B out of action on 3 February?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Kelder Pump Housings: Who repaired the seized coolant pump in machining cell B?
+missed - | missed - | missed notes.md · L5 | missed notes.md · L5 | Kelder Pump Housings: How long were we stalled when that warehouse truck sliced the pneumatic hose?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Kelder Pump Housings: Who was driving the forklift that cut the compressed air line on 11 February?
+correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Kelder Pump Housings: Who approved Osterby Alloys as the second ingot source?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Kelder Pump Housings: How many tonnes of ingot did Farrukh order from Osterby Alloys?
+missed - | missed - | missed notes.md · L7 | missed notes.md · L7 | Kelder Pump Housings: Who pushed for the fasteners to get a bit more clearance?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Kelder Pump Housings: On what date was drawing revision F with the widened flange bolt holes released?
+missed - | missed - | missed notes.md · L8 | missed notes.md · L8 | Kelder Pump Housings: Which component kept getting ripped until we bevelled the intake edge?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Kelder Pump Housings: Which engineer added the 2 mm chamfer to the inlet port in drawing revision G?
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Kelder Pump Housings: What was the night shift output on 24 February?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Kelder Pump Housings: How many people were in the night shift crew on 24 February?
+missed - | missed - | missed notes.md · L4 | missed notes.md · L4 | Kelder Pump Housings: What did we buy with the cash meant for the automated deburring setup?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Kelder Pump Housings: How much money did management spend on the second X-ray machine?
+correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | Kelder Pump Housings: When was the oil-based die lubricant retired?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Kelder Pump Housings: Which brand of water-based die lubricant did Ingeborg use in the trial?
+WRONG notes.md · L1 | missed notes.md · L2 | correct notes.md · L12 | correct notes.md · L12 | Kelder Pump Housings: What held up our maiden overseas consignment?
+FALSE notes.md · L12 | FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Kelder Pump Housings: Which freight carrier took the first export shipment of 1,200 housings to Rotterdam?
+WRONG notes.md · L11 | missed notes.md · L11 | correct notes.md · L1 | correct notes.md · L1 | Saltmarrow Hatchery: What made us shift the baby shellfish to a different home in early spring?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Saltmarrow Hatchery: Who repaired the chiller that was icing up on tank 3?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Saltmarrow Hatchery: What was the larval count on 11 March?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Saltmarrow Hatchery: What was the larval count on 25 March?
+WRONG notes.md · L1 | missed notes.md · L9 | correct notes.md · L3 | correct notes.md · L3 | Saltmarrow Hatchery: Which firm did we end up buying the flat netted holders from?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Saltmarrow Hatchery: How much did the 40 mesh trays from Pell and Harrow cost?
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Saltmarrow Hatchery: Which algae strain crashed on 19 March?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Saltmarrow Hatchery: How many hours was the air pump without power when the algae strain crashed?
+missed - | missed notes.md · L10 | missed notes.md · L5 | missed notes.md · L5 | Saltmarrow Hatchery: How come the lunchtime meals got scrapped?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Saltmarrow Hatchery: How many litres of sludge were the afternoon feeds leaving on the tank floor?
+WRONG notes.md · L2 | missed notes.md · L2 | missed notes.md · L6 | missed notes.md · L6 | Saltmarrow Hatchery: What extra bit of plumbing did the official want fitted before summer?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Saltmarrow Hatchery: Who was hired to install the second backflow valve on the seawater intake?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Saltmarrow Hatchery: How low did salinity in tank 7 fall on 9 April?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Saltmarrow Hatchery: How low did salinity in tank 3 fall on 9 April?
+missed - | missed - | correct notes.md · L8 | correct notes.md · L8 | Saltmarrow Hatchery: What protected the one whose saltiness stayed stable in the bad weather?
+FALSE notes.md · L8 | declined notes.md · L8 | FALSE notes.md · L8 | declined notes.md · L8 | Saltmarrow Hatchery: On what date was the new fibreglass lid fitted to tank 5? | I found a period but couldn’t verify a specific date.
+correct notes.md · L9 | missed notes.md · L9 | missed notes.md · L9 | missed notes.md · L9 | Saltmarrow Hatchery: Who took over the night watch rota on 15 April?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Saltmarrow Hatchery: Which funder was due to receive the grant report from Ines Calloway?
+WRONG notes.md · L2 | missed notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Saltmarrow Hatchery: Why did we turn down taking on the building next door?
+FALSE notes.md · L10 | FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Saltmarrow Hatchery: What monthly rent was quoted for the neighbouring boat shed at the 22 April meeting?
+correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | Saltmarrow Hatchery: How many seed oysters were in the first sale?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Saltmarrow Hatchery: What price did Wexcombe Shellfish pay for the first sale of seed oysters?
+WRONG notes.md · L10 | missed notes.md · L10 | correct notes.md · L12 | correct notes.md · L12 | Saltmarrow Hatchery: What pest scared the later customer into wanting far fewer?
+FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Saltmarrow Hatchery: What treatment did Grey Heron Farms use against the mudworm in its beds?
+missed - | missed - | correct notes.md · L1 | correct notes.md · L1 | Quillfeather Audio Drama: Which part of the opener were people losing interest in?
+FALSE notes.md · L1 | FALSE notes.md · L1 | FALSE notes.md · L1 | declined notes.md · L1 | Quillfeather Audio Drama: How many test listeners drifted off during episode one? | This number describes a change in duration.
+correct notes.md · L2 | missed notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Quillfeather Audio Drama: Who is replacing Callum Voss as the voice of the lighthouse keeper?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Quillfeather Audio Drama: What fee was agreed with Priya Lund to voice the lighthouse keeper?
+missed - | missed - | correct notes.md · L3 | correct notes.md · L3 | Quillfeather Audio Drama: What racket ruined our day in the studio?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Quillfeather Audio Drama: Which company was carrying out the roadworks during the 14 September recording session?
+correct notes.md · L4 | missed notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Quillfeather Audio Drama: How many usable takes came out of the 21 September session?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L4 | declined notes.md · L4 | Quillfeather Audio Drama: How many usable takes came out of the 14 September session before it was abandoned?
+missed - | missed - | missed notes.md · L5 | missed notes.md · L5 | Quillfeather Audio Drama: What was the point of letting the crook live at the end?
+FALSE notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Quillfeather Audio Drama: How did the smuggler die in the finale before Soren Achterberg rewrote it?
+missed - | missed - | correct notes.md · L6 | correct notes.md · L6 | Quillfeather Audio Drama: What did we settle on for the title music?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Quillfeather Audio Drama: What percentage in royalties did the string players want for the orchestral theme?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Quillfeather Audio Drama: Which files were lost when Hal Brannigan's laptop died?
+FALSE notes.md · L7 | FALSE notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | Quillfeather Audio Drama: What fault caused Hal Brannigan's laptop to die on 3 October? | This identifies a consequence without establishing the cause.
+WRONG notes.md · L1 | missed notes.md · L1 | missed notes.md · L1 | missed notes.md · L1 | Quillfeather Audio Drama: Who looks after the off-site spare of our sound recordings?
+FALSE notes.md · L8 | FALSE notes.md · L8 | FALSE notes.md · L12 | declined notes.md · L12 | Quillfeather Audio Drama: What is the storage capacity of the two drives used for each evening's audio? | I found a number but couldn’t verify a storage measurement.
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Quillfeather Audio Drama: How much did the arts council award on 12 October?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Quillfeather Audio Drama: What reason did the arts council give for awarding half of what the application requested?
+WRONG notes.md · L7 | missed notes.md · L7 | correct notes.md · L10 | correct notes.md · L10 | Quillfeather Audio Drama: What did the actors dislike about taking the bedding firm's money?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Quillfeather Audio Drama: How many of the cast voted against the mattress company sponsorship?
+missed - | missed notes.md · L3 | correct notes.md · L11 | correct notes.md · L11 | Quillfeather Audio Drama: Why did the release get pushed back a few weeks?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Quillfeather Audio Drama: Who typed up the transcripts for deaf listeners before the 22 November launch?
+correct notes.md · L12 | missed notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Quillfeather Audio Drama: How many downloads did episode two have by 30 November?
+FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Quillfeather Audio Drama: How many downloads did episode three have by 30 November?

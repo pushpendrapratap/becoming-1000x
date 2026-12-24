@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "source": "Personal Memory Engine · sample",
+  "stamp": "2026-12-22T08:05",
+  "items": [
+    {
+      "id": "assets",
+      "kind": "wait",
+      "title": "Mira owes the test roster",
+      "due": "2026-12-22T11:00",
+      "hard": true,
+      "detail": "If the roster hasn’t arrived by 11, ask Mira for an ETA."
+    },
+    {
+      "id": "invite",
+      "kind": "task",
+      "title": "Prepare pilot invites",
+      "minutes": 25,
+      "priority": 3,
+      "deps": ["assets"],
+      "detail": "Use the approved test roster before drafting invites."
+    }
+  ]
+}

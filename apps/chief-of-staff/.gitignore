@@ -1,0 +1,6 @@
+# Built by build.sh and test.sh
+/Chief of Staff.app/
+/build/
+
+# Your real plans and undo history. Never commit this folder.
+/.chief-data/

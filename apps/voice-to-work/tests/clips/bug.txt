@@ -1,0 +1,1 @@
+Bug report. Open settings and click export twice. The app crashes instead of saving one file.

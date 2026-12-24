@@ -1,0 +1,46 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+correct Journal.md · L2 | correct Journal.md · L2 | correct Journal.md · L2 | correct Journal.md · L2 | Reading: What was that trick for making long technical books easier to finish?
+WRONG Review.md · L2 | correct Review.md · L3 | correct Review.md · L3 | correct Review.md · L3 | Atlas: Why did we abandon the faster indexing approach, and did we ever fix it?
+WRONG Team A.txt · L1 | correct Team A.txt · L1 | correct Team A.txt · L1 | correct Team A.txt · L1 | Orchard: Is the north irrigation valve open?
+declined - | declined - | declined History.patch · L14 | declined History.patch · L14 | Atlas: What was the annual revenue?
+WRONG Journal.md · L1 | correct Journal.md · L2 | correct Journal.md · L2 | correct Journal.md · L2 | Reading: How can I get through a hefty engineering textbook?
+missed - | correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | Reading: How do I remember what I studied tomorrow?
+correct Practice.pdf · p. 1 | correct Practice.pdf · p. 1 | correct Practice.pdf · p. 1 | correct Practice.pdf · p. 1 | Reading: What should I jot down before I start a manual?
+missed - | correct Review.md · L3 | correct Review.md · L3 | correct Review.md · L3 | Atlas: Why was the multiwriter experiment scrapped?
+correct Review.md · L4 | correct Review.md · L4 | correct Review.md · L4 | correct Review.md · L4 | Atlas: Did increasing queue capacity help?
+WRONG Review.md · L3 | correct Followup.md · L1 | correct Followup.md · L1 | correct Followup.md · L1 | Atlas: How did we stop deleted items coming back?
+correct Replay.swift · L2 | correct Replay.swift · L2 | correct Replay.swift · L2 | correct Replay.swift · L2 | Atlas: What is the replaySeed constant?
+correct History.patch · L4 | correct History.patch · L4 | correct History.patch · L4 | correct History.patch · L4 | Atlas: Why pin the seed?
+correct Review.md · L1 | correct Review.md · L1 | correct Review.md · L1 | correct Review.md · L1 | Atlas Mobile: What did we decide about photo previews?
+missed - | correct Review.md · L3 | correct Review.md · L3 | correct Review.md · L3 | Atlas Mobile: Was thumbnail caching suggested?
+WRONG Field.md · L1 | correct Field.md · L2 | correct Field.md · L2 | correct Field.md · L2 | Orchard: Why relocate the citrus plants?
+missed - | missed Field.md · L1 | missed Field.md · L1 | missed Field.md · L1 | Orchard: Did adding plant food help?
+missed - | correct Field.md · L3 | correct Field.md · L3 | correct Field.md · L3 | Orchard: Where did I leave off?
+FALSE Review.md · L2 | declined Review.md · L1 | declined Review.md · L3 | declined Review.md · L3 | Atlas: Who approved the indexing budget?
+FALSE Practice.pdf · p. 2 | declined Journal.md · L1 | declined Journal.md · L1 | declined Journal.md · L1 | Reading: What was the book price?
+FALSE Field.md · L2 | declined Field.md · L2 | declined Field.md · L2 | declined Field.md · L2 | Orchard: Which nursery sold the trees?
+declined - | declined - | declined History.patch · L14 | declined History.patch · L14 | Atlas: What is the capital of France?
+declined - | declined - | declined Journal.md · L3 | declined Journal.md · L3 | Reading: What is the wifi password?
+WRONG Journal.md · L1 | correct Journal.md · L3 | correct Journal.md · L3 | correct Journal.md · L3 | Reading: Which chapter comes after this?
+missed - | correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | Reading: What should I do for better retention?
+WRONG Followup.md · L1 | correct Followup.md · L2 | correct Followup.md · L2 | correct Followup.md · L2 | Atlas: What should I test on the laptop next?
+correct Review.md · L3 | correct Review.md · L3 | correct Review.md · L3 | correct Review.md · L3 | Atlas: Why stick to a single writer?
+WRONG Followup.md · L2 | correct Replay.swift · L3 | correct Replay.swift · L3 | correct Replay.swift · L3 | Atlas: How many readers are allowed?
+WRONG Field.md · L1 | missed Field.md · L1 | correct Field.md · L2 | correct Field.md · L2 | Orchard: What hurt the leaves?
+WRONG Team A.txt · L1 | correct Team A.txt · L1 | correct Team A.txt · L1 | correct Team A.txt · L1 | Orchard: Which gate controls water flow in the north?
+FALSE Review.md · L3 | declined Review.md · L3 | declined Review.md · L3 | declined Review.md · L3 | Atlas Mobile: How expensive is the shared cache?
+FALSE Practice.pdf · p. 1 | declined Practice.pdf · p. 1 | declined Practice.pdf · p. 1 | declined Practice.pdf · p. 1 | Reading: Who wrote the manual?
+declined - | declined Review.md · L1 | declined Review.md · L3 | declined Review.md · L3 | Atlas: Which database vendor did we choose?
+correct Followup.md · L2 | correct Followup.md · L2 | correct Followup.md · L2 | correct Followup.md · L2 | Atlas: What should I do before turning on the new readers?
+correct Journal.md · L1 | correct Journal.md · L1 | correct Journal.md · L1 | correct Journal.md · L1 | Reading: Which reading strategy failed?
+WRONG Replay.swift · L1 | correct Review.md · L3 | correct Review.md · L3 | correct Review.md · L3 | Atlas: Why were old rows reappearing?
+correct Followup.md · L3 | correct Followup.md · L3 | correct Followup.md · L3 | correct Followup.md · L3 | Atlas: What measurements matter when the app starts from scratch?
+correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | correct Practice.pdf · p. 2 | Reading: How should I check for holes in my understanding?
+correct Review.md · L2 | correct Review.md · L2 | correct Review.md · L2 | correct Review.md · L2 | Atlas Mobile: What power usage do we still need to measure?
+WRONG Field.md · L2 | correct Field.md · L3 | correct Field.md · L3 | correct Field.md · L3 | Orchard: How long before checking the trees again?
+correct Field.md · L1 | correct Field.md · L1 | correct Field.md · L1 | correct Field.md · L1 | Orchard Lab: Where are we keeping the samples?
+correct Review.md · L2 | correct Review.md · L2 | correct Review.md · L2 | correct Review.md · L2 | Atlas: How many writers did we propose at first?
+FALSE Followup.md · L1 | declined Replay.swift · L1 | declined History.patch · L4 | declined History.patch · L4 | Atlas: Which OS version was used for the replay test?
+FALSE Field.md · L1 | declined Field.md · L1 | declined Field.md · L1 | declined Field.md · L1 | Orchard: What species of insect attacked the citrus leaves?
+FALSE Journal.md · L1 | declined Journal.md · L1 | declined Journal.md · L1 | declined Journal.md · L1 | Reading: Which publisher printed the textbook?
+declined - | declined - | declined Review.md · L2 | declined Review.md · L2 | Atlas Mobile: What is the release date?

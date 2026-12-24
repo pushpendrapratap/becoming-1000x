@@ -1,0 +1,6 @@
+# Private run history. Each folder holds source code, test cases and results from your own projects.
+/runs/*
+!/runs/.gitkeep
+# Scratch output and Python leftovers
+/build/
+__pycache__/

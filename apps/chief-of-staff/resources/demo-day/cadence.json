@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "source": "Universal Cadence · sample",
+  "stamp": "2026-12-22T07:30",
+  "items": [
+    {
+      "id": "recall",
+      "kind": "task",
+      "title": "Review recall cards",
+      "minutes": 20,
+      "priority": 1,
+      "due": "2026-12-22T09:30",
+      "detail": "Optional morning practice. The target is flexible."
+    }
+  ]
+}

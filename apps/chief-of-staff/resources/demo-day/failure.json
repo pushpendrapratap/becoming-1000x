@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "source": "Overnight Engineering · sample",
+  "stamp": "2026-12-22T09:40",
+  "items": [
+    {
+      "id": "failure",
+      "kind": "task",
+      "title": "Diagnose the failed sync test",
+      "priority": 3,
+      "minutes": 35,
+      "goal": true,
+      "hard": true,
+      "due": "2026-12-22T11:45",
+      "detail": "Overnight run 42 failed on retry. Compare the retry trace to the last passing run and record the first divergence before sharing results."
+    },
+    {
+      "id": "results",
+      "kind": "task",
+      "title": "Share pilot test results",
+      "minutes": 35,
+      "priority": 2,
+      "goal": true,
+      "due": "2026-12-22T14:30",
+      "hard": true,
+      "deps": ["pilot", "failure"],
+      "detail": "Run 42 failed. Include the failure diagnosis in the summary."
+    }
+  ]
+}

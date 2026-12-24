@@ -1,0 +1,1 @@
+Codex, add a retry button to the upload screen. Allow five retries. Actually, make that three retries. Add a test for timeouts.

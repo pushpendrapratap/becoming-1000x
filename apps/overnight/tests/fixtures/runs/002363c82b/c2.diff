@@ -1,0 +1,13 @@
+--- a/core.py
++++ b/core.py
+@@ -1,5 +1,9 @@
+ # staged edit
+ def search(batch):
+     words, queries = batch
+-    return [[i for i, word in enumerate(words) if word == q] for q in queries]
++    _matches = {}
++    for q in queries:
++        if q not in _matches:
++            _matches[q] = [i for i, word in enumerate(words) if word == q]
++    return [list(_matches[q]) for q in queries]
+ # pending changes

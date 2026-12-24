@@ -1,0 +1,41 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+correct notes.md · L1 | missed notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Meadow: Who booked the orchard cabana?
+FALSE notes.md · L1 | declined notes.md · L1 | FALSE notes.md · L1 | declined notes.md · L1 | Meadow: When did the orchard party actually happen? | The passage dates another step in the process.
+correct notes.md · L2 | missed notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Meadow: How many soil samples came from plot B?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Meadow: How many soil samples were collected in the first round?
+correct notes.md · L3 | missed notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Meadow: How many pear trees did the nursery ship?
+FALSE notes.md · L3 | declined notes.md · L3 | FALSE notes.md · L3 | declined notes.md · L3 | Meadow: When did the pear trees arrive? | The passage dates another step in the process.
+correct notes.md · L4 | missed notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Meadow: What pressure did the compressor run at?
+FALSE notes.md · L4 | declined notes.md · L4 | FALSE notes.md · L4 | declined notes.md · L4 | Meadow: How long did the compressor run during its first inspection? | The value in the passage measures something else.
+correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Meadow: When did the new warehouse open?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Meadow: How much did warehouse construction cost?
+correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Meadow: Where did we pick up our equipment?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Meadow: Who delivered the equipment to Birch Hall?
+correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Meadow: How far is the pond from the stable?
+FALSE notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Meadow: How wide is the path from the stable to the pond?
+correct notes.md · L8 | missed notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Meadow: Who was asked to prepare the harvest report?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Meadow: Who approved the harvest report?
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Meadow: How often does the north orchard need watering?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Meadow: How often does the south orchard need watering?
+correct notes.md · L10 | missed notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Meadow: How much jam fits in a jar?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Meadow: How many jars of plum jam were filled?
+correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | correct notes.md · L1 | Signal: When was the radio licence renewed?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | declined notes.md · L1 | Signal: When does the radio licence expire?
+correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | correct notes.md · L2 | Signal: Who designed the violet badge?
+FALSE notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | declined notes.md · L2 | Signal: Who printed the violet badge?
+correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | correct notes.md · L3 | Signal: How many weekly listeners did station B have last quarter?
+FALSE notes.md · L3 | FALSE notes.md · L3 | FALSE notes.md · L3 | declined notes.md · L3 | Signal: How many weekly listeners does station B have now? | I found an earlier record but couldn’t verify the current state.
+correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | correct notes.md · L4 | Signal: How many microphones did we order?
+FALSE notes.md · L4 | declined notes.md · L4 | FALSE notes.md · L4 | declined notes.md · L4 | Signal: What day did we place the order for the microphones? | The passage dates another step in the process.
+correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | correct notes.md · L5 | Signal: What time do the auditorium doors open on Saturdays?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Signal: What time do the auditorium doors close on Saturdays?
+correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | correct notes.md · L6 | Signal: How much did the foundation promise?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Signal: How much money has the foundation actually paid towards the transmitter?
+correct notes.md · L7 | missed notes.md · L7 | correct notes.md · L7 | correct notes.md · L7 | Signal: Who installed the generator?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Signal: Who sold the generator?
+correct notes.md · L8 | missed notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Signal: What material did the electrician use for the replacement cable?
+FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Signal: What was the weight of the copper cable?
+correct notes.md · L9 | missed notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Signal: How many people visited the first exhibit?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Signal: How many people attended the second exhibit?
+correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Signal: How many pledges did the member drive collect?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Signal: How many pledges was the drive aiming for?

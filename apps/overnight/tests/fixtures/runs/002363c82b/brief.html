@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>ADOPT · Overnight Engineering</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f4ee;color:#162a33;font:16px/1.48 -apple-system,BlinkMacSystemFont,sans-serif;margin:5vh auto;padding:0 22px;max-width:960px}
+header,footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:14px}header{padding-bottom:12px;border-bottom:2px solid}
+h1{color:#00634a;font-size:34px;margin:20px 0 0}h2{font-size:17px;margin-bottom:5px}p{margin:7px 0 14px;overflow-wrap:anywhere}
+section{background:white;border-left:4px solid #00634a;padding:14px 18px;margin:18px 0}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid #c2cac8;padding:8px 5px}
+th,small{color:#516168;font-size:14px}a{color:#005686}code{background:#e1e6e4;padding:5px}footer{margin-top:18px}
+@media(max-width:680px){body{padding:0 10px}td{padding:5px 2px}}
+.review{display:inline-block;color:white;background:#00634a;padding:10px 16px;border-radius:8px;font-weight:600;text-decoration:none}
+.results{overflow-x:auto}table{min-width:600px}code{overflow-wrap:anywhere;line-height:2}
+a:focus-visible,.results:focus-visible{outline:3px solid #ae4f00;outline-offset:3px}
+</style>
+<header><b>OVERNIGHT &nbsp; / &nbsp; ENGINEERING</b><span>002363c82b &nbsp; · &nbsp; built-in rules</span></header>
+<h1>ADOPT c1 · Inverted index</h1>
+<p><b>c1 passed screening and every fresh pair. Review the diff before applying.</b><br>Can we cut lookup time by 20% and retain every match in order?</p>
+<p><a class="review" href="c1.diff">Review c1 diff →</a> &nbsp; No changes applied.</p>
+<section><strong>c1 &nbsp; +98.0% time saved</strong> &nbsp; 84.35 [83.99–85.54] → 1.68 [1.64–1.72] ms &nbsp; · &nbsp; 5/5 exact pairs · weakest gain 98.0%</section>
+<div class="results" role="region" aria-label="Screening results" tabindex="0">
+<table><thead><tr><th scope="col">Screening</th><th scope="col">Median ms [min–max]</th><th scope="col">Result</th><th scope="col">Review</th></tr></thead>
+<tbody><tr><td>Original</td><td>84.31 [82.62–85.43]</td><td>Checks passed</td><td><a aria-label="Original source" href="base.py">Source</a></td></tr><tr><td>c1 &nbsp; Inverted index</td><td>1.63 [1.49–3.92]</td><td>+98.1% · checks passed</td><td><a aria-label="c1 diff" href="c1.diff">Diff</a> · <a aria-label="c1 source" href="c1.py">Source</a></td></tr><tr><td>c2 &nbsp; Memoize repeated lookups</td><td>64.38 [63.92–64.43]</td><td>+23.6% · checks passed</td><td><a aria-label="c2 diff" href="c2.diff">Diff</a> · <a aria-label="c2 source" href="c2.py">Source</a></td></tr></tbody></table></div>
+<p><small>Positive = faster. Target ≥20% in screening and every fresh pair. Exact JSON · 3 / 1 / 2 checks / benchmark / fresh cases. Timings include IPC and serialization.</small></p>
+<h2>core.py &nbsp; · &nbsp; 818d7b8328f9</h2>
+<h2>Re-run verification</h2><p>From the overnight tool folder · no changes to your checkout</p><code>./oe replay 002363c82b c1 --approve</code>
+<footer><span>6.7s charged · 2 starts · $0 external · no merge</span>
+<span><a href="state.json">Log &amp; samples</a> &nbsp; <a href="plan.json">Plan</a> &nbsp; <a href="cases.json">Cases</a> &nbsp; <a href="agent.py">Agent</a></span></footer></html>

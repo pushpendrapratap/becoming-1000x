@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- Shown while the library is empty. The native app calls importing, panel, closePanel and toast. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cadence</title>
+    <style>
+      body {
+        margin: 0;
+        height: 100vh;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        font:
+          17px/1.5 -apple-system,
+          sans-serif;
+        color: #173f36;
+        background: #f6f6f0;
+      }
+      h1 {
+        font:
+          500 44px Georgia,
+          serif;
+        margin: 0;
+      }
+      button {
+        font: inherit;
+        margin: 4px;
+        padding: 9px 20px;
+        border: 1px solid #174f44;
+        border-radius: 20px;
+        color: white;
+        background: #174f44;
+      }
+      #status {
+        min-height: 3em;
+        max-width: 32em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Cadence</h1>
+      <p>Turn a PDF or a code repository into a course you can listen to.<br />Drop one here to start.</p>
+      <button onclick="send('import')">Import PDF</button>
+      <button onclick="send('repo')">Open repository</button>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const send = (op) => window.webkit?.messageHandlers.cadence.postMessage({ op })
+      const status = document.getElementById('status')
+      const esc = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      const importing = (text) => (status.textContent = text)
+      const toast = importing
+      const closePanel = () => (status.textContent = '')
+      const panel = (title, html) => (status.innerHTML = html)
+    </script>
+  </body>
+</html>

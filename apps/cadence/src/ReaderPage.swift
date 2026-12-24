@@ -1,0 +1,96 @@
+import AVFoundation
+import WebKit
+
+/// Loads an edition's index.html into a new web view and passes it the saved progress.
+extension AppController {
+    /// Run JavaScript in the page. Use `encoded(_:)` for any value inside the string.
+    func js(_ code: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.view.evaluateJavaScript(code, completionHandler: nil)
+        }
+    }
+
+    var page: URL { key.isEmpty ? Locations.welcomePage : edition.appendingPathComponent("index.html") }
+
+    func loadReader() {
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.add(self, name: "cadence")
+        config.userContentController.addUserScript(
+            WKUserScript(
+                source: startupScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #if UITEST
+            addTestScript(to: config)
+        #endif
+
+        let web = DropReader(frame: .zero, configuration: config)
+        web.registerForDraggedTypes([.fileURL])
+        web.receive = { [weak self] url in self?.importSource(url) }
+        view = web
+        window.contentView = view
+        view.navigationDelegate = self
+        view.loadFileURL(page, allowingReadAccessTo: Locations.reader)
+    }
+
+    /// Defines three globals before the page's own scripts run:
+    /// `examinerLabel`, `localVoices` and `savedState` (see the top of reader/app.js).
+    private func startupScript() -> String {
+        let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
+            preferred.contains($0.name)
+                || ($0.language.hasPrefix("en")
+                    && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue)
+        }.map { ["name": $0.name, "id": $0.identifier, "lang": $0.language] }
+        // Base64 keeps notes and transcripts from being read as JavaScript.
+        let saved = ((try? Data(contentsOf: stateFile)) ?? Data("null".utf8)).base64EncodedString()
+        return """
+            window.examinerLabel = \(encoded(Provider.label));
+            window.localVoices = \(encoded(voices));
+            window.savedState = JSON.parse(new TextDecoder().decode(
+              Uint8Array.from(atob('\(saved)'), c => c.charCodeAt(0))));
+            """
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === view { resumeSharedMoment() }
+    }
+
+    /// The page may never navigate away from the open edition.
+    func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        let allowed = action.request.url?.standardizedFileURL == page.standardizedFileURL
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+}
+
+/// JSON text, which is also a safe JavaScript literal.
+func encoded<T: Encodable>(_ value: T) -> String {
+    String(decoding: try! JSONEncoder().encode(value), as: UTF8.self)
+}
+
+/// A web view that accepts one dropped PDF or folder.
+final class DropReader: WKWebView {
+    var receive: ((URL) -> Void)?
+
+    private func droppedSource(_ sender: NSDraggingInfo) -> URL? {
+        let urls =
+            sender.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        guard let urls, urls.count == 1,
+            urls[0].hasDirectoryPath || urls[0].pathExtension.lowercased() == "pdf"
+        else { return nil }
+        return urls[0]
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        droppedSource(sender) == nil ? [] : .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { droppedSource(sender) != nil }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let url = droppedSource(sender) else { return false }
+        receive?(url)
+        return true
+    }
+}

@@ -1,0 +1,6 @@
+# Bundled local models
+
+- [BAAI BGE Small English v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) by Beijing Academy of Artificial Intelligence and FlagEmbedding contributors, MIT. See BGE-MIT.txt. The quantized ONNX graph and WordPiece vocabulary come from [Xenova](https://huggingface.co/Xenova/bge-small-en-v1.5/tree/ea104dacec62c0de699686887e3f920caeb4f3e3).
+- [RoBERTa base SQuAD2](https://huggingface.co/deepset/roberta-base-squad2) by deepset, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The quantized ONNX conversion and byte-level tokenizer come from [ONNX Community](https://huggingface.co/onnx-community/roberta-base-squad2-ONNX/tree/6d1aeed784b6386659454d3be72de76fad8b73db). The upstream model uses the Stanford Question Answering Dataset.
+- Both graphs are the respective onnx/model_quantized.onnx files. The files are renamed and otherwise unchanged. No training or modification of the converted weights. No endorsement implied.
+- [ONNX Runtime for macOS arm64, v1.22.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) by Microsoft, MIT. build.sh copies its licence and third-party notices beside this file in the app (ONNX-Runtime-LICENSE.txt and ONNX-Runtime-ThirdPartyNotices.txt). The runtime inside the application bundle has a local ad hoc signature.

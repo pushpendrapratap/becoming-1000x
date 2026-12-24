@@ -1,0 +1,23 @@
+# Downloaded by scripts/fetch-models.sh
+/models/
+
+# Build output and tools
+*.app/
+build/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+
+# macOS and editors
+.DS_Store
+.vscode/
+.idea/
+
+# Secrets never belong here. Cadence keeps API keys in the macOS Keychain.
+.env
+.env.*
+*.pem
+*.key
+
+# Each app's own .gitignore covers the private data it writes beside itself.

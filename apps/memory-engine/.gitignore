@@ -1,0 +1,6 @@
+# Private: the personal library that the app saves beside itself. Never commit it.
+/.Memory.noindex/
+
+# Made by build.sh and test.sh
+/build/
+/Personal Memory Engine.app/

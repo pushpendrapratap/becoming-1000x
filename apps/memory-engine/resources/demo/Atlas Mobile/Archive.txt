@@ -1,0 +1,1 @@
+2026-07-01 Decision: Adopted faster parallel indexing for photo previews on phones. No tombstones here!

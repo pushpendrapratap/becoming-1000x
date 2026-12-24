@@ -1,0 +1,10 @@
+# Direct dependencies of pipeline/ and evals-edition/, for Python 3.12 on Apple silicon.
+# setup.sh installs requirements.lock, the complete list. To update a package: change it here,
+# install this file into a new virtual environment, run the tests, and save the output of
+# "pip freeze" as requirements.lock.
+kokoro-onnx==0.6.1
+onnxruntime==1.32.0
+numpy==2.5.5
+pymupdf==2.2
+pillow==13.0.0
+pywhispercpp==1.5.1

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "source": "Codebase Cadence · sample",
+  "stamp": "2026-12-22T08:00",
+  "items": [
+    {
+      "id": "trace",
+      "kind": "task",
+      "title": "Trace the sync pipeline",
+      "priority": 1,
+      "minutes": 75,
+      "detail": "Walk through the import queue and capture a diagram."
+    }
+  ]
+}

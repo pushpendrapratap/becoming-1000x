@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "source": "Overnight Engineering · sample",
+  "stamp": "2026-12-22T08:10",
+  "items": [
+    {
+      "id": "results",
+      "kind": "task",
+      "title": "Share pilot test results",
+      "minutes": 35,
+      "priority": 2,
+      "goal": true,
+      "due": "2026-12-22T14:30",
+      "hard": true,
+      "deps": ["pilot"],
+      "detail": "Prepare a results summary after the handoff notes are ready."
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+# Keywords | Classic | Semantic 2.0 | Checked | question | why Checked declined
+WRONG notes.md · L8 | missed notes.md · L8 | missed notes.md · L3 | missed notes.md · L3 | Quillmere Ropeway: What tipped us off that a roller part up on one of the pylons was going bad?
+FALSE notes.md · L1 | declined notes.md · L1 | declined notes.md · L2 | declined notes.md · L2 | Quillmere Ropeway: Which manufacturer supplied the replacement bearing for tower 6?
+WRONG notes.md · L7 | missed notes.md · L7 | missed notes.md · L2 | missed notes.md · L2 | Quillmere Ropeway: What stopped us fitting a fresh part, so that we just lubricated the old one?
+FALSE notes.md · L2 | FALSE notes.md · L2 | FALSE notes.md · L2 | declined notes.md · L2 | Quillmere Ropeway: What bore diameter was the tower 9 bearing supposed to have? | I couldn’t match a length or distance to the requested measurement.
+WRONG notes.md · L2 | missed notes.md · L4 | missed notes.md · L3 | missed notes.md · L3 | Quillmere Ropeway: Which car got taken out of circulation since it would not stay shut?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Quillmere Ropeway: On what date was cabin 14 returned to the line?
+missed - | missed - | correct notes.md · L4 | correct notes.md · L4 | Quillmere Ropeway: Who decided the scuffed glass was only skin deep and could be left alone?
+FALSE notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | declined notes.md · L4 | Quillmere Ropeway: How long was the scratch on the cabin 41 window?
+WRONG notes.md · L8 | missed notes.md · L8 | missed notes.md · L5 | missed notes.md · L5 | Quillmere Ropeway: How gusty can it get up top these days before we stop everything?
+FALSE notes.md · L5 | FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Quillmere Ropeway: What is the wind hold threshold for the lower section?
+WRONG notes.md · L8 | missed notes.md · L8 | correct notes.md · L6 | correct notes.md · L6 | Quillmere Ropeway: How long did it take to get everybody down on ropes in the practice rescue that went quicker?
+FALSE notes.md · L6 | declined notes.md · L6 | FALSE notes.md · L6 | declined notes.md · L6 | Quillmere Ropeway: How many volunteers took part in the first evacuation drill? | The number appears to belong to a different occurrence.
+WRONG notes.md · L6 | missed notes.md · L6 | WRONG notes.md · L1 | WRONG notes.md · L1 | Quillmere Ropeway: Where did we end up sticking that signal booster so staff could hear each other all along the route?
+FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Quillmere Ropeway: What frequency does the repeater moved by Femi Adair broadcast on?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Quillmere Ropeway: By how much was the haul rope shortened on 18 April?
+FALSE notes.md · L8 | FALSE notes.md · L8 | declined notes.md · L8 | declined notes.md · L8 | Quillmere Ropeway: Which contractor shortened the haul rope on 18 April?
+correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Quillmere Ropeway: What was the starting delay of the backup diesel engine traced to?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Quillmere Ropeway: How many attempts did the backup diesel engine need to start on 9 May?
+correct notes.md · L10 | missed notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Quillmere Ropeway: How often did the state inspector ask for a written brake pad wear log?
+FALSE notes.md · L10 | FALSE notes.md · L10 | FALSE notes.md · L10 | declined notes.md · L10 | Quillmere Ropeway: What minimum brake pad thickness did the state inspector require? | I couldn’t match a length or distance to the requested measurement.
+correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | Quillmere Ropeway: Where will summer lift passes be sold?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Quillmere Ropeway: What will a summer lift pass cost at the valley kiosk?
+correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Quillmere Ropeway: How many replacement grip springs did Greta Voss order?
+FALSE notes.md · L12 | FALSE notes.md · L12 | declined notes.md · L12 | declined notes.md · L12 | Quillmere Ropeway: What did Greta Voss pay for the replacement grip springs?
+WRONG notes.md · L10 | missed notes.md · L10 | missed notes.md · L1 | missed notes.md · L1 | Marrowby Puppet Tour: What material did we go with when the animal's broken head piece had to be made again?
+FALSE notes.md · L1 | declined notes.md · L1 | FALSE notes.md · L1 | declined notes.md · L1 | Marrowby Puppet Tour: What wood was the fox marionette's original left ear carved from? | This looks like a later change. I couldn’t verify the earlier state.
+missed - | missed notes.md · L2 | missed notes.md · L7 | missed notes.md · L7 | Marrowby Puppet Tour: Why did we give up on the natural fibre for making the bird move?
+FALSE notes.md · L2 | declined notes.md · L2 | FALSE notes.md · L2 | declined notes.md · L2 | Marrowby Puppet Tour: What breaking strength was the braided fishing line used on the heron marionette? | I couldn’t link the requested property to the quoted measurement.
+missed - | missed - | missed notes.md · L3 | missed notes.md · L3 | Marrowby Puppet Tour: Where did we actually perform when the weather turned nasty on the premiere?
+FALSE notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | declined notes.md · L3 | Marrowby Puppet Tour: How many people attended opening night at Castle Orrin?
+missed - | missed notes.md · L6 | correct notes.md · L4 | correct notes.md · L4 | Marrowby Puppet Tour: What held up the truck with our painted scenery so the audience had to wait?
+FALSE notes.md · L1 | declined notes.md · L4 | declined notes.md · L1 | declined notes.md · L1 | Marrowby Puppet Tour: How many minutes late did the Dunfell matinee start?
+missed - | missed notes.md · L6 | correct notes.md · L5 | correct notes.md · L5 | Marrowby Puppet Tour: Who filled in when one of our performers got sick and could not speak?
+FALSE notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | declined notes.md · L5 | Marrowby Puppet Tour: Who voiced the fox at the Skelby performance?
+WRONG notes.md · L10 | missed notes.md · L10 | correct notes.md · L6 | correct notes.md · L6 | Marrowby Puppet Tour: Which bit did the little ones find overly scary?
+FALSE notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | declined notes.md · L6 | Marrowby Puppet Tour: How many feedback cards came back from the Skelby school visit?
+WRONG notes.md · L1 | missed notes.md · L1 | missed notes.md · L7 | missed notes.md · L7 | Marrowby Puppet Tour: What comes out of the beast's mouth these days so that we stop setting off the detectors?
+FALSE notes.md · L7 | FALSE notes.md · L7 | declined notes.md · L7 | declined notes.md · L7 | Marrowby Puppet Tour: Which venue had its smoke alarm triggered by the dragon?
+correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | correct notes.md · L8 | Marrowby Puppet Tour: What does the Arts Board grant cover?
+FALSE notes.md · L8 | FALSE notes.md · L8 | FALSE notes.md · L8 | declined notes.md · L8 | Marrowby Puppet Tour: What amount was originally requested in the Arts Board grant application? | The recorded outcome doesn’t establish what was requested or planned.
+correct notes.md · L9 | missed notes.md · L9 | correct notes.md · L9 | correct notes.md · L9 | Marrowby Puppet Tour: Why did Lotte Bram repaint the forest backdrop in darker greens?
+FALSE notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | declined notes.md · L9 | Marrowby Puppet Tour: Which brand of paint did Lotte Bram use on the forest backdrop?
+correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | correct notes.md · L10 | Marrowby Puppet Tour: Where are the spare control bars stored?
+FALSE notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | declined notes.md · L10 | Marrowby Puppet Tour: How many spare control bars are in the green trunk?
+correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | correct notes.md · L11 | Marrowby Puppet Tour: How much ticket income came from Castle Orrin?
+FALSE notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | declined notes.md · L11 | Marrowby Puppet Tour: How much ticket income came from Skelby?
+correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | correct notes.md · L12 | Marrowby Puppet Tour: What date is the final performance booked for?
+FALSE notes.md · L12 | declined notes.md · L12 | FALSE notes.md · L12 | declined notes.md · L12 | Marrowby Puppet Tour: What time does the final performance at Thornley Hall begin? | I couldn’t find a time of day for the event in the question.

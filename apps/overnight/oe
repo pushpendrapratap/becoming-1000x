@@ -1,0 +1,14 @@
+#!/bin/sh
+# Overnight Engineering: benchmark a proposed speedup of one Python function in a sandbox.
+# Usage: ./oe --help        (works from any folder; all logic is in src/main.py)
+#
+# The worker sandbox only allows Apple's Command Line Tools Python, so call that copy directly.
+# /usr/bin/python3 can point at Xcode's Python instead on a Mac that has Xcode installed.
+set -eu
+python=/Library/Developer/CommandLineTools/usr/bin/python3
+if [ ! -x "$python" ]; then
+  echo "Missing Apple Command Line Tools. Run: xcode-select --install" >&2
+  exit 1
+fi
+# exec, so that Ctrl-C and kill reach the runner itself. -I -S -B: ignore user packages, write no caches.
+exec "$python" -ISB "$(dirname "$0")/src/main.py" "$@"

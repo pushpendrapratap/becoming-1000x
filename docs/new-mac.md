@@ -1,0 +1,62 @@
+# Set up another Mac
+
+## Before you start
+
+| You need | Why | How |
+|---|---|---|
+| Apple silicon, macOS 26 or later | Every app | Apple menu, About This Mac |
+| Command Line Tools with the macOS 26 SDK | Compiles the apps | `xcode-select --install` |
+| Python 3.12 | Cadence only | [python.org](https://www.python.org/downloads/macos/) or `brew install python@3.12` |
+| node | Only to run the tests | [nodejs.org](https://nodejs.org) |
+| Apple Intelligence switched on | Question writing and grading in Cadence | System Settings, Apple Intelligence & Siri |
+| About 5 GB of free disk space | Models, packages and builds | |
+
+The repository is private, so the new Mac needs access to your GitHub account. [Create an SSH key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh) on it and add the key to your account.
+
+## Install
+
+```sh
+git clone git@github.com:pushpendrapratap/becoming-1000x.git
+cd becoming-1000x
+make doctor
+make setup
+```
+
+Setup can be repeated safely. It skips what is already there and continues interrupted downloads.
+
+macOS asks for the microphone, and for Voice to Work also other permissions, the first time you use them. Permissions belong to one build of an app. If macOS asks again after you rebuild, allow it again.
+
+## On an office laptop
+
+- **Check your company's rules first.** Voice to Work uses the microphone and, if you allow it, reads and replaces selected text in other apps. Some companies do not permit that.
+- **Install only what you need**, for example `make cadence`.
+- **If downloads are blocked**, copy `models/` from your other Mac into the new checkout and run `scripts/fetch-models.sh`. It checks the copies and downloads only what is missing or damaged. Python packages come from pypi.org. If your company has its own package mirror, set `PIP_INDEX_URL` before you run setup.
+- **Keep work data on the work laptop.** Nothing leaves the Mac by itself. The one exception is Cadence's online grading, which is off until you choose it.
+- **Do not copy the built apps between Macs.** They are signed for the Mac that built them, and others may refuse to open them. Build them again instead.
+
+## Bring your data
+
+Git holds the programs, not your data. Quit the app on both Macs, then copy the folder to the same place on the new one, for example with AirDrop or `rsync`.
+
+| App | Folder to copy | What it holds |
+|---|---|---|
+| Cadence | `apps/cadence/reader/library/` | Books, your place, notes, scores and audio |
+| Voice to Work | `~/Library/Application Support/VoiceToWork/` | Saved notes and drafts |
+| Personal Memory Engine | `apps/memory-engine/.Memory.noindex/` | Your library |
+| Chief of Staff | `apps/chief-of-staff/.chief-data/` | Plans and undo history |
+| Overnight Engineering | `apps/overnight/runs/` | Reports, with copies of the code that was tested |
+| Messages between apps | `~/Library/Application Support/Cadence Handoffs/` | Messages you have sent and not opened yet |
+
+Folders that start with a dot are hidden in Finder. Press **Command Shift .** to see them.
+
+Personal Memory Engine also needs your documents at the same paths as before. Notes and kept messages move without that, but passages from missing files are dropped at the next refresh.
+
+To make the Cadence copy smaller, leave out the `audio` folders. They are most of the size and Cadence makes them again as you listen. Set up Cadence on the new Mac first, turn on Remote Login there (System Settings, General, Sharing), then run this from the top of the repository on the old Mac:
+
+```sh
+rsync -a --exclude audio apps/cadence/reader/library/ OTHER_MAC:becoming-1000x/apps/cadence/reader/library/
+```
+
+Settings and API keys do not travel with these folders. Set them again on the new Mac. The README of Voice to Work shows how to move its vocabulary.
+
+There is no sync between Macs. If you study on both, each keeps its own progress. Pick one as the main copy.

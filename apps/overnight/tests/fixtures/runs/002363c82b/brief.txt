@@ -1,0 +1,16 @@
+ADOPT c1 · Inverted index    /    built-in rules
+c1 passed screening and every fresh pair. Review the diff before applying.
+Can we cut lookup time by 20% and retain every match in order?
+
+Fresh   84.35 [83.99–85.54] → 1.68 [1.64–1.72] ms
+        +98.0% saved · 5/5 exact pairs · weakest gain 98.0%
+
+Screening                       Median ms [min–max]     Result
+Original                        84.31 [82.62–85.43]     Checks passed
+c1  Inverted index              1.63 [1.49–3.92]        +98.1% · checks passed
+c2  Memoize repeated lookups    64.38 [63.92–64.43]     +23.6% · checks passed
+
+Target ≥20% · exact JSON · 3 / 1 / 2 checks / benchmark / fresh cases
+6.7s charged · 2 starts · $0 external · no merge
+runs/002363c82b/   c1.diff  c2.diff  state.json  brief.html
+./oe replay 002363c82b c1 --approve
