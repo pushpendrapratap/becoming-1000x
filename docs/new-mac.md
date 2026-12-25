@@ -11,18 +11,26 @@
 | Apple Intelligence switched on | Question writing and grading in Cadence | System Settings, Apple Intelligence & Siri |
 | About 5 GB of free disk space | Models, packages and builds | |
 
-The repository is private, so the new Mac needs access to your GitHub account. [Create an SSH key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh) on it and add the key to your account.
+The repository is public, so installing needs no GitHub account.
 
 ## Install
 
 ```sh
-git clone git@github.com:pushpendrapratap/becoming-1000x.git
+git clone https://github.com/pushpendrapratap/becoming-1000x.git
 cd becoming-1000x
 make doctor
 make setup
 ```
 
 Setup can be repeated safely. It skips what is already there and continues interrupted downloads.
+
+To push changes from this Mac to your own repository, [create an SSH key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh), add it to your GitHub account and switch the clone to it:
+
+```sh
+git remote set-url origin git@github.com:pushpendrapratap/becoming-1000x.git
+```
+
+If you are not the owner, fork the repository on GitHub first and use the address of your fork.
 
 If this folder is inside Documents, Desktop or Downloads, macOS asks on first launch whether the app may access files there. **Click Allow.** The app needs the files around it, and its window stays away until you answer.
 

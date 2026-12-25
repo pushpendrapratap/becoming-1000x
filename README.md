@@ -24,7 +24,7 @@ Cadence, Voice to Work ──► Chief of Staff ──► Overnight ──► Ch
 You need an Apple silicon Mac with macOS 26 or later, Apple's Command Line Tools (`xcode-select --install`) and, for Cadence, [Python 3.12](https://www.python.org/downloads/macos/). The tests also need [node](https://nodejs.org).
 
 ```sh
-git clone git@github.com:pushpendrapratap/becoming-1000x.git
+git clone https://github.com/pushpendrapratap/becoming-1000x.git
 cd becoming-1000x
 make doctor      # says what is missing, changes nothing
 make setup       # downloads 1 GB of models and builds every app
@@ -65,3 +65,11 @@ There is no framework, package manager or build system behind this. The apps are
 ## What is private
 
 Your books, notes, recordings, plans and run history stay on the Mac that made them. Git ignores them, so a clone starts empty. API keys are in the macOS Keychain. [docs/new-mac.md](docs/new-mac.md#bring-your-data) lists every location.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE): use it, change it and share it, and keep the copyright notice. Other people's work keeps its own licence:
+
+- **Cadence installs a few packages with stricter terms.** [PyMuPDF](https://pymupdf.io), which reads the PDFs, is under the AGPL 3 or a commercial licence. The neural voice uses phonemizer and eSpeak NG, which are under the GPL 3. Setup downloads them, so they are not in this repository. Using Cadence yourself is fine. Read their terms before you pass on a copy that includes them, offer it as a service or build it into a product.
+- **`apps/voice-to-work/vendor/`** contains whisper.cpp, with its licence beside it.
+- **The models and other packages** that setup downloads have their own licences. Personal Memory Engine lists its models in [Models.md](apps/memory-engine/resources/notices/Models.md).

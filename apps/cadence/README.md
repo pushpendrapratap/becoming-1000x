@@ -88,5 +88,5 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 - Generated questions and AI grades can be wrong.
 - The neural voice and the exercises work best in English.
 - The Mac app and helper programs need this folder. Moving `Cadence.app` out of it leaves the app without its reader.
-- PyMuPDF, which reads the PDFs, is licensed under the AGPL or commercially. That is fine for your own use. Check it before you give the app to others or use it in a company product.
+- PyMuPDF, which reads the PDFs, is under the AGPL or a commercial licence, and the neural voice uses GPL packages. That is fine for your own use. Read [Licence](../../README.md#licence) before you pass on a copy that includes them or use it in a company product.
 - Audio is large: about 1.1 GB for a 300-page book. Deleting an edition's `audio/` folder is safe. It is generated again as you listen.
