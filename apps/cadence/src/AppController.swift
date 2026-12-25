@@ -11,6 +11,9 @@ import WebKit
 ///   Narration.swift       neural voice worker and Mac system voices
 ///   OralAssessment.swift  record, transcribe and grade spoken answers
 ///   SharedMoments.swift   links that other apps use to return to a passage
+///   Tutor.swift           have a Claude or ChatGPT subscription write animated lessons
+///   TutorMessages.swift   check the lesson messages of the page and the scripts
+///   TutorSettings.swift   choose that subscription
 @main struct Cadence {
     static func main() {
         let app = NSApplication.shared
@@ -48,6 +51,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     var recordingURL: URL?
     var transcriber: Process?
     var grading: Task<Void, Never>?
+
+    // Lessons. `tutorJob` writes them and may outlive the page that asked: `tutorEdition` is the
+    // folder it writes into, and only that edition's page hears from it. `tutorPlan` lists them.
+    var tutorJob: Process?
+    var tutorEdition = ""
+    var tutorCancelled = false
+    var tutorPlan: Process?
+    /// True when a plan was asked for while another one was still running.
+    var planAgain = false
 
     // Links from other apps, waiting for the right edition to load.
     var queuedMoment: URL?
@@ -87,6 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                     ("Import PDF…", "choosePDF", "o"),
                     ("Open Repository…", "chooseRepo", "O"),
                     ("Examiner Settings…", "examSettings", ","),
+                    ("Tutor Settings…", "tutorSettings", "t"),
                     ("Quit Cadence", "terminate:", "q"),
                 ]))
         main.addItem(
@@ -98,7 +111,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                 ]))
         main.addItem(
             menu("Window", [("Minimize", "performMiniaturize:", "m"), ("Close", "performClose:", "w")]))
-        for item in main.items[0].submenu!.items.prefix(3) { item.target = self }
+        // Every item except Quit, which belongs to the application.
+        for item in main.items[0].submenu!.items.dropLast() { item.target = self }
         return main
     }
 
@@ -156,5 +170,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         stopImport()
         cancelOral()
         stopNarrator()
+        stopTutor()
     }
 }

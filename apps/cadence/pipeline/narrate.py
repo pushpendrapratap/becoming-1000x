@@ -5,18 +5,22 @@
     (without EDITION: the hand-made edition)
 
 The worker stays running because loading the voice takes seconds. Each input line is a JSON
-list of passage numbers, most urgent first, and replaces the list before it. For each passage
-the worker prints its number once the file exists, or "error". It exits when stdin closes.
+list, most urgent first, and replaces the list before it. An entry is a passage number, or
+"<lesson id>:<step>" for one step of an animated lesson, counting the steps of all its scenes
+from 0. For each entry the worker prints it back once the file exists, or "error". It exits
+when stdin closes.
 """
 
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import traceback
 from pathlib import Path
 
+import lesson_format
 import paths
 from edition import read_script
 from voice import synthesize, write_wav
@@ -65,7 +69,33 @@ def read_requests(requests):
     requests.put(None)
 
 
-def serve(items, audio_folder):
+class LessonSteps:
+    """Finds the text of a lesson's step. Lessons are written while the worker runs, so a file
+    is read again when it has changed."""
+
+    def __init__(self, edition):
+        self.folder = edition / "lessons"
+        self.loaded = {}  # lesson id: (modification time, its steps)
+
+    def find(self, entry):
+        """The step named by "<lesson id>:<step>", as {"t": text, "id": audio file name}."""
+        name, _, number = entry.partition(":")
+        # The id becomes a file name, so it may only look like one that tutor.py gives out.
+        if not re.fullmatch(r"(c\d+p\d+|f\d+|q\d+)", name) or not number.isdecimal():
+            raise ValueError(f"Not a lesson step: {entry}")
+        file = self.folder / f"{name}.js"
+        changed = file.stat().st_mtime_ns
+        if self.loaded.get(name, (None,))[0] != changed:
+            lesson = lesson_format.from_script(file.read_text(encoding="utf-8"))
+            self.loaded[name] = (changed, lesson_format.steps_in_order(lesson))
+        step = self.loaded[name][1][int(number)]
+        # A lesson file can be edited by hand, and this id becomes the name of the audio file.
+        if not re.fullmatch(r"[0-9a-f]{8,40}", step["id"]):
+            raise ValueError(f"Not an audio name: {step['id']}")
+        return dict(t=step["say"], id=step["id"])
+
+
+def serve(items, audio_folder, lessons):
     """Work through the newest list, checking for a newer one before each passage."""
     requests = queue.Queue()
     threading.Thread(target=read_requests, args=(requests,), daemon=True).start()
@@ -79,7 +109,7 @@ def serve(items, audio_folder):
                 continue
         i = wanted.pop(0)
         try:
-            create_audio(items[i], audio_folder)
+            create_audio(lessons.find(i) if isinstance(i, str) else items[i], audio_folder)
             print(i, flush=True)
         except Exception:
             traceback.print_exc()
@@ -93,7 +123,7 @@ def main():
     if "--warm" in sys.argv:
         warm(book, edition / "audio")
     else:
-        serve(book["items"], edition / "audio")
+        serve(book["items"], edition / "audio", LessonSteps(edition))
 
 
 if __name__ == "__main__":

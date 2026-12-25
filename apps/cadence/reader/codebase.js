@@ -418,6 +418,7 @@ async function viewFile(i, n = 1, back = null) {
           '</select>'
         : '') +
       (f.imports || f.users ? btn('Links', 'fileLinks()') : '') +
+      (window.lessonFileButton?.(i) ?? '') + // lesson.js: an animated explanation of this file
       btn('Practice file', 'practice(showing.i)', 'solid') +
       '</div><div id="sourceView">Loading…</div><div id="related" class="tools"></div>',
     true,

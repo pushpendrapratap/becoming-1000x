@@ -1,0 +1,196 @@
+{
+  "id": "c1p1",
+  "title": "Why a queue saves a busy service",
+  "summary": "A queue lets workers keep a steady pace when requests arrive in bursts.",
+  "source": { "kind": "book", "ch": 1, "part": 1, "parts": 1, "from": 1, "to": 3, "pages": [1, 1] },
+  "by": "Claude",
+  "model": "example-model",
+  "made": "2026-12-25",
+  "checked": [9, 9],
+  "covered": [1, 1],
+  "scenes": [
+    {
+      "kind": "points",
+      "title": "The question",
+      "ref": { "quote": "Queues help workers process traffic when demand grows faster than capacity.", "i": 1, "p": 1, "checked": true },
+      "points": [
+        { "k": "ask", "text": "What happens when requests arrive faster than workers can finish them?" },
+        { "k": "drop", "text": "Without a queue, the extra requests fail.", "note": "The caller sees an error" },
+        { "k": "wait", "text": "With a queue, they wait their turn.", "note": "Slower, but nothing is lost" }
+      ],
+      "steps": [
+        { "say": "Picture a service on its busiest day. What happens when requests arrive faster than the workers can finish them?", "id": "000000000000000001", "show": ["ask"] },
+        { "say": "Without a queue there is nowhere to put the extra requests, so they simply fail.", "id": "000000000000000002", "show": ["drop"] },
+        { "say": "With a queue they wait their turn instead. That one idea is the whole chapter.", "id": "000000000000000003", "show": ["wait"] }
+      ]
+    },
+    {
+      "kind": "diagram",
+      "title": "Where the queue sits",
+      "ref": { "quote": "Queues help workers process traffic", "i": 1, "p": 1, "checked": true },
+      "layout": "flow",
+      "nodes": [
+        { "k": "clients", "label": "Clients", "note": "arrive in bursts" },
+        { "k": "queue", "label": "Queue", "note": "holds the backlog" },
+        { "k": "w1", "label": "Worker 1" },
+        { "k": "w2", "label": "Worker 2" },
+        { "k": "store", "label": "Results" }
+      ],
+      "edges": [
+        { "k": "clients>queue", "from": "clients", "to": "queue", "label": "requests" },
+        { "k": "queue>w1", "from": "queue", "to": "w1" },
+        { "k": "queue>w2", "from": "queue", "to": "w2" },
+        { "k": "w1>store", "from": "w1", "to": "store" },
+        { "k": "w2>store", "from": "w2", "to": "store", "label": "answers" }
+      ],
+      "steps": [
+        { "say": "Clients send requests whenever they like, often many at once.", "id": "000000000000000004", "show": ["clients"] },
+        { "say": "The queue stands between them and the workers and holds whatever cannot be served yet.", "id": "000000000000000005", "show": ["clients>queue"] },
+        { "say": "Each worker takes the next request only when it is free, so its pace stays steady.", "id": "000000000000000006", "show": ["queue>w1", "queue>w2"] },
+        { "say": "Finished answers flow on, and the queue shrinks again once the burst has passed.", "id": "000000000000000007", "show": ["w1>store", "w2>store"] }
+      ]
+    },
+    {
+      "kind": "compare",
+      "title": "With and without",
+      "ref": { "quote": "when demand grows faster than capacity", "i": 1, "p": 1, "checked": true },
+      "columns": ["No queue", "Queue"],
+      "rows": [
+        { "k": "burst", "label": "During a burst", "cells": ["Requests are refused", "Requests wait"] },
+        { "k": "worker", "label": "Worker load", "cells": ["Spikes, then idle", "Steady"] },
+        { "k": "cost", "label": "The price", "cells": ["Lost work", "Longer waiting time"] }
+      ],
+      "steps": [
+        { "say": "Put the two designs side by side. During a burst, one refuses requests and the other lets them wait.", "id": "000000000000000008", "show": ["burst"] },
+        { "say": "The workers feel the difference too. A queue smooths their load.", "id": "000000000000000009", "show": ["worker"] },
+        { "say": "Nothing is free. The queue trades lost work for a longer wait.", "id": "00000000000000000a", "show": ["cost"] }
+      ]
+    },
+    {
+      "kind": "sequence",
+      "title": "One request, step by step",
+      "ref": { "quote": "Queues help workers process traffic", "i": 1, "p": 1, "checked": true },
+      "actors": [
+        { "k": "c", "label": "Client" },
+        { "k": "q", "label": "Queue" },
+        { "k": "w", "label": "Worker" }
+      ],
+      "messages": [
+        { "k": "put", "from": "c", "to": "q", "label": "add request" },
+        { "k": "ack", "from": "q", "to": "c", "label": "accepted" },
+        { "k": "take", "from": "w", "to": "q", "label": "next, please" },
+        { "k": "job", "from": "q", "to": "w", "label": "request" },
+        { "k": "done", "from": "w", "to": "c", "label": "answer" }
+      ],
+      "steps": [
+        { "say": "Follow a single request. The client adds it to the queue and is told at once that it was accepted.", "id": "00000000000000000b", "show": ["put", "ack"] },
+        { "say": "Notice who starts the next move. The worker asks for work. The queue never pushes.", "id": "00000000000000000c", "show": ["take", "job"] },
+        { "say": "When the work is done, the answer goes back to the client.", "id": "00000000000000000d", "show": ["done"] }
+      ]
+    },
+    {
+      "kind": "chart",
+      "title": "A burst, minute by minute",
+      "ref": { "quote": "demand grows faster than capacity", "i": 1, "p": 1, "checked": true },
+      "type": "line",
+      "x": ["1", "2", "3", "4", "5", "6"],
+      "unit": "requests",
+      "series": [
+        { "k": "arrive", "label": "Arriving", "values": [20, 60, 90, 40, 20, 10] },
+        { "k": "serve", "label": "Served", "values": [20, 40, 40, 40, 40, 40] },
+        { "k": "backlog", "label": "Waiting", "values": [0, 20, 70, 70, 50, 20] }
+      ],
+      "steps": [
+        { "say": "Here is a burst. Arrivals climb to ninety a minute and fall away again.", "id": "00000000000000000e", "show": ["arrive"] },
+        { "say": "The workers can serve forty a minute, no more. That flat line is the capacity.", "id": "00000000000000000f", "show": ["serve"] },
+        { "say": "The gap between the two lines piles up as a backlog, and it drains only after arrivals drop below capacity.", "id": "000000000000000010", "show": ["backlog"] }
+      ]
+    },
+    {
+      "kind": "formula",
+      "title": "How long is the wait?",
+      "ref": { "quote": "demand grows faster than capacity", "i": 1, "p": 1, "checked": true },
+      "parts": [
+        { "k": "wait", "text": "wait", "note": "minutes until served" },
+        { "k": "eq", "text": "=" },
+        { "k": "backlog", "text": "backlog", "note": "requests ahead of you" },
+        { "k": "div", "text": "÷" },
+        { "k": "rate", "text": "service rate", "note": "requests per minute" }
+      ],
+      "steps": [
+        { "say": "How long will a new request wait?", "id": "000000000000000011", "show": ["wait", "eq"] },
+        { "say": "Count the requests ahead of it, the backlog.", "id": "000000000000000012", "show": ["backlog"] },
+        { "say": "Then divide by how many the workers finish each minute.", "id": "000000000000000013", "show": ["div", "rate"] }
+      ]
+    },
+    {
+      "kind": "lab",
+      "title": "Try it: add a worker",
+      "ref": { "quote": "demand grows faster than capacity", "i": 1, "p": 1, "checked": true },
+      "expr": "backlog / (workers * each)",
+      "vars": [
+        { "k": "backlog", "label": "Backlog", "min": 0, "max": 200, "value": 70, "step": 5 },
+        { "k": "workers", "label": "Workers", "min": 1, "max": 8, "value": 2, "step": 1 },
+        { "k": "each", "label": "Each worker per minute", "min": 5, "max": 40, "value": 20, "step": 5 }
+      ],
+      "result": { "label": "Wait", "unit": "min", "digits": 2 },
+      "plot": "workers",
+      "ask": "Before you move it: does doubling the workers halve the wait?",
+      "steps": [
+        { "say": "With seventy requests waiting and two workers, the wait is under two minutes.", "id": "000000000000000014" },
+        { "say": "Now watch the workers grow from two to four. The wait halves, exactly as the formula says.", "id": "000000000000000015", "set": { "workers": 4 } },
+        { "say": "Past six workers the curve is almost flat. Each extra worker buys less. Move the sliders yourself.", "id": "000000000000000016", "set": { "workers": 7 } }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The same idea in code",
+      "ref": { "quote": "Queues help workers process traffic", "i": 1, "p": 1, "checked": true },
+      "lang": "python",
+      "start": 1,
+      "code": [
+        "queue = Queue(maxsize=100)",
+        "",
+        "def accept(request):",
+        "    queue.put(request)",
+        "    return 'accepted'",
+        "",
+        "def worker():",
+        "    while True:",
+        "        request = queue.get()",
+        "        handle(request)"
+      ],
+      "marks": [
+        { "k": "limit", "from": 1, "to": 1, "note": "The queue has a limit, so memory cannot run out" },
+        { "k": "accept", "from": 3, "to": 5, "note": "Accepting is quick: it only stores the request" },
+        { "k": "pull", "from": 9, "to": 9, "note": "get() waits here while the queue is empty" }
+      ],
+      "steps": [
+        { "say": "In code the queue is one line, and it has a size limit on purpose.", "id": "000000000000000017", "show": ["limit"] },
+        { "say": "Accepting a request is fast, because it only stores it.", "id": "000000000000000018", "show": ["accept"] },
+        { "say": "The worker loop pulls the next request, and waits by itself when there is none.", "id": "000000000000000019", "show": ["pull"] }
+      ]
+    },
+    {
+      "kind": "figure",
+      "title": "The worked example in the book",
+      "item": 2,
+      "steps": [
+        { "say": "This is the worked example from the page. Find the two numbers being added before you go on.", "id": "00000000000000001a" }
+      ]
+    },
+    {
+      "kind": "quiz",
+      "title": "Check yourself",
+      "ref": { "quote": "demand grows faster than capacity", "i": 1, "p": 1, "checked": true },
+      "question": "Arrivals stay above capacity for an hour. What does the queue do?",
+      "options": ["It keeps growing until arrivals drop", "It stays the same length", "It empties faster"],
+      "answer": 0,
+      "why": "Each minute more requests arrive than leave, so the backlog grows. A queue absorbs a burst. It does not add capacity.",
+      "steps": [
+        { "say": "Arrivals stay above capacity for an hour. What does the queue do?", "id": "00000000000000001b" },
+        { "say": "It keeps growing. Each minute more requests arrive than leave. A queue absorbs a burst, but it does not add capacity.", "id": "00000000000000001c" }
+      ]
+    }
+  ]
+}

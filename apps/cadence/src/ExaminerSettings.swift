@@ -48,34 +48,7 @@ import Security
         }
     }
     @objc func signIn() {
-        guard let binary = provider.helper else { return }
-        let suffix = provider == .claude ? " auth login --claudeai" : provider == .codex ? " login" : ""
-        let path = "'" + binary.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let url = dir.appendingPathComponent(provider.rawValue + " sign in.command")
-        do {
-            try fm.createDirectory(
-                at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            let script = "#!/bin/zsh\ncd \"$HOME\" || exit 1\nexec " + path + suffix + "\n"
-            try script.write(to: url, atomically: true, encoding: .utf8)
-            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-            guard
-                let terminal = NSWorkspace.shared.urlForApplication(
-                    withBundleIdentifier: "com.apple.Terminal")
-            else { throw GradeFailure.missingCLI }
-            NSWorkspace.shared.open(
-                [url], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()
-            ) { _, error in
-                DispatchQueue.main.async {
-                    self.note.stringValue =
-                        error == nil
-                        ? "Complete sign-in in Terminal. Return here and save your selection."
-                        : "Terminal could not open the sign-in helper."
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { try? fm.removeItem(at: dir) }
-        } catch { note.stringValue = "Could not launch sign-in. Open the provider CLI in Terminal." }
+        HelperSignIn.open(provider) { [weak self] message in self?.note.stringValue = message }
     }
     func warn(_ message: String) {
         let alert = NSAlert()
@@ -174,6 +147,41 @@ import Security
         }
     }
 }
+/// Opens Terminal with a provider's own sign-in command. Used by Examiner and Tutor Settings.
+/// Cadence never sees the account: the helper keeps its sign-in itself.
+@MainActor enum HelperSignIn {
+    static func open(_ provider: Provider, report: @escaping @MainActor (String) -> Void) {
+        guard let binary = provider.helper else { return }
+        let suffix = provider == .claude ? " auth login --claudeai" : provider == .codex ? " login" : ""
+        let path = "'" + binary.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = dir.appendingPathComponent(provider.rawValue + " sign in.command")
+        do {
+            try fm.createDirectory(
+                at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let script = "#!/bin/zsh\ncd \"$HOME\" || exit 1\nexec " + path + suffix + "\n"
+            try script.write(to: url, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+            guard
+                let terminal = NSWorkspace.shared.urlForApplication(
+                    withBundleIdentifier: "com.apple.Terminal")
+            else { throw GradeFailure.missingCLI }
+            NSWorkspace.shared.open(
+                [url], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()
+            ) { _, error in
+                DispatchQueue.main.async {
+                    report(
+                        error == nil
+                            ? "Complete sign-in in Terminal. Return here and save your selection."
+                            : "Terminal could not open the sign-in helper.")
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { try? fm.removeItem(at: dir) }
+        } catch { report("Could not launch sign-in. Open the provider CLI in Terminal.") }
+    }
+}
+
 extension AppController {
     @objc func examSettings() {
         guard grading == nil, recorder == nil, transcriber == nil else {

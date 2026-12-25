@@ -1,0 +1,1526 @@
+'use strict'
+// Draws one scene of an animated lesson and moves it from step to step. Nothing else: the list of
+// lessons, playback, narration and keys are in lesson.js, and the scene's title is drawn there too.
+//
+// This file uses nothing from the rest of the reader and defines one name, `Scenes`, so it also loads
+// alone in Node (tests/js/scenes.test.js) and in a plain page (tests/lessons/demo.html).
+//
+//   Scenes.draw(host, scene, options)   fill host; returns { apply(step, instant), destroy() }
+//   Scenes.flatten(lesson)              every step in order, as { scene, step, say, id }
+//   Scenes.evaluate(expr, values)       the value of a lab formula
+//   Scenes.layout(scene)                where a diagram or sequence puts its boxes
+//   Scenes.state(scene, step)           which elements are visible and which are highlighted
+//
+// A lesson is written by a language model, so two rules hold everywhere below:
+//   - Its text is data. It reaches the page through textContent and attributes, never as HTML, and a
+//     lab formula is read by the small parser in `evaluate`, never by eval.
+//   - Any field may be missing or odd. Draw what is there instead of throwing.
+//
+// The stage has a fixed size, W by H, and is scaled to fit its host. A scene is therefore composed
+// once, like a frame of a video, and looks the same in a small window. docs/architecture.md
+// ("Lessons") describes the fields of every kind of scene.
+const Scenes = (() => {
+  const W = 1200,
+    H = 620,
+    PAD = 40
+
+  const list = (value) => (Array.isArray(value) ? value : [])
+  const text = (value) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
+  const isKey = (value) => typeof value === 'string' || typeof value === 'number'
+  const limit = (n, low, high) => Math.max(low, Math.min(n, high))
+
+  // ---- Lab formulas
+
+  const FUNCTIONS = {
+    min: Math.min,
+    max: Math.max,
+    sqrt: Math.sqrt,
+    abs: Math.abs,
+    exp: Math.exp,
+    ln: Math.log,
+    log: Math.log10,
+    log2: Math.log2,
+    // Math.round and Python's round disagree on halves. Both evaluators use this instead.
+    round: (x) => Math.floor(x + 0.5),
+    floor: Math.floor,
+    ceil: Math.ceil,
+  }
+  const TOKEN = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|([-+*/^(),]))/y
+
+  /** The value of `expr` with the given variables. Throws on anything outside the small grammar. */
+  function evaluate(expr, values = {}) {
+    if (typeof expr !== 'string') throw Error('The formula is missing.')
+    const tokens = []
+    TOKEN.lastIndex = 0
+    while (TOKEN.lastIndex < expr.length) {
+      const start = TOKEN.lastIndex,
+        found = TOKEN.exec(expr)
+      if (!found) {
+        if (!expr.slice(start).trim()) break
+        throw Error('The formula has a character that is not allowed.')
+      }
+      if (found[1]) tokens.push({ number: Number(found[1]) })
+      else if (found[2]) tokens.push({ name: found[2] })
+      else tokens.push({ sign: found[3] })
+    }
+    let at = 0
+    const sign = (s) => tokens[at]?.sign === s && ++at
+
+    // Lowest to highest: + -, then * /, then a leading minus, then ^ (so that -2^2 is -4).
+    function sum() {
+      let value = product()
+      for (;;) {
+        if (sign('+')) value += product()
+        else if (sign('-')) value -= product()
+        else return value
+      }
+    }
+    function product() {
+      let value = negated()
+      for (;;) {
+        if (sign('*')) value *= negated()
+        else if (sign('/')) value /= negated()
+        else return value
+      }
+    }
+    function negated() {
+      return sign('-') ? -negated() : power()
+    }
+    function power() {
+      const base = atom()
+      // The exponent may carry its own minus, and 2^3^2 is 2^(3^2).
+      return sign('^') ? Math.pow(base, negated()) : base
+    }
+    function atom() {
+      const token = tokens[at++]
+      if (!token) throw Error('The formula ends too early.')
+      if ('number' in token) return token.number
+      if (token.sign === '(') {
+        const value = sum()
+        if (!sign(')')) throw Error('The formula has an unclosed bracket.')
+        return value
+      }
+      if (!token.name) throw Error('The formula has a sign in the wrong place.')
+      if (tokens[at]?.sign === '(') return call(token.name)
+      if (Object.hasOwn(values, token.name) && typeof values[token.name] === 'number')
+        return values[token.name]
+      if (token.name === 'pi') return Math.PI
+      throw Error('The formula uses an unknown name: ' + token.name)
+    }
+    function call(name) {
+      if (!Object.hasOwn(FUNCTIONS, name)) throw Error('The formula uses an unknown function: ' + name)
+      at++
+      const inputs = []
+      if (!sign(')')) {
+        do inputs.push(sum())
+        while (sign(','))
+        if (!sign(')')) throw Error('The formula has an unclosed bracket.')
+      }
+      const anyNumber = name === 'min' || name === 'max'
+      if (anyNumber ? !inputs.length : inputs.length !== 1)
+        throw Error(name + ' was given the wrong number of values.')
+      return FUNCTIONS[name](...inputs)
+    }
+
+    const value = sum()
+    if (at < tokens.length) throw Error('The formula has something left over at the end.')
+    return value
+  }
+
+  // ---- Steps
+
+  /** Every step of a lesson in order. Position in this list is the step number that narration uses. */
+  function flatten(lesson) {
+    const steps = []
+    list(lesson?.scenes).forEach((scene, i) =>
+      list(scene?.steps).forEach((step, j) =>
+        steps.push({ scene: i, step: j, say: text(step?.say), id: text(step?.id) }),
+      ),
+    )
+    return steps
+  }
+
+  const ELEMENTS = {
+    points: ['points'],
+    diagram: ['nodes', 'edges'],
+    compare: ['rows'],
+    sequence: ['messages'],
+    chart: ['series'],
+    formula: ['parts'],
+    code: ['marks'],
+  }
+  const edgeKey = (edge) => (isKey(edge?.k) ? edge.k : text(edge?.from) + '>' + text(edge?.to))
+  const keyOf = (element, field) => String(field === 'edges' ? edgeKey(element) : element?.k)
+
+  /** The keys of everything in a scene that a step can show. */
+  function keysOf(scene) {
+    const keys = []
+    for (const field of ELEMENTS[scene?.kind] || [])
+      for (const element of list(scene[field])) if (element) keys.push(keyOf(element, field))
+    return keys
+  }
+
+  /**
+   * What the scene looks like after step n: `on` holds the keys of the visible elements, `now` those
+   * of the current step, and `values` a lab's slider positions. Step -1 is the empty stage.
+   */
+  function state(scene, n) {
+    const steps = list(scene?.steps),
+      known = new Set(keysOf(scene)),
+      on = new Set(),
+      now = new Set(),
+      values = {},
+      range = {}
+    for (const v of list(scene?.vars)) {
+      if (!v || !isKey(v.k)) continue
+      values[v.k] = Number(v.value)
+      range[v.k] = [Number.isFinite(v.min) ? v.min : -Infinity, Number.isFinite(v.max) ? v.max : Infinity]
+    }
+    const last = steps.length - 1,
+      wanted = Number.isInteger(n) ? n : -1
+    n = Math.min(wanted, last)
+    // A scene without steps has nothing to wait for, so it shows everything at once.
+    if (!steps.length && wanted >= 0) for (const key of known) on.add(key)
+    const ends = {}
+    if (scene?.kind === 'diagram')
+      for (const edge of list(scene.edges))
+        if (edge) ends[edgeKey(edge)] = [String(edge.from), String(edge.to)]
+
+    const show = (key, current) => {
+      if (!known.has(key)) return
+      if (current && !on.has(key)) now.add(key)
+      on.add(key)
+    }
+    for (let s = 0; s <= n; s++) {
+      const current = s === n
+      for (const raw of list(steps[s]?.show)) {
+        const key = String(raw)
+        if (current && known.has(key)) now.add(key)
+        // An arrow between boxes that are not there would point at nothing.
+        for (const end of ends[key] || []) show(end, current)
+        show(key, current)
+      }
+      const set = steps[s]?.set
+      // A step moves only a slider that exists, and only as far as the slider goes.
+      if (set && typeof set === 'object')
+        for (const k of Object.keys(set))
+          if (Object.hasOwn(values, k) && Number.isFinite(set[k])) values[k] = limit(set[k], ...range[k])
+    }
+    // Nothing may stay hidden for good. lesson_format.py already adds forgotten elements to the last
+    // step. This is the same rule, for a lesson that was written by hand.
+    if (n >= last && n >= 0) {
+      const named = new Set(steps.flatMap((step) => list(step?.show).map(String)))
+      for (const key of known)
+        if (!on.has(key) && !named.has(key)) {
+          on.add(key)
+          now.add(key)
+        }
+    }
+    return { on, now, values }
+  }
+
+  // ---- Where the boxes of a diagram go
+
+  const centre = (box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
+
+  function graphOf(scene) {
+    const nodes = [],
+      seen = new Set()
+    for (const node of list(scene?.nodes)) {
+      if (!node || !isKey(node.k) || seen.has(String(node.k))) continue
+      seen.add(String(node.k))
+      nodes.push(String(node.k))
+    }
+    const edges = []
+    for (const edge of list(scene?.edges)) {
+      if (!edge) continue
+      const from = String(edge.from),
+        to = String(edge.to)
+      if (seen.has(from) && seen.has(to) && from !== to) edges.push({ k: edgeKey(edge), from, to })
+    }
+    return { nodes, edges }
+  }
+
+  /** Layers for `flow` and `down`: each box goes one layer after the latest box that points at it. */
+  function layers(nodes, edges) {
+    const out = Object.fromEntries(nodes.map((k) => [k, []]))
+    for (const edge of edges) out[edge.from].push(edge)
+    // An arrow that closes a loop is turned around for this purpose, or the layers would never end.
+    const visiting = {},
+      backward = new Set()
+    const visit = (k) => {
+      visiting[k] = 1
+      for (const edge of out[k]) {
+        if (visiting[edge.to] === 1) backward.add(edge)
+        else if (!visiting[edge.to]) visit(edge.to)
+      }
+      visiting[k] = 2
+    }
+    for (const k of nodes) if (!visiting[k]) visit(k)
+    const before = Object.fromEntries(nodes.map((k) => [k, []]))
+    for (const edge of edges)
+      if (backward.has(edge)) before[edge.from].push(edge.to)
+      else before[edge.to].push(edge.from)
+    const rank = {}
+    const rankOf = (k) => (rank[k] ??= before[k].length ? 1 + Math.max(...before[k].map(rankOf)) : 0)
+    const ranks = []
+    for (const k of nodes) (ranks[rankOf(k)] ??= []).push(k)
+
+    // Put each box near the boxes it is joined to in the layer beside it, so fewer arrows cross.
+    const neighbours = Object.fromEntries(nodes.map((k) => [k, []]))
+    for (const edge of edges) {
+      neighbours[edge.from].push(edge.to)
+      neighbours[edge.to].push(edge.from)
+    }
+    const place = (r, beside) => {
+      const order = ranks[r],
+        other = ranks[beside]
+      const weight = (k) => {
+        const found = neighbours[k].map((j) => other.indexOf(j)).filter((i) => i >= 0)
+        return found.length ? found.reduce((a, b) => a + b, 0) / found.length : order.indexOf(k)
+      }
+      const weights = new Map(order.map((k) => [k, weight(k)]))
+      order.sort((a, b) => weights.get(a) - weights.get(b))
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let r = 1; r < ranks.length; r++) place(r, r - 1)
+      for (let r = ranks.length - 2; r >= 0; r--) place(r, r + 1)
+    }
+    return ranks
+  }
+
+  /**
+   * `flow` (left to right) and `down` (top to bottom). Called "main" and "cross" below: layers
+   * advance along the main direction. More layers than fit in one line continue in a second line
+   * that runs back the other way, so the last box of one line stands next to the first of the next.
+   */
+  function layeredBoxes(nodes, edges, down) {
+    // A layer with more boxes than can be read side by side continues in the layer after it.
+    const most = down ? 6 : 8
+    const ranks = layers(nodes, edges).flatMap((members) => {
+      const parts = Math.ceil(members.length / most),
+        each = Math.ceil(members.length / parts)
+      return Array.from({ length: parts }, (_, i) => members.slice(i * each, (i + 1) * each))
+    })
+    const mainLength = (down ? H : W) - 2 * PAD,
+      crossLength = (down ? W : H) - 2 * PAD
+    const widest = Math.max(...ranks.map((members) => members.length)),
+      crossGap = down ? (widest > 4 ? 20 : 36) : widest > 4 ? 14 : 26
+
+    // The sizes that follow from putting the layers into this many lines.
+    const plan = (lines) => {
+      const perLine = Math.ceil(ranks.length / lines),
+        lineGap = lines > 1 ? 50 : 0,
+        band = (crossLength - (lines - 1) * lineGap) / lines
+      const size = limit(
+        (mainLength - (perLine - 1) * (down ? 64 : 110)) / perLine,
+        down ? 64 : 150,
+        down ? 112 : 250,
+      )
+      const gap = perLine > 1 ? Math.min((mainLength - perLine * size) / (perLine - 1), down ? 110 : 240) : 0
+      const crossSize = Math.min(down ? 250 : 112, (band - (widest - 1) * crossGap) / widest)
+      return { lines, perLine, lineGap, band, size, gap, crossSize }
+    }
+    // Four layers in a line leave room for wide boxes. But lines share the other direction, so
+    // when a layer holds many boxes, fewer and longer lines keep those boxes large enough to read.
+    let chosen = null
+    for (let lines = Math.ceil(ranks.length / 4); lines >= 1 && !chosen; lines--) {
+      const tried = plan(lines)
+      if (tried.crossSize >= (down ? 150 : 56) && tried.gap >= 30) chosen = tried
+    }
+    const { perLine, lineGap, band, size, gap, crossSize } = chosen || plan(Math.ceil(ranks.length / 4))
+    const start = (mainLength - perLine * size - (perLine - 1) * gap) / 2
+
+    const boxes = {}
+    ranks.forEach((members, r) => {
+      const line = Math.floor(r / perLine),
+        along = r % perLine,
+        slot = line % 2 ? perLine - 1 - along : along
+      const main = PAD + start + slot * (size + gap)
+      const pitch = Math.min(band / members.length, crossSize + (down ? 70 : 44))
+      const first =
+        PAD + line * (band + lineGap) + (band - pitch * members.length) / 2 + (pitch - crossSize) / 2
+      members.forEach((k, i) => {
+        const cross = first + i * pitch
+        boxes[k] = down
+          ? { x: cross, y: main, w: crossSize, h: size }
+          : { x: main, y: cross, w: size, h: crossSize }
+      })
+    })
+    return boxes
+  }
+
+  /** `cycle` puts every box on an oval. `hub` puts the first in the middle and the rest on the oval. */
+  function ovalBoxes(nodes, hub) {
+    const ring = hub ? nodes.slice(1) : nodes,
+      n = ring.length
+    // One size for every count: up to nine boxes of this size fit on the oval without touching,
+    // and a smaller box cuts the note under its label.
+    const w = 220,
+      h = 92
+    const rx = (W - 2 * PAD - w) / 2,
+      ry = (H - 2 * PAD - h) / 2
+    // Start at the top and go clockwise. Two boxes look better side by side, and four around a hub
+    // look better in the corners, where they stay clear of the box in the middle.
+    const first = n === 1 ? 0 : n === 2 ? 180 : hub && n === 4 ? -135 : -90
+    const boxes = {}
+    if (hub && nodes.length) boxes[nodes[0]] = { x: W / 2 - 120, y: H / 2 - 52, w: 240, h: 104 }
+    ring.forEach((k, i) => {
+      const angle = ((first + (360 * i) / n) * Math.PI) / 180
+      boxes[k] = { x: W / 2 + rx * Math.cos(angle) - w / 2, y: H / 2 + ry * Math.sin(angle) - h / 2, w, h }
+    })
+    return boxes
+  }
+
+  /** The point where a line from the middle of `box` towards `target` leaves the box. */
+  function leave(box, target, margin) {
+    const c = centre(box),
+      dx = target.x - c.x,
+      dy = target.y - c.y
+    if (!dx && !dy) return c
+    const t = Math.min(
+      dx ? (box.w / 2 + margin) / Math.abs(dx) : Infinity,
+      dy ? (box.h / 2 + margin) / Math.abs(dy) : Infinity,
+    )
+    return { x: c.x + dx * t, y: c.y + dy * t }
+  }
+
+  const round = (n) => Math.round(n * 10) / 10
+
+  /** A point on a curve given as its four control points, with t from 0 (start) to 1 (end). */
+  function along([p1, c1, c2, p2], t) {
+    const u = 1 - t,
+      at = (name) =>
+        u * u * u * p1[name] + 3 * u * u * t * c1[name] + 3 * u * t * t * c2[name] + t * t * t * p2[name]
+    return { x: at('x'), y: at('y') }
+  }
+
+  /**
+   * A curve from one layer to the next that leaves and arrives square to the boxes, as in a flow
+   * chart. `shift` moves it to one side, to leave room for the arrow that comes back.
+   */
+  function squareCurve(a, b, down, shift) {
+    const ca = centre(a),
+      cb = centre(b),
+      margin = 7
+    if (down) {
+      const forward = b.y > a.y
+      const p1 = { x: ca.x + shift, y: forward ? a.y + a.h + margin : a.y - margin },
+        p2 = { x: cb.x + shift, y: forward ? b.y - margin : b.y + b.h + margin },
+        middle = (p1.y + p2.y) / 2
+      return [p1, { x: p1.x, y: middle }, { x: p2.x, y: middle }, p2]
+    }
+    const forward = b.x > a.x
+    const p1 = { x: forward ? a.x + a.w + margin : a.x - margin, y: ca.y + shift },
+      p2 = { x: forward ? b.x - margin : b.x + b.w + margin, y: cb.y + shift },
+      middle = (p1.x + p2.x) / 2
+    return [p1, { x: middle, y: p1.y }, { x: middle, y: p2.y }, p2]
+  }
+
+  /**
+   * A bow from a to b. It bends to the left of its direction, by `amount` of the distance, so the
+   * arrow back from b to a bends the other way and the two do not lie on top of each other.
+   */
+  function bowCurve(a, b, amount) {
+    const ca = centre(a),
+      cb = centre(b)
+    const pull = {
+      x: (ca.x + cb.x) / 2 + (cb.y - ca.y) * amount,
+      y: (ca.y + cb.y) / 2 - (cb.x - ca.x) * amount,
+    }
+    const p1 = leave(a, pull, 7),
+      p2 = leave(b, pull, 7)
+    const towards = (p) => ({ x: p.x + ((pull.x - p.x) * 2) / 3, y: p.y + ((pull.y - p.y) * 2) / 3 })
+    return [p1, towards(p1), towards(p2), p2]
+  }
+
+  /** How much of a curve lies on top of a box it does not belong to, or outside the stage. */
+  function trouble(curve, boxes, ends) {
+    let count = 0
+    for (let i = 1; i < 24; i++) {
+      const p = along(curve, i / 24)
+      // Leaving the stage is worse than crossing a box: that part of the arrow would not be seen.
+      if (p.x < 10 || p.x > W - 10 || p.y < 10 || p.y > H - 10) count += 4
+      for (const k of Object.keys(boxes)) {
+        const box = boxes[k]
+        if (ends.includes(k)) continue
+        if (p.x > box.x - 9 && p.x < box.x + box.w + 9 && p.y > box.y - 9 && p.y < box.y + box.h + 9) count++
+      }
+    }
+    return count
+  }
+
+  /**
+   * An arrow between two boxes: its path, where its label sits and where its head points. Several
+   * shapes are tried, the plainest first, and the first that crosses no other box is used.
+   * `twin` says that an arrow also runs the other way between the same two boxes.
+   */
+  function arrow(edge, boxes, layout, twin) {
+    const a = boxes[edge.from],
+      b = boxes[edge.to],
+      down = layout === 'down'
+    const apart =
+      layout === 'flow' ? b.x > a.x + a.w || b.x + b.w < a.x : down && (b.y > a.y + a.h || b.y + b.h < a.y)
+    const forward = down ? b.y > a.y : b.x > a.x
+    const shapes = []
+    if (apart)
+      shapes.push({
+        curve: squareCurve(a, b, down, twin ? (forward ? -17 : 17) : 0),
+        side: twin ? (forward ? -1 : 1) : 0,
+      })
+    // A bow to the other side would lie where the twin bends, so a twin only bends its own way.
+    for (const amount of twin ? [0.12, 0.3, 0.5, 0.8] : [0.12, 0.3, -0.3, 0.5, -0.5, 0.8, -0.8])
+      shapes.push({ curve: bowCurve(a, b, amount), side: 0 })
+    let best = shapes[0],
+      least = Infinity
+    for (const candidate of shapes) {
+      const found = trouble(candidate.curve, boxes, [edge.from, edge.to])
+      if (found < least) [best, least] = [candidate, found]
+      if (!found) break
+    }
+    const [p1, c1, c2, p2] = best.curve
+    const d =
+      'M' + round(p1.x) + ' ' + round(p1.y) + 'C' + round(c1.x) + ' ' + round(c1.y) + ',' +
+      round(c2.x) + ' ' + round(c2.y) + ',' + round(p2.x) + ' ' + round(p2.y) // prettier-ignore
+    const heading = c2.x === p2.x && c2.y === p2.y ? p1 : c2
+    return {
+      d,
+      label: along(best.curve, 0.5),
+      tip: { x: p2.x, y: p2.y, angle: Math.atan2(p2.y - heading.y, p2.x - heading.x) },
+      length: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+      steep: Math.abs(p2.y - p1.y) > Math.abs(p2.x - p1.x),
+      // -1 or 1 when the arrow was moved aside for its twin: the label then goes on the outer side.
+      side: best.side,
+    }
+  }
+
+  function diagramGeometry(scene) {
+    const { nodes, edges } = graphOf(scene)
+    const kind = ['flow', 'down', 'cycle', 'hub'].includes(scene?.layout) ? scene.layout : 'flow'
+    let boxes = {}
+    if (nodes.length)
+      boxes =
+        kind === 'cycle' || kind === 'hub'
+          ? ovalBoxes(nodes, kind === 'hub')
+          : layeredBoxes(nodes, edges, kind === 'down')
+    const joined = new Set(edges.map((edge) => edge.from + '\n' + edge.to))
+    const arrows = {}
+    for (const edge of edges)
+      arrows[edge.k] = arrow(edge, boxes, kind, joined.has(edge.to + '\n' + edge.from))
+    return { boxes, arrows }
+  }
+
+  function sequenceGeometry(scene) {
+    const actors = {},
+      order = []
+    for (const actor of list(scene?.actors)) {
+      if (!actor || !isKey(actor.k) || actors[actor.k]) continue
+      order.push(String(actor.k))
+      actors[actor.k] = true
+    }
+    const column = (W - 2 * PAD) / Math.max(order.length, 1),
+      w = Math.min(230, column - 36)
+    order.forEach((k, i) => (actors[k] = { x: PAD + column * (i + 0.5) - w / 2, y: 18, w, h: 62 }))
+    const messages = {},
+      valid = list(scene?.messages).filter((m) => m && isKey(m.k) && actors[m.from] && actors[m.to])
+    const top = 104,
+      row = Math.min(84, (H - 26 - top) / Math.max(valid.length, 1))
+    valid.forEach((m, i) => {
+      messages[m.k] = {
+        y: top + row * (i + 1) - 12,
+        x1: centre(actors[m.from]).x,
+        x2: centre(actors[m.to]).x,
+      }
+    })
+    return { actors, messages, bottom: top + row * valid.length + 8 }
+  }
+
+  /** Where a diagram or a sequence puts things, in stage units (the stage is 1200 by 620). */
+  function layout(scene) {
+    if (scene?.kind === 'diagram') {
+      const { boxes, arrows } = diagramGeometry(scene)
+      return {
+        nodes: boxes,
+        edges: Object.fromEntries(Object.entries(arrows).map(([k, a]) => [k, a.d])),
+        labels: Object.fromEntries(Object.entries(arrows).map(([k, a]) => [k, a.label])),
+      }
+    }
+    if (scene?.kind === 'sequence') {
+      const { actors, messages } = sequenceGeometry(scene)
+      return { actors, messages }
+    }
+    return {}
+  }
+
+  // ---- Numbers on axes
+
+  /** Round limits and a few round steps between them, for an axis. */
+  function axis(low, high, wanted = 5) {
+    if (!(high > low)) {
+      high = low + (Math.abs(low) || 1)
+      if (low > 0) low = 0
+    }
+    const rough = (high - low) / wanted,
+      power = Math.pow(10, Math.floor(Math.log10(rough))),
+      step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough)
+    const first = Math.floor(low / step + 1e-9) * step,
+      end = Math.ceil(high / step - 1e-9) * step
+    const ticks = []
+    for (let i = 0; first + i * step <= end + step / 2; i++)
+      ticks.push(Number((first + i * step).toPrecision(12)))
+    return { low: first, high: ticks.at(-1), step, ticks }
+  }
+
+  const decimalsOf = (step) => {
+    const part = String(step).split('.')[1] || ''
+    return String(step).includes('e-')
+      ? Math.min(6, Number(String(step).split('e-')[1]))
+      : Math.min(6, part.length)
+  }
+  const plain = (n, decimals) =>
+    n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  /** A number for an axis or a label: in full when small, 12.5K or 3M when large. */
+  function compact(n, step = 0) {
+    const size = Math.abs(n)
+    if (size >= 1e6) return plain(n / 1e6, n % 1e6 ? 1 : 0) + 'M'
+    if (size >= 1e4) return plain(n / 1e3, n % 1e3 ? 1 : 0) + 'K'
+    const decimals = step ? decimalsOf(step) : Number.isInteger(n) ? 0 : size < 1 ? 2 : 1
+    return plain(n, decimals)
+  }
+
+  // ---- Building the page
+
+  const SVG = 'http://www.w3.org/2000/svg'
+
+  function make(tag, className, content) {
+    const element = document.createElement(tag)
+    if (className) element.className = className
+    if (content != null) element.textContent = text(content)
+    return element
+  }
+  function shape(tag, attributes = {}, content) {
+    const element = document.createElementNS(SVG, tag)
+    for (const name of Object.keys(attributes)) element.setAttribute(name, attributes[name])
+    if (content != null) element.textContent = text(content)
+    return element
+  }
+  const place = (element, box) => {
+    element.style.left = box.x + 'px'
+    element.style.top = box.y + 'px'
+    if (box.w != null) element.style.width = box.w + 'px'
+    if (box.h != null) element.style.height = box.h + 'px'
+    return element
+  }
+  const hasSource = (at) => at && Number.isInteger(at.file) && typeof document !== 'undefined'
+
+  /** A small button that opens the source a box or a message refers to. */
+  function sourceButton(at, name, view) {
+    const button = make('button', 'sc-source', '↗')
+    button.type = 'button'
+    button.title = 'Open the source'
+    button.setAttribute('aria-label', 'Open the source for ' + name)
+    button.onclick = () =>
+      view.options.open?.({ file: at.file, line: Number.isInteger(at.line) ? at.line : 1 })
+    view.interactive = true
+    return button
+  }
+
+  /** Shrink the text of `box` in small steps until it fits. Sizes inside use the --sc-scale variable. */
+  function shrinkToFit(box, minimum = 0.5) {
+    let scale = 1
+    box.style.setProperty('--sc-scale', scale)
+    while (
+      scale > minimum &&
+      (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1)
+    ) {
+      scale -= 0.06
+      box.style.setProperty('--sc-scale', scale.toFixed(2))
+    }
+  }
+
+  // ---- The ten kinds. Each fills view.stage and registers what a step can show with view.add(key, element).
+
+  function drawPoints(view, scene) {
+    const points = list(scene.points).filter(Boolean)
+    const column = make('div', 'sc-points sc-count' + Math.min(points.length, 6))
+    for (const point of points) {
+      const row = make('div', 'sc-point sc-el')
+      row.append(make('div', 'sc-point-text', point.text))
+      if (text(point.note)) row.append(make('div', 'sc-point-note', point.note))
+      column.append(row)
+      view.add(point.k, row)
+    }
+    view.stage.append(column)
+    view.fit.push(() => shrinkToFit(column))
+  }
+
+  function drawDiagram(view, scene) {
+    const { boxes, arrows } = diagramGeometry(scene)
+    const lines = shape('svg', { class: 'sc-lines', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' })
+    view.stage.append(lines)
+    const labelOf = {}
+    for (const edge of list(scene.edges)) if (edge) labelOf[edgeKey(edge)] = text(edge.label)
+    for (const k of Object.keys(arrows)) {
+      const { d, label, tip, length, steep, side } = arrows[k]
+      const group = shape('g', { class: 'sc-el sc-edge' })
+      group.append(shape('path', { d, pathLength: 1, class: 'sc-arrow' }))
+      const head = shape('path', {
+        d: 'M0 0L-17 -7.5L-13 0L-17 7.5Z',
+        class: 'sc-head',
+        transform:
+          'translate(' +
+          round(tip.x) +
+          ' ' +
+          round(tip.y) +
+          ') rotate(' +
+          round((tip.angle * 180) / Math.PI) +
+          ')',
+      })
+      group.append(head)
+      lines.append(group)
+      view.add(k, group)
+      if (labelOf[k]) {
+        const plate = place(make('div', 'sc-edge-label sc-el', labelOf[k]), label)
+        // On a short arrow the name would hide the arrow, so it sits just above it instead, or
+        // beside it when the arrow points up or down. Of two arrows there and back, each has its
+        // name on its outer side.
+        if (side)
+          plate.classList.add(
+            'sc-edge-' + (steep ? (side < 0 ? 'left' : 'beside') : side < 0 ? 'above' : 'below'),
+          )
+        else if (length < labelOf[k].length * 11 + 110)
+          plate.classList.add(steep ? 'sc-edge-beside' : 'sc-edge-above')
+        view.stage.append(plate)
+        view.add(k, plate)
+      }
+    }
+    const drawn = new Set()
+    for (const node of list(scene.nodes)) {
+      if (!node || !boxes[node.k] || drawn.has(String(node.k))) continue
+      drawn.add(String(node.k))
+      const box = place(
+        make('div', 'sc-node sc-el' + (boxes[node.k].w < 190 ? ' sc-narrow' : '')),
+        boxes[node.k],
+      )
+      const label = make('div', 'sc-node-label', node.label)
+      box.append(label)
+      if (text(node.note)) box.append(make('div', 'sc-node-note', node.note))
+      // In a crowded diagram the note is cut to one line. Resting the pointer on the box shows it whole.
+      if (text(node.note)) box.title = text(node.label) + ' — ' + text(node.note)
+      if (hasSource(node.at)) box.append(sourceButton(node.at, text(node.label), view))
+      view.stage.append(box)
+      view.add(node.k, box)
+      // Make the text fit its box, giving up the least important thing first: the note gets
+      // smaller letters, then the label does, then the note gets one line, then it goes. Resting
+      // the pointer on the box always shows the whole note.
+      view.fit.push(() => {
+        box.classList.remove('sc-fine', 'sc-tight', 'sc-tighter')
+        box.style.removeProperty('--sc-label')
+        const note = box.querySelector('.sc-node-note')
+        const tooTall = () =>
+          box.scrollHeight > box.clientHeight + 1 || label.scrollHeight > label.clientHeight + 1
+        const cut = () => !!note && note.scrollHeight > note.clientHeight + 1
+        // A word wider than the box would be cut in two, and smaller letters are better than that.
+        const tooWide = () => {
+          label.classList.add('sc-whole')
+          const wide = label.scrollWidth > label.clientWidth + 1
+          label.classList.remove('sc-whole')
+          return wide
+        }
+        let size = boxes[node.k].w < 190 ? 22 : 25
+        const smaller = (still) => {
+          while (size > 19 && still()) box.style.setProperty('--sc-label', --size + 'px')
+        }
+        if (tooTall() || cut()) box.classList.add('sc-fine')
+        smaller(() => tooTall() || tooWide())
+        if (cut()) {
+          // Smaller letters in the label can free a line for the note. If they do not, they go back.
+          const kept = size
+          smaller(cut)
+          if (cut()) box.style.setProperty('--sc-label', (size = kept) + 'px')
+        }
+        if (tooTall()) box.classList.add('sc-tight')
+        if (tooTall()) box.classList.add('sc-tighter')
+      })
+    }
+  }
+
+  function drawCompare(view, scene) {
+    const columns = list(scene.columns).map(text),
+      rows = list(scene.rows).filter(Boolean)
+    // Built from plain blocks, with roles that tell a screen reader it is a table.
+    const cell = (className, content, role) => {
+      const element = make('div', className, content)
+      element.setAttribute('role', role)
+      return element
+    }
+    const table = cell('sc-compare', null, 'table')
+    table.style.setProperty('--sc-columns', Math.max(columns.length, 1))
+    const head = cell('sc-compare-head', null, 'row')
+    head.append(make('div', 'sc-compare-corner'))
+    for (const name of columns) head.append(cell('sc-compare-title', name, 'columnheader'))
+    table.append(head)
+    for (const row of rows) {
+      const line = cell('sc-compare-row sc-el', null, 'row')
+      line.append(cell('sc-compare-label', row.label, 'rowheader'))
+      columns.forEach((_, i) => line.append(cell('sc-compare-cell', list(row.cells)[i], 'cell')))
+      table.append(line)
+      view.add(row.k, line)
+    }
+    view.stage.append(table)
+    view.interactive = true // a table is read cell by cell, so it is not one picture
+    view.fit.push(() => shrinkToFit(table))
+  }
+
+  function drawSequence(view, scene) {
+    const { actors, messages, bottom } = sequenceGeometry(scene)
+    const lines = shape('svg', { class: 'sc-lines', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' })
+    view.stage.append(lines)
+    for (const actor of list(scene.actors)) {
+      const box = actor && actors[actor.k]
+      if (!box || box.drawn) continue
+      box.drawn = true
+      const x = centre(box).x
+      lines.append(
+        shape('path', {
+          d: 'M' + x + ' ' + (box.y + box.h) + 'V' + Math.min(H - 14, bottom + 14),
+          class: 'sc-lifeline',
+        }),
+      )
+      view.stage.append(place(make('div', 'sc-actor', actor.label), box))
+    }
+    for (const message of list(scene.messages)) {
+      const at = message && messages[message.k]
+      if (!at || at.drawn) continue
+      at.drawn = true
+      const group = shape('g', { class: 'sc-el sc-edge' })
+      const self = at.x1 === at.x2,
+        right = at.x2 > at.x1,
+        // A message to oneself leaves sideways and comes back a little lower. It leaves towards
+        // the middle of the stage, where there is room for its name.
+        out = at.x1 > W / 2 ? -1 : 1
+      let d, tip
+      if (self) {
+        d = 'M' + at.x1 + ' ' + (at.y - 22) + 'h' + 54 * out + 'v22h' + -46 * out
+        tip = { x: at.x1 + 8 * out, y: at.y, angle: out > 0 ? Math.PI : 0 }
+      } else {
+        d = 'M' + (at.x1 + (right ? 8 : -8)) + ' ' + at.y + 'H' + (at.x2 + (right ? -9 : 9))
+        tip = { x: at.x2 + (right ? -8 : 8), y: at.y, angle: right ? 0 : Math.PI }
+      }
+      group.append(shape('path', { d, pathLength: 1, class: 'sc-arrow' }))
+      group.append(shape('path', {
+        d: 'M0 0L-17 -7.5L-13 0L-17 7.5Z',
+        class: 'sc-head',
+        transform: 'translate(' + tip.x + ' ' + tip.y + ') rotate(' + (tip.angle * 180) / Math.PI + ')',
+      })) // prettier-ignore
+      group.append(shape('circle', { cx: at.x1, cy: self ? at.y - 22 : at.y, r: 5, class: 'sc-origin' }))
+      lines.append(group)
+      view.add(message.k, group)
+      const label = make('div', 'sc-message sc-el')
+      label.append(make('span', '', message.label))
+      if (hasSource(message.at)) label.append(sourceButton(message.at, text(message.label), view))
+      label.style.left = (self ? at.x1 + 66 * out : (at.x1 + at.x2) / 2) + 'px'
+      label.style.top = at.y + 'px'
+      if (self) label.classList.add(out > 0 ? 'sc-message-self' : 'sc-message-self-left')
+      view.stage.append(label)
+      view.add(message.k, label)
+    }
+  }
+
+  // The first three were checked with the dataviz validator against the stage colour, for colour
+  // blindness as well. A lesson has at most three series. A fourth would be drawn in grey.
+  const SERIES = ['#35a67c', '#df8528', '#a97fec']
+  const colourOf = (i) => SERIES[i] || '#9fb3ac'
+
+  function drawChart(view, scene) {
+    const series = list(scene.series)
+      .filter((s) => s && list(s.values).length)
+      .map((s) => ({
+        ...s,
+        values: list(s.values).map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)),
+      }))
+    const count = Math.max(list(scene.x).length, ...series.map((s) => s.values.length), 0)
+    const numbers = series.flatMap((s) => s.values.filter((v) => v != null))
+    if (!count || !numbers.length)
+      return view.stage.append(make('div', 'sc-empty', 'There is no data to draw.'))
+    const names = Array.from({ length: count }, (_, i) => text(list(scene.x)[i]))
+    const line = scene.type === 'line',
+      unit = text(scene.unit)
+    const box = { left: 104, right: W - (line ? 210 : 48), top: 78, bottom: H - 72 }
+    const width = box.right - box.left,
+      height = box.bottom - box.top
+    const lowest = Math.min(...numbers),
+      highest = Math.max(...numbers)
+    // Bars are compared by length, so they must start at zero. A line may leave zero out when all
+    // of its values are far from it.
+    const fromZero = !line || lowest < 0 || lowest <= highest * 0.6
+    const scale = axis(fromZero ? Math.min(0, lowest) : lowest, fromZero ? Math.max(0, highest) : highest)
+    const y = (v) => box.bottom - ((v - scale.low) / (scale.high - scale.low)) * height
+    const band = width / count,
+      x = (i) => box.left + band * (i + 0.5)
+    const svg = shape('svg', { class: 'sc-chart', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' })
+    view.stage.append(svg)
+
+    for (const tick of scale.ticks) {
+      svg.append(
+        shape('path', {
+          d: 'M' + box.left + ' ' + round(y(tick)) + 'H' + box.right,
+          class: tick === 0 ? 'sc-zero' : 'sc-grid',
+        }),
+      )
+      svg.append(
+        shape(
+          'text',
+          { x: box.left - 14, y: round(y(tick)) + 6, class: 'sc-tick', 'text-anchor': 'end' },
+          compact(tick, scale.step),
+        ),
+      )
+    }
+    if (unit)
+      svg.append(
+        shape('text', { x: box.left - 14, y: box.top - 30, class: 'sc-unit', 'text-anchor': 'end' }, unit),
+      )
+    // Leave names out rather than let them run into each other.
+    const longest = Math.max(...names.map((n) => n.length), 1),
+      every = Math.ceil((longest * 11 + 18) / band)
+    names.forEach((name, i) => {
+      if (i % every === 0)
+        svg.append(
+          shape(
+            'text',
+            { x: round(x(i)), y: box.bottom + 34, class: 'sc-tick', 'text-anchor': 'middle' },
+            name,
+          ),
+        )
+    })
+
+    const base = y(Math.max(scale.low, Math.min(0, scale.high)))
+    const legend = make('div', 'sc-legend')
+    series.forEach((s, j) => {
+      const group = shape('g', { class: 'sc-el sc-series' + (line ? ' sc-series-line' : '') })
+      group.style.setProperty('--sc-series', colourOf(j))
+      if (line) {
+        let d = '',
+          pen = false,
+          end = null
+        s.values.forEach((v, i) => {
+          if (v == null) return (pen = false)
+          d += (pen ? 'L' : 'M') + round(x(i)) + ' ' + round(y(v))
+          pen = true
+          end = { x: x(i), y: y(v) }
+        })
+        group.append(shape('path', { d, pathLength: 1, class: 'sc-line' }))
+        if (end) {
+          group.append(shape('circle', { cx: round(end.x), cy: round(end.y), r: 6.5, class: 'sc-dot' }))
+          s.end = end
+        }
+      } else {
+        // Thin bars with air around them. Wide blocks would turn the chart into a wall.
+        const thick = Math.min(40, (band * 0.72) / series.length - 3),
+          start = -(series.length * (thick + 3) - 3) / 2
+        // A number on every bar is noise once there are many. Then only the extremes get one, and
+        // the rest can be read from the axis or by pointing at a bar.
+        const few = count * series.length <= 8,
+          known = s.values.filter((v) => v != null),
+          extremes = [Math.max(...known), Math.min(...known)]
+        s.values.forEach((v, i) => {
+          if (v == null) return
+          const left = x(i) + start + j * (thick + 3),
+            top = y(v),
+            up = top <= base
+          const r = Math.min(5, thick / 2, Math.abs(top - base))
+          // Rounded at the end that shows the value, square where it stands on the axis.
+          const d = up
+            ? 'M' + round(left) + ' ' + round(base) + 'V' + round(top + r) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + round(thick - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + r + 'V' + round(base) + 'Z'
+            : 'M' + round(left) + ' ' + round(base) + 'V' + round(top - r) + 'q0 ' + r + ' ' + r + ' ' + r + 'h' + round(thick - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + -r + 'V' + round(base) + 'Z' // prettier-ignore
+          const bar = shape('path', { d, class: 'sc-bar' + (up ? '' : ' sc-bar-down') })
+          group.append(bar)
+          if (few || extremes.includes(v))
+            group.append(
+              shape(
+                'text',
+                {
+                  x: round(left + thick / 2),
+                  y: round(top + (up ? -10 : 24)),
+                  class: 'sc-value',
+                  'text-anchor': 'middle',
+                },
+                compact(v),
+              ),
+            )
+        })
+        if (text(s.label)) {
+          const entry = make('div', 'sc-legend-entry sc-el')
+          entry.style.setProperty('--sc-series', colourOf(j))
+          entry.append(make('i'), make('span', '', s.label))
+          legend.append(entry)
+          view.add(s.k, entry)
+        }
+      }
+      svg.append(group)
+      view.add(s.k, group)
+    })
+    if (legend.childElementCount) view.stage.append(legend)
+
+    if (line) {
+      // Name each line at its end. Names that would touch are moved apart and joined to their line.
+      const ends = series.filter((s) => s.end && text(s.label)).sort((a, b) => a.end.y - b.end.y)
+      ends.forEach((s, i) => (s.labelY = Math.max(s.end.y, i ? ends[i - 1].labelY + 30 : box.top)))
+      const over = ends.length ? ends.at(-1).labelY - box.bottom : 0
+      if (over > 0) ends.forEach((s) => (s.labelY -= over))
+      for (let i = ends.length - 2; i >= 0; i--)
+        ends[i].labelY = Math.min(ends[i].labelY, ends[i + 1].labelY - 30)
+      for (const s of ends) {
+        const label = make('div', 'sc-end-label sc-el', s.label)
+        label.style.setProperty('--sc-series', colourOf(series.indexOf(s)))
+        label.style.left = s.end.x + 30 + 'px'
+        label.style.top = s.labelY + 'px'
+        view.stage.append(label)
+        view.add(s.k, label)
+        const lead = shape('path', {
+          d:
+            'M' +
+            round(s.end.x + 10) +
+            ' ' +
+            round(s.end.y) +
+            'L' +
+            round(s.end.x + 25) +
+            ' ' +
+            round(s.labelY),
+          class: 'sc-lead sc-el',
+        })
+        svg.append(lead)
+        view.add(s.k, lead)
+      }
+    }
+
+    // Pointing at a column shows its exact values, for the series that are visible so far.
+    const tip = make('div', 'sc-tip')
+    const rule = shape('path', { class: 'sc-rule', d: '' })
+    svg.append(rule)
+    view.stage.append(tip)
+    const hide = () => {
+      tip.classList.remove('sc-tip-on')
+      rule.setAttribute('d', '')
+    }
+    names.forEach((name, i) => {
+      const zone = shape('rect', {
+        x: round(box.left + band * i),
+        y: box.top - 20,
+        width: round(band),
+        height: height + 40,
+        class: 'sc-zone',
+      })
+      zone.addEventListener('mouseenter', () => {
+        tip.replaceChildren(make('b', '', name))
+        series.forEach((s, j) => {
+          if (s.values[i] == null || !view.on.has(String(s.k))) return
+          const row = make('div', 'sc-tip-row')
+          row.style.setProperty('--sc-series', colourOf(j))
+          row.append(
+            make('i'),
+            make('span', '', text(s.label)),
+            make('b', '', compact(s.values[i]) + (unit ? ' ' + unit : '')),
+          )
+          tip.append(row)
+        })
+        if (tip.childElementCount < 2) return hide()
+        rule.setAttribute('d', 'M' + round(x(i)) + ' ' + box.top + 'V' + box.bottom)
+        const leftSide = x(i) > W * 0.62
+        tip.style.left = (leftSide ? x(i) - 22 : x(i) + 22) + 'px'
+        tip.style.top = box.top + 6 + 'px'
+        tip.classList.toggle('sc-tip-left', leftSide)
+        tip.classList.add('sc-tip-on')
+      })
+      zone.addEventListener('mouseleave', hide)
+      svg.append(zone)
+    })
+
+    // The same numbers as a table, for a screen reader.
+    const table = make('table', 'sc-hidden')
+    const top = table.createTHead().insertRow()
+    top.append(make('th', '', unit))
+    for (const name of names) top.append(make('th', '', name))
+    for (const s of series) {
+      const row = table.insertRow()
+      row.append(make('th', '', s.label))
+      for (let i = 0; i < count; i++)
+        row.insertCell().textContent = s.values[i] == null ? '' : String(s.values[i])
+    }
+    view.stage.append(table)
+    view.interactive = true
+  }
+
+  function drawFormula(view, scene) {
+    const box = make('div', 'sc-formula'),
+      row = make('div', 'sc-formula-row')
+    box.append(row)
+    for (const part of list(scene.parts).filter(Boolean)) {
+      const note = text(part.note)
+      const piece = make('div', 'sc-part sc-el' + (note ? '' : ' sc-part-plain'))
+      piece.append(make('div', 'sc-part-text', part.text))
+      if (note) piece.append(make('div', 'sc-part-note', note))
+      row.append(piece)
+      view.add(part.k, piece)
+    }
+    view.stage.append(box)
+    // One line if it fits when made smaller, else two.
+    const shrink = (minimum) => {
+      let scale = 1
+      const tooBig = () => row.offsetWidth > box.clientWidth || row.offsetHeight > box.clientHeight
+      box.style.setProperty('--sc-scale', scale)
+      while (scale > minimum && tooBig()) box.style.setProperty('--sc-scale', (scale -= 0.06).toFixed(2))
+      return !tooBig()
+    }
+    view.fit.push(() => {
+      row.classList.remove('sc-wrap')
+      if (shrink(0.62)) return
+      row.classList.add('sc-wrap')
+      shrink(0.5)
+    })
+  }
+
+  function drawLab(view, scene) {
+    const vars = list(scene.vars).filter(
+      (v) => v && isKey(v.k) && Number.isFinite(Number(v.min)) && Number(v.max) > Number(v.min),
+    )
+    const result = scene.result && typeof scene.result === 'object' ? scene.result : {}
+    const digits = Number.isInteger(result.digits) ? limit(result.digits, 0, 6) : 2
+    const plotted = vars.find((v) => String(v.k) === String(scene.plot))
+    const values = {},
+      inputs = {},
+      readouts = {}
+    const stepOf = (v) => (Number(v.step) > 0 ? Number(v.step) : (v.max - v.min) / 100)
+    const snap = (v, n) => {
+      const step = stepOf(v)
+      return limit(
+        Number((Math.round((n - v.min) / step) * step + Number(v.min)).toPrecision(12)),
+        Number(v.min),
+        Number(v.max),
+      )
+    }
+    const compute = (given) => {
+      try {
+        const value = evaluate(text(scene.expr), given)
+        return Number.isFinite(value) ? value : null
+      } catch {
+        return null
+      }
+    }
+
+    const lab = make('div', 'sc-lab' + (plotted ? '' : ' sc-lab-plain'))
+    if (text(scene.ask)) lab.append(make('div', 'sc-ask', scene.ask))
+    const controls = make('div', 'sc-controls')
+    const side = make('div', 'sc-side')
+    const answer = make('div', 'sc-result')
+    answer.setAttribute('aria-live', 'polite')
+    const figure = make('div', 'sc-result-value')
+    answer.append(make('div', 'sc-result-label', result.label), figure)
+    if (text(result.unit)) answer.append(make('div', 'sc-result-unit', result.unit))
+    side.append(answer)
+    side.append(
+      make(
+        'div',
+        'sc-expr',
+        text(result.label) ? text(result.label) + ' = ' + text(scene.expr) : text(scene.expr),
+      ),
+    )
+    const plot = plotted && shape('svg', { class: 'sc-plot', viewBox: '0 0 660 300', 'aria-hidden': 'true' })
+    if (plot) side.append(plot)
+
+    const PLOT = { left: 76, right: 640, top: 16, bottom: 244 }
+    function drawPlot() {
+      const low = Number(plotted.min),
+        high = Number(plotted.max),
+        samples = []
+      for (let i = 0; i <= 120; i++) {
+        const at = low + ((high - low) * i) / 120
+        samples.push([at, compute({ ...values, [plotted.k]: at })])
+      }
+      const found = samples.map((s) => s[1]).filter((v) => v != null)
+      plot.replaceChildren()
+      if (!found.length) return
+      const scale = axis(Math.min(...found), Math.max(...found), 4)
+      const px = (v) => PLOT.left + ((v - low) / (high - low)) * (PLOT.right - PLOT.left),
+        py = (v) => PLOT.bottom - ((v - scale.low) / (scale.high - scale.low)) * (PLOT.bottom - PLOT.top)
+      for (const tick of scale.ticks) {
+        plot.append(
+          shape('path', {
+            d: 'M' + PLOT.left + ' ' + round(py(tick)) + 'H' + PLOT.right,
+            class: tick === 0 ? 'sc-zero' : 'sc-grid',
+          }),
+        )
+        plot.append(
+          shape(
+            'text',
+            { x: PLOT.left - 12, y: round(py(tick)) + 6, class: 'sc-tick', 'text-anchor': 'end' },
+            compact(tick, scale.step),
+          ),
+        )
+      }
+      for (const end of [low, high])
+        plot.append(
+          shape(
+            'text',
+            {
+              x: round(px(end)),
+              y: PLOT.bottom + 28,
+              class: 'sc-tick',
+              'text-anchor': end === low ? 'start' : 'end',
+            },
+            compact(end),
+          ),
+        )
+      plot.append(
+        shape(
+          'text',
+          {
+            x: (PLOT.left + PLOT.right) / 2,
+            y: PLOT.bottom + 46,
+            class: 'sc-axis-name',
+            'text-anchor': 'middle',
+          },
+          plotted.label,
+        ),
+      )
+      let d = '',
+        pen = false
+      for (const [at, value] of samples) {
+        if (value == null) pen = false
+        else {
+          d += (pen ? 'L' : 'M') + round(px(at)) + ' ' + round(py(value))
+          pen = true
+        }
+      }
+      plot.append(shape('path', { d, class: 'sc-curve' }))
+      const here = compute(values)
+      if (here != null) {
+        const cx = round(px(values[plotted.k])),
+          cy = round(py(limit(here, scale.low, scale.high)))
+        plot.append(shape('path', { d: 'M' + cx + ' ' + cy + 'V' + PLOT.bottom, class: 'sc-drop' }))
+        plot.append(shape('circle', { cx, cy, r: 9, class: 'sc-here' }))
+      }
+    }
+    function refresh() {
+      for (const v of vars) {
+        inputs[v.k].value = values[v.k]
+        readouts[v.k].textContent = plain(values[v.k], decimalsOf(stepOf(v)))
+      }
+      const value = compute(values)
+      figure.textContent = value == null ? '—' : plain(value, digits)
+      figure.classList.toggle('sc-result-none', value == null)
+      if (plot) drawPlot()
+    }
+
+    for (const v of vars) {
+      values[v.k] = snap(v, Number.isFinite(Number(v.value)) ? Number(v.value) : Number(v.min))
+      const control = make('label', 'sc-control' + (plotted === v ? ' sc-control-plotted' : ''))
+      const head = make('div', 'sc-control-head')
+      readouts[v.k] = make('b')
+      head.append(make('span', '', text(v.label) || v.k), readouts[v.k])
+      const input = (inputs[v.k] = make('input'))
+      input.type = 'range'
+      input.min = v.min
+      input.max = v.max
+      input.step = stepOf(v)
+      input.setAttribute('aria-label', text(v.label) || String(v.k))
+      input.addEventListener('input', () => {
+        // The learner has taken over, so a running animation must let go.
+        cancelAnimationFrame(view.frame)
+        values[v.k] = snap(v, Number(input.value))
+        refresh()
+      })
+      control.append(head, input)
+      controls.append(control)
+    }
+    lab.append(controls, side)
+    view.stage.append(lab)
+    view.interactive = true
+    refresh()
+
+    // A step moves a slider only when its target changed, so what the learner set by hand stays
+    // until the lesson has something new to show.
+    let targets = { ...values }
+    view.move = (wanted, instant) => {
+      const moving = vars.filter((v) => Number.isFinite(wanted[v.k]) && snap(v, wanted[v.k]) !== targets[v.k])
+      if (!moving.length) return
+      cancelAnimationFrame(view.frame)
+      const from = { ...values }
+      for (const v of moving) targets[v.k] = snap(v, wanted[v.k])
+      const began = performance.now(),
+        still =
+          instant ||
+          (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+      const tick = (time) => {
+        const t = still ? 1 : limit((time - began) / 900, 0, 1),
+          eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+        for (const v of moving) values[v.k] = snap(v, from[v.k] + (targets[v.k] - from[v.k]) * eased)
+        refresh()
+        if (t < 1) view.frame = requestAnimationFrame(tick)
+      }
+      tick(began)
+    }
+  }
+
+  function drawCode(view, scene) {
+    const code = list(scene.code).map(text),
+      start = Number.isInteger(scene.start) ? scene.start : 1
+    const marks = list(scene.marks)
+      .filter((m) => m && isKey(m.k) && code.length)
+      .map((m) => {
+        const from = limit(Number.isInteger(m.from) ? m.from : start, start, start + code.length - 1)
+        return { ...m, from, to: limit(Number.isInteger(m.to) ? m.to : from, from, start + code.length - 1) }
+      })
+    const frame = make('div', 'sc-code')
+    const head = make('div', 'sc-code-head')
+    if (Number.isInteger(scene.file) && view.options.open) {
+      const button = make('button', 'sc-code-open', 'Open this file at line ' + start + ' ↗')
+      button.type = 'button'
+      button.onclick = () => view.options.open({ file: scene.file, line: start })
+      head.append(button)
+    } else head.append(make('span', '', text(scene.lang) || 'Example'))
+    const pane = make('div', 'sc-code-pane')
+    pane.tabIndex = 0
+    pane.setAttribute('aria-label', 'Code')
+    // The inner block is as wide as the longest line, so a tinted line is tinted to its end.
+    const block = make('div', 'sc-code-lines')
+    pane.append(block)
+    const rows = code.map((content, i) => {
+      const row = make('div', 'sc-code-line')
+      row.append(make('i', '', start + i), make('code', '', content || ' '))
+      block.append(row)
+      return row
+    })
+    const notes = make('div', 'sc-notes')
+    for (const mark of marks) {
+      const note = make('div', 'sc-note sc-el')
+      const where = mark.from === mark.to ? 'Line ' + mark.from : 'Lines ' + mark.from + '–' + mark.to
+      note.append(make('div', 'sc-note-where', where), make('div', 'sc-note-text', mark.note))
+      notes.append(note)
+      view.add(mark.k, note)
+      for (let n = mark.from; n <= mark.to; n++) {
+        rows[n - start].classList.add('sc-marked')
+        view.add(mark.k, rows[n - start])
+      }
+    }
+    frame.append(head, pane, notes)
+    view.stage.append(frame)
+    view.interactive = true
+    view.fit.push(() => shrinkToFit(notes, 0.7))
+    // A line cut off at the right edge is the worst way to show code, so the letters get smaller
+    // first. Past 16px they would be too small to read, and the pane scrolls sideways instead.
+    view.fit.push(() => {
+      let size = 20
+      pane.style.removeProperty('--sc-code-size')
+      while (size > 16 && block.scrollWidth > pane.clientWidth + 1)
+        pane.style.setProperty('--sc-code-size', --size + 'px')
+    })
+    // Keep the lines of the current step in view. Without a current mark, show the first one.
+    view.after = (now, instant) => {
+      const current =
+        marks.find((m) => now.has(String(m.k))) ||
+        (pane.scrollTop ? null : marks.find((m) => view.on.has(String(m.k))))
+      if (!current) return
+      const first = rows[current.from - start],
+        last = rows[current.to - start]
+      const middle = (first.offsetTop + last.offsetTop + last.offsetHeight) / 2
+      const top = Math.max(0, Math.min(first.offsetTop - 12, middle - pane.clientHeight / 2))
+      if (pane.scrollTo && !instant) pane.scrollTo({ top, behavior: 'smooth' })
+      else pane.scrollTop = top
+    }
+  }
+
+  function drawFigure(view, scene) {
+    let pictures = []
+    try {
+      pictures = list(view.options.images?.(scene.item)).filter((address) => typeof address === 'string')
+    } catch {
+      pictures = []
+    }
+    const frame = make('div', 'sc-figure')
+    const missing = () => {
+      const page = scene.ref?.p
+      frame.replaceChildren(
+        make(
+          'div',
+          'sc-figure-missing',
+          'Look at this figure in the book' + (Number.isInteger(page) ? ', on page ' + page + '.' : '.'),
+        ),
+      )
+    }
+    if (!pictures.length) missing()
+    for (const address of pictures.slice(0, 3)) {
+      const picture = make('img')
+      picture.alt = text(scene.title) || 'Figure from the book'
+      picture.onerror = missing
+      picture.src = address
+      frame.append(picture)
+    }
+    view.stage.append(frame)
+  }
+
+  function drawQuiz(view, scene) {
+    const options = list(scene.options).map(text),
+      right = Number.isInteger(scene.answer) ? scene.answer : 0
+    let picked = Number.isInteger(view.options.picked) ? view.options.picked : null
+    const quiz = make('div', 'sc-quiz')
+    quiz.append(make('div', 'sc-question', scene.question))
+    const buttons = options.map((label, i) => {
+      const button = make('button', 'sc-option')
+      button.type = 'button'
+      const mark = make('i')
+      mark.setAttribute('aria-hidden', 'true') // the button's label says it in words
+      button.append(make('b', '', i + 1), make('span', '', label), mark)
+      button.onclick = () => {
+        if (quiz.classList.contains('sc-revealed')) return
+        picked = i
+        reveal()
+        view.options.pick?.(i)
+      }
+      quiz.append(button)
+      return button
+    })
+    const why = make('div', 'sc-why')
+    why.setAttribute('aria-live', 'polite')
+    quiz.append(why)
+    function reveal() {
+      quiz.classList.add('sc-revealed')
+      buttons.forEach((button, i) => {
+        button.disabled = true
+        button.classList.toggle('sc-right', i === right)
+        button.classList.toggle('sc-wrong', i === picked && i !== right)
+        button.lastChild.textContent = i === right ? '✓' : i === picked ? '✕' : ''
+        const said = i === right ? ', the right answer' : i === picked ? ', your answer' : ''
+        button.setAttribute('aria-label', i + 1 + '. ' + options[i] + said)
+      })
+      why.textContent =
+        (picked == null ? '' : picked === right ? 'Correct. ' : 'Not quite. ') + text(scene.why)
+    }
+    function cover() {
+      quiz.classList.remove('sc-revealed')
+      for (const button of buttons) {
+        button.disabled = false
+        button.classList.remove('sc-right', 'sc-wrong')
+        button.lastChild.textContent = ''
+        button.removeAttribute('aria-label')
+      }
+      why.textContent = ''
+    }
+    view.stage.append(quiz)
+    view.interactive = true
+    view.fit.push(() => shrinkToFit(quiz))
+    // The first step waits for a choice. Any later step shows the answer, chosen or not. Going
+    // back hides it again, unless the reader has answered: an answer given stays given.
+    view.after = (now, instant, step) => {
+      if (picked != null || step >= 1) reveal()
+      else cover()
+    }
+  }
+
+  const KINDS = {
+    points: drawPoints,
+    diagram: drawDiagram,
+    compare: drawCompare,
+    sequence: drawSequence,
+    chart: drawChart,
+    formula: drawFormula,
+    lab: drawLab,
+    code: drawCode,
+    figure: drawFigure,
+    quiz: drawQuiz,
+  }
+
+  /**
+   * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
+   * backwards, and `destroy()` lets go of everything.
+   */
+  function draw(host, scene, options = {}) {
+    scene = scene && typeof scene === 'object' ? scene : {}
+    const frame = make('div', 'sc-frame')
+    const stage = make('div', 'sc-stage sc-kind-' + (KINDS[scene.kind] ? scene.kind : 'unknown'))
+    frame.append(stage)
+    const elements = new Map()
+    const view = {
+      stage,
+      options: options || {},
+      fit: [],
+      on: new Set(),
+      interactive: false,
+      // An element can belong to several keys: a line of code may lie inside two marks.
+      add(key, element) {
+        if (!isKey(key)) return
+        if (!elements.has(element)) elements.set(element, [])
+        elements.get(element).push(String(key))
+      },
+    }
+    try {
+      if (KINDS[scene.kind]) KINDS[scene.kind](view, scene)
+      else stage.append(make('div', 'sc-empty', 'This kind of scene cannot be shown yet.'))
+    } catch (error) {
+      // One broken scene must not stop the lesson.
+      stage.replaceChildren(make('div', 'sc-empty', 'This scene could not be drawn.'))
+      elements.clear()
+      console.error(error)
+    }
+    // A picture is announced as one thing. A scene with buttons or sliders must stay reachable.
+    if (!view.interactive) {
+      stage.setAttribute('role', 'img')
+      stage.setAttribute('aria-label', text(scene.title) || 'Illustration')
+    }
+    host.replaceChildren(frame)
+
+    function resize() {
+      const width = host.clientWidth,
+        height = host.clientHeight
+      if (!width) return
+      // A host without a height of its own gets the height the stage needs at this width.
+      const scale = height > 10 ? Math.min(width / W, height / H) : width / W
+      frame.style.height = height > 10 ? '100%' : H * scale + 'px'
+      stage.style.transform =
+        'translate(' +
+        (width - W * scale) / 2 +
+        'px,' +
+        (height > 10 ? (height - H * scale) / 2 : 0) +
+        'px) scale(' +
+        scale +
+        ')'
+      for (const fit of view.fit) fit()
+    }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
+    observer?.observe(host)
+    resize()
+
+    return {
+      apply(step, instant = false) {
+        const { on, now, values } = state(scene, step)
+        view.on = on
+        if (instant) stage.classList.add('sc-instant')
+        for (const [element, keys] of elements) {
+          element.classList.toggle(
+            'sc-on',
+            keys.some((key) => on.has(key)),
+          )
+          element.classList.toggle(
+            'sc-now',
+            keys.some((key) => now.has(key)),
+          )
+        }
+        stage.classList.toggle('sc-focus', now.size > 0)
+        view.move?.(values, instant)
+        view.after?.(now, instant, Number.isInteger(step) ? step : -1)
+        if (instant) {
+          void stage.offsetWidth // let the browser draw this state before transitions come back
+          stage.classList.remove('sc-instant')
+        }
+      },
+      destroy() {
+        observer?.disconnect()
+        cancelAnimationFrame(view.frame)
+        host.replaceChildren()
+      },
+    }
+  }
+
+  return { draw, flatten, evaluate, layout, state, width: W, height: H }
+})()
+if (typeof module === 'object') module.exports = Scenes

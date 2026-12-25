@@ -1,0 +1,105 @@
+// Write lessons with the stand-in tutor (tests/fake_tutor.py), watch one, ask a question and have a
+// file explained, all in the real window. run.sh starts this with CADENCE_TUTOR=claude, so no
+// subscription is used and nothing leaves the Mac.
+;(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const sendTest = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
+  const report = (value) => sendTest('report', { value })
+  const assert = (ok, msg) => {
+    if (!ok) throw Error(msg)
+    report('PASS ' + msg)
+  }
+  const until = async (check, what, seconds = 60) => {
+    for (let i = 0; i < seconds * 5; i++) {
+      if (check()) return
+      await wait(200)
+    }
+    throw Error('timeout: ' + what)
+  }
+  try {
+    await wait(350)
+    if (typeof book === 'undefined') {
+      sendTest('importFixture', { repository: true })
+      for (let i = 0; i < 300; i++) {
+        await wait(200)
+        const status = document.getElementById('status').innerText
+        if (status.includes('Couldn’t')) throw Error(status)
+      }
+      throw Error('timeout')
+    }
+    assert(window.tutorLabel === 'Claude' && typeof Scenes === 'object', 'tutor chosen, scripts loaded')
+    assert($('stage').innerText.includes('Explore'), 'course still opens')
+
+    // The plan is made by the app without a tutor.
+    openLessons()
+    await until(() => lessonParts().length > 0, 'plan')
+    assert(lessonParts()[0].id === 'c0p1' && lessonParts().length === C.length, 'a lesson per chapter')
+    assert($('panel').innerText.includes('fits together'), 'the map is offered first')
+    sendTest('snap', { name: 'lesson-list' })
+    await wait(350)
+
+    // Write the map and watch it.
+    const audio = []
+    const original = lessonAudio
+    window.lessonAudio = lessonAudio = (lesson, step) => {
+      audio.push(lesson + ':' + step)
+      original(lesson, step)
+    }
+    createLessons(['c0p1'])
+    assert(L.job && $('panel').innerText.includes('Cancel'), 'progress is shown')
+    await until(() => lessonReady('c0p1'), 'map written')
+    await until(() => L.play?.id === 'c0p1', 'map opens when ready')
+    assert(lessonReady('c0p1').by === 'Claude' && lessonReady('c0p1').checked[0] > 0, 'source was checked')
+    const P = L.play
+    assert($('lsStage').querySelector('.sc-stage'), 'scene drawn')
+    assert($('lsCaption').innerText.length > 10, 'caption shown')
+    sendTest('snap', { name: 'lesson-player' })
+    await wait(350)
+    await until(() => audio.includes('c0p1:0'), 'neural narration of a lesson step', 90)
+    lessonToggle()
+    const steps = P.flat.length
+    for (let n = 0; n < steps; n++) {
+      // A question waits for an answer before it goes on.
+      if (P.wait === 'pick') lessonPick(0)
+      lessonStep(1)
+      await wait(60)
+    }
+    assert(P.ended || P.n === steps - 1, 'stepped to the end')
+    sendTest('snap', { name: 'lesson-end' })
+    await wait(350)
+    closePanel()
+    assert(!L.play && S.lessons.c0p1, 'place saved, player closed')
+
+    // A file, explained.
+    explainFile(0)
+    await until(() => lessonReady('f0'), 'file explained')
+    await until(() => L.play?.id === 'f0', 'file lesson opens')
+    assert(
+      L.play.lesson.scenes.some((scene) => scene.kind === 'code' && scene.code.length),
+      'real code copied in',
+    )
+    closePanel()
+
+    // A question.
+    openLessons()
+    askLesson()
+    $('lsQuestion').value = '-- where is progress saved?'
+    sendQuestion()
+    await until(() => lessonReady('q1'), 'question answered')
+    assert(lessonReady('q1').question.includes('where is progress saved'), 'question kept with its answer')
+    await until(() => L.play?.id === 'q1', 'answer opens')
+    closePanel()
+
+    // The files survive a reload of the list.
+    L.index = null
+    await lessonRefresh()
+    assert(['c0p1', 'f0', 'q1'].every(lessonReady), 'lessons are on disk')
+    report('TEST COMPLETE')
+    sendTest('done')
+  } catch (e) {
+    report('FAIL ' + e + ' ' + e.stack)
+    sendTest('snap', { name: 'lesson-failure' })
+    await wait(500)
+    sendTest('done')
+  }
+})()

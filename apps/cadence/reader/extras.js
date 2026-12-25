@@ -1,8 +1,11 @@
 // Everything inside the dialog: page viewer, contents, listening plan, settings, multiple-choice
 // tests, spaced review and the math labs. Spoken answers continue in oral.js.
+// `wide` is true for the wide dialog, or 'theater' for the lesson player, which fills the window.
 function panel(title, html, wide = false) {
+  window.lessonClosed?.() // lesson.js: a lesson that this panel replaces must stop speaking
   pause()
-  dlg.classList.toggle('wide', wide)
+  dlg.classList.toggle('wide', wide === true)
+  dlg.classList.toggle('theater', wide === 'theater')
   $('panel').innerHTML =
     '<div class="row"><div class="label">' +
     esc(title) +
@@ -13,6 +16,7 @@ function panel(title, html, wide = false) {
   dlg.scrollTop = 0
 }
 function closePanel() {
+  window.lessonClosed?.()
   cancelOral()
   quiet()
   dlg.close()
@@ -43,7 +47,7 @@ function page(p = cur().p, back = null) {
       '" onchange="page(this.value,returnPage)">' +
       btn('›', 'page(pageNo+1,returnPage)') +
       '</div><div class="row">' +
-      (back ? btn('Back to test', 'returnPage()') : '') +
+      (back ? btn('‹ Back', 'returnPage()') : '') +
       (pageText[pageNo] ? btn(icon('sound', 16) + ' Read page', 'sayText(pageText[pageNo])') : '') +
       btn('Stop', 'stopSpeech()') +
       (bridge ? btn('Share', 'shareMoment()') : '') +
@@ -524,6 +528,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey || e.metaKey || e.ctrlKey || e.target.matches('input:not([type=range]),textarea,select'))
     return
   if (dlg.open) {
+    if (window.lessonKey?.(e)) return // lesson.js: the keys of the lesson player
     if (!book.code && dlg.classList.contains('wide') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
       page(pageNo + (e.key === 'ArrowLeft' ? -1 : 1), returnPage)
       return

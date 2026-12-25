@@ -185,3 +185,16 @@ if (bridge) {
     true,
   )
 }
+
+// Editions imported before animated lessons existed open with an older index.html, which names
+// neither the lesson scripts nor their styles. Those files are the reader's own data and are never
+// rewritten, so add what is missing here. New editions get all four from edition.html.
+if (typeof Scenes === 'undefined' && document.createElement) {
+  for (const name of ['scenes', 'lesson']) {
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="../../' + name + '.css" />')
+    const script = document.createElement('script')
+    script.src = '../../' + name + '.js'
+    script.async = false // run in this order: lesson.js uses Scenes
+    document.head.appendChild(script)
+  }
+}

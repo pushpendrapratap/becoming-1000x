@@ -45,8 +45,8 @@ extension AppController {
         }
     }
 
-    /// Defines four globals before the page's own scripts run: `examinerLabel`, `localVoices`,
-    /// `progressUnreadable` and `savedState` (see the top of reader/app.js).
+    /// Defines five globals before the page's own scripts run: `examinerLabel`, `tutorLabel`,
+    /// `localVoices`, `progressUnreadable` and `savedState` (see the top of reader/app.js).
     private func startupScript() -> String {
         let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
         let voices = AVSpeechSynthesisVoice.speechVoices().filter {
@@ -60,6 +60,7 @@ extension AppController {
         let saved = (progress ?? Data("null".utf8)).base64EncodedString()
         return """
             window.examinerLabel = \(encoded(Provider.label));
+            window.tutorLabel = \(encoded(Provider.tutorLabel));
             window.localVoices = \(encoded(voices));
             window.progressUnreadable = \(progressUnreadable);
             window.savedState = JSON.parse(new TextDecoder().decode(

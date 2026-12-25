@@ -1,0 +1,72 @@
+{
+  "id": "c0p1",
+  "title": "How this project fits together",
+  "summary": "A page shows the course, an app does what a page cannot, and scripts prepare the data.",
+  "source": { "kind": "repo", "ch": 0 },
+  "by": "Claude",
+  "model": "example-model",
+  "made": "2026-12-25",
+  "checked": [3, 3],
+  "scenes": [
+    {
+      "kind": "diagram",
+      "title": "Three parts",
+      "ref": { "file": 0, "line": 1, "checked": true },
+      "layout": "hub",
+      "nodes": [
+        { "k": "app", "label": "App", "note": "window, files, microphone", "at": { "file": 0, "line": 1 } },
+        { "k": "page", "label": "Reader page", "note": "what you see", "at": { "file": 1, "line": 1 } },
+        { "k": "scripts", "label": "Pipeline", "note": "imports and narration" },
+        { "k": "data", "label": "Edition", "note": "one folder per book" }
+      ],
+      "edges": [
+        { "k": "page>app", "from": "page", "to": "app", "label": "messages" },
+        { "k": "app>scripts", "from": "app", "to": "scripts", "label": "starts" },
+        { "k": "scripts>data", "from": "scripts", "to": "data", "label": "writes" },
+        { "k": "data>page", "from": "data", "to": "page", "label": "is loaded by" }
+      ],
+      "steps": [
+        { "say": "Everything goes through the app in the middle.", "id": "000000000000000101", "show": ["app"] },
+        { "say": "The page asks the app for anything a web page may not do.", "id": "000000000000000102", "show": ["page>app"] },
+        { "say": "The app starts scripts, and the scripts write an edition.", "id": "000000000000000103", "show": ["app>scripts", "scripts>data"] },
+        { "say": "The page then loads that edition, which closes the loop.", "id": "000000000000000104", "show": ["data>page"] }
+      ]
+    },
+    {
+      "kind": "sequence",
+      "title": "Saving your place",
+      "ref": { "file": 1, "line": 2, "checked": true },
+      "actors": [
+        { "k": "page", "label": "Page" },
+        { "k": "app", "label": "App" },
+        { "k": "disk", "label": "progress.json" }
+      ],
+      "messages": [
+        { "k": "save", "from": "page", "to": "app", "label": "save", "at": { "file": 1, "line": 2 } },
+        { "k": "write", "from": "app", "to": "disk", "label": "write atomically", "at": { "file": 0, "line": 3 } },
+        { "k": "fail", "from": "app", "to": "page", "label": "saveFailed(), only on error" }
+      ],
+      "steps": [
+        { "say": "The page sends its whole state with every change.", "id": "000000000000000105", "show": ["save"] },
+        { "say": "The app writes it in one move, so a crash cannot leave half a file.", "id": "000000000000000106", "show": ["write"] },
+        { "say": "The page hears back only when something went wrong.", "id": "000000000000000107", "show": ["fail"] }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The line that saves",
+      "ref": { "file": 0, "line": 1, "checked": true },
+      "file": 0,
+      "start": 1,
+      "code": ["first line of the file", "second line", "third line", "fourth line"],
+      "marks": [
+        { "k": "a", "from": 1, "to": 2, "note": "What is checked first" },
+        { "k": "b", "from": 4, "to": 4, "note": "Where the file is written" }
+      ],
+      "steps": [
+        { "say": "Read the top two lines first.", "id": "000000000000000108", "show": ["a"] },
+        { "say": "The write itself happens on the last line.", "id": "000000000000000109", "show": ["b"] }
+      ]
+    }
+  ]
+}

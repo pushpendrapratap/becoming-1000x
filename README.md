@@ -4,7 +4,7 @@ Four small Mac apps and a command line tool for learning, remembering, planning 
 
 | App | What it does |
 |---|---|
-| [Cadence](apps/cadence/README.md) | Turns a PDF or a code repository into a course you listen to, with tests on what you heard |
+| [Cadence](apps/cadence/README.md) | Turns a PDF or a code repository into a course you listen to, with tests on what you heard. With your Claude or ChatGPT subscription it also writes animated lessons |
 | [Voice to Work](apps/voice-to-work/README.md) | Turns speech into tidy text you can paste or send to the other apps |
 | [Personal Memory Engine](apps/memory-engine/README.md) | Searches your own notes and files and shows the source of every answer |
 | [Chief of Staff](apps/chief-of-staff/README.md) | Plans a realistic day from your tasks and calendar |

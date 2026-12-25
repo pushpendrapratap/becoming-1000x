@@ -15,7 +15,13 @@
                     source: try! String(contentsOf: file, encoding: .utf8), injectionTime: .atDocumentEnd,
                     forMainFrameOnly: true))
             // A stuck test must not leave a window open.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 150) { NSApp.terminate(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 150) { [weak self] in self?.endTest() }
+        }
+
+        /// The app does not quit while a settings sheet is open, so that is closed first.
+        private func endTest() {
+            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+            NSApp.terminate(nil)
         }
 
         func handleTestMessage(_ op: String, _ data: [String: Any]) -> Bool {
@@ -47,7 +53,17 @@
                         try? png.write(to: build.appendingPathComponent(name + ".png"))
                     }
                 }
-            case "done": NSApp.terminate(nil)
+            case "snapSheet":
+                // A settings sheet is not part of the page, so `snap` cannot see it.
+                guard let name = data["name"] as? String, let content = window.attachedSheet?.contentView,
+                    let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+                else { return true }
+                content.cacheDisplay(in: content.bounds, to: image)
+                try? image.representation(using: .png, properties: [:])?.write(
+                    to: build.appendingPathComponent(name + ".png"))
+            case "closeSheet":
+                if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+            case "done": endTest()
             default: return false
             }
             return true

@@ -2,7 +2,7 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, repository, save and damaged (under a minute)
+#   tests/ui/run.sh                       library, repository, save, damaged and lesson (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -13,7 +13,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library repository save damaged)
+(( ${#names} )) || names=(library repository save damaged lesson)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -27,6 +27,7 @@ run_test() {
     cp reader/*.{js,css,html} "$box/reader/"
     cp -R pipeline "$box/pipeline"
     cp -R tests/ui "$box/tests/ui"
+    cp tests/fake_tutor.py "$box/tests/"  # stands in for the Claude and ChatGPT helpers
     ln -s "$app/.venv" "$box/.venv"
     cp build/study-helper "$box/build/"
     .venv/bin/python3 tests/make_fixtures.py "$box"
@@ -70,6 +71,7 @@ run_test() {
                 cmp $folder/progress-unreadable-*.json $folder/damaged-original && echo "PASS damaged file kept" || echo "FAIL damaged file lost"
                 launch damaged ;;
             course) launch course; launch course ;;
+            lesson) CADENCE_TUTOR=claude launch lesson ;;
             *) launch "$name" ;;
         esac
     ) > "$log" 2>&1 || true

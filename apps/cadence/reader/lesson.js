@@ -1,0 +1,1110 @@
+// Animated lessons: the list of lessons, asking the app to write one, and the player that shows a
+// lesson scene by scene while a voice explains each step. Drawing a single scene is the job of
+// scenes.js. Everything here is around it: what exists, where you are, what is spoken, which key
+// does what. docs/architecture.md, section "Lessons", describes the files and the messages.
+//
+//   L                 this file's state. Nothing in it is saved
+//   S.lessons[id]     your place in a lesson: scene, step, done, picks. Saved with the rest of S
+//   L.index           lessons/index.js: `plan` is what could be written, `ready` what has been
+//   L.play            the open player, or null
+//
+// A lesson is text written by a language model. It reaches the page only through esc(), textContent
+// or Scenes.draw, never as HTML.
+S.lessons ??= {}
+const LESSON_INDEX = 1 // the version of lessons/index.js this file understands
+const LESSON_RATES = [0.8, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2]
+const L = {
+  index: null,
+  data: {}, // lessons read so far, by id
+  requests: 0,
+  planAsked: false,
+  // What the app is writing: {ids, done, open, question, line, started, waiting, own, heard, cancelled}.
+  // `own` is false for a job this page did not start: it was begun before the edition was opened again.
+  job: null,
+  view: '', // which panel of this file is open: shelf, progress, ask, tutor, confirm, player
+  play: null,
+  muted: false,
+  error: '', // why the last writing job stopped, shown in the list until the next one starts
+  errorSeen: false, // the reader has been shown it
+  unfolded: {}, // chapters opened or closed by hand in the list
+  pending: [], // ids waiting for "Create N lessons?" to be confirmed
+  askAt: null,
+  cardKey: '',
+  clock: 0,
+  busy: Promise.resolve(), // messages from the app are handled one after another, see lessonsChanged
+}
+const lessonIdOK = (id) => /^[a-z0-9]{1,24}$/.test(id)
+const lessonParts = () => L.index?.plan || []
+const lessonReady = (id) => L.index?.ready?.[id]
+const lessonTutor = () => window.tutorLabel || ''
+const lessonWriting = (id) => !!L.job && L.job.ids.includes(id) && !L.job.done.includes(id)
+const lessonMinutes = (info) => Math.max(1, Math.round((info.minutes || 0) / S.rate)) + ' min'
+
+// ---- Reading the files in lessons/
+
+/** Load lessons/<name>.js, which calls lessonIndex or lessonData. Resolves to whether it exists. */
+function lessonScript(name) {
+  return new Promise((resolve) => {
+    if (!document.createElement) return resolve(false) // the page of the Node tests
+    const script = document.createElement('script')
+    // A file that was rewritten must be read again, so the address changes with every request.
+    script.src = 'lessons/' + name + '.js?' + Date.now() + '-' + ++L.requests
+    const done = (found) => {
+      script.remove()
+      resolve(found)
+    }
+    script.onload = () => done(true)
+    script.onerror = () => done(false)
+    document.head.appendChild(script)
+  })
+}
+function lessonIndex(data) {
+  L.index = data?.version === LESSON_INDEX ? data : null
+}
+function lessonData(id, lesson) {
+  L.data[id] = lesson
+}
+/** Read the index again. A missing one is normal: the plan is made the first time it is needed. */
+async function lessonRefresh() {
+  await lessonScript('index')
+  lessonRedraw()
+  lessonNeedPlan()
+}
+// The plan needs no tutor, but making it creates a folder in the edition. Wait until lessons are wanted.
+function lessonNeedPlan() {
+  if (bridge && lessonTutor() && !lessonParts().length && !L.planAsked) {
+    L.planAsked = true
+    send('lessonPlan')
+  }
+}
+function lessonRedraw() {
+  if (L.view === 'shelf') openLessons()
+  lessonStats()
+}
+
+// ---- Which lesson belongs to a passage
+
+/** The planned lesson that covers passage i. Test passages lie between parts and belong to the one before. */
+function lessonPartAt(i) {
+  const parts = lessonParts()
+  const exact = parts.find((part) => part.from <= i && i < part.to)
+  if (exact) return exact
+  const inChapter = parts.filter((part) => part.ch === A[i]?.ch)
+  return inChapter.findLast((part) => part.from <= i) || inChapter[0] || null
+}
+function lessonHonesty(info) {
+  const [found, cited] = info.checked || [0, 0],
+    [withScene, sections] = info.covered || []
+  let text = book.code
+    ? found + ' of ' + cited + ' code references found'
+    : found + ' of ' + cited + ' scenes found in the book'
+  if (!cited) text = 'This lesson cites no source'
+  else if (found < cited) text += ' · ' + (cited - found) + ' not found, check those against the source'
+  if (sections) text += ' · covers ' + withScene + ' of ' + sections + ' sections'
+  return '<small class="' + (found < cited || !cited ? 'ls-warn' : '') + '">' + esc(text) + '</small>'
+}
+
+// ---- The button in the header and the card in the main screen
+
+if ($('pdf').insertAdjacentHTML)
+  $('pdf').insertAdjacentHTML(
+    'beforebegin',
+    '<button onclick="openLessons()" id="lessonsBtn" title="Animated lessons">Lessons</button>',
+  )
+/** Called at the end of stats() in app.js, which runs after every draw. */
+function lessonStats() {
+  const button = $('lessonsBtn')
+  if (button) {
+    button.classList?.toggle('busy', !!L.job)
+    // Stays until the list has been opened, because the notice about it is gone in seconds.
+    button.classList?.toggle('failed', !L.job && !!L.error && !L.errorSeen)
+    button.title = L.job ? 'Writing lessons…' : L.error ? 'Lessons stopped early' : 'Animated lessons'
+  }
+  lessonCard()
+}
+/** What the card offers for the current passage: [text, action], or null for no card. */
+function lessonOffer() {
+  const part = lessonPartAt(S.i)
+  if (!part || !lessonIdOK(part.id)) return null
+  const info = lessonReady(part.id),
+    mine = S.lessons[part.id],
+    what = book.code
+      ? part.ch
+        ? 'this chapter'
+        : 'this project'
+      : part.parts > 1
+        ? 'this part'
+        : 'this chapter'
+  if (info) {
+    const text = mine?.done
+      ? 'Watch the lesson again'
+      : mine?.scene || mine?.step
+        ? 'Continue the animated lesson'
+        : book.code && !part.ch
+          ? 'Watch the animated map of this project'
+          : 'Watch ' + what + ' as an animated lesson'
+    return ['▶  ' + text + ' · ' + lessonMinutes(info), "watchLesson('" + part.id + "')"]
+  }
+  if (lessonWriting(part.id)) return ['Writing the lesson for ' + what + '…', 'lessonProgressPanel()']
+  if (!bridge || !lessonTutor() || L.job) return null
+  const text =
+    book.code && !part.ch
+      ? 'Create an animated map of this project with '
+      : 'Create an animated lesson of ' + what + ' with '
+  return ['✦  ' + text + lessonTutor(), "createLessons(['" + part.id + "'])"]
+}
+function lessonCard() {
+  const stage = $('stage'),
+    offer = lessonOffer()
+  const old = stage.querySelector?.('#lessonCard')
+  const key = offer ? offer.join('\n') : ''
+  // stats() also runs on a timer. Leaving an unchanged card alone keeps its focus and hover.
+  if (old && key === L.cardKey) return
+  old?.remove()
+  L.cardKey = key
+  if (!offer) return
+  const html =
+    '<button id="lessonCard" class="ls-card" onclick="' + offer[1] + '">' + esc(offer[0]) + '</button>'
+  // A visual stop has no room: its picture fills the stage. The lesson stays one click away in the header.
+  const reading = stage.querySelector?.('.reading'),
+    title = stage.querySelector?.('.codeTitle')
+  if (reading) reading.insertAdjacentHTML('beforeend', html)
+  else if (title) title.insertAdjacentHTML('afterend', html)
+}
+/** The button in a repository's file viewer (codebase.js). */
+function lessonFileButton(i) {
+  const id = 'f' + i
+  if (lessonReady(id)) return btn('Watch explanation', "watchLesson('" + id + "')")
+  if (!bridge) return ''
+  if (lessonWriting(id)) return '<button class="ghost" disabled>Writing…</button>'
+  return btn('Explain file', 'explainFile(' + i + ')')
+}
+function explainFile(i) {
+  if (!book.code || !files[i] || !lessonCanWrite()) return
+  lessonStartJob({ ids: ['f' + i], open: 'f' + i }, { file: i })
+}
+
+// ---- The list of lessons
+
+function lessonPanel(view, title, html, kind = false) {
+  panel(title, html, kind) // closes whatever this file had open, through lessonClosed
+  L.view = view
+}
+function lessonFold(ch, open) {
+  L.unfolded[ch] = open
+}
+function lessonRow(id, title, sub = '') {
+  if (!lessonIdOK(id)) return ''
+  const info = lessonReady(id),
+    mine = S.lessons[id]
+  let action = ''
+  if (info)
+    action = btn(
+      (mine?.done ? '✓ Watch again' : mine?.scene || mine?.step ? 'Continue' : '▶ Watch') +
+        ' · ' +
+        lessonMinutes(info),
+      "watchLesson('" + id + "')",
+      mine?.done ? 'ghost' : 'solid',
+    )
+  else if (lessonWriting(id)) action = '<button class="ghost" disabled>Writing…</button>'
+  else if (bridge && lessonTutor())
+    action = L.job
+      ? '<button class="ghost" disabled>Create</button>'
+      : btn('Create', "createLessons(['" + id + "'])")
+  return (
+    '<div class="ls-row"><div><b>' +
+    esc(title) +
+    '</b>' +
+    (info ? lessonHonesty(info) : sub ? '<small>' + esc(sub) + '</small>' : '') +
+    '</div>' +
+    action +
+    '</div>'
+  )
+}
+function lessonMissing(parts) {
+  return parts.filter((part) => lessonIdOK(part.id) && !lessonReady(part.id)).map((part) => part.id)
+}
+function openLessons() {
+  const keep = L.view === 'shelf' ? dlg.scrollTop : 0
+  const parts = lessonParts(),
+    ready = L.index?.ready || {},
+    tutor = lessonTutor(),
+    canWrite = bridge && tutor
+  let body = '<h2>Animated lessons</h2>'
+  if (L.job)
+    body += L.job.cancelled
+      ? '<div class="ls-note">Stopping… Finished lessons are kept.</div>'
+      : '<div class="ls-note">Writing ' +
+        (L.job.ids.length > 1 ? L.job.done.length + ' of ' + L.job.ids.length + ' lessons' : 'a lesson') +
+        '… ' +
+        btn('Show progress', 'lessonProgressPanel()') +
+        '</div>'
+  if (L.error)
+    body += '<div class="ls-note ls-warn">The last lessons stopped early. ' + esc(L.error) + '</div>'
+  L.errorSeen = !!L.error
+  if (!bridge)
+    body +=
+      '<p class="summary">Lessons are written in Cadence.app. The ones already made can be watched here.</p>'
+  else if (!tutor)
+    body +=
+      '<p>A lesson explains a part of this ' +
+      (book.code ? 'project' : 'book') +
+      ' with pictures that build up step by step while a voice explains them. They are written by your own Claude or ChatGPT subscription.</p><div class="actions"><span class="summary">Nothing is sent until you ask for a lesson.</span>' +
+      btn('Choose your tutor', "send('tutorSettings')", 'solid') +
+      '</div>'
+  else {
+    const missing = lessonMissing(parts)
+    body +=
+      '<p class="summary">Written by ' +
+      esc(tutor) +
+      ' and checked against the ' +
+      (book.code ? 'source' : 'book') +
+      '. A lesson can still be wrong: each scene links to where it comes from.</p><div class="actions">' +
+      btn('Ask a question', 'askLesson()') +
+      (missing.length > 1 && !L.job
+        ? btn('Create every lesson · ' + missing.length, 'createEvery()')
+        : '<span></span>') +
+      '</div>'
+    if (!parts.length) body += '<p class="summary">Preparing the list of lessons…</p>'
+  }
+  if (book.code) {
+    for (const part of parts) {
+      const row = lessonRow(part.id, (part.ch ? pad(part.ch) + ' · ' : '') + part.title)
+      body += part.ch
+        ? row
+        : '<div class="ls-start"><div class="label">Start here · how it fits together</div>' + row + '</div>'
+    }
+  } else {
+    const chapters = new Map()
+    for (const part of parts) chapters.set(part.ch, [...(chapters.get(part.ch) || []), part])
+    for (const [ch, list] of chapters) {
+      const made = list.filter((part) => ready[part.id]).length,
+        missing = lessonMissing(list)
+      const open = L.unfolded[ch] ?? (chapters.size < 4 || ch === cur().ch)
+      body +=
+        '<details class="ls-chapter" ' +
+        (open ? 'open' : '') +
+        ' ontoggle="lessonFold(' +
+        Number(ch) +
+        ',this.open)"><summary><span>' +
+        (ch ? 'Chapter ' + pad(ch) + ' · ' : '') +
+        esc(C[ch]?.name || 'Opening') +
+        '</span><span>' +
+        made +
+        ' of ' +
+        list.length +
+        ' ready</span></summary>' +
+        list
+          .map((part) =>
+            lessonRow(
+              part.id,
+              part.title,
+              (part.pages ? 'pp. ' + part.pages[0] + '–' + part.pages[1] : '') +
+                (part.parts > 1 ? ' · part ' + part.part + ' of ' + part.parts : ''),
+            ),
+          )
+          .join('') +
+        (canWrite && missing.length > 1 && !L.job
+          ? '<div class="actions"><span></span>' +
+            btn('Create all ' + missing.length + ' for this chapter', 'createChapter(' + Number(ch) + ')') +
+            '</div>'
+          : '') +
+        '</details>'
+    }
+  }
+  const numbered = (letter) =>
+    Object.keys(ready)
+      .filter((id) => id[0] === letter && /^\d+$/.test(id.slice(1)))
+      .sort((a, b) => b.slice(1) - a.slice(1))
+  const asked = numbered('q'),
+    explained = numbered('f')
+  if (asked.length)
+    body +=
+      '<h3>Your questions</h3>' +
+      asked.map((id) => lessonRow(id, ready[id].question || ready[id].title)).join('')
+  if (book.code && explained.length)
+    body +=
+      '<h3>Explained files</h3>' +
+      explained.map((id) => lessonRow(id, files[id.slice(1)]?.path || ready[id].title)).join('')
+  lessonPanel('shelf', 'Lessons', body)
+  dlg.scrollTop = keep
+  lessonNeedPlan()
+}
+
+// ---- Asking the app to write lessons
+
+function lessonCanWrite() {
+  if (!bridge) {
+    toast('Lessons are written in Cadence.app.')
+    return false
+  }
+  if (!lessonTutor()) {
+    openLessons()
+    return false
+  }
+  if (L.job) {
+    lessonProgressPanel()
+    return false
+  }
+  return true
+}
+function lessonJob(job) {
+  return { ids: [], done: [], open: '', question: '', line: '', started: Date.now(), waiting: false, ...job }
+}
+function lessonStartJob(job, message) {
+  const started = (L.job = lessonJob({ own: true, ...job }))
+  L.error = ''
+  send('lessonMake', message)
+  lessonProgressPanel()
+  lessonStats()
+  // The app answers at once when it starts a job. Silence means it is still writing another book's
+  // lessons and only showed a notice, so nothing is being written for this page.
+  setTimeout(() => {
+    if (L.job !== started || started.heard) return
+    L.job = null
+    if (L.view === 'progress') openLessons()
+    else lessonStats()
+  }, 5000)
+}
+function createLessons(ids) {
+  ids = ids.filter((id) => lessonIdOK(id) && !lessonReady(id))
+  if (!ids.length || !lessonCanWrite()) return
+  // Many lessons take a while and count against the plan's allowance, so say so before starting.
+  if (ids.length > 6 && L.view !== 'confirm') {
+    L.pending = ids
+    return lessonPanel(
+      'confirm',
+      'Lessons',
+      '<h2>Create ' +
+        ids.length +
+        ' lessons?</h2><p>Each one takes a few minutes and uses the allowance of your ' +
+        esc(lessonTutor()) +
+        ' plan. You can keep studying while they are written, and stop at any time. Finished lessons are kept.</p><div class="actions">' +
+        btn('Back', 'openLessons()') +
+        btn('Create ' + ids.length + ' lessons', 'createLessons(L.pending)', 'solid') +
+        '</div>',
+    )
+  }
+  lessonStartJob({ ids, open: ids.length === 1 ? ids[0] : '' }, { ids })
+}
+function createChapter(ch) {
+  createLessons(lessonMissing(lessonParts().filter((part) => part.ch === ch)))
+}
+function createEvery() {
+  createLessons(lessonMissing(lessonParts()))
+}
+function lessonProgressPanel() {
+  const job = L.job
+  if (!job || job.cancelled) return openLessons()
+  const count = job.ids.length
+  lessonPanel(
+    'progress',
+    'Lessons',
+    '<h2>' +
+      (job.question
+        ? 'Working on your answer'
+        : count > 1
+          ? 'Writing ' + count + ' lessons'
+          : 'Writing your lesson') +
+      '</h2><p class="summary">' +
+      (job.question
+        ? '“' + esc(job.question) + '”'
+        : esc(lessonTutor()) +
+          ' reads the source, plans the scenes and writes the narration. Cadence then checks every scene against the source.') +
+      '</p><p id="lsStatus" class="ls-status" role="status"></p><p class="summary"><span id="lsElapsed"></span> A lesson usually takes a few minutes.</p><div class="actions">' +
+      btn('Cancel', 'lessonCancel()') +
+      btn('Keep studying', 'closePanel()', 'solid') +
+      '</div><p class="summary">Keep studying closes this window. Writing goes on, and Cadence tells you when a lesson is ready.</p>',
+  )
+  job.waiting = true
+  clearInterval(L.clock)
+  L.clock = setInterval(lessonTick, 1000)
+  lessonTick()
+}
+function lessonTick() {
+  const job = L.job
+  if (!job || L.view !== 'progress') return clearInterval(L.clock)
+  const seconds = Math.floor((Date.now() - job.started) / 1000)
+  $('lsElapsed').textContent = Math.floor(seconds / 60) + ':' + pad(seconds % 60) + ' so far.'
+  $('lsStatus').textContent =
+    (job.ids.length > 1 ? job.done.length + ' of ' + job.ids.length + ' ready · ' : '') +
+    (job.line || 'Starting…')
+}
+/** The app stops the tutor and answers with lessonDone, usually within seconds. Until then it is busy. */
+function lessonCancel() {
+  const job = L.job
+  if (!job) return openLessons()
+  send('lessonCancel')
+  job.cancelled = true
+  openLessons()
+  // The list must never stay locked because an answer went missing.
+  setTimeout(() => L.job === job && lessonFinished(''), 15000)
+}
+// The app may still be writing for this edition after the page was opened again.
+function lessonProgress(text) {
+  L.job ??= lessonJob({ own: false })
+  L.job.heard = true
+  L.job.line = String(text)
+  if (L.view === 'progress') lessonTick()
+  else lessonStats()
+}
+// A saved lesson and the end of the job often arrive together, and reading the index takes a moment.
+// Handling the app's messages in order keeps "ready" from being overtaken by "done".
+function lessonsChanged(id = '') {
+  return lessonNext(() => lessonRefresh().then(() => lessonArrived(String(id))))
+}
+function lessonDone(error = '') {
+  return lessonNext(() => lessonFinished(String(error)))
+}
+/** The app's messages are handled one after another, and one that fails must not hold up the rest. */
+function lessonNext(work) {
+  return (L.busy = L.busy.then(work).catch((error) => globalThis.console?.error(error)))
+}
+function lessonArrived(id) {
+  const info = id && lessonReady(id)
+  if (!info) return
+  delete L.data[id] // an older copy of this lesson may have been read
+  const job = L.job
+  if (job) job.heard = true
+  if (job && !job.done.includes(id)) job.done.push(id)
+  const awaited = job && (job.open === id || (job.question && id[0] === 'q'))
+  if (awaited && job.waiting && L.view === 'progress') return watchLesson(id)
+  toast((id[0] === 'q' ? 'Answer ready: ' : 'Lesson ready: ') + info.title)
+  lessonRedraw()
+}
+function lessonFinished(error) {
+  const job = L.job
+  L.job = null
+  clearInterval(L.clock)
+  if (job?.cancelled) {
+    toast('Stopped. Finished lessons are kept.')
+    error = ''
+  }
+  const made = job?.done.length || 0
+  if (error) {
+    L.error = error
+    L.errorSeen = false
+    // Never take a test or a lesson off the screen for this, and open nothing for a job that was
+    // started before this page was. The list keeps the reason.
+    // Nor stop the narration of the book. The mark on the Lessons button stays instead.
+    if (job?.own && (L.view === 'progress' || (!dlg.open && !playing))) {
+      L.errorSeen = true
+      lessonPanel(
+        'failed',
+        'Lessons',
+        '<h2>' +
+          (made ? 'Some lessons were not written' : 'That didn’t work') +
+          '</h2><p>' +
+          esc(error) +
+          '</p>' +
+          (made
+            ? '<p class="summary">' +
+              made +
+              (made === 1 ? ' lesson was' : ' lessons were') +
+              ' finished and kept.</p>'
+            : '') +
+          '<div class="actions">' +
+          btn('Tutor Settings', "send('tutorSettings')") +
+          btn('Lessons', 'openLessons()', 'solid') +
+          '</div>',
+      )
+    } else toast('Lessons stopped: ' + error)
+  } else if (L.view === 'progress' || L.view === 'shelf') openLessons()
+  lessonStats()
+}
+function updateTutor(label) {
+  window.tutorLabel = String(label || '')
+  lessonNeedPlan()
+  if (['shelf', 'failed'].includes(L.view)) openLessons()
+  else lessonStats()
+}
+
+// ---- Asking a question
+
+function askLesson() {
+  if (!lessonCanWrite()) return
+  // Asked from a lesson, the question is about what that lesson shows, not about where the audio is.
+  const P = L.play,
+    scene = P && !P.ended && P.lesson.scenes[P.scene]
+  const ch = P?.lesson.source?.ch ?? cur().ch
+  L.askAt = P
+    ? { ch, i: scene?.ref?.i ?? P.lesson.source?.from ?? C[ch]?.at ?? S.i, back: P.id }
+    : { ch: cur().ch, i: S.i, back: '' }
+  const tutor = esc(lessonTutor())
+  lessonPanel(
+    'ask',
+    'Ask ' + lessonTutor(),
+    '<h2>What is unclear?</h2><p class="summary">' +
+      tutor +
+      ' answers with a short animated lesson. Your question and ' +
+      (book.code ? 'source files from this snapshot' : 'text from this chapter') +
+      ' are sent to ' +
+      tutor +
+      '.</p><textarea id="lsQuestion" maxlength="600" aria-label="Your question" placeholder="For example: why does this step come first?"></textarea><p id="lsAskError" class="summary error" role="alert"></p><div class="actions">' +
+      btn('Back', L.askAt.back ? "watchLesson('" + L.askAt.back + "',{paused:true})" : 'openLessons()') +
+      btn('Ask ' + tutor, 'sendQuestion()', 'solid') +
+      '</div>',
+  )
+  $('lsQuestion').focus?.()
+}
+function sendQuestion() {
+  const question = String($('lsQuestion').value || '').trim()
+  if (question.length < 3) return ($('lsAskError').textContent = 'Write your question first.')
+  if (L.job) return lessonProgressPanel()
+  lessonStartJob({ question }, { question, ch: L.askAt.ch, i: L.askAt.i })
+}
+
+// ---- The player
+
+/** Open a lesson where you left it. `restart` begins again, `paused` shows it without speaking. */
+async function watchLesson(id, { restart = false, paused = false } = {}) {
+  if (!lessonIdOK(id)) return
+  if (!L.data[id]) await lessonScript(id)
+  const lesson = L.data[id]
+  if (!lesson?.scenes?.length || typeof Scenes === 'undefined')
+    return toast('This lesson can’t be opened. Create it again from the list of lessons.')
+  const flat = Scenes.flatten(lesson)
+  if (!flat.length) return toast('This lesson is empty.')
+  const mine = (S.lessons[id] ??= { scene: 0, step: 0, done: false, picks: {} })
+  mine.picks ??= {}
+  if (restart) Object.assign(mine, { scene: 0, step: 0, picks: {} })
+  const at = flat.findIndex((entry) => entry.scene === mine.scene && entry.step === mine.step)
+  lessonPanel(
+    'player',
+    'Lesson · ' + lesson.title,
+    '<div class="ls-player"><div class="ls-head"><div><div class="label" id="lsCount"></div><h2 id="lsTitle"></h2></div><div class="ls-links" id="lsLinks"></div></div>' +
+      '<div class="ls-frame"><div id="lsStage" class="ls-stage"></div></div>' +
+      '<div id="lsCaption" class="ls-caption" aria-live="polite" onclick="lessonTap()"></div><div id="lsOffer" class="ls-offer" hidden></div>' +
+      '<div id="lsBar" class="ls-bar" role="group" aria-label="Scenes"></div>' +
+      '<div class="ls-transport"><div class="row"><button id="lsSpeed" onclick="lessonSpeed()" title="Speed"></button><button id="lsSound" onclick="lessonSound()"></button></div>' +
+      '<div class="row middle"><button onclick="lessonStep(-1)" title="Previous step  ←" aria-label="Previous step">' +
+      icon('back', 20, true) +
+      '</button><button id="lsPlay" class="solid" onclick="lessonToggle()"></button><button onclick="lessonStep(1)" title="Next step  →" aria-label="Next step">' +
+      icon('next', 20, true) +
+      '</button></div><div class="row end">' +
+      (bridge ? btn('Ask a question', 'askLesson()') : '') +
+      btn('All lessons', 'openLessons()') +
+      '</div></div><div id="lsHint" class="ls-hint"></div></div>',
+    'theater',
+  )
+  // Without any way to speak, a lesson that waited for the voice would never move.
+  const voiceless = !bridge && !window.speechSynthesis
+  const P = (L.play = {
+    id,
+    lesson,
+    flat,
+    n: 0,
+    scene: -1, // the scene that is drawn
+    drawing: null,
+    playing: false,
+    muted: L.muted || voiceless,
+    wait: '', // 'pick' or 'lab' while the lesson waits for the learner
+    ended: false,
+    spoken: -1, // the step whose sentence has been said to the end
+    token: 0, // changes whenever narration is stopped, so a late end of speech is ignored
+    loading: -1, // the step whose audio is being made
+    heard: -1, // the step in the audio element
+    ready: new Set(), // steps whose audio exists
+    audio: typeof Audio === 'function' ? new Audio() : null,
+    speaking: false,
+    timer: 0,
+    offer: 0,
+    watchdog: 0,
+  })
+  P.playing = !paused && !P.muted
+  lessonGo(Math.max(0, at), { instant: true })
+  // The dialog gives focus to its close button, where Space would end the lesson.
+  $('lsPlay').focus?.()
+}
+function lessonImages(i) {
+  const q = A[i]
+  if (!q) return []
+  // The same pictures as the visual stop in draw() of app.js.
+  const list = q.fig ? ['figures/' + q.fig + '.png'] : []
+  for (const [page, part] of q.crops || [])
+    list.push((book.title ? 'pages/' + page : 'excerpts/' + page + '-' + part) + '.webp')
+  return list
+}
+function lessonDraw(P, k) {
+  P.drawing?.destroy()
+  const host = $('lsStage')
+  host.innerHTML = ''
+  P.scene = k
+  P.ended = false
+  P.drawing = Scenes.draw(host, P.lesson.scenes[k], {
+    images: lessonImages,
+    open: lessonOpenAt,
+    pick: (choice) => lessonPick(choice),
+    picked: S.lessons[P.id].picks[k],
+  })
+}
+/** Show step n of the flat list, and speak it when the lesson is playing. */
+function lessonGo(n, { instant = false } = {}) {
+  const P = L.play
+  if (!P) return
+  lessonHush()
+  P.wait = ''
+  P.spoken = -1
+  if (n >= P.flat.length) return lessonEnd()
+  n = Math.max(0, n)
+  const entry = P.flat[n],
+    mine = S.lessons[P.id],
+    fresh = entry.scene !== P.scene
+  if (fresh) lessonDraw(P, entry.scene)
+  // Arriving in the middle of a scene means coming back to it, so nothing should animate in again.
+  P.drawing.apply(entry.step, instant || (fresh && entry.step > 0))
+  P.n = n
+  Object.assign(mine, { scene: entry.scene, step: entry.step })
+  if (fresh) save()
+  $('lsCaption').textContent = entry.say
+  lessonHead()
+  if (P.playing) lessonNarrate(n)
+  lessonControls()
+}
+function lessonHead() {
+  const P = L.play,
+    scene = P.lesson.scenes[P.scene]
+  $('lsCount').textContent =
+    'Scene ' + (P.scene + 1) + ' of ' + P.lesson.scenes.length + ' · ' + (P.lesson.title || '')
+  $('lsTitle').textContent = scene.title || ''
+  $('lsLinks').innerHTML = lessonChip(scene)
+}
+/** The link from a scene to its place in the source, which also says whether that place was found. */
+function lessonChip(scene) {
+  const ref = scene.ref,
+    lost = ref?.checked === false || scene.checked === false
+  if (book.code) {
+    const file = ref?.file ?? scene.file,
+      line = ref?.line ?? scene.start ?? 1
+    if (file == null || !files[file]) return ''
+    return (
+      '<button class="ls-chip' +
+      (lost ? ' ls-warn' : '') +
+      '" onclick="lessonSource()" title="' +
+      (lost
+        ? 'Cadence could not find this line in the snapshot. Read the file before you rely on this scene.'
+        : 'This line was found in the snapshot. Open the file.') +
+      '">' +
+      esc(fileName(file) + ' · L' + line) +
+      (lost ? ' · not found' : ' ✓') +
+      '</button>'
+    )
+  }
+  if (!ref) {
+    // A figure is the book's own picture: nothing was quoted, so there is nothing to tick.
+    const from = lessonFigurePage(scene)
+    return from
+      ? '<button class="ls-chip" onclick="lessonSource()" title="Open the page this picture is from.">p. ' +
+          esc(from) +
+          '</button>'
+      : ''
+  }
+  const page = ref.p != null ? 'p. ' + ref.p : ''
+  if (lost || !page)
+    return (
+      '<button class="ls-chip ls-warn" ' +
+      (page ? 'onclick="lessonSource()"' : 'disabled') +
+      ' title="Cadence could not find this scene’s quote in the book. Check the page before you rely on it.">' +
+      esc(page + (page ? ' · ' : '') + 'not found in the text') +
+      '</button>'
+    )
+  return (
+    '<button class="ls-chip" onclick="lessonSource()" title="This scene’s quote was found on this page. Open the page.">' +
+    esc(page) +
+    ' ✓</button>' +
+    (A[ref.i] ? btn('Hear the original', 'lessonHear()') : '')
+  )
+}
+function lessonFigurePage(scene) {
+  return scene.kind === 'figure' && !book.code ? A[scene.item]?.p : null
+}
+function lessonSource() {
+  const P = L.play
+  if (!P || P.ended) return
+  const scene = P.lesson.scenes[P.scene],
+    back = lessonBack(P.id)
+  if (book.code) viewFile(scene.ref?.file ?? scene.file, scene.ref?.line ?? scene.start ?? 1, back)
+  else if ((scene.ref?.p ?? lessonFigurePage(scene)) != null)
+    page(scene.ref?.p ?? lessonFigurePage(scene), back)
+}
+function lessonOpenAt(at) {
+  const P = L.play
+  if (P && book.code && files[at?.file])
+    viewFile(at.file, clamp(+at.line || 1, 1, files[at.file].size), lessonBack(P.id))
+}
+/** Returns to the lesson at the place where it was left, without starting to speak. */
+function lessonBack(id) {
+  return () => watchLesson(id, { paused: true })
+}
+function lessonHear() {
+  const i = L.play?.lesson.scenes[L.play.scene]?.ref?.i
+  if (A[i]) jump(i, true)
+}
+
+// ---- Narration
+
+function lessonHush() {
+  const P = L.play
+  if (!P) return
+  P.token++
+  P.loading = -1
+  clearTimeout(P.timer)
+  clearTimeout(P.offer)
+  clearTimeout(P.watchdog)
+  if ($('lsOffer')) $('lsOffer').hidden = true
+  if (P.audio) {
+    P.audio.onended = P.audio.onerror = null
+    P.audio.pause()
+  }
+  if (P.speaking) stopSpeech()
+  P.speaking = false
+}
+function lessonNarrate(n) {
+  const P = L.play
+  if (!P || P.muted) return
+  const token = ++P.token,
+    { say } = P.flat[n]
+  if (bridge && P.audio && voiceNow() === 'heart') {
+    lessonWarm(n)
+    if (P.ready.has(n)) return lessonStream(n, token)
+    P.loading = n
+    P.offer = setTimeout(() => {
+      if (L.play !== P || P.loading !== n) return
+      $('lsOffer').hidden = false
+      $('lsOffer').innerHTML =
+        'Still preparing the voice. <button onclick="fallback()">Use Mac voice now</button>'
+    }, 4000)
+    P.watchdog = setTimeout(() => {
+      if (L.play === P && P.loading === n) fallback()
+    }, 40000)
+    return lessonControls()
+  }
+  P.speaking = true
+  sayText(say, () => lessonSpoken(n, token))
+}
+/** Ask for the audio of this step and the next few. The app answers with lessonAudio for each. */
+function lessonWarm(n) {
+  const P = L.play,
+    steps = []
+  for (let k = n; k < P.flat.length && steps.length < 6; k++) if (!P.ready.has(k)) steps.push(k)
+  if (steps.length) send('warmLesson', { lesson: P.id, steps, keys: steps.map((k) => P.flat[k].id) })
+}
+function lessonAudio(lesson, step) {
+  const P = L.play
+  if (!P || P.id !== lesson) return
+  P.ready.add(step)
+  if (P.playing && P.loading === step) lessonStream(step, P.token)
+}
+function lessonStream(n, token) {
+  const P = L.play,
+    audio = P.audio
+  clearTimeout(P.offer)
+  clearTimeout(P.watchdog)
+  $('lsOffer').hidden = true
+  P.loading = -1
+  P.heard = n
+  const fail = () => {
+    // One file that will not play should not end the lesson. Speak this step with the Mac voice.
+    if (L.play !== P || token !== P.token) return
+    P.ready.delete(n)
+    P.speaking = true
+    sayText(P.flat[n].say, () => lessonSpoken(n, token))
+  }
+  audio.onended = () => lessonSpoken(n, token)
+  audio.onerror = fail
+  audio.src = 'audio/' + P.flat[n].id + '.wav'
+  audio.playbackRate = S.rate
+  audio
+    .play()
+    ?.then(() => {
+      if (token === P.token) audio.playbackRate = S.rate
+    })
+    .catch(fail)
+  lessonControls()
+}
+/** The neural voice failed or was given up. fallback() in app.js calls this. */
+function lessonVoiceChanged() {
+  const P = L.play
+  if (!P || !P.playing || P.loading < 0) return
+  lessonHush() // no longer waiting for a file
+  lessonNarrate(P.n)
+  lessonControls()
+}
+/** What this step wants from the viewer before the lesson goes on: 'pick', 'lab' or nothing. */
+function lessonAsks(P) {
+  const entry = P.flat[P.n],
+    scene = P.lesson.scenes[entry.scene]
+  if (scene.kind === 'quiz' && entry.step === 0 && S.lessons[P.id].picks[entry.scene] == null) return 'pick'
+  if (scene.kind === 'lab' && P.flat[P.n + 1]?.scene !== entry.scene) return 'lab'
+  return ''
+}
+/** The narration of step n ended: move on, unless the scene wants something from the learner first. */
+function lessonSpoken(n, token) {
+  const P = L.play
+  if (!P || token !== P.token || P.n !== n) return
+  P.speaking = false
+  P.spoken = n
+  const last = P.flat[n + 1]?.scene !== P.flat[n].scene
+  P.wait = lessonAsks(P)
+  if (P.wait) return lessonControls()
+  // A short breath between steps, a longer one before the picture changes.
+  P.timer = setTimeout(
+    () => {
+      if (L.play === P && token === P.token) lessonGo(n + 1)
+    },
+    last ? 900 : 350,
+  )
+}
+
+// ---- Controls
+
+function lessonToggle() {
+  const P = L.play
+  if (!P || P.ended) return
+  if (P.wait || P.muted) return lessonGo(P.n + 1)
+  if (P.playing) {
+    P.playing = false
+    // An audio file can go on from where it stopped. The Mac voice starts the sentence again.
+    const resumable = P.audio && P.heard === P.n && P.loading < 0 && !P.speaking
+    if (resumable) {
+      clearTimeout(P.timer)
+      P.audio.pause()
+    } else lessonHush()
+    return lessonControls()
+  }
+  P.playing = true
+  const audio = P.audio
+  // Paused in the breath after a sentence: do not say it again.
+  if (P.spoken === P.n) lessonSpoken(P.n, P.token)
+  else if (audio && P.heard === P.n && audio.onended && !audio.ended && audio.currentTime > 0)
+    audio.play()?.catch(() => lessonNarrate(P.n))
+  else lessonNarrate(P.n)
+  lessonControls()
+}
+/** A click on the caption moves on when the sound is off, which makes reading a lesson comfortable. */
+function lessonTap() {
+  if (L.play?.muted && !L.play.ended) lessonGo(L.play.n + 1)
+}
+function lessonStep(d) {
+  const P = L.play
+  if (!P) return
+  if (P.ended) return d < 0 && lessonGo(P.flat.length - 1, { instant: true })
+  lessonGo(P.n + d, { instant: d < 0 })
+}
+/** Go to the start of scene k. */
+function lessonScene(k) {
+  const P = L.play
+  if (!P) return
+  const n = P.flat.findIndex((entry) => entry.scene === k)
+  if (n < 0) return
+  lessonGo(n, { instant: P.ended || k <= P.scene })
+}
+/** Previous first returns to the start of this scene, as a music player does with a song. */
+function lessonSceneBy(d) {
+  const P = L.play
+  if (!P) return
+  if (P.ended) return d < 0 && lessonScene(P.lesson.scenes.length - 1)
+  const here = P.flat[P.n]
+  if (d < 0) return lessonScene(here.step > 0 ? here.scene : Math.max(0, here.scene - 1))
+  if (here.scene + 1 < P.lesson.scenes.length) lessonScene(here.scene + 1)
+  else lessonGo(P.flat.length)
+}
+/** An option of a question scene was chosen, by click (scenes.js has shown it) or by key. */
+function lessonPick(choice, redraw = false) {
+  const P = L.play
+  if (!P || P.ended) return
+  const scene = P.lesson.scenes[P.scene],
+    mine = S.lessons[P.id]
+  if (scene.kind !== 'quiz' || mine.picks[P.scene] != null || !scene.options?.[choice]) return
+  mine.picks[P.scene] = choice
+  save()
+  if (redraw) {
+    const step = P.flat[P.n].step
+    lessonDraw(P, P.scene)
+    P.drawing.apply(step, true)
+  }
+  const reveal = P.flat.findIndex((entry) => entry.scene === P.scene && entry.step === 1)
+  if (P.flat[P.n].step === 0 && reveal >= 0) {
+    // Choosing an answer asks for the explanation, also when the lesson was paused.
+    P.playing = !P.muted
+    lessonGo(reveal)
+  }
+}
+function lessonSpeed() {
+  const P = L.play
+  S.rate = LESSON_RATES[(LESSON_RATES.indexOf(S.rate) + 1) % LESSON_RATES.length]
+  save()
+  if (P?.audio) P.audio.playbackRate = S.rate
+  lessonControls()
+}
+function lessonSound() {
+  const P = L.play
+  if (!P) return
+  L.muted = P.muted = !P.muted
+  if (P.muted) {
+    lessonHush()
+    P.playing = false
+  } else if (!P.ended && !P.wait) {
+    P.playing = true
+    lessonNarrate(P.n)
+  }
+  lessonControls()
+}
+function lessonControls() {
+  const P = L.play
+  if (!P) return
+  const label = P.ended
+    ? 'Finished'
+    : P.muted
+      ? 'Next step'
+      : P.wait
+        ? 'Continue'
+        : P.playing
+          ? 'Pause'
+          : 'Play'
+  $('lsPlay').innerHTML =
+    icon(P.muted ? 'next' : P.playing && !P.wait ? 'pause' : 'play', 20, true) +
+    (label === 'Play' || label === 'Pause' ? '' : label)
+  $('lsPlay').setAttribute('aria-label', label)
+  $('lsPlay').disabled = P.ended
+  $('lsSpeed').textContent = S.rate + '×'
+  $('lsSound').innerHTML = icon('sound', 17) + (P.muted ? ' Sound off' : ' Sound on')
+  $('lsSound').setAttribute('aria-pressed', String(!P.muted))
+  $('lsSound').title = P.muted ? 'Turn narration on' : 'Read without narration'
+  // Without narration nothing waits, but the same invitation is due.
+  const asks = P.ended ? '' : P.wait || (P.muted ? lessonAsks(P) : '')
+  $('lsHint').textContent = P.ended
+    ? '←  to look at the last scene again'
+    : asks === 'pick'
+      ? 'Choose an answer or press 1–' +
+        (P.lesson.scenes[P.scene].options?.length || 3) +
+        '   ·   Space to see the answer'
+      : asks === 'lab'
+        ? 'Move the sliders, then press Space'
+        : P.loading >= 0
+          ? 'Preparing narration…'
+          : P.muted
+            ? 'Space or  →  for the next step   ·   ↑  ↓  scenes'
+            : P.playing
+              ? 'Space to pause   ·   ←  →  steps   ·   ↑  ↓  scenes'
+              : 'Space to play   ·   ←  →  steps   ·   ↑  ↓  scenes'
+  // One segment per scene, as wide as it has steps, filled as far as the lesson has come.
+  const here = P.ended ? null : P.flat[P.n]
+  $('lsBar').innerHTML = P.lesson.scenes
+    .map((scene, k) => {
+      const steps = P.flat.filter((entry) => entry.scene === k).length
+      const filled = !here || k < here.scene ? 100 : k > here.scene ? 0 : (100 * (here.step + 1)) / steps
+      return (
+        '<button class="ls-seg' +
+        (here?.scene === k ? ' now' : '') +
+        '" style="flex:' +
+        steps +
+        '" onclick="lessonScene(' +
+        k +
+        ')" title="' +
+        esc(scene.title || 'Scene ' + (k + 1)) +
+        '" aria-label="Scene ' +
+        (k + 1) +
+        ': ' +
+        esc(scene.title || '') +
+        '"><i style="width:' +
+        filled +
+        '%"></i></button>'
+      )
+    })
+    .join('')
+}
+/** Keys while the player is open. Called first by the key handler in extras.js. True when handled. */
+function lessonKey(e) {
+  const P = L.play
+  if (!P || L.view !== 'player') return false
+  const target = e.target
+  // Sliders of a lab and anything typed into keep their own keys.
+  if (target?.matches?.('input,textarea,select')) return false
+  // Space presses a focused button, as everywhere else. The play button has the focus at first.
+  if (e.key === ' ' && target?.closest?.('button,a')) return false
+  const quiz = !P.ended && P.lesson.scenes[P.scene].kind === 'quiz'
+  const action =
+    {
+      ' ': lessonToggle,
+      ArrowRight: () => lessonStep(1),
+      ArrowLeft: () => lessonStep(-1),
+      ArrowUp: () => lessonSceneBy(-1),
+      '[': () => lessonSceneBy(-1),
+      ArrowDown: () => lessonSceneBy(1),
+      ']': () => lessonSceneBy(1),
+    }[e.key] || (quiz && /^[123]$/.test(e.key) ? () => lessonPick(e.key - 1, true) : null)
+  if (!action) return false
+  e.preventDefault()
+  if (!e.repeat) action()
+  return true
+}
+
+// ---- The end of a lesson, and leaving it
+
+function lessonEnd() {
+  const P = L.play,
+    lesson = P.lesson,
+    mine = S.lessons[P.id]
+  P.drawing?.destroy()
+  P.drawing = null
+  P.scene = -1
+  P.ended = true
+  P.playing = false
+  P.n = P.flat.length
+  // Done, and the next visit starts at the beginning again.
+  Object.assign(mine, { scene: 0, step: 0, done: true })
+  save()
+  const parts = lessonParts(),
+    at = parts.findIndex((part) => part.id === P.id),
+    part = parts[at],
+    next = at >= 0 ? parts[at + 1] : null
+  const actions = []
+  if (next && lessonIdOK(next.id)) {
+    if (lessonReady(next.id))
+      actions.push(btn('Watch next: ' + esc(next.title), "watchLesson('" + next.id + "')", 'solid'))
+    else if (bridge && lessonTutor() && !L.job)
+      actions.push(btn('Create next: ' + esc(next.title), "createLessons(['" + next.id + "'])", 'solid'))
+  }
+  if (part && part.ch >= 1 && part.part === part.parts && tests[part.ch])
+    actions.push(
+      btn('Take the chapter test', 'test(' + Number(part.ch) + ')', actions.length ? 'ghost' : 'solid'),
+    )
+  if (part) {
+    let i = part.from
+    while (i < part.to && S.seen[i]) i++
+    actions.push(btn('Back to listening', 'jump(' + clamp(i, 0, A.length - 1) + ',true)'))
+  }
+  if (bridge && lessonTutor()) actions.push(btn('Ask a question', 'askLesson()'))
+  actions.push(btn('Watch again', "watchLesson('" + P.id + "',{restart:true})"))
+  const info = lessonReady(P.id) || lesson
+  $('lsStage').innerHTML =
+    '<div class="ls-end"><div class="label">Lesson complete</div><h2>' +
+    esc(lesson.title) +
+    '</h2>' +
+    (lesson.summary ? '<p>' + esc(lesson.summary) + '</p>' : '') +
+    lessonHonesty(info) +
+    '<div class="ls-actions">' +
+    actions.join('') +
+    '</div></div>'
+  $('lsCount').textContent = '' // the card says it
+  $('lsTitle').textContent = ''
+  $('lsLinks').innerHTML = ''
+  $('lsCaption').textContent = ''
+  lessonControls()
+}
+/** Another panel takes the dialog, or it closes. panel() and closePanel() in extras.js call this. */
+function lessonClosed() {
+  const P = L.play
+  if (P) {
+    lessonHush()
+    P.drawing?.destroy()
+    L.play = null
+    save() // the place inside the scene, which lessonGo leaves unsaved between scenes
+  }
+  if (L.job) L.job.waiting = false
+  clearInterval(L.clock)
+  L.view = ''
+}
+
+lessonRefresh()
