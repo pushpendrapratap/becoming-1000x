@@ -44,6 +44,39 @@ macOS asks for the microphone, and for Voice to Work also other permissions, the
 - **Keep work data on the work laptop.** Nothing leaves the Mac by itself. The one exception is Cadence's online grading, which is off until you choose it.
 - **Do not copy the built apps between Macs.** They are signed for the Mac that built them, and others may refuse to open them. Build them again instead.
 
+### If Python packages fail with a certificate error
+
+`make cadence` stops with lines like these:
+
+```
+certificate verify failed: self-signed certificate in certificate chain
+ERROR: No matching distribution found for attrs==26.1.0
+```
+
+The last line is misleading. The package exists, but pip could not reach pypi.org securely. Many companies inspect secure connections and sign them again with their own root certificate. macOS trusts that certificate, but the pip that setup used does not ask macOS. That is the case when the only Python 3.12 on the Mac is the one inside the Codex app, or one older than 3.12.5.
+
+**First choice: use a standard Python.** Install Python 3.12.5 or later from [python.org](https://www.python.org/downloads/macos/) or with `brew install python@3.12`. Its pip trusts what macOS trusts. Then build the environment again:
+
+```sh
+rm -rf apps/cadence/.venv
+make cadence
+```
+
+**Otherwise: give pip the company certificate.** Ask your IT department for the company's root certificate as a `.pem` file, or copy it out of the keychain yourself if you know its name:
+
+```sh
+security find-certificate -c "NAME OF THE CERTIFICATE" -p /Library/Keychains/System.keychain > company-root.pem
+```
+
+Join it with the list pip already has, and tell pip to use the result:
+
+```sh
+cat "$(apps/cadence/.venv/bin/python3 -m pip._vendor.certifi)" company-root.pem > ~/pip-certificates.pem
+PIP_CERT=~/pip-certificates.pem make cadence
+```
+
+Do not turn certificate checking off, whatever a search result suggests. The check is what stops someone on the network from swapping the packages.
+
 ## Bring your data
 
 Git holds the programs, not your data. Quit the app on both Macs, then copy the folder to the same place on the new one, for example with AirDrop or `rsync`.

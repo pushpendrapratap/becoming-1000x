@@ -34,6 +34,11 @@ if ! .venv/bin/python3 -c '' 2>/dev/null; then
         echo "install Python 3.12 from https://www.python.org/downloads/macos/, delete .venv and run ./setup.sh."
     fi
 fi
-.venv/bin/python3 -m pip install --quiet --disable-pip-version-check -r requirements.lock
+# Behind a company network pip ends with "No matching distribution found", which hides the real cause.
+.venv/bin/python3 -m pip install --quiet --disable-pip-version-check -r requirements.lock || {
+    echo "Python packages were not installed. For certificate errors and blocked downloads, see" \
+        "\"On an office laptop\" in docs/new-mac.md." >&2
+    exit 1
+}
 ../../scripts/fetch-models.sh cadence
 ./build.sh
