@@ -34,13 +34,10 @@ function loadEdition(folder, savedState) {
     querySelector: () => ({}),
     addEventListener() {},
   }
-  const window = {
-    savedState,
-    webkit: { messageHandlers: { cadence: { postMessage: (message) => sent.push(message) } } },
-  }
   const context = vm.createContext({
     document,
-    window,
+    savedState,
+    webkit: { messageHandlers: { cadence: { postMessage: (message) => sent.push(message) } } },
     assert,
     sent,
     clearInterval,
@@ -48,6 +45,8 @@ function loadEdition(folder, savedState) {
     setTimeout() {},
     setInterval() {},
   })
+  // In a browser `window` is the global object: a function of one script is `window.name` to the others.
+  context.window = context
   const run = (code, filename) => vm.runInContext(code, context, { filename })
   const html = fs.readFileSync(path.join(folder, 'index.html'), 'utf8')
   for (const [, source] of html.matchAll(/<script src="([^"]+)"/g)) {

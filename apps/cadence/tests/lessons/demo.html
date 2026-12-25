@@ -1,0 +1,262 @@
+<!doctype html>
+<!-- Every kind of lesson scene on one page, to look at while changing reader/scenes.js or scenes.css.
+     It draws the two sample lessons beside this file, book.json and repo.json.
+
+     A page opened from disk may not read those files, so serve the folder first:
+
+         cd apps/cadence && python3 -m http.server 8791 --bind 127.0.0.1
+         open http://127.0.0.1:8791/tests/lessons/demo.html
+
+     Add ?play to the address to start every scene by itself. Nothing here is used by the app. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cadence · lesson scenes</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="../../reader/style.css" />
+    <link rel="stylesheet" href="../../reader/scenes.css" />
+    <style>
+      /* style.css lays out the app's two columns on body. This page is a plain scrolling list. */
+      body {
+        display: block;
+        height: auto;
+        padding: 28px 28px 80px;
+      }
+      header {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        max-width: 1100px;
+        margin: 0 auto 8px;
+      }
+      header h1 {
+        margin: 0 auto 0 0;
+        font: 26px Georgia;
+      }
+      header button,
+      .bar button {
+        padding: 8px 14px;
+        border: 1px solid var(--light);
+        border-radius: 9px;
+        background: #fff;
+      }
+      header button[aria-pressed='true'] {
+        background: var(--forest);
+        color: #fff;
+      }
+      #problem {
+        max-width: 1100px;
+        margin: 20px auto;
+        color: #a33;
+      }
+      section {
+        max-width: var(--width, 1100px);
+        margin: 34px auto 0;
+      }
+      section h2 {
+        margin: 0 0 10px;
+        font: 600 17px -apple-system, sans-serif;
+      }
+      section h2 small {
+        margin-left: 8px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .host {
+        aspect-ratio: 1200 / 620;
+      }
+      .bar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-top: 10px;
+      }
+      .bar p {
+        flex: 1;
+        min-height: 2.6em;
+        margin: 0;
+        color: var(--ink);
+      }
+      .bar span {
+        min-width: 70px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Lesson scenes</h1>
+      <button id="wide" aria-pressed="true">Wide</button>
+      <button id="narrow" aria-pressed="false">Narrow</button>
+      <button id="all">Show last step everywhere</button>
+    </header>
+    <p id="problem"></p>
+    <div id="scenes"></div>
+    <script src="../../reader/scenes.js"></script>
+    <script>
+      'use strict'
+      // A stand-in for a page of a book, so the figure scene has a picture to show.
+      const samplePage =
+        'data:image/svg+xml,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><rect width="640" height="420" fill="#fff"/>' +
+            '<text x="40" y="70" font="20px Georgia" font-family="Georgia" font-size="26">A worked example</text>' +
+            '<text x="40" y="200" font-family="Georgia" font-size="74">12 + 7 = 19</text>' +
+            '<rect x="40" y="260" width="560" height="10" fill="#ddd"/><rect x="40" y="290" width="430" height="10" fill="#ddd"/>' +
+            '<rect x="40" y="320" width="500" height="10" fill="#ddd"/></svg>',
+        )
+      const views = []
+
+      function show(lesson, name) {
+        lesson.scenes.forEach((scene, number) => {
+          const section = document.createElement('section')
+          const title = document.createElement('h2')
+          title.textContent = scene.title
+          const kind = document.createElement('small')
+          kind.textContent = name + ' · ' + scene.kind + (scene.layout ? ' · ' + scene.layout : '')
+          title.append(kind)
+          const host = document.createElement('div')
+          host.className = 'host'
+          const bar = document.createElement('div')
+          bar.className = 'bar'
+          const back = document.createElement('button'),
+            next = document.createElement('button'),
+            count = document.createElement('span'),
+            say = document.createElement('p')
+          back.textContent = '‹ Back'
+          next.textContent = 'Next ›'
+          bar.append(back, count, next, say)
+          section.append(title, host, bar)
+          document.getElementById('scenes').append(section)
+
+          const view = Scenes.draw(host, scene, {
+            images: (item) => (item === 2 ? [samplePage] : []),
+            open: (at) => (say.textContent = 'Would open file ' + at.file + ' at line ' + at.line + '.'),
+            pick: (choice) => go(1, 'You chose option ' + (choice + 1) + '. '),
+          })
+          let step = -1
+          function go(to, note = '') {
+            step = Math.max(-1, Math.min(to, scene.steps.length - 1))
+            view.apply(step)
+            count.textContent = step + 1 + ' of ' + scene.steps.length
+            say.textContent = note + (step < 0 ? 'Press Next.' : scene.steps[step].say)
+          }
+          back.onclick = () => go(step - 1)
+          next.onclick = () => go(step + 1)
+          go(-1)
+          views.push({ go, last: scene.steps.length - 1 })
+          // ?play shows the first step of every scene and then one more every two seconds.
+          if (location.search.includes('play'))
+            scene.steps.forEach((_, i) => setTimeout(() => go(i), 600 + i * 2000))
+        })
+      }
+
+      for (const [button, width] of [
+        ['wide', '1100px'],
+        ['narrow', '560px'],
+      ])
+        document.getElementById(button).onclick = () => {
+          document.body.style.setProperty('--width', width)
+          for (const other of ['wide', 'narrow'])
+            document.getElementById(other).setAttribute('aria-pressed', String(other === button))
+        }
+      document.getElementById('all').onclick = () => views.forEach((view) => view.go(view.last))
+
+      // Scenes that are hard to draw well: many boxes, long words, loops, negative numbers. A tutor
+      // will write such things sooner or later, so look at these too after a change.
+      function hardCases() {
+        const stepsFor = (keys) => keys.map((k) => ({ say: 'Shows ' + k + '.', show: [k] }))
+        const chain = (n) => Array.from({ length: n }, (_, i) => 'n' + i)
+        const node = (k, i) => ({ k, label: ['Tokenizer', 'Scheduler and admission control', 'KV cache', 'Sampler', 'Detokenizer', 'Stream', 'Metrics', 'Client', 'Store'][i % 9], note: i % 2 ? 'a longer note that needs two lines to say it' : '' })
+        const nine = chain(9)
+        const diagram = (title, layout, keys, edges) => ({
+          kind: 'diagram', title, layout,
+          nodes: keys.map(node),
+          edges: edges.map(([from, to, label]) => ({ k: from + '>' + to, from, to, label })),
+          steps: stepsFor(edges.map(([from, to]) => from + '>' + to)),
+        }) // prettier-ignore
+        const line = (keys) => keys.slice(1).map((k, i) => [keys[i], k, i % 3 ? '' : 'passes on'])
+        return {
+          scenes: [
+            diagram('Nine in a row', 'flow', nine, line(nine)),
+            diagram('Nine, top to bottom', 'down', nine, line(nine)),
+            diagram('One feeds six', 'flow', chain(7), chain(7).slice(1).map((k) => ['n0', k, ''])),
+            diagram('A tree', 'down', chain(7), [['n0', 'n1', 'has'], ['n0', 'n2', 'has'], ['n1', 'n3'], ['n1', 'n4'], ['n2', 'n5'], ['n2', 'n6']]),
+            diagram('A loop of seven', 'cycle', chain(7), [...line(chain(7)), ['n6', 'n0', 'again']]),
+            diagram('A hub with eight', 'hub', nine, nine.slice(1).map((k, i) => (i % 2 ? ['n0', k, 'asks'] : [k, 'n0', '']))),
+            diagram('There and back', 'flow', chain(3), [['n0', 'n1', 'request'], ['n1', 'n0', 'reply'], ['n1', 'n2'], ['n2', 'n0', 'retry']]),
+            {
+              kind: 'points', title: 'Six long points',
+              points: chain(6).map((k, i) => ({ k, text: 'Point ' + (i + 1) + ': a statement long enough that it will certainly need a second line on the stage.', note: i % 2 ? 'With a note under it' : '' })),
+              steps: stepsFor(chain(6)),
+            },
+            {
+              kind: 'compare', title: 'Three columns, six rows', columns: ['Greedy decoding', 'Beam search', 'Sampling with temperature'],
+              rows: chain(6).map((k, i) => ({ k, label: 'Criterion ' + (i + 1), cells: ['Always the likeliest token', 'Keeps several candidates alive', 'Draws from the distribution, so answers vary'] })),
+              steps: stepsFor(chain(6)),
+            },
+            {
+              kind: 'sequence', title: 'Five actors, nine messages',
+              actors: ['Client', 'API server', 'Scheduler', 'Model executor', 'Cache'].map((label, i) => ({ k: 'a' + i, label })),
+              messages: chain(9).map((k, i) => ({ k, from: 'a' + (i % 5), to: 'a' + ((i * 2 + 1) % 5), label: i === 4 ? 'a message with a rather long name that will be cut' : 'call ' + (i + 1), at: i % 3 ? null : { file: 1, line: i + 1 } })),
+              steps: stepsFor(chain(9)),
+            },
+            {
+              kind: 'chart', title: 'Bars, two series, with a loss', type: 'bar', unit: '$K', x: ['Q1', 'Q2', 'Q3', 'Q4'],
+              series: [{ k: 'a', label: 'Plan', values: [120, 80, -40, 160] }, { k: 'b', label: 'Actual', values: [90, 110, -75, 210] }],
+              steps: stepsFor(['a', 'b']),
+            },
+            {
+              kind: 'chart', title: 'Twelve bars, large numbers', type: 'bar', unit: 'tokens', x: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+              series: [{ k: 'a', label: 'Used', values: [12000, 18500, 26000, 31000, 45000, 52000, 61000, 58000, 73000, 88000, 97000, 125000] }],
+              steps: stepsFor(['a']),
+            },
+            {
+              kind: 'chart', title: 'Lines that end close together', type: 'line', unit: '%', x: ['1', '2', '4', '8', '16'],
+              series: [{ k: 'a', label: 'Precision', values: [91, 88, 84, 79, 71.5] }, { k: 'b', label: 'Recall', values: [42, 55, 63, 69, 72] }, { k: 'c', label: 'F1', values: [57.5, 67.7, 72, 73.7, 71.7] }],
+              steps: stepsFor(['a', 'b', 'c']),
+            },
+            {
+              kind: 'formula', title: 'A long formula',
+              parts: [['corrected rate', 'what we want'], ['=', ''], ['(', ''], ['observed', 'what the judge says'], ['+', ''], ['specificity', 'true negative rate'], ['− 1', ''], [')', ''], ['÷', ''], ['(', ''], ['sensitivity', 'true positive rate'], ['+', ''], ['specificity', ''], ['− 1', ''], [')', '']].map(([text, note], i) => ({ k: 'p' + i, text, note })),
+              steps: [{ say: 'All at once.', show: [] }],
+            },
+            {
+              kind: 'lab', title: 'A lab without a plot', expr: '(o - e) / (1 - e)',
+              vars: [{ k: 'o', label: 'Observed agreement', min: 0, max: 1, value: 0.85, step: 0.01 }, { k: 'e', label: 'Expected by chance', min: 0, max: 1, value: 0.71, step: 0.01 }],
+              result: { label: 'Kappa', digits: 2 },
+              steps: [{ say: 'Start.' }, { say: 'Chance agreement rises to one, and there is no answer.', set: { e: 1 } }],
+            },
+            {
+              kind: 'code', title: 'Forty lines, some very long', start: 211, file: 3,
+              code: Array.from({ length: 40 }, (_, i) => (i % 7 === 3 ? '    result = await self.scheduler.schedule(request, timeout=self.config.timeout, priority=request.priority, trace=trace)  # long' : i % 5 ? '    step_' + i + '(request)' : '')),
+              marks: [{ k: 'a', from: 212, to: 214, note: 'Near the top' }, { k: 'b', from: 228, to: 232, note: 'In the middle, which must scroll into view' }, { k: 'c', from: 248, to: 250, note: 'At the very end' }, { k: 'd', from: 213, to: 213, note: 'A second mark on a line that already has one' }],
+              steps: stepsFor(['a', 'b', 'c', 'd']),
+            },
+            { kind: 'figure', title: 'A figure without a picture', item: 99, ref: { p: 132 }, steps: [{ say: 'Nothing to show.' }] },
+            {
+              kind: 'quiz', title: 'Long options', question: 'A question that is long enough to need two or even three lines, because real questions often set a small scene before they ask anything?',
+              options: ['An answer that goes on for a while and needs a second line to finish what it has to say', 'A short one', 'Another long answer, wrong this time, but written with the same care as the right one'],
+              answer: 2, why: 'The explanation is also long. It says why the right answer is right and, briefly, what makes each of the other two tempting but wrong.',
+              steps: [{ say: 'The question.' }, { say: 'The answer.' }],
+            },
+            { kind: 'hologram', title: 'A kind that does not exist', steps: [{ say: 'Nothing.' }] },
+          ],
+        }
+      }
+
+      Promise.all(['book.json', 'repo.json'].map((name) => fetch(name).then((reply) => reply.json())))
+        .then(([book, repo]) => {
+          show(book, 'book.json')
+          show(repo, 'repo.json')
+          show(hardCases(), 'hard case')
+        })
+        .catch(() => {
+          document.getElementById('problem').textContent =
+            'The sample lessons could not be read. Open this page through a local server. The comment at the top of this file says how.'
+        })
+    </script>
+  </body>
+</html>

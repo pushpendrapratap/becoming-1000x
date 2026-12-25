@@ -26,6 +26,32 @@ When Cadence names a page, it stops and waits. Look at the figure, then press Sp
 
 The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one. If the neural voice is slow to start, **Use Mac voice now** switches for this session only.
 
+## Animated lessons
+
+Listening gives you every sentence. A lesson gives you the idea: a picture that builds up step by step while a voice explains each step, with sliders to try and questions that ask you to predict before you are told. A lesson of a book part takes a few minutes instead of half an hour.
+
+Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
+
+1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If the note says you are not signed in, press **Sign in via Terminal**.
+2. Press **Lessons** at the top of the window. A book is offered in parts of about ten pages. Press **Create** on one, on a chapter, or on the whole book. Each lesson takes a few minutes to write, and you can keep studying meanwhile.
+3. Press a finished lesson to watch it.
+
+| Key | Action |
+|---|---|
+| Space | Play, pause or continue |
+| ← → | Previous or next step |
+| ↑ ↓ | Previous or next scene |
+| 1 2 3 | Answer a question |
+| Esc | Close |
+
+At a question the lesson waits for your answer. At a lab it waits so that you can move the sliders.
+
+**Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care.
+
+**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**.
+
+Lessons do not count as listening. Your coverage and tests work as before, so you can watch a lesson first and then listen, or the other way round.
+
 ## Tests
 
 Each chapter has three choices and one explanation in your own words. A wrong choice leads to a short follow-up.
@@ -44,6 +70,14 @@ Practicing again before a question is due does not postpone it. **Review tomorro
 
 Changed code creates a new edition, so old bookmarks still point at the lines you studied. For vLLM, Cadence adds hand-written chapters when the expected code is present.
 
+Hearing code read aloud only goes so far. With a tutor chosen (see [Animated lessons](#animated-lessons)), a repository gets three more ways in:
+
+- **The map.** The first lesson in **Lessons** shows the main components and follows real actions through them, one call at a time. Start here.
+- **A lesson for each area,** on the role of that folder and how its main pieces work.
+- **Explain file,** in the file viewer, walks through one file from top to bottom.
+
+Every box, arrow and highlighted line links to the place in the source it describes. The code shown in a lesson is copied from your snapshot, never retyped by the tutor, and the line numbers are looked up again before a lesson is saved. Claude can open any file of the snapshot while it writes. ChatGPT gets the files Cadence picks, so for a large repository Claude gives the better map.
+
 ## Who grades your answers
 
 Open **Cadence → Examiner Settings** (⌘,).
@@ -52,6 +86,14 @@ Open **Cadence → Examiner Settings** (⌘,).
 - **Codex, Claude, Gemini, Grok** are online. Pick **After Apple declines** or **Every answer**. Claude and Gemini use an installed command-line helper or an API key. Codex uses its helper. Grok needs a key.
 
 Online grading sends the question, the criteria and your answer. For a PDF these can include short passages of the book, and for a repository they can include code. Audio, the PDF file and your history are never sent.
+
+## Who writes your lessons
+
+Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
+
+With **Claude** or **ChatGPT**, pressing **Create** sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+
+A tutor can only read. It gets no tool that writes, runs a command or goes online. For a repository, Claude may read a temporary copy of the snapshot and no other folder.
 
 ## If your progress can’t be read
 

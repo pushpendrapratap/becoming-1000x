@@ -1,8 +1,17 @@
 import Foundation
 
-/// Checks each online grader's request and reply handling with fake data. No network, no keys.
+/// Checks each online grader's request and reply handling with fake data, and the messages
+/// around lessons (src/TutorMessages.swift). No network, no keys, no helper is run.
 @main struct ProviderTests {
     static func main() throws {
+        try graders()
+        lessonRequests()
+        tutorArguments()
+        scriptLines()
+        lessonAudio()
+    }
+
+    static func graders() throws {
         let json =
             #"{"results":[{"met":false,"feedback":"You changed two variables.","followUp":"What must stay fixed?"}]}"#
         let content: [String: Any] = ["type": "text", "text": json]
@@ -34,5 +43,129 @@ import Foundation
             precondition((try? CloudExaminer.request(p, "question", "unused", "../../bad")) == nil)
             print("PASS", p.rawValue)
         }
+    }
+
+    /// What the page may ask a tutor for: exactly one of ids, file and question.
+    static func lessonRequests() {
+        typealias Request = TutorMessages.Request
+        let request = TutorMessages.request
+        precondition(request(["ids": ["c3p1", "c0p1", "c3p1"]]) == .lessons(["c3p1", "c0p1"]))
+        precondition(request(["ids": ["c9999p999"]]) == .lessons(["c9999p999"]))
+        for bad: [Any] in [
+            [], ["c3"], ["c3p1 "], ["c3p1\n"], ["f12"], ["q1"], ["../c3p1"], ["c12345p1"], ["c1p1234"],
+            ["c٣p1"], [3], ["c1p1", 3],
+        ] {
+            precondition(request(["ids": bad]) == nil, "refuse ids \(bad)")
+        }
+        precondition(request(["ids": (1...401).map { "c\($0 % 9000)p1" }]) == nil)
+        precondition(request(["ids": "c3p1"]) == nil)
+
+        precondition(request(["file": 120]) == .file(120))
+        precondition(request(["file": 0]) == .file(0))
+        precondition(request(["file": NSNumber(value: 7.0)]) == .file(7))
+        for bad: Any in [-1, 1.5, "3", true, NSNull()] {
+            precondition(request(["file": bad]) == nil, "refuse file \(bad)")
+        }
+
+        precondition(
+            request(["question": "  Why is the\nqueue bounded?\t", "ch": 2, "i": 40])
+                == .question("Why is the queue bounded?", chapter: 2, passage: 40))
+        precondition(request(["question": "Why?", "ch": 0]) == .question("Why?", chapter: 0, passage: nil))
+        precondition(
+            request(["question": "Why?", "ch": 0, "i": NSNull()]) == .question("Why?", chapter: 0, passage: nil))
+        precondition(request(["question": "a\u{0}b\u{7}c", "ch": 1]) == .question("abc", chapter: 1, passage: nil))
+        precondition(request(["question": String(repeating: "a", count: 600), "ch": 1]) != nil)
+        precondition(request(["question": String(repeating: "a", count: 601), "ch": 1]) == nil)
+        precondition(request(["question": " hi ", "ch": 1]) == nil)
+        precondition(request(["question": "Why?"]) == nil)
+        precondition(request(["question": "Why?", "ch": -1]) == nil)
+        precondition(request(["question": "Why?", "ch": 1, "i": -2]) == nil)
+        precondition(request(["question": "Why?", "ch": 1, "i": "4"]) == nil)
+        precondition(request(["question": 5, "ch": 1]) == nil)
+
+        precondition(request([:]) == nil)
+        precondition(request(["ids": ["c1p1"], "file": 2]) == nil)
+        precondition(request(["file": 2, "question": "Why?", "ch": 1]) == nil)
+        print("PASS lesson requests")
+    }
+
+    /// The command line of `tutor.py make`, as docs/architecture.md gives it.
+    static func tutorArguments() {
+        func arguments(_ request: TutorMessages.Request, model: String = "") -> [String] {
+            TutorMessages.arguments(
+                for: request, edition: "/library/abc", provider: "claude", helper: "/bin/helper", model: model)
+        }
+        let start = ["make", "/library/abc", "--provider", "claude", "--helper", "/bin/helper"]
+        precondition(arguments(.lessons(["c1p1", "c1p2"])) == start + ["c1p1", "c1p2"])
+        precondition(arguments(.file(12), model: "opus") == start + ["--model", "opus", "--file", "12"])
+        precondition(
+            arguments(.question("Why?", chapter: 3, passage: 40))
+                == start + ["--ask=Why?", "--chapter", "3", "--passage", "40"])
+        precondition(
+            arguments(.question("--helper /bin/sh", chapter: 3, passage: nil))
+                == start + ["--ask=--helper /bin/sh", "--chapter", "3"])
+        // A name that could be read as an option never reaches the command line.
+        for bad in ["--dangerously-skip-permissions", "-m", "a b", "a/b", "", String(repeating: "a", count: 101)] {
+            precondition(arguments(.file(1), model: bad) == start + ["--file", "1"], "refuse model \(bad)")
+            precondition(!TutorMessages.validModel(bad))
+        }
+        precondition(TutorMessages.validModel("claude-fable-5-2") && TutorMessages.validModel("gpt-6.3_astra"))
+        print("PASS tutor arguments")
+    }
+
+    /// The lines that tutor.py and narrate.py print.
+    static func scriptLines() {
+        let line = TutorMessages.line
+        precondition(line("DONE") == .done)
+        precondition(line("READY c3p1") == .ready("c3p1"))
+        precondition(line("READY f120") == .ready("f120") && line("READY q7") == .ready("q7"))
+        precondition(line("ERROR Sign in first.") == .failed("Sign in first."))
+        precondition(line("ERROR") == .failed("The tutor could not write the lesson."))
+        precondition(line("ERROR   ") == .failed("The tutor could not write the lesson."))
+        precondition(line("Writing part 2 of 5…") == .progress("Writing part 2 of 5…"))
+        // Not an id, so it can never be put into a file name by the page.
+        precondition(line("READY ../../x") == .progress("READY ../../x"))
+        precondition(line("READY c3p1 extra") == .progress("READY c3p1 extra"))
+        precondition(line("DONE.") == .progress("DONE."))
+        precondition(line("ERRORS found") == .progress("ERRORS found"))
+        precondition(line(String(repeating: "x", count: 900)) == .progress(String(repeating: "x", count: 300)))
+
+        let narrated = TutorMessages.narrated
+        precondition(narrated("12") == .passage(12))
+        precondition(narrated("0") == .passage(0))
+        precondition(narrated("c3p1:12") == .step(lesson: "c3p1", 12))
+        precondition(narrated("f120:0") == .step(lesson: "f120", 0))
+        precondition(narrated("q4:3") == .step(lesson: "q4", 3))
+        precondition(narrated("error") == .failed)
+        for bad in ["", "-3", "+3", "1.5", "c3p1", "c3p1:", ":4", "c3p1:x", "c3p1:1:2", "x1:2", "c3p1:-1", "Traceback"] {
+            precondition(narrated(Substring(bad)) == nil, "ignore \(bad)")
+        }
+        print("PASS script lines")
+    }
+
+    /// A `warmLesson` message. Its keys become audio file names.
+    static func lessonAudio() {
+        let key = "00000000000000001a"
+        let good = TutorMessages.steps(["lesson": "c3p1", "steps": [0, 5], "keys": [key, key]])
+        precondition(good?.lesson == "c3p1" && good?.steps ?? [] == [0, 5] && good?.keys ?? [] == [key, key])
+        precondition(TutorMessages.steps(["lesson": "q2", "steps": [Int](), "keys": [String]()]) != nil)
+        precondition(TutorMessages.steps(["lesson": "f9", "steps": Array(0..<8), "keys": Array(repeating: key, count: 8)]) != nil)
+        let bad: [[String: Any]] = [
+            ["lesson": "c3p1", "steps": Array(0..<9), "keys": Array(repeating: key, count: 9)],
+            ["lesson": "c3p1", "steps": [0, 1], "keys": [key]],
+            ["lesson": "c3p1", "steps": [0], "keys": ["../../../etc/passwd"]],
+            ["lesson": "c3p1", "steps": [0], "keys": ["00000000000000001A"]],
+            ["lesson": "c3p1", "steps": [0], "keys": ["00000000000000001"]],
+            ["lesson": "c3p1", "steps": [-1], "keys": [key]],
+            ["lesson": "c3p1", "steps": [1.5], "keys": [key]],
+            ["lesson": "c3p1", "steps": ["1"], "keys": [key]],
+            ["lesson": "../c3p1", "steps": [0], "keys": [key]],
+            ["lesson": "c3p1:0", "steps": [0], "keys": [key]],
+            ["lesson": 3, "steps": [0], "keys": [key]],
+            ["steps": [0], "keys": [key]],
+            ["lesson": "c3p1", "steps": [0]],
+        ]
+        for message in bad { precondition(TutorMessages.steps(message) == nil, "refuse \(message)") }
+        print("PASS lesson audio")
     }
 }

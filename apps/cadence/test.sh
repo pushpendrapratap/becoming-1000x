@@ -13,12 +13,13 @@ trap 'rm -rf "$work"' EXIT
 
 python_tests() { .venv/bin/python3 -m unittest discover -s tests/python }
 swift_tests() {
-    swiftc -target arm64-apple-macos26.0 -module-cache-path build/module-cache src/CloudExaminer.swift src/Provider.swift \
+    swiftc -target arm64-apple-macos26.0 -module-cache-path build/module-cache src/CloudExaminer.swift src/Provider.swift src/TutorMessages.swift \
         tests/swift/ProviderTests.swift -o "$work/provider-tests"
     "$work/provider-tests"
 }
 reader_tests() {
     node tests/js/evals-cases.test.js
+    node tests/js/scenes.test.js
     # Import the fixtures with the real pipeline, then run the page's code on the result.
     mkdir -p "$work/reader/library" "$work/build"
     cp reader/*.{js,css,html} "$work/reader/"
@@ -30,6 +31,9 @@ reader_tests() {
     repository=$(.venv/bin/python3 "$work/pipeline/import_repo.py" "$work/fixture-repo" | sed -n 's/^OPEN //p')
     local editions=("$work/reader/library/$pdf" "$work/reader/library/$repository")
     node tests/js/import-problems.test.js "$work/reader/library/$pdf"
+    # Lessons: the list, writing requests and the player, with a made-up index and lesson.
+    node tests/js/lesson.test.js "$work/reader/library/$pdf"
+    node tests/js/lesson.test.js "$work/reader/library/$repository"
     # The Evals edition is optional because it needs your own copy of the book.
     [[ -f reader/library/evals/book.js ]] && editions+=(reader/library/evals)
     for edition in $editions; do

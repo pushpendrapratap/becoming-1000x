@@ -67,6 +67,16 @@ extension AppController {
         case "assess": if let token = data["token"] as? Int { examine(token, data) }
         case "examSettings": examSettings()
 
+        // Lessons. TutorMessages checks what these carry.
+        case "lessonPlan": lessonPlan()
+        case "lessonMake": makeLessons(data)
+        case "lessonCancel": cancelLessons()
+        case "warmLesson":
+            if let wanted = TutorMessages.steps(data) {
+                warmLesson(wanted.lesson, steps: wanted.steps, audioIDs: wanted.keys)
+            }
+        case "tutorSettings": tutorSettings()
+
         // Other apps
         case "shareMoment":
             if let position = data["position"] as? Int, let segment = data["segment"] as? String,

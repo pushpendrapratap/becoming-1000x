@@ -27,6 +27,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 | `pages/`, `figures/` | Page images and the cover |
 | `source/` | Repository text in chunks, loaded when a file is opened |
 | `audio/<id>.wav` | Narration, generated as you listen |
+| `lessons/` | Animated lessons written by a tutor. See [Lessons](#lessons) |
 | `progress.json` | Your progress. The only file that cannot be generated again |
 
 The data files are `const name = <JSON>` so that they load from disk without a server.
@@ -54,6 +55,7 @@ A passage in `book.items`:
 | `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds a review put off before it was finished |
 | `oral` | Unfinished spoken answers |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
+| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks` (the option you chose in each question scene) |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
 
 Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7. An independent answer before the due date changes nothing.
@@ -61,6 +63,75 @@ Dates are whole days since 1 January 1970, local time. A miss or a coached answe
 If `progress.json` exists but cannot be read, the app sets `window.progressUnreadable` and refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. **Start over** renames the file to `progress-unreadable-<date>.json`.
 
 Adding a field is safe if the reader handles it being absent (`S.newField ??= {}`). Renaming one loses that part of everyone's saved progress.
+
+## Lessons
+
+A lesson is a short animated explanation: scenes that build up step by step while a voice explains each step. Lessons are optional. They are written by a *tutor*, which is the Claude or ChatGPT subscription you chose in Tutor Settings, through the same command-line helpers that grade answers.
+
+```
+ lessons/index.js     lessonIndex({version, plan, ready})
+ lessons/<id>.js      lessonData("<id>", lesson)
+```
+
+Both are scripts for the same reason as the other data files. The page loads them when needed, with a changing `?…` after the name so that a rewritten file is read again.
+
+**Ids.** `c<chapter>p<part>` is a lesson the plan offers. A long book chapter is split into several parts at section headings, so that no section is skipped. A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
+
+**`plan`** lists every `c…p…` lesson: `id`, `ch`, `part`, `parts`, `title`, `from` and `to` (the first passage, and the one after the last), `words` and, for a book, `pages` as `[first, last]`. It is computed from `book.js` alone, without a tutor.
+
+**`ready`** maps the id of each saved lesson to a summary: `title`, `scenes`, `steps`, `minutes`, `by`, `checked` and, where they apply, `covered`, `ch`, `file` and `question`.
+
+### A lesson
+
+| Field | Meaning |
+|---|---|
+| `id`, `title`, `summary` | |
+| `source` | `{kind: "book", ch, part, parts, from, to, pages}`, `{kind: "repo", ch}` or `{kind: "repo", file}`. An answer also has `question`, and for a book `i`, the passage it was asked at |
+| `by`, `model`, `made` | The tutor, its model if known, and the date |
+| `checked` | `[found, cited]`: scenes whose source was found, of those that cite one |
+| `covered` | Books only. `[with a scene, all]`: sections of this part |
+| `scenes` | See below |
+
+### A scene
+
+Every scene has `kind`, `title` and `steps`. A step is `{say, id, show}`: the sentence that is spoken, the name of its audio file (made like a passage's `id`), and the keys of the elements that appear with it. An element stays visible once shown. The elements of the current step are highlighted. Every element is shown by some step: `lesson_format.py` adds forgotten ones to the last step.
+
+A scene may have `ref`, the place in the source that supports it:
+
+- Book: `{quote, i, p, checked}`. The tutor copies `quote` from the text. The pipeline finds it and adds the passage `i` and page `p`.
+- Repository: `{file, line, checked}`. The tutor names a path, a line and the text of that line. The pipeline finds the line again, so a count that is off by a few lines is corrected.
+
+| `kind` | Fields | Keys a step can show |
+|---|---|---|
+| `points` | `points: [{k, text, note?}]` | points |
+| `diagram` | `layout` (`flow` left to right, `down` top to bottom, `cycle`, or `hub` with the first node in the middle), `nodes: [{k, label, note?, at?}]`, `edges: [{k, from, to, label?}]` where `k` is `"from>to"` | nodes and edges. An edge brings its two nodes with it |
+| `compare` | `columns: [text]` (two or three), `rows: [{k, label, cells: [text]}]` | rows |
+| `sequence` | `actors: [{k, label}]`, `messages: [{k, from, to, label, at?}]` | messages |
+| `chart` | `type` (`bar` or `line`), `x: [text]`, `series: [{k, label, values: [number]}]`, `unit?` | series |
+| `formula` | `parts: [{k, text, note?}]`, read left to right | parts |
+| `lab` | `expr`, `vars: [{k, label, min, max, value, step}]`, `result: {label, unit, digits}`, `plot?` (the variable on the x axis), `ask?` | none. A step may have `set: {k: number}`, and the sliders move there |
+| `code` | `code: [line]`, `start` (number of the first line), `marks: [{k, from, to, note}]`, `lang?`, and `file` in a repository | marks |
+| `figure` | `item`, a passage that is a visual stop | none |
+| `quiz` | `question`, `options: [text]` (three), `answer` (index), `why`. Two steps: the question, then the explanation. The page waits for a choice in between | none |
+
+`at` is `{file, line}` and links a node or a message to the source. In a repository `code` scene the tutor only names the lines. The code itself is copied from the edition, so it cannot be misquoted.
+
+A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parentheses and `min max sqrt abs exp ln log log2 round floor ceil`. `tests/lessons/expressions.json` holds examples that the Python and the JavaScript evaluator must both get right.
+
+### In the page
+
+`reader/scenes.js` draws one scene and knows nothing about the rest of the app. Its whole interface is the `Scenes` object:
+
+| Function | Purpose |
+|---|---|
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (picture addresses for a `figure`), `open(at)` (a source link was pressed), `pick(choice)` and `picked` (for a `quiz`) |
+| `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
+| `Scenes.evaluate(expr, values)` | The value of a lab formula |
+| `Scenes.layout(scene)` | Where a diagram or sequence puts its boxes, for tests |
+| `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests |
+| `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
+
+`reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place.
 
 ## Messages from the page to the app
 
@@ -81,6 +152,11 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `quick`, `cancelImport` | | Skip generated questions, or stop importing |
 | `pdf` | | Open the source PDF in Preview |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
+| `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` |
+| `lessonMake` | `ids`, or `file`, or `question` with `ch` and `i` | Write lessons with the chosen tutor. One request at a time |
+| `lessonCancel` | | Stop writing lessons. Finished ones are kept |
+| `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
+| `tutorSettings` | | Open Tutor Settings |
 
 ## Calls from the app to the page
 
@@ -95,8 +171,13 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `importing(status, isCode)` | Import progress |
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
 | `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs |
+| `lessonProgress(text)` | A status line while lessons are written |
+| `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
+| `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
+| `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
+| `updateTutor(label)` | The tutor was changed in Tutor Settings |
 
-Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices` and `window.examinerLabel`.
+Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`).
 
 ## Python scripts
 
@@ -106,10 +187,12 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 |---|---|---|
 | `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, then `OPEN <id>` or `ERROR <reason>` |
 | `import_repo.py FOLDER_OR_URL` | | Same |
-| `narrate.py EDITION` | One JSON list of passage numbers per line | Each number when its audio is ready, or `error` |
+| `narrate.py EDITION` | One JSON list per line. An entry is a passage number, or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, or `error` |
+| `tutor.py plan EDITION` | | Writes `lessons/index.js` if it is missing or out of date, then `DONE` |
+| `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]` | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
 | `transcribe.py FILE.wav` | 16 kHz mono recording | The transcript |
 
-`import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `edition.py` describes the files of an edition, and `paths.py` holds every location.
+`import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer.
 
 Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 
@@ -118,5 +201,8 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 - **Imported code is never run.** It is read as text, and shown escaped with `esc()`.
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
-- **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider.
+- **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create.
+- **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt.
+- **A lesson is data, never code.** The page draws it from a fixed set of scene kinds, writes its text with `textContent` or `esc()`, and computes a lab's formula with `Scenes.evaluate`, a small parser. Nothing in a lesson reaches `eval` or `innerHTML` unescaped.
+- **A lesson says what it could not confirm.** Quotes and line numbers are looked up in the edition by `lesson_format.py`. A scene whose source was not found is kept and marked, so the page can say so.
 - **Leave the version strings alone** unless you mean it. `heart-103-v2` is part of new audio names, so a rebuilt Evals edition would no longer find its recordings. `codebase-v3` is part of a repository's folder name, so importing the same code again would make a second copy. Existing editions are not affected by either.

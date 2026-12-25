@@ -324,6 +324,7 @@ function stats() {
   $('timer').innerHTML =
     icon('clock', 20) + (alarm ? Math.max(0, Math.ceil((alarm - Date.now()) / 60000)) + 'm' : '')
   $('save').innerHTML = icon('save', 21, !!S.marks[S.i])
+  window.lessonStats?.() // lesson.js: the card that offers an animated lesson of this part
 }
 function bookComplete() {
   return tests.slice(1).every((qs, i) => S.tests[i + 1]?.length === qs.length) && A.every((_, i) => S.seen[i])
@@ -513,6 +514,7 @@ function fallback() {
   sessionVoice = 'system'
   toast('Using Mac voice for this session. Your narrator preference is unchanged.')
   if (playing && loading) start()
+  window.lessonVoiceChanged?.() // lesson.js: a lesson may be waiting for the same voice
 }
 function stopSpeech() {
   spokenCallback = null
