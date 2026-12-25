@@ -565,6 +565,15 @@ function pause() {
   controls()
   send('playing', { active: false, title: cur().sec })
 }
+// The app calls this when another Cadence window starts to speak. Two voices at once help nobody.
+function quietForOtherWindow() {
+  if (playing) pause()
+  // A lesson that waits for an answer is silent already, and Space there would move it on.
+  const lesson = typeof L === 'undefined' ? null : L.play
+  if (lesson?.playing && !lesson.wait) lessonToggle()
+  // A page or a question that is being read aloud is neither of the two.
+  stopSpeech()
+}
 function openTest() {
   S.wait = true
   S.at = 0
@@ -586,6 +595,7 @@ function start() {
   S.wait = false
   save()
   send('playing', { active: true, title: cur().sec })
+  send('speaking') // pauses the other windows
   if (voiceNow() === 'heart' && bridge) {
     loading = true
     if (cached.has(S.i)) stream()

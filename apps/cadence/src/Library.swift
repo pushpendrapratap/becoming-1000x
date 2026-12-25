@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// An edition is a folder in reader/library with everything needed to study one source:
 /// text, questions, page images, audio and progress.json. Folder names are the SHA-256 of
 /// the source, except the hand-made edition, which is called "evals".
-extension AppController {
+extension ReaderWindow {
     static let handMadeEdition = "evals"
 
     var edition: URL { Locations.library.appendingPathComponent(key) }
@@ -40,6 +40,22 @@ extension AppController {
         }
     }
 
+    /// The library as this window's page lists it. An edition that another window shows says
+    /// so, because choosing it goes to that window instead of opening it here.
+    func shelf() -> [Book] {
+        books().map { book in
+            guard let other = app.reader(showing: book.key), other !== self else { return book }
+            return Book(key: book.key, title: book.title, detail: "In another window · " + book.detail)
+        }
+    }
+
+    /// The edition to reopen when the app starts: the one chosen or looked at last.
+    func rememberEdition() {
+        #if !UITEST
+            if !key.isEmpty { UserDefaults.standard.set(key, forKey: "currentEdition") }
+        #endif
+    }
+
     /// Reopen the last edition, else the first one, else the welcome page.
     func openLastEdition() {
         let available = books()
@@ -57,6 +73,7 @@ extension AppController {
 
     func select(_ id: String) {
         guard let book = books().first(where: { $0.key == id }) else { return }
+        if yieldToWindow(showing: id) { return }
         if view != nil {
             guard mayLeaveReader() else {
                 queuedMoment = nil
@@ -64,6 +81,8 @@ extension AppController {
                 js("closePanel()")
                 return
             }
+            // While that question was on screen, an import in another window may have opened it.
+            if yieldToWindow(showing: id) { return }
             cancelOral()
             stopSystemVoice()
             stopNarrator()
@@ -71,12 +90,24 @@ extension AppController {
             view.stopLoading()
         }
         key = id
-        #if !UITEST
-            UserDefaults.standard.set(id, forKey: "currentEdition")
-        #endif
+        // The old page was removed without a chance to say that it stopped playing.
+        nowPlaying = false
+        rememberEdition()
         bookTitle = book.title
         window.title = "Cadence  —  " + bookTitle
         loadReader()
+    }
+
+    /// One window per edition: two pages would overwrite each other's progress.json. If another
+    /// window shows `id`, bring it forward and return true.
+    private func yieldToWindow(showing id: String) -> Bool {
+        guard let other = app.reader(showing: id), other !== self else { return false }
+        other.window.makeKeyAndOrderFront(nil)
+        queuedMoment = nil
+        approvedMoment = nil
+        // A window that shows nothing yet has no reason to stay behind.
+        if key.isEmpty && importer == nil { window.close() } else { js("closePanel()") }
+        return true
     }
 
     // MARK: Importing
@@ -113,6 +144,11 @@ extension AppController {
             js("importing(\(encoded(importStatus)))")
             return
         }
+        // Two imports of one source would both try to create the same edition folder.
+        guard !app.readers.contains(where: { $0.importer != nil && $0.importSource == source }) else {
+            js("closePanel();toast('Another window is already importing this.')")
+            return
+        }
         let process = Locations.pythonProcess(
             code ? "import_repo.py" : "import_pdf.py", [source] + (code ? [] : ["--interactive"]))
         let output = Pipe()
@@ -125,6 +161,7 @@ extension AppController {
             return
         }
         importer = process
+        importSource = source
         Task {
             var result: String?
             do {

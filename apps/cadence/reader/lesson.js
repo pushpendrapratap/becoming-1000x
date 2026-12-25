@@ -764,6 +764,7 @@ function lessonNarrate(n) {
   if (!P || P.muted) return
   const token = ++P.token,
     { say } = P.flat[n]
+  send('speaking') // pauses the other windows
   if (bridge && P.audio && voiceNow() === 'heart') {
     lessonWarm(n)
     if (P.ready.has(n)) return lessonStream(n, token)
@@ -873,6 +874,7 @@ function lessonToggle() {
     return lessonControls()
   }
   P.playing = true
+  send('speaking') // also when a paused file goes on, which lessonNarrate never sees
   const audio = P.audio
   // Paused in the breath after a sentence: do not say it again.
   if (P.spoken === P.n) lessonSpoken(P.n, P.token)

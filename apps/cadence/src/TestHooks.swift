@@ -6,7 +6,7 @@
     ///
     /// CADENCE_TEST names a script in tests/ui/. It is injected into every page and drives the
     /// real interface. It prints with `report` and ends the program with `done`.
-    extension AppController {
+    extension ReaderWindow {
         func addTestScript(to config: WKWebViewConfiguration) {
             let name = ProcessInfo.processInfo.environment["CADENCE_TEST"]!
             let file = Locations.home.appendingPathComponent("tests/ui/" + name + ".js")
@@ -18,9 +18,11 @@
             DispatchQueue.main.asyncAfter(deadline: .now() + 150) { [weak self] in self?.endTest() }
         }
 
-        /// The app does not quit while a settings sheet is open, so that is closed first.
+        /// The app does not quit while a settings sheet is open, so those are closed first.
         private func endTest() {
-            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+            for window in app.readers.map(\.window) {
+                if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+            }
             NSApp.terminate(nil)
         }
 
@@ -63,6 +65,17 @@
                     to: build.appendingPathComponent(name + ".png"))
             case "closeSheet":
                 if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+            case "newWindow":
+                // Sent as the menu sends it, without a target, to check that it arrives.
+                NSApp.sendAction(#selector(AppController.newWindow), to: nil, from: nil)
+            case "menuTarget":
+                // Menu commands name no target. The window in front must be the one that gets them.
+                // Nothing is in front while another app is active, and then there is nothing to check.
+                guard window.isMainWindow else { return true }
+                let target = NSApp.target(forAction: #selector(choosePDF), to: nil, from: nil) as AnyObject?
+                print((target === self ? "PASS" : "FAIL") + " menu commands go to the window in front")
+                fflush(stdout)
+            case "closeWindow": window.performClose(nil)
             case "done": endTest()
             default: return false
             }

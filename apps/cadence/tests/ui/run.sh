@@ -2,7 +2,7 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, repository, save, damaged and lesson (under a minute)
+#   tests/ui/run.sh                       library, repository, save, damaged, lesson and windows (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -13,7 +13,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library repository save damaged lesson)
+(( ${#names} )) || names=(library repository save damaged lesson windows)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -72,6 +72,11 @@ run_test() {
                 launch damaged ;;
             course) launch course; launch course ;;
             lesson) CADENCE_TUTOR=claude launch lesson ;;
+            windows)
+                launch windows
+                # Two windows, two editions: each must have written its own file.
+                saved=(reader/library/*/progress.json(N))
+                (( ${#saved} == 2 )) && echo "PASS one progress file per window" || echo "FAIL ${#saved} progress files, expected 2" ;;
             *) launch "$name" ;;
         esac
     ) > "$log" 2>&1 || true

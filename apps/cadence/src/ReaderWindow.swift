@@ -1,0 +1,140 @@
+import AVFoundation
+import AppKit
+import MediaPlayer
+import WebKit
+
+/// One window: the edition it shows, and everything that belongs to that edition while it is
+/// open. Windows do not depend on each other, so you can listen to a book in one, import a
+/// repository in a second and take a test in a third. AppController.swift lists the files
+/// that hold the work.
+///
+/// Two rules keep windows out of each other's way:
+/// - An edition is open in one window at most, because two pages would overwrite each other's
+///   progress.json. Choosing an edition that is open elsewhere brings that window forward.
+/// - One window speaks at a time. A page that starts to speak sends `speaking`, and the app
+///   calls `quietForOtherWindow()` in the others.
+final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate,
+    AVSpeechSynthesizerDelegate
+{
+    unowned let app: AppController
+    let window: NSWindow
+    var view: WKWebView!
+
+    // Library: the open edition and the import in progress.
+    /// Folder name inside reader/library. Empty on the welcome page.
+    var key = ""
+    var bookTitle = ""
+    var importer: Process?
+    var importSource = ""
+    var importStatus = ""
+
+    // Narration.
+    var narrator: Process?
+    var narratorInput: Pipe?
+    let speaker = AVSpeechSynthesizer()
+    var utterance: AVSpeechUtterance?
+    var utteranceToken = 0
+    /// True while the page reports that it is playing. Media keys go to that window.
+    var nowPlaying = false
+
+    // Spoken answers. The page sends a token with each request. A reply is dropped
+    // unless its token is still current, so a cancelled task can never change the screen.
+    var oralToken = -1
+    var recorder: AVAudioRecorder?
+    var recordingURL: URL?
+    var transcriber: Process?
+    var grading: Task<Void, Never>?
+
+    // Lessons. The job that writes them belongs to the app. Listing them is quick and is done here.
+    var tutorPlan: Process?
+    /// True when a plan was asked for while another one was still running.
+    var planAgain = false
+
+    // Links from other apps, waiting for the right edition to load.
+    var queuedMoment: URL?
+    var approvedMoment: URL?
+
+    /// True after a failed save, until a later save succeeds or the user discards the changes.
+    var unsaved = false
+    /// True while the open edition has a progress.json that cannot be read. Nothing is saved then,
+    /// because the page starts empty and saving that would destroy what the file still holds.
+    var progressUnreadable = false
+
+    /// The first window remembers its place on screen. Later ones open a step down and to the
+    /// right of `neighbour`, the same size.
+    init(app: AppController, beside neighbour: ReaderWindow?) {
+        self.app = app
+        let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1240, height: 840)
+        window = NSWindow(
+            contentRect: NSRect(
+                x: 0, y: 0, width: min(screen.width - 30, 1280), height: min(screen.height - 58, 850)),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        super.init()
+        speaker.delegate = self
+        window.title = "Cadence"
+        window.minSize = NSSize(width: 900, height: 620)
+        // This object owns the window. AppKit's default would free it a second time on close.
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        // Only one window at a time can have this name. It is free again when that window closes.
+        if !window.setFrameAutosaveName("CadenceMain"), let neighbour {
+            window.setFrame(neighbour.window.frame, display: false)
+            _ = window.cascadeTopLeft(from: neighbour.window.cascadeTopLeft(from: .zero))
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Ask before closing, quitting or switching editions while a save has failed.
+    func mayLeaveReader() -> Bool {
+        guard unsaved else { return true }
+        // With several windows open, show which one is asking.
+        window.makeKeyAndOrderFront(nil)
+        let prompt = NSAlert()
+        prompt.messageText = "Leave with unsaved progress?"
+        prompt.informativeText =
+            "Stay to retry saving your place, notes and test answers. Leaving discards changes since the last successful save."
+        prompt.addButton(withTitle: "Stay").keyEquivalent = "\r"
+        prompt.addButton(withTitle: "Discard changes").hasDestructiveAction = true
+        guard prompt.runModal() == .alertSecondButtonReturn else { return false }
+        unsaved = false
+        return true
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        app.current = self
+        rememberEdition()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { mayLeaveReader() }
+
+    func windowWillClose(_ notification: Notification) {
+        shutDown()
+        app.readers.removeAll { $0 === self }
+        // Links and media keys must not reach a window that is gone.
+        if app.current === self { app.current = app.readers.last }
+        // The list held this object, and AppKit is still in the middle of closing its window.
+        // Keep both until that is over.
+        DispatchQueue.main.async { withExtendedLifetime(self) {} }
+    }
+
+    /// Stop everything this window started, when it closes or the app quits. A job that writes
+    /// lessons belongs to the app and goes on while another window is open.
+    func shutDown() {
+        stopImport()
+        cancelOral()
+        stopSystemVoice()
+        stopNarrator()
+        stopPlan()
+        if nowPlaying {
+            nowPlaying = false
+            MPNowPlayingInfoCenter.default().playbackState = .paused
+        }
+        // A page keeps playing its audio file until the web view is gone, which can take a moment.
+        view?.pauseAllMediaPlayback(completionHandler: nil)
+        // The page holds this object through its message handler, so it has to let go.
+        view?.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")
+        view?.stopLoading()
+    }
+}

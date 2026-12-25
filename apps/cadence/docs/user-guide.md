@@ -10,6 +10,16 @@ After an import, **Check this book** appears if Cadence had trouble reading the 
 
 Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable.
 
+## Several windows
+
+Press ⌘N, or choose **Cadence → New Window**, to study two things side by side: a book in one window and a repository in the other, or a lesson beside the code it explains.
+
+- A new window offers an import and your library. Import, test and take notes in each window as usual. Imports can run in several windows at once.
+- A book or repository is open in one window at a time. If you choose one that is already open, Cadence brings that window to the front. The library marks these **In another window**.
+- One window speaks at a time. Starting the voice in one window pauses the others. Media keys and headphone buttons control the window that is playing, else the one you used last.
+- The **Window** menu lists the open windows. Closing a window stops its voice and its import. Lessons that are being written continue, and they are there when you open that book again.
+- Cadence reopens the book you looked at last, in one window.
+
 ## Listen
 
 | Key | Action |

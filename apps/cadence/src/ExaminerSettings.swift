@@ -182,17 +182,16 @@ import Security
     }
 }
 
-extension AppController {
+extension ReaderWindow {
     @objc func examSettings() {
-        guard grading == nil, recorder == nil, transcriber == nil else {
+        // Every window uses these settings, so none may be in the middle of an answer.
+        guard !app.readers.contains(where: \.answering) else {
             NSSound.beep()
             return
         }
         guard window.attachedSheet == nil else { return }
-        ExaminerSettings().present(on: window) { [weak self] in
-            self?.js(
-                "updateExaminer(" + String(decoding: try! JSONEncoder().encode(Provider.label), as: UTF8.self)
-                    + ")")
+        ExaminerSettings().present(on: window) { [app] in
+            app.tellEditions("updateExaminer(\(encoded(Provider.label)))")
         }
     }
 }

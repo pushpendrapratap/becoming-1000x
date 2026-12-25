@@ -6,7 +6,7 @@ Read this before changing how the parts talk to each other. For a first look, th
 
 1. **Pipeline** (`pipeline/`, Python) turns a source into an *edition*, a folder of plain files.
 2. **Reader** (`reader/`, JavaScript) shows an edition and holds all study logic: playback order, tests, review dates.
-3. **App** (`src/`, Swift) is the window around the reader. It starts Python, records audio, grades answers and writes progress to disk.
+3. **App** (`src/`, Swift) is the window around the reader. It starts Python, records audio, grades answers and writes progress to disk. There can be several windows, each with its own edition: see [Windows](#windows).
 
 Each part can be run alone. You can import from a terminal, open an edition's `index.html` in a browser (with system speech and separate progress), or run the reader's code in Node as the tests do.
 
@@ -133,6 +133,29 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 `reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place.
 
+## Windows
+
+`AppController` is the application. It keeps the list of open windows, and each one is a `ReaderWindow` with its own web view, edition and page. A message from a page is handled by the window that page is in, and a reply goes back to that page only.
+
+| Belongs to one window | There is only one |
+|---|---|
+| The open edition and its `progress.json` | The settings: examiner, tutor and API keys |
+| An import | The job that writes lessons (`tutor.py make`) |
+| The narration worker (`narrate.py`) and the system voice | Media keys and the title in Control Center |
+| A spoken answer: recording, transcript and grade | The edition to reopen at the next start (`currentEdition` in the preferences) |
+| The list of lessons (`tutor.py plan`) | |
+| A link from another app that waits for its edition | |
+
+Three rules keep windows out of each other's way:
+
+- **An edition is open in one window at most.** Two pages would each hold their own copy of the progress and overwrite the other's `progress.json`. `select` in `src/Library.swift` brings the other window forward instead, and closes the asking window if it shows nothing yet. For the same reason the same source is not imported in two windows at once.
+- **One window speaks at a time.** A page sends `speaking` when it starts to speak, and the app calls `quietForOtherWindow()` in every other window.
+- **One job writes lessons.** It belongs to the app, so it goes on when its window closes or shows another edition. Only a window that shows the job's edition hears from it and can cancel it.
+
+A new window loads `reader/welcome.html`, which asks for `library` and lists the answer. A link from another app goes to the window that shows its edition, else to the window used last.
+
+Closing a window stops what belongs to it (`shutDown` in `src/ReaderWindow.swift`). The app quits when the last window closes.
+
 ## Messages from the page to the app
 
 Sent with `send(op, data)`, received in `src/Bridge.swift`.
@@ -143,11 +166,12 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside |
 | `warm` | `ids`, `keys` | Generate audio for up to 8 passages. Replaces the previous request |
 | `speak`, `stop` | `t`, `token`, `voice`, `rate` | Mac system voice |
+| `speaking` | | This window starts to speak, in the course or in a lesson. The app pauses the other windows |
 | `playing` | `title`, `active` | Update Control Center |
 | `record`, `finishAnswer`, `cancelOral` | `token` | Microphone |
 | `assess` | `token`, `question`, `criteria`, `answer` | Grade an answer |
 | `examSettings` | | Open Examiner Settings |
-| `library`, `select` | `key` | List or open editions |
+| `library`, `select` | `key` | List or open editions. An edition that is open in another window is not opened again: that window comes forward |
 | `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository |
 | `quick`, `cancelImport` | | Skip generated questions, or stop importing |
 | `pdf` | | Open the source PDF in Preview |
@@ -167,10 +191,11 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `oralEvent(token, kind, value)` | `recording`, `transcribing`, `text`, `online`, `graded`, `unscored` or `error` |
 | `saveFailed()`, `saveRecovered()` | Result of a save, reported only when it changes |
 | `progressReset(name)` | The unreadable `progress.json` was renamed to `name`, and saving works again |
-| `shelf(books, current)` | Reply to `library` |
+| `shelf(books, current)` | Reply to `library`. Each book has `key`, `title` and `detail`, which starts with "In another window" for an edition that another window shows |
+| `quietForOtherWindow()` | Another window started to speak. Pause the course or the lesson |
 | `importing(status, isCode)` | Import progress |
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
-| `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs |
+| `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs. `updateExaminer` and `updateTutor` go to every window, because the settings are shared |
 | `lessonProgress(text)` | A status line while lessons are written |
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
