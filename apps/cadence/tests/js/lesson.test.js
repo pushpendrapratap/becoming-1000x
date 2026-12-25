@@ -59,12 +59,23 @@ async function walkthrough() {
     assert.match($('panel').innerHTML, /messages of recent commits if Cadence has them, are sent to Claude/)
     assert.match($('panel').innerHTML, /At most about 7% of this project fits/)
     assert.equal(ops('lessonMake').length, 0, 'looking at the form sends nothing')
+    // The app is asked which model writes, and changing it keeps the form open.
+    assert.equal(ops('tutorModel').length, 1)
+    tutorModelNamed('Opus <9>')
+    assert.equal($('lsModel').textContent, ' (Opus <9>)')
+    updateTutor('Claude')
+    assert.equal(L.view, 'confirm')
+    assert.equal(ops('tutorModel').length, 2)
+    tutorModelNamed('')
+    assert.equal($('lsModel').textContent, '')
     startWalkthrough('everything')
     startWalkthrough('essentials')
     assert.equal(ops('lessonMake').length, 0, 'most of it would not fit: that has to be confirmed')
+    var asked = ops('tutorModel').length
     startWalkthrough('essentials', true)
     assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', walk: 'essentials', large: true }])
     assert.match($('panel').innerHTML, /Explaining the whole project/)
+    assert.equal(ops('tutorModel').length, asked + 1, 'the progress names the model too')
     lessonProgress('Step 1 of 3')
 
     // The chapters arrive one by one. The first opens by itself, because it was waited for.

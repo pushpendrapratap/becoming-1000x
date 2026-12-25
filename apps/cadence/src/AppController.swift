@@ -16,7 +16,8 @@ import MediaPlayer
 ///   SharedMoments.swift      links that other apps use to return to a passage
 ///   Tutor.swift              have a Claude or ChatGPT subscription write animated lessons
 ///   TutorMessages.swift      check the lesson messages of the page and the scripts
-///   TutorSettings.swift      choose that subscription
+///   TutorSettings.swift      choose that subscription and its model
+///   ModelCatalog.swift       ask a provider which models it offers
 @main struct Cadence {
     static func main() {
         let app = NSApplication.shared
@@ -38,6 +39,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     // the folder it writes into, and only a window that shows that edition hears from it.
     var tutorJob: Process?
     var tutorEdition = ""
+    /// The model it was started with. Empty for the tutor's default.
+    var tutorModel = ""
     var tutorCancelled = false
 
     /// A link that started the app, kept until the first window exists.

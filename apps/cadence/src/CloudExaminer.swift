@@ -97,39 +97,33 @@ enum CloudExaminer {
         let process = Process()
         process.executableURL = binary
         process.currentDirectoryURL = dir
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] =
-            "/opt/homebrew/bin:/usr/local/bin:" + fm.homeDirectoryForCurrentUser.path
-            + "/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        for key in [
-            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY",
-            "CODEX_API_KEY",
-        ] { env.removeValue(forKey: key) }
-        process.environment = env
+        process.environment = Provider.helperEnvironment
         var out: FileHandle?
         defer { try? out?.close() }
         if provider != .codex {
             guard fm.createFile(atPath: result.path, contents: nil) else { throw GradeFailure.connection }
             out = try FileHandle(forWritingTo: result)
         }
+        let model = provider.helperModel
+        let choice = model.isEmpty ? [] : ["--model", model]
         switch provider {
         case .codex:
             process.arguments = [
                 "-a", "never", "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
                 "--sandbox", "read-only", "--no-subagents", "--disable", "apps", "--disable", "shell_tool",
-                "-c", "web_search=\"disabled\"", "--output-schema", "schema.json", "-o", "grade.json", "-",
-            ]
+                "-c", "web_search=\"disabled\"", "--output-schema", "schema.json", "-o", "grade.json",
+            ] + choice + ["-"]
         case .claude:
             process.arguments = [
                 "--safe-mode", "--print", "--output-format", "text", "--no-session-persistence", "--tools",
                 "", "--strict-mcp-config", "--disable-slash-commands",
-            ]
+            ] + choice
         case .gemini:
             process.arguments = [
                 "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "85s",
                 "--sandbox", "--mode", "plan", "--disable-slash-commands", "--settings",
                 #"{"toolPermission":"strict","allowNonWorkspaceAccess":false}"#,
-            ]
+            ] + choice
         default: throw GradeFailure.missingCLI
         }
         process.standardInput = stdin
@@ -154,36 +148,40 @@ enum CloudExaminer {
         guard !data.isEmpty, data.count < 2_000_000 else { throw GradeFailure.invalid }
         return provider == .gemini ? try geminiResult(data) : data
     }
+    /// What identifies you to an API. The key is never part of an address.
+    static func headers(_ p: Provider, key: String) -> [String: String] {
+        switch p {
+        case .claude: return ["x-api-key": key, "anthropic-version": "2023-06-01"]
+        case .gemini: return ["x-goog-api-key": key]
+        default: return ["Authorization": "Bearer " + key]
+        }
+    }
     static func request(_ p: Provider, _ prompt: String, _ key: String, _ model: String) throws -> URLRequest
     {
         guard model.range(of: "^[A-Za-z0-9._-]{1,100}$", options: .regularExpression) != nil else {
             throw GradeFailure.model
         }
         var body: [String: Any]
-        var headers: [String: String]
         var endpoint: String
         switch p {
         case .claude:
             endpoint = "https://api.anthropic.com/v1/messages"
-            headers = ["x-api-key": key, "anthropic-version": "2023-06-01"]
             body = ["model": model, "max_tokens": 1800, "messages": [["role": "user", "content": prompt]]]
         case .gemini:
             endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
-            headers = ["x-goog-api-key": key]
             body = [
                 "contents": [["parts": [["text": prompt]]]],
                 "generationConfig": ["responseMimeType": "application/json"],
             ]
         case .grok:
             endpoint = "https://api.grok.com/v1/responses"
-            headers = ["Authorization": "Bearer " + key]
             body = ["model": model, "input": prompt, "store": false]
         default: throw GradeFailure.invalid
         }
         guard let url = URL(string: endpoint) else { throw GradeFailure.model }
         var r = URLRequest(url: url, timeoutInterval: 85)
         r.httpMethod = "POST"
-        r.allHTTPHeaderFields = headers
+        r.allHTTPHeaderFields = headers(p, key: key)
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
         return r
@@ -213,12 +211,15 @@ enum CloudExaminer {
         return Data(message.utf8)
     }
     static func api(_ p: Provider, _ prompt: String) async throws -> Data {
-        let req = try request(p, prompt, p.key(), p.model)
+        try extract(p, await send(request(p, prompt, p.key(), p.model)))
+    }
+    /// The body of a successful answer. Also used by ModelCatalog.
+    static func send(_ req: URLRequest) async throws -> Data {
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: req)
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-        case 200: return try extract(p, data)
+        case 200: return data
         case 401, 403: throw GradeFailure.key
         case 400, 404: throw GradeFailure.model
         case 429: throw GradeFailure.limit

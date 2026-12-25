@@ -6,6 +6,7 @@ import AppKit
 ///
 /// The text of this sheet is the consent to send data, so it must stay complete: what is sent, to
 /// whom, what never is, and what it costs. Nothing is saved, sent or imported before Study is pressed.
+/// Only the list of models is asked for earlier, and that sends nothing of yours.
 @MainActor final class RepositoryOptions: NSObject {
     /// What `import_repo.py LOCATION --inspect` prints about a repository.
     struct Inspection: Decodable {
@@ -21,6 +22,8 @@ import AppKit
     /// A walkthrough to start once the imported edition is on screen.
     struct Walkthrough {
         let tutor: Provider
+        /// Empty for the tutor's own default.
+        let model: String
         let depth: String
         /// The sheet said that less than half of the repository fits, and the person went on.
         let large: Bool
@@ -39,6 +42,9 @@ import AppKit
     private let guides: [Provider?]
     private let branch = NSPopUpButton()
     private let guide = NSPopUpButton()
+    private let model = ModelPicker()
+    /// Whose models the menu shows.
+    private var listed: Provider?
     private let depth = NSPopUpButton()
     private let note = NSTextField(wrappingLabelWithString: "")
 
@@ -55,7 +61,7 @@ import AppKit
             sources.append(("Files on disk now, with uncommitted changes", nil))
         }
         self.sources = sources
-        guides = [nil] + [Provider.claude, .codex].filter { $0.tutorHelper != nil }
+        guides = [nil] + [Provider.claude, .codex].filter { $0.helper != nil }
     }
 
     private var chosenGuide: Provider? { guides[guide.indexOfSelectedItem] }
@@ -69,7 +75,7 @@ import AppKit
         }
         var text =
             "Study sends \(material) to \(guide.tutorTitle), through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan’s usage. Your notes, answers and audio are never sent.\n\n"
-            + "A small repository takes 5 to 10 minutes, a large one half an hour or more. \(guide.tutorTitle) is kept as your choice in Tutor Settings."
+            + "A small repository takes 5 to 10 minutes, a large one half an hour or more. \(guide.tutorTitle) and the model are kept as your choice in Tutor Settings."
         if let share = reach[depth], share < 100 {
             text +=
                 "\n\nAbout \(max(share, 1))% of this repository fits. Import one folder for a complete walkthrough."
@@ -78,8 +84,20 @@ import AppKit
     }
 
     @objc private func refresh() {
+        listModels()
         depth.isEnabled = chosenGuide != nil
         note.stringValue = explanation(guide: chosenGuide, depth: chosenDepth)
+    }
+
+    /// Only when the guide has changed: another list would undo the choice of a model.
+    private func listModels() {
+        guard let tutor = chosenGuide, let helper = tutor.helper else {
+            listed = nil
+            return model.clear()
+        }
+        guard listed != tutor else { return }
+        listed = tutor
+        model.offer(tutor.tutorModel) { try await ModelCatalog.list(tutor, helper: helper) }
     }
 
     /// `study` gets the branch, or nil for the files on disk or the default branch, and the
@@ -103,9 +121,11 @@ import AppKit
                 note.stringValue = text
                 return note.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height
             }.max() ?? 0
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: width + 2, height: room + 122))
-        for (i, row) in [("Branch", branch), ("Explained by", guide), ("Depth", depth)].enumerated() {
-            let y = room + 122 - 33 - CGFloat(i) * 38
+        let rows = [("Branch", branch), ("Explained by", guide), ("Model", model), ("Depth", depth)]
+        let height = room + 8 + CGFloat(rows.count) * 38
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: width + 2, height: height))
+        for (i, row) in rows.enumerated() {
+            let y = height - 33 - CGFloat(i) * 38
             let label = NSTextField(labelWithString: row.0)
             label.frame = NSRect(x: 0, y: y + 2, width: 86, height: 20)
             row.1.frame = NSRect(x: 90, y: y, width: 374, height: 26)
@@ -123,7 +143,8 @@ import AppKit
         alert.beginSheetModal(for: parent) { [self] result in
             guard result == .alertFirstButtonReturn else { return }
             let walk = chosenGuide.map {
-                Walkthrough(tutor: $0, depth: chosenDepth, large: (reach[chosenDepth] ?? 100) < 50)
+                Walkthrough(
+                    tutor: $0, model: model.chosen, depth: chosenDepth, large: (reach[chosenDepth] ?? 100) < 50)
             }
             study(sources[branch.indexOfSelectedItem].branch, walk)
         }
@@ -174,14 +195,16 @@ extension ReaderWindow {
         let name = (location.pathExtension == "git" ? location.deletingPathExtension() : location).lastPathComponent
         RepositoryOptions(name: name, inspection: inspection).present(on: window) { [weak self] branch, walk in
             guard let self else { return }
-            if let walk { chooseTutor(walk.tutor) }
+            if let walk { chooseTutor(walk.tutor, model: walk.model) }
             runImporter(source, code: true, branch: branch, walk: walk)
         }
     }
 
     /// Keep the guide as the tutor, as Tutor Settings does. A running job keeps the tutor it was
     /// started with, so the choice stays as it is until then, and `startQueuedWalk` notices.
-    private func chooseTutor(_ tutor: Provider) {
+    /// Its model was fixed when it started, so that choice can be kept right away.
+    private func chooseTutor(_ tutor: Provider, model: String) {
+        tutor.tutorModel = model
         guard app.tutorJob == nil, Provider.tutor != tutor else { return }
         Provider.tutor = tutor
         app.tellEditions("updateTutor(\(encoded(Provider.tutorLabel)))")

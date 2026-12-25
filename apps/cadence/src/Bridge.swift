@@ -80,6 +80,7 @@ extension ReaderWindow {
                 warmLesson(wanted.lesson, steps: wanted.steps, audioIDs: wanted.keys)
             }
         case "tutorSettings": tutorSettings()
+        case "tutorModel": nameTutorModel()
 
         // Other apps
         case "shareMoment":

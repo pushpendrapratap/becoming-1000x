@@ -67,7 +67,7 @@ extension ReaderWindow {
             tutorSettings()
             return
         }
-        guard let helper = tutor.tutorHelper else {
+        guard let helper = tutor.helper else {
             let reason = tutor.tutorTitle + "’s command-line helper was not found. " + tutor.tutorInstallHint
             js("lessonDone(\(encoded(reason)))")
             return
@@ -86,6 +86,7 @@ extension ReaderWindow {
         }
         app.tutorJob = process
         app.tutorEdition = key
+        app.tutorModel = tutor.tutorModel
         app.tutorCancelled = false
         app.tellLessonPage("lessonProgress(\(encoded("Asking " + tutor.tutorTitle + "…")))")
         // The job reports through `app` and never through this window, which may close first.
@@ -107,6 +108,19 @@ extension ReaderWindow {
             app.tellLessonPage("lessonDone(\(encoded(message)))")
             app.tutorJob = nil
             app.tutorEdition = ""
+        }
+    }
+
+    /// Tell the page which model writes, by the name its provider gives it. The setting has only an
+    /// id, or nothing for the default. While this edition's lessons are being written it is the
+    /// model they were started with.
+    func nameTutorModel() {
+        guard let tutor = Provider.tutor, let helper = tutor.helper else { return }
+        let isWriting = app.tutorJob != nil && key == app.tutorEdition
+        let id = isWriting ? app.tutorModel : tutor.tutorModel
+        Task {
+            let list = try? await ModelCatalog.list(tutor, helper: helper)
+            js("tutorModelNamed(\(encoded(list?.name(of: id) ?? id)))")
         }
     }
 

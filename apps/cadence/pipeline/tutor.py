@@ -389,7 +389,7 @@ class RememberingTutor(Tutor):
 
 
 def helper_environment():
-    """The environment a helper runs in. src/CloudExaminer.swift does the same for grading."""
+    """The environment a helper runs in. src/Provider.swift does the same for grading."""
     environment = dict(os.environ)
     home = str(Path.home())
     # The app is not started from a shell, so it has no PATH that finds what a helper needs.

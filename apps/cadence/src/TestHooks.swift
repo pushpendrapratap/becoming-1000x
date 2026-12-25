@@ -72,6 +72,15 @@
                 guard let menu, let title = data["title"] as? String else { return true }
                 menu.selectItem(withTitle: title)
                 menu.sendAction(menu.action, to: menu.target)
+            case "chooseSegment":
+                // {title}: as a click on that segment, in whichever control has it.
+                for control in sheetViews(NSSegmentedControl.self) {
+                    for segment in 0..<control.segmentCount
+                    where control.label(forSegment: segment) == data["title"] as? String {
+                        control.selectedSegment = segment
+                        control.sendAction(control.action, to: control.target)
+                    }
+                }
             case "pressInSheet":
                 sheetViews(NSButton.self).first { $0.title == data["button"] as? String }?.performClick(nil)
             case "transcribeFixture":

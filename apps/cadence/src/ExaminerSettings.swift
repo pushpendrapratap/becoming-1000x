@@ -2,13 +2,14 @@ import AppKit
 import Security
 
 /// The "Who grades your answers?" sheet. Choices are saved in UserDefaults and API keys in Keychain.
-@MainActor final class ExaminerSettings: NSObject {
+/// The models come from the provider, see ModelCatalog.
+@MainActor final class ExaminerSettings: NSObject, NSTextFieldDelegate {
     let picker = NSSegmentedControl(
         labels: ["Apple", "Codex", "Claude", "Gemini", "Grok"], trackingMode: .selectOne, target: nil,
         action: nil)
     let mode = NSSegmentedControl(
         labels: ["After Apple declines", "Every answer"], trackingMode: .selectOne, target: nil, action: nil)
-    let model = NSTextField(), secret = NSSecureTextField()
+    let model = ModelPicker(), secret = NSSecureTextField()
     let note = NSTextField(wrappingLabelWithString: "")
     let remove = NSButton(title: "Remove saved key", target: nil, action: nil)
     var provider: Provider { Provider.allCases[picker.selectedSegment] }
@@ -26,8 +27,7 @@ import Security
     @objc func updateConnection() {
         let p = provider
         secret.stringValue = ""
-        model.stringValue = useKey ? p.model : ""
-        model.isEnabled = useKey
+        listModels(keeping: useKey ? p.model : p.helperModel)
         secret.isEnabled = useKey
         remove.isHidden = !useKey
         login.isHidden = useKey || p == .local
@@ -46,6 +46,24 @@ import Security
         } else {
             note.stringValue = GradeFailure.missingCLI.message
         }
+    }
+    /// With a key, the models of that key: the one typed here, else the one in Keychain.
+    func listModels(keeping choice: String) {
+        let p = provider
+        if useKey {
+            let typed = secret.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            model.offer(choice, mustChoose: true) {
+                try await ModelCatalog.list(p, key: typed.isEmpty ? p.key() : typed)
+            }
+        } else if let helper = p.helper {
+            model.offer(choice) { try await ModelCatalog.list(p, helper: helper) }
+        } else {
+            model.clear()
+        }
+    }
+    /// A key was typed, so its models can be listed now.
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if useKey, !secret.stringValue.isEmpty { listModels(keeping: model.chosen) }
     }
     @objc func signIn() {
         HelperSignIn.open(provider) { [weak self] message in self?.note.stringValue = message }
@@ -88,17 +106,18 @@ import Security
         picker.action = #selector(refresh)
         mode.selectedSegment = Provider.direct ? 1 : 0
         secret.placeholderString = "Stored in macOS Keychain"
-        model.placeholderString = "Provider default"
+        secret.delegate = self
         remove.target = self
         remove.action = #selector(forget)
         for (i, row) in [
             ("Examiner", picker as NSView), ("Use online", mode), ("Connect via", connection),
-            ("Model ID", model), ("API key", secret),
+            ("API key", secret), ("Model", model),
         ].enumerated() {
             let y = 249 - i * 38
             let label = NSTextField(labelWithString: row.0)
             label.frame = NSRect(x: 0, y: y + 2, width: 86, height: 20)
             row.1.frame = NSRect(x: 90, y: y, width: 374, height: 26)
+            row.1.setAccessibilityLabel(row.0)
             box.addSubview(label)
             box.addSubview(row.1)
         }
@@ -122,22 +141,28 @@ import Security
             }
             let p = provider
             let key = secret.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let id = model.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let id = model.chosen
             if p != .local && !useKey && p.helper == nil {
                 note.stringValue = GradeFailure.missingCLI.message
                 display(alert, on: parent, done: done)
                 return
             }
             if useKey {
+                guard !id.isEmpty else {
+                    note.stringValue = "Choose a model. The menu lists the ones your key can use."
+                    display(alert, on: parent, done: done)
+                    return
+                }
                 do {
-                    _ = try CloudExaminer.request(p, "test", "test", id.isEmpty ? p.defaultModel : id)
                     if key.isEmpty { _ = try p.key() } else { try p.store(key) }
                 } catch {
                     note.stringValue = (error as? GradeFailure ?? .key).message
                     display(alert, on: parent, done: done)
                     return
                 }
-                UserDefaults.standard.set(id.isEmpty ? p.defaultModel : id, forKey: "model." + p.rawValue)
+                UserDefaults.standard.set(id, forKey: "model." + p.rawValue)
+            } else if p != .local {
+                UserDefaults.standard.set(id, forKey: "helperModel." + p.rawValue)
             }
             UserDefaults.standard.set(useKey, forKey: "useAPI." + p.rawValue)
             UserDefaults.standard.set(p.rawValue, forKey: "examinerProvider")

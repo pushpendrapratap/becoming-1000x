@@ -44,7 +44,7 @@ Listening gives you every sentence. A lesson gives you the idea: a picture that 
 
 Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
 
-1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If the note says you are not signed in, press **Sign in via Terminal**.
+1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If the note says you are not signed in, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
 2. Press **Lessons** at the top of the window. A book is offered in parts of about ten pages. Press **Create** on one, on a chapter, or on the whole book. Each lesson takes a few minutes to write, and you can keep studying meanwhile.
 3. Press a finished lesson to watch it.
 
@@ -116,6 +116,7 @@ Open **Cadence → Examiner Settings** (⌘,).
 
 - **Apple** (default) grades on this Mac.
 - **Codex, Claude, Gemini, Grok** are online. Pick **After Apple declines** or **Every answer**. Claude and Gemini use an installed command-line helper or an API key. Codex uses its helper. Grok needs a key.
+- **Model** lists what the provider offers (see [Which model](#which-model)). With an API key, enter the key first and then choose a model.
 
 Online grading sends the question, the criteria and your answer. For a PDF these can include short passages of the book, and for a repository they can include code. Audio, the PDF file and your history are never sent.
 
@@ -125,9 +126,19 @@ Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent
 
 With **Claude** or **ChatGPT**, pressing **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
 
-A walkthrough also sends the messages of recent commits, without names or addresses. **Study** keeps your choice of Claude or ChatGPT in Tutor Settings, and **Cancel** changes nothing. While another tutor is still writing lessons, the import goes ahead but the walkthrough may not start. Start it later from **Lessons**.
+A walkthrough also sends the messages of recent commits, without names or addresses. **Study** keeps your choice of Claude or ChatGPT, and of the model, in Tutor Settings, and **Cancel** changes nothing. While another tutor is still writing lessons, the import goes ahead but the walkthrough may not start. Start it later from **Lessons**.
 
 A tutor can only read. It gets no tool that writes, runs a command or goes online. For a repository, Claude may read a temporary copy of the snapshot and no other folder.
+
+## Which model
+
+Tutor Settings, Examiner Settings and the sheet that imports a repository have a **Model** menu. Cadence has no list of its own. It asks the provider each time the menu is shown, so a new model appears as soon as the provider offers it to your account. Asking sends nothing of yours and uses none of your allowance.
+
+- **Default** is what the provider recommends. Its name is shown beside it, and it changes when the provider changes it.
+- For Claude, the models at the top, such as Opus, move on to the next version by themselves. The ones under **Earlier versions** stay as they are.
+- **Other…** takes a name that is not on the list. It is also the way to choose when the list cannot be loaded.
+
+A larger model usually explains better, takes longer and uses more of your plan. The window that shows a walkthrough being written names the model that writes it.
 
 ## If your progress can’t be read
 

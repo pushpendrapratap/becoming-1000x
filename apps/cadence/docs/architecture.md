@@ -225,6 +225,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `lessonCancel` | | Stop writing lessons. Finished ones are kept |
 | `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
 | `tutorSettings` | | Open Tutor Settings |
+| `tutorModel` | | Ask the tutor for the name of the model that writes, then call `tutorModelNamed(name)` |
 
 ## Calls from the app to the page
 
@@ -244,7 +245,8 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
 | `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
-| `updateTutor(label)` | The tutor was changed in Tutor Settings, or chosen for an import |
+| `updateTutor(label)` | The tutor or its model was changed in Tutor Settings, or chosen for an import |
+| `tutorModelNamed(name)` | The answer to `tutorModel`, such as `Opus 5.6`. `''` when it is not known |
 | `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake` |
 
 Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`).
@@ -272,6 +274,7 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 - **Imported code is never run.** It is read as text, and shown escaped with `esc()`. That includes programs named in the settings of a Git repository. A branch is read with `git ls-tree` and `git cat-file`, never with `git archive` or `git checkout`, which start such programs, and the working copy is not touched. Branches and history are only offered when the Git data belongs to the folder: a `.git` file could otherwise name a private repository elsewhere.
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
+- **No list of models in the code.** `ModelCatalog` asks the provider whenever a model menu is shown or a walkthrough names its model. Claude Code answers the `initialize` message of its stream-json mode, Codex answers `model/list` of `codex app-server`, Gemini prints `agy models`, and an API has an address for it. None of these is a prompt, and nothing of yours is sent. An id that could be read as a command-line option is never offered. If a helper changes its format, the menu says that the list could not be loaded, and **Other…** still works.
 - **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create. For an import, that button is **Study** in a sheet that says what is sent and to whom.
 - **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt. For a walkthrough neither gets a tool, because only then is it known exactly which files were read.
 - **A lesson is data, never code.** The page draws it from a fixed set of scene kinds, writes its text with `textContent` or `esc()`, and computes a lab's formula with `Scenes.evaluate`, a small parser. Nothing in a lesson reaches `eval` or `innerHTML` unescaped.
