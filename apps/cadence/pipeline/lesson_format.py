@@ -11,6 +11,9 @@ draws. The tutor writes almost the same, the raw form, with these differences:
     figure      {"stop": "F2"}, a label from the list of figures it was given
     code        in a repository {"path", "from", "to", "anchor", "marks"}. The lines themselves
                 are copied from the edition here, so they cannot be misquoted
+    refs        in a walkthrough, up to three places instead of one ref. A quoted line that is
+                not in its file is dropped and counted
+    system      in a walkthrough, only what a step lights up. The map itself comes from the survey
 
     lesson, problems = check(raw, context)
 
@@ -41,7 +44,8 @@ KINDS = (
     "figure",
     "quiz",
 )
-LAYOUTS = ("flow", "down", "cycle", "hub")
+WALK_KINDS = ("system", "terms", "record", "why")  # only in the chapters of a walkthrough
+LAYOUTS = ("flow", "down", "cycle", "hub", "states")
 
 MOST_SCENES = 16
 MOST_STEPS = 8
@@ -52,11 +56,14 @@ LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
 # Longer text is cut, because the page has a fixed amount of room for each of these.
 TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
 MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 400, 40, 240, 300
+TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
 
 # A quote counts as found when this many of its words stand together in the text.
 SHORTEST_QUOTE = 4  # words, when all of them are found
 SHORTEST_RUN = 6  # words, when only part of the quote is found
 SMALLEST_SHARE = 0.6  # of the quote's words
+
+SHORTEST_PROOF = 6  # characters; a line such as "}" is in every file and proves nothing
 
 
 # ---- Lab formulas
@@ -169,6 +176,8 @@ class BookContext:
     """
 
     kind = "book"
+    walk = False
+    most = MOST_SCENES
 
     def __init__(self, passages, stops=None, minimum=3):
         self.passages = list(passages)
@@ -213,6 +222,8 @@ class RepoContext:
     """
 
     kind = "repo"
+    walk = False
+    most = MOST_SCENES
 
     def __init__(self, files, read, minimum=3):
         self.files = files
@@ -238,21 +249,91 @@ class RepoContext:
         """
         if not isinstance(place, dict):
             return None
-        path = str(place.get("path") or "").strip().removeprefix("./")
-        file = self.numbers.get(path)
+        file = self.find_file(place.get("path"))
         if file is None:
             return None
-        lines = self.lines(file)
+        lines = [" ".join(line.split()) for line in self.lines(file)]
         claimed = min(max(_whole(place.get("line"), 1), 1), len(lines))
-        anchor = str(place.get("anchor") or "").strip()
+        anchor = " ".join(str(place.get("anchor") or "").split())
         if not anchor:
             return file, claimed, False
-        matches = [n for n, line in enumerate(lines, 1) if line.strip() == anchor]
+        matches = [n for n, line in enumerate(lines, 1) if line == anchor]
         if not matches and len(anchor) >= 3:
             matches = [n for n, line in enumerate(lines, 1) if anchor in line]
+            matches = matches or _statements(lines, anchor)
         if not matches:
             return file, claimed, False
         return file, min(matches, key=lambda n: abs(n - claimed)), True
+
+    def find_file(self, path):
+        """The number of a file, also when leading folders were left out and only one file fits."""
+        path = str(path or "").strip().removeprefix("./")
+        if path in self.numbers or not path:
+            return self.numbers.get(path)
+        fitting = [n for known, n in self.numbers.items() if known.endswith("/" + path)]
+        return fitting[0] if len(fitting) == 1 else None
+
+
+def _statements(lines, anchor):
+    """Where a statement over several lines starts that was copied as one line.
+
+    All of it must be there: a real line with invented words behind it proves nothing. Spaces do
+    not count, because joining the lines adds or removes some.
+    """
+    wanted, starts = "".join(anchor.split()), []
+    for n, line in enumerate(lines):
+        text, following = line.replace(" ", ""), n + 1
+        while text and len(text) < len(wanted) and wanted.startswith(text) and following < len(lines):
+            text += lines[following].replace(" ", "")
+            following += 1
+        if text.startswith(wanted):
+            starts.append(n + 1)
+    return starts
+
+
+class WalkContext(RepoContext):
+    """The repository, for one chapter of its walkthrough.
+
+    A walkthrough promises to leave nothing out silently, so its scenes are held to more: exact
+    details beside the simple words, quoted lines that must exist, and a reason that says where
+    it comes from.
+
+    system     the map of all parts, as {"nodes", "edges"} in stored form
+    history    the commits of history.json, which a "why" scene may name as its record
+    proofs     how many places one scene may name
+    """
+
+    walk = True
+    most = 20
+
+    def __init__(self, files, read, minimum=3, system=None, history=(), proofs=3):
+        super().__init__(files, read, minimum)
+        self.files = files
+        self.system = system or dict(nodes=[], edges=[])
+        self.history = history
+        self.proofs = proofs
+
+    def find_proof(self, place):
+        """(file, line) of a quoted line, or None when the quote is not there or proves nothing."""
+        anchor = place.get("anchor") if isinstance(place, dict) else None
+        if len(" ".join(str(anchor or "").split())) < SHORTEST_PROOF:
+            return None
+        found = self.find_place(place)
+        return found[:2] if found and found[2] else None
+
+    def find_commit(self, name):
+        """The commit a tutor named by its id, or None. Either id may be the shorter one."""
+        named = re.match(r"[0-9a-f]{7,40}", str(name or "").strip().lower())
+        if not named:
+            return None
+        return next(
+            (
+                commit
+                for commit in self.history
+                if named[0].startswith(commit["id"]) or commit["id"].startswith(named[0])
+            ),
+            None,
+        )
 
 
 def _words(text):
@@ -320,22 +401,23 @@ def check(raw, context):
     problems = []
     if not isinstance(raw, dict) or not isinstance(raw.get("scenes"), list):
         return None, ['The answer must be one JSON object with "title", "summary" and "scenes".']
+    kinds = KINDS + WALK_KINDS if context.walk else KINDS
     scenes = []
     for number, raw_scene in enumerate(raw["scenes"], 1):
         kind = raw_scene.get("kind") if isinstance(raw_scene, dict) else None
-        notes = _Notes(problems, number, kind if kind in KINDS else "unknown kind")
-        if kind not in KINDS:
+        notes = _Notes(problems, number, kind if kind in kinds else "unknown kind")
+        if kind not in kinds:
             notes.add(
-                f"“{_text(kind, 30)}” is not a kind of scene. Use one of: {', '.join(KINDS)}."
+                f"“{clean_text(kind, 30)}” is not a kind of scene. Use one of: {', '.join(kinds)}."
             )
             continue
         try:
             scenes.append(_scene(kind, raw_scene, context, notes))
         except _Unusable as reason:
             notes.add(f"{reason} This scene was left out.")
-    if len(scenes) > MOST_SCENES:
-        problems.append(f"There are {len(scenes)} scenes. Use at most {MOST_SCENES}.")
-        scenes = scenes[:MOST_SCENES]
+    if len(scenes) > context.most:
+        problems.append(f"There are {len(scenes)} scenes. Use at most {context.most}.")
+        scenes = scenes[: context.most]
     if len(scenes) < context.minimum:
         problems.append(
             f"Only {len(scenes)} of the scenes can be used. A lesson needs at least {context.minimum}."
@@ -344,19 +426,32 @@ def check(raw, context):
         return None, problems
     cited = [scene["ref"] for scene in scenes if "ref" in scene]
     lesson = dict(
-        title=_text(raw.get("title"), TITLE) or scenes[0]["title"],
-        summary=_text(raw.get("summary"), SUMMARY),
+        title=clean_text(raw.get("title"), TITLE) or scenes[0]["title"],
+        summary=clean_text(raw.get("summary"), SUMMARY),
         checked=[sum(ref["checked"] for ref in cited), len(cited)],
         scenes=scenes,
     )
     if context.kind == "book":
         missing = uncovered_sections(lesson, context)
         lesson["covered"] = [len(context.sections) - len(missing), len(context.sections)]
+    if context.walk:
+        lesson["skipped"] = _skipped(raw.get("skipped"), context)
+        lesson["lost"] = len(raw["scenes"]) - len(scenes)
     return lesson, problems
 
 
+def _skipped(raw, context):
+    """[file, reason] for every file the tutor chose not to explain."""
+    skipped = {}
+    for entry in raw if isinstance(raw, list) else []:
+        file = context.find_file(entry.get("path")) if isinstance(entry, dict) else None
+        if file is not None:
+            skipped[file] = clean_text(entry.get("why"), NOTE) or "No reason given"
+    return [list(pair) for pair in skipped.items()]
+
+
 def _scene(kind, raw, context, notes):
-    scene = dict(kind=kind, title=_text(raw.get("title"), TITLE))
+    scene = dict(kind=kind, title=clean_text(raw.get("title"), TITLE))
     if not scene["title"]:
         notes.add("It has no title.")
     builder = _BUILDERS[kind]
@@ -367,14 +462,22 @@ def _scene(kind, raw, context, notes):
         scene["steps"] = _steps(raw.get("steps"), keys, notes, **step_options)
     for step in scene["steps"]:
         step["id"] = audio_id(step["say"])
-    _add_ref(raw, scene, context, notes)
+    if not context.walk:
+        _add_ref(raw, scene, context, notes)
+        return scene
+    scene["precise"] = clean_text(raw.get("precise"), PRECISE)
+    if not scene["precise"] and kind != "quiz":  # a question has its explanation
+        notes.add("It has no “precise”: the exact version of what it says.")
+    first_found = _add_proof(raw, scene, context, notes)
+    if kind == "why":
+        _settle_reason(scene, first_found, notes)
     return scene
 
 
 # ---- Steps
 
 
-def _steps(raw, keys, notes, variables=None, is_diagram=False):
+def _steps(raw, keys, notes, variables=None, is_diagram=False, is_map=False):
     """The steps of a scene. keys are the elements they may show, or None if the kind has none."""
     if not isinstance(raw, list) or not raw:
         raise _Unusable("It has no steps.")
@@ -385,7 +488,7 @@ def _steps(raw, keys, notes, variables=None, is_diagram=False):
     for raw_step in raw:
         if isinstance(raw_step, str):
             raw_step = dict(say=raw_step)
-        say = _text(raw_step.get("say"), 100_000) if isinstance(raw_step, dict) else ""
+        say = clean_text(raw_step.get("say"), 100_000) if isinstance(raw_step, dict) else ""
         if not say:
             notes.add("A step has nothing to say. Every step needs “say”.")
             continue
@@ -404,7 +507,8 @@ def _steps(raw, keys, notes, variables=None, is_diagram=False):
         steps.append(step)
     if not steps:
         raise _Unusable("None of its steps says anything.")
-    if keys:
+    # What no step names stays dim on the map. Anywhere else it would stay invisible.
+    if keys and not is_map:
         _show_everything(steps, keys, is_diagram)
     return steps
 
@@ -416,9 +520,9 @@ def _shown(raw, keys, notes, is_diagram):
         raw = [raw]
     shown = []
     for entry in raw:
-        key = _edge_key(entry) if is_diagram and ">" in str(entry) else _key(entry)
+        key = _edge_key(entry) if is_diagram and ">" in str(entry) else clean_key(entry)
         if key not in keys:
-            notes.add(f"A step shows “{_text(entry, 40)}”, which is not an element of this scene.")
+            notes.add(f"A step shows “{clean_text(entry, 40)}”, which is not an element of this scene.")
         elif key not in shown:
             shown.append(key)
     return shown
@@ -443,7 +547,7 @@ def _quiz_steps(raw, scene):
     written = raw.get("steps")
     if isinstance(written, list) and len(written) == 2:
         says = [
-            _text(step.get("say"), LONGEST_SAY) if isinstance(step, dict) else "" for step in written
+            clean_text(step.get("say"), LONGEST_SAY) if isinstance(step, dict) else "" for step in written
         ]
         if all(says):
             return [dict(say=say) for say in says]
@@ -478,7 +582,7 @@ def _diagram(raw, scene, context, notes):
     for raw_edge in raw.get("edges") if isinstance(raw.get("edges"), list) else []:
         if not isinstance(raw_edge, dict):
             continue
-        start, end = _key(raw_edge.get("from")), _key(raw_edge.get("to"))
+        start, end = clean_key(raw_edge.get("from")), clean_key(raw_edge.get("to"))
         unknown = [name for name in (start, end) if name not in known]
         if unknown or start == end:
             notes.add(
@@ -488,8 +592,8 @@ def _diagram(raw, scene, context, notes):
             )
             continue
         edge = dict(k=f"{start}>{end}", **{"from": start, "to": end})
-        if _text(raw_edge.get("label"), LINK_LABEL):
-            edge["label"] = _text(raw_edge.get("label"), LINK_LABEL)
+        if clean_text(raw_edge.get("label"), LINK_LABEL):
+            edge["label"] = clean_text(raw_edge.get("label"), LINK_LABEL)
         if edge["k"] not in {other["k"] for other in scene["edges"]}:
             scene["edges"].append(edge)
     if len(scene["edges"]) > 14:
@@ -501,7 +605,7 @@ def _diagram(raw, scene, context, notes):
 
 def _compare(raw, scene, context, notes):
     columns = raw.get("columns") if isinstance(raw.get("columns"), list) else []
-    columns = [_text(column, LABEL) for column in columns]
+    columns = [clean_text(column, LABEL) for column in columns]
     if not 2 <= len(columns) <= 3 or not all(columns):
         raise _Unusable("“columns” must be two or three headings.")
 
@@ -512,7 +616,7 @@ def _compare(raw, scene, context, notes):
             notes.add(f"A row needs a label and {len(columns)} cells, one for each column.")
             return None
         made.pop("note", None)
-        made["cells"] = [_text(cell, CELL) for cell in cells]
+        made["cells"] = [clean_text(cell, CELL) for cell in cells]
         return made
 
     scene["columns"] = columns
@@ -533,13 +637,13 @@ def _sequence(raw, scene, context, notes):
     def message(raw_message, position):
         if not isinstance(raw_message, dict):
             return None
-        start, end = _key(raw_message.get("from")), _key(raw_message.get("to"))
+        start, end = clean_key(raw_message.get("from")), clean_key(raw_message.get("to"))
         unknown = [name for name in (start, end) if name not in known]
         if unknown:
             notes.add(f"A message names an unknown actor “{unknown[0]}”.")
             return None
-        made = dict(k=_key(raw_message.get("k")), **{"from": start, "to": end})
-        made["label"] = _text(raw_message.get("label"), LINK_LABEL)
+        made = dict(k=clean_key(raw_message.get("k")), **{"from": start, "to": end})
+        made["label"] = clean_text(raw_message.get("label"), LINK_LABEL)
         if raw_message.get("at") is not None:
             _add_place(raw_message["at"], made, context, notes, f"message “{made['label']}”")
         return made
@@ -550,7 +654,7 @@ def _sequence(raw, scene, context, notes):
 
 def _chart(raw, scene, context, notes):
     x = raw.get("x") if isinstance(raw.get("x"), list) else []
-    x = [_text(label, 24) for label in x]
+    x = [clean_text(label, 24) for label in x]
     if not 2 <= len(x) <= 12:
         raise _Unusable("“x” must hold between 2 and 12 labels.")
 
@@ -568,8 +672,8 @@ def _chart(raw, scene, context, notes):
     scene["type"] = raw.get("type") if raw.get("type") in ("bar", "line") else "bar"
     scene["x"] = x
     scene["series"] = _elements(raw.get("series"), notes, "series", 1, 3, series)
-    if _text(raw.get("unit"), 24):
-        scene["unit"] = _text(raw.get("unit"), 24)
+    if clean_text(raw.get("unit"), 24):
+        scene["unit"] = clean_text(raw.get("unit"), 24)
     return [made["k"] for made in scene["series"]], {}
 
 
@@ -596,28 +700,28 @@ def _lab(raw, scene, context, notes):
     try:
         value = evaluate(expr, defaults)
     except ValueError as reason:
-        raise _Unusable(f"The formula “{_text(expr, 80)}” cannot be used. {reason}") from None
+        raise _Unusable(f"The formula “{clean_text(expr, 80)}” cannot be used. {reason}") from None
     if not math.isfinite(value):
         raise _Unusable(
-            f"The formula “{_text(expr, 80)}” has no value at the starting values of the sliders."
+            f"The formula “{clean_text(expr, 80)}” has no value at the starting values of the sliders."
         )
     result = raw.get("result") if isinstance(raw.get("result"), dict) else {}
     scene["expr"] = expr.strip()
     scene["vars"] = list(variables.values())
     scene["result"] = dict(
-        label=_text(result.get("label"), LABEL) or "Result",
-        unit=_text(result.get("unit"), 16),
+        label=clean_text(result.get("label"), LABEL) or "Result",
+        unit=clean_text(result.get("unit"), 16),
         digits=min(max(_whole(result.get("digits"), 2), 0), 4),
     )
     if raw.get("plot") is not None:
-        if _key(raw["plot"]) in variables:
-            scene["plot"] = _key(raw["plot"])
+        if clean_key(raw["plot"]) in variables:
+            scene["plot"] = clean_key(raw["plot"])
         else:
             notes.add(
-                f"“plot” names “{_text(raw['plot'], 30)}”, which is not one of the variables."
+                f"“plot” names “{clean_text(raw['plot'], 30)}”, which is not one of the variables."
             )
-    if _text(raw.get("ask"), QUESTION):
-        scene["ask"] = _text(raw.get("ask"), QUESTION)
+    if clean_text(raw.get("ask"), QUESTION):
+        scene["ask"] = clean_text(raw.get("ask"), QUESTION)
     return None, dict(variables=variables)
 
 
@@ -628,7 +732,7 @@ def _variable(raw, notes):
     low, high, value = (_number(raw.get(name)) for name in ("min", "max", "value"))
     if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
         notes.add(
-            f"A variable is called “{_text(key, 30)}”. Use a short name made of letters, such as rate."
+            f"A variable is called “{clean_text(key, 30)}”. Use a short name made of letters, such as rate."
         )
         return None
     if low is None or high is None or not low < high:
@@ -640,7 +744,7 @@ def _variable(raw, notes):
     step = _number(raw.get("step"))
     if step is None or not 0 < step <= high - low:
         step = _slider_step(high - low)
-    label = _text(raw.get("label"), LABEL) or key
+    label = clean_text(raw.get("label"), LABEL) or key
     return dict(k=key, label=label, min=low, max=high, value=value, step=step)
 
 
@@ -656,7 +760,7 @@ def _slider_moves(raw, variables, notes):
     for key, value in raw.items() if isinstance(raw, dict) else []:
         variable, number = variables.get(str(key).strip()), _number(value)
         if variable is None or number is None:
-            notes.add(f"A step sets “{_text(key, 30)}”, which is not a variable with a number.")
+            notes.add(f"A step sets “{clean_text(key, 30)}”, which is not a variable with a number.")
         else:
             moved[variable["k"]] = min(max(number, variable["min"]), variable["max"])
     return moved
@@ -676,8 +780,8 @@ def _code(raw, scene, context, notes):
             notes.add(f"It shows {len(lines)} lines. Show at most {MOST_CODE_LINES}.")
         scene["start"] = 1
         scene["code"] = [str(line).rstrip()[:LONGEST_CODE_LINE] for line in lines[:MOST_CODE_LINES]]
-        if _text(raw.get("lang"), 20):
-            scene["lang"] = _text(raw.get("lang"), 20)
+        if clean_text(raw.get("lang"), 20):
+            scene["lang"] = clean_text(raw.get("lang"), 20)
     shift = first - _whole(raw.get("from"), first) if context.kind == "repo" else 0
     last = scene["start"] + len(scene["code"]) - 1
 
@@ -690,8 +794,8 @@ def _code(raw, scene, context, notes):
             notes.add(f"A mark is outside the lines {scene['start']} to {last} that are shown.")
             return None
         start, end = max(start + shift, scene["start"]), min(max(end, start) + shift, last)
-        note = _text(raw_mark.get("note"), MARK_NOTE)
-        return dict(k=_key(raw_mark.get("k")), **{"from": start, "to": end}, note=note)
+        note = clean_text(raw_mark.get("note"), MARK_NOTE)
+        return dict(k=clean_key(raw_mark.get("k")), **{"from": start, "to": end}, note=note)
 
     scene["marks"] = _elements(raw.get("marks"), notes, "marks", 0, 12, mark)
     return [made["k"] for made in scene["marks"]], {}
@@ -702,7 +806,7 @@ def _code_from_repository(raw, scene, context, notes):
     wanted = dict(path=raw.get("path"), line=raw.get("from"), anchor=raw.get("anchor"))
     place = context.find_place(wanted)
     if place is None:
-        raise _Unusable(f"There is no file “{_text(raw.get('path'), 120)}” in this repository.")
+        raise _Unusable(f"There is no file “{clean_text(raw.get('path'), 120)}” in this repository.")
     file, first, found = place
     lines = context.lines(file)
     length = max(_whole(raw.get("to"), first) - _whole(raw.get("from"), first), 0) + 1
@@ -711,7 +815,7 @@ def _code_from_repository(raw, scene, context, notes):
     last = min(first + min(length, MOST_CODE_LINES) - 1, len(lines))
     if not found:
         notes.add(
-            f"The anchor “{_text(raw.get('anchor'), 80)}” is not a line of "
+            f"The anchor “{clean_text(raw.get('anchor'), 80)}” is not a line of "
             f"{context.files[file]['path']}."
             " Copy the text of line “from” exactly."
         )
@@ -727,7 +831,7 @@ def _figure(raw, scene, context, notes):
     label = str(raw.get("stop") or "").strip()
     if label not in stops:
         raise _Unusable(
-            f"“{_text(label, 20)}” is not one of the figures listed for this part."
+            f"“{clean_text(label, 20)}” is not one of the figures listed for this part."
             if stops
             else "There are no figures to show here."
         )
@@ -737,9 +841,9 @@ def _figure(raw, scene, context, notes):
 
 def _quiz(raw, scene, context, notes):
     options = raw.get("options") if isinstance(raw.get("options"), list) else []
-    options = [_text(option, OPTION) for option in options]
+    options = [clean_text(option, OPTION) for option in options]
     answer = _whole(raw.get("answer"), None)
-    question, why = _text(raw.get("question"), QUESTION), _text(raw.get("why"), WHY)
+    question, why = clean_text(raw.get("question"), QUESTION), clean_text(raw.get("why"), WHY)
     if len(options) != 3 or not all(options) or len(set(options)) != 3:
         raise _Unusable("“options” must be three different answers.")
     if answer not in (0, 1, 2):
@@ -750,7 +854,92 @@ def _quiz(raw, scene, context, notes):
     return None, {}
 
 
+def _system(raw, scene, context, notes):
+    """The map of all parts. The tutor only says what to light up and what goes along a link."""
+    if not context.system["nodes"]:
+        raise _Unusable("There is no map of this repository yet.")
+    scene["nodes"] = [dict(node) for node in context.system["nodes"]]
+    scene["edges"] = [dict(edge) for edge in context.system["edges"]]
+    known = {node["k"] for node in scene["nodes"]}
+    drawn = {edge["k"]: edge for edge in scene["edges"]}
+
+    def join(start, end, label=""):
+        k = f"{start}>{end}"
+        if start not in known or end not in known or start == end:
+            return  # a step that shows it is reported by _shown
+        if k not in drawn:
+            # The survey missed this link. It is drawn, but parts must not move to make room.
+            drawn[k] = dict(k=k, extra=True, **{"from": start, "to": end})
+            scene["edges"].append(drawn[k])
+        if label:
+            drawn[k]["label"] = label
+
+    for link in raw.get("links") if isinstance(raw.get("links"), list) else []:
+        if isinstance(link, dict):
+            label = clean_text(link.get("label"), LINK_LABEL)
+            join(clean_key(link.get("from")), clean_key(link.get("to")), label)
+    for step in raw.get("steps") if isinstance(raw.get("steps"), list) else []:
+        shown = step.get("show") if isinstance(step, dict) else None
+        for entry in shown if isinstance(shown, list) else [shown]:
+            if ">" in str(entry):
+                join(*_edge_key(entry).split(">", 1))
+    return [*known, *drawn], dict(is_diagram=True, is_map=True)
+
+
+def _terms(raw, scene, context, notes):
+    def term(raw_term, _):
+        if not isinstance(raw_term, dict):
+            return None
+        made = dict(k=clean_key(raw_term.get("k")), term=clean_text(raw_term.get("term"), TERM))
+        made["meaning"] = clean_text(raw_term.get("meaning"), MEANING)
+        if not made["term"] or not made["meaning"]:
+            return None
+        if clean_text(raw_term.get("code"), FIELD):
+            made["code"] = clean_text(raw_term.get("code"), FIELD)
+        if raw_term.get("at") is not None:
+            _add_place(raw_term["at"], made, context, notes, f"term “{made['term']}”")
+        return made
+
+    scene["terms"] = _elements(raw.get("terms"), notes, "terms", 1, 6, term)
+    return [made["k"] for made in scene["terms"]], {}
+
+
+def _record(raw, scene, context, notes):
+    def field(raw_field, _):
+        if not isinstance(raw_field, dict) or not clean_text(raw_field.get("field"), FIELD):
+            return None
+        made = dict(k=clean_key(raw_field.get("k")), field=clean_text(raw_field.get("field"), FIELD))
+        if clean_text(raw_field.get("type"), FIELD):
+            made["type"] = clean_text(raw_field.get("type"), FIELD)
+        made["meaning"] = clean_text(raw_field.get("meaning"), MEANING)
+        return made
+
+    scene["name"] = clean_text(raw.get("name"), LABEL) or scene["title"]
+    scene["fields"] = _elements(raw.get("fields"), notes, "fields", 1, 8, field)
+    return [made["k"] for made in scene["fields"]], {}
+
+
+def _why(raw, scene, context, notes):
+    texts = {name: clean_text(raw.get(name), REASON) for name in ("decision", "because", "instead")}
+    if not texts["decision"] or not texts["because"]:
+        raise _Unusable("It needs a “decision” and a “because”.")
+    scene["parts"] = [dict(k=name, text=text) for name, text in texts.items() if text]
+    scene["sure"] = raw.get("sure") if raw.get("sure") in ("record", "comment") else "inferred"
+    if scene["sure"] == "record":
+        commit = context.find_commit(raw.get("commit"))
+        if commit:
+            scene["commit"] = {name: commit[name] for name in ("id", "date", "subject")}
+        else:
+            notes.add("Its commit is not in the history. The reason is shown as inferred.")
+            scene["sure"] = "inferred"
+    return [part["k"] for part in scene["parts"]], {}
+
+
 _BUILDERS = dict(
+    system=_system,
+    terms=_terms,
+    record=_record,
+    why=_why,
     points=_points,
     diagram=_diagram,
     compare=_compare,
@@ -773,7 +962,7 @@ def _add_ref(raw, scene, context, notes):
         return
     ref = raw.get("ref")
     if context.kind == "book":
-        quote = _text(ref.get("quote") if isinstance(ref, dict) else ref, QUOTE)
+        quote = clean_text(ref.get("quote") if isinstance(ref, dict) else ref, QUOTE)
         if not quote:
             notes.add(
                 "It has no ref.quote. Copy 6 to 25 consecutive words from the source that it rests on."
@@ -792,16 +981,58 @@ def _add_ref(raw, scene, context, notes):
     place = context.find_place(ref)
     if place is None:
         notes.add(
-            f"Its ref names “{_text(ref.get('path'), 120)}”, which is not a file of this repository."
+            f"Its ref names “{clean_text(ref.get('path'), 120)}”, which is not a file of this repository."
         )
         return
     file, line, found = place
     scene["ref"] = dict(file=file, line=line, checked=found)
     if not found:
         notes.add(
-            f"The anchor “{_text(ref.get('anchor'), 80)}” of its ref is not a line of"
+            f"The anchor “{clean_text(ref.get('anchor'), 80)}” of its ref is not a line of"
             f" {context.files[file]['path']}. Copy the text of that line exactly."
         )
+
+
+def _add_proof(raw, scene, context, notes):
+    """Look up the lines that a scene of a walkthrough quotes.
+
+    A line that is not in its file proves nothing, so it is dropped and counted. The first one
+    found becomes the scene's ref and the others stand in "also". A scene that is left without
+    any keeps a ref that is not checked, so that the page can say so. Returns whether the first
+    line it quotes was found.
+    """
+    quoted = raw.get("refs") if raw.get("refs") is not None else raw.get("ref")
+    quoted = quoted if isinstance(quoted, list) else [quoted] if quoted else []
+    found, dropped = [], 0
+    for place in quoted[: context.proofs]:
+        proof = context.find_proof(place)
+        if proof is None:
+            dropped += 1
+            anchor = place.get("anchor") if isinstance(place, dict) else place
+            notes.add(f"The line “{clean_text(anchor, 80)}” is not in the file it names. It was dropped.")
+        elif proof not in found:
+            found.append(proof)
+    if dropped:
+        scene["dropped"] = dropped
+    places = [dict(file=file, line=line) for file, line in found]
+    if "ref" not in scene:  # repository code brings its own
+        scene["ref"] = dict(places.pop(0), checked=True) if places else dict(checked=False)
+        if not found:
+            notes.add("No line of the source proves it. Give “refs”.")
+    scene["also"] = [
+        place for place in places if any(place[name] != scene["ref"].get(name) for name in place)
+    ]
+    return bool(quoted) and context.find_proof(quoted[0]) is not None
+
+
+def _settle_reason(scene, first_found, notes):
+    """A reason said to stand in the source needs the line where it stands: the first it quotes."""
+    if scene["sure"] == "comment" and not first_found:
+        notes.add("The comment it names was not found. The reason is shown as inferred.")
+        scene["sure"] = "inferred"
+    if scene["sure"] != "comment" and not scene["ref"]["checked"]:
+        # The commit is the proof, or the scene already says that nothing confirms it.
+        del scene["ref"]
 
 
 def _add_place(raw, element, context, notes, name):
@@ -811,6 +1042,10 @@ def _add_place(raw, element, context, notes, name):
     place = context.find_place(raw)
     if place is None:
         notes.add(f"The place given for {name} is not a file of this repository.")
+        return
+    if context.walk and not context.find_proof(raw):
+        # A link to a line that does not say this would look like a proof.
+        notes.add(f"The line given for {name} is not in the file it names. Its link was dropped.")
         return
     element["at"] = dict(file=place[0], line=place[1])
 
@@ -844,15 +1079,15 @@ def _labelled(raw, name, limit):
     """An element that is mainly a piece of text: {k, <name>, note?}. None if the text is missing."""
     if isinstance(raw, str):
         raw = {name: raw}
-    if not isinstance(raw, dict) or not _text(raw.get(name), limit):
+    if not isinstance(raw, dict) or not clean_text(raw.get(name), limit):
         return None
-    element = {"k": _key(raw.get("k")), name: _text(raw.get(name), limit)}
-    if _text(raw.get("note"), NOTE):
-        element["note"] = _text(raw.get("note"), NOTE)
+    element = {"k": clean_key(raw.get("k")), name: clean_text(raw.get(name), limit)}
+    if clean_text(raw.get("note"), NOTE):
+        element["note"] = clean_text(raw.get("note"), NOTE)
     return element
 
 
-def _key(value):
+def clean_key(value):
     """An element's key as the page will see it. The same rule is applied wherever it is named."""
     if value is None or isinstance(value, (dict, list)):
         return ""
@@ -861,14 +1096,15 @@ def _key(value):
 
 def _edge_key(value):
     start, _, end = str(value).replace("->", ">").partition(">")
-    return f"{_key(start)}>{_key(end)}"
+    return f"{clean_key(start)}>{clean_key(end)}"
 
 
-def _text(value, limit):
+def clean_text(value, limit):
     """Text on one line, cut to limit with an ellipsis."""
     if value is None or isinstance(value, (dict, list, bool)):
         return ""
-    text = " ".join(str(value).split())
+    # JSON can hold half of an emoji, which no file can: saving it would fail.
+    text = " ".join(str(value).encode("utf-8", "replace").decode().split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
@@ -877,7 +1113,7 @@ def _whole_sentences(text, limit):
     if len(text) <= limit:
         return text
     cut = max(text.rfind(mark, 0, limit) for mark in (". ", "? ", "! "))
-    return text[: cut + 1] if cut > 0 else _text(text, limit)
+    return text[: cut + 1] if cut > 0 else clean_text(text, limit)
 
 
 def _number(value):

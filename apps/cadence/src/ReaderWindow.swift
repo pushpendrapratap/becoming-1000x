@@ -27,6 +27,10 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     var importer: Process?
     var importSource = ""
     var importStatus = ""
+    /// Reads the branches of a repository before its sheet opens (RepositoryOptions.swift).
+    var inspector: Process?
+    /// Asked for with the import of the edition that is loading now.
+    var queuedWalk: RepositoryOptions.Walkthrough?
 
     // Narration.
     var narrator: Process?

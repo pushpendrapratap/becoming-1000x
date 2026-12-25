@@ -186,9 +186,6 @@
   line-height: 1.16;
   letter-spacing: -0.2px;
 }
-.sc-narrow {
-  --sc-label: 22px;
-}
 /* Used for a moment by scenes.js, to find out whether the longest word fits in one piece. */
 .sc-node-label.sc-whole {
   display: block;
@@ -230,6 +227,18 @@
   background: var(--sc-gold);
   color: var(--sc-bg);
   opacity: 1;
+}
+.sc-node .sc-source {
+  top: 3px;
+  right: 3px;
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+}
+/* Set by scenes.js when a line of text would run under the button. */
+.sc-clear .sc-node-label,
+.sc-clear .sc-node-note {
+  max-width: calc(100% - 44px);
 }
 .sc-edge.sc-el,
 .sc-edge.sc-on {
@@ -291,29 +300,12 @@
   transform: translate(-50%, -50%);
   transition-delay: 0.3s;
 }
-.sc-edge-above.sc-el {
-  transform: translate(-50%, calc(-100% - 2px)) scale(0.86);
-}
-.sc-edge-above.sc-on {
-  transform: translate(-50%, calc(-100% - 8px));
-}
-.sc-edge-beside.sc-el {
-  transform: translate(4px, -50%) scale(0.86);
-}
-.sc-edge-beside.sc-on {
-  transform: translate(10px, -50%);
-}
-.sc-edge-below.sc-el {
-  transform: translate(-50%, 2px) scale(0.86);
-}
-.sc-edge-below.sc-on {
-  transform: translate(-50%, 8px);
-}
-.sc-edge-left.sc-el {
-  transform: translate(calc(-100% - 4px), -50%) scale(0.86);
-}
-.sc-edge-left.sc-on {
-  transform: translate(calc(-100% - 10px), -50%);
+/* scenes.js works out where a name stands, on as many lines as it needs. */
+.sc-edge-label {
+  max-width: none;
+  line-height: 25px;
+  text-align: center;
+  white-space: pre;
 }
 .sc-edge-label.sc-now,
 .sc-message.sc-now {
@@ -1049,4 +1041,348 @@
 .sc-revealed .sc-why {
   opacity: 1;
   transform: none;
+}
+
+/* ---- system: the map of a repository. It is always there as a whole, and a step lights up a
+   piece of it. So nothing here appears or leaves, unlike in the other kinds. */
+.sc-part-box {
+  padding: 4px;
+  opacity: 0.42;
+  transition:
+    opacity 0.45s,
+    border-color 0.3s,
+    background-color 0.3s,
+    box-shadow 0.3s;
+}
+.sc-part-box.sc-on {
+  opacity: 1;
+}
+.sc-part-box .sc-node-label {
+  -webkit-line-clamp: 2;
+}
+.sc-outside {
+  border-style: dashed;
+  border-color: rgba(191, 234, 208, 0.6);
+  background: #0c2e29;
+}
+.sc-part-kind {
+  display: flex;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 2px;
+  color: var(--sc-mint);
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: nowrap;
+  /* Centred between the source button and as much room on the other side. */
+  max-width: calc(100% - 46px);
+}
+.sc-part-kind span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-part-kind svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  overflow: visible;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+}
+.sc-part-open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  cursor: pointer;
+}
+.sc-part-open:hover {
+  background: rgba(191, 234, 208, 0.1);
+}
+.sc-part-open:focus-visible {
+  outline: 3px solid var(--sc-gold);
+  outline-offset: -3px;
+}
+.sc-wire {
+  opacity: 0.16;
+  transition: opacity 0.45s;
+}
+.sc-wire.sc-on {
+  opacity: 0.55;
+}
+/* One wire can only be followed from end to end when those beside it step back. */
+.sc-focus .sc-wire.sc-on {
+  opacity: 0.32;
+}
+.sc-focus .sc-wire.sc-now {
+  opacity: 1;
+}
+.sc-wire .sc-arrow {
+  stroke-width: 2;
+  stroke-dashoffset: 0;
+}
+.sc-wire.sc-now .sc-arrow {
+  stroke-width: 3.5;
+}
+.sc-wire .sc-head {
+  opacity: 1;
+}
+/* A dot that runs along the wire a few times and is gone: a dash without length, moved from the
+   start to the end of a path that counts as one unit long. */
+.sc-pulse {
+  fill: none;
+  stroke: var(--sc-ink);
+  stroke-width: 13;
+  stroke-linecap: round;
+  stroke-dasharray: 0.001 2;
+  opacity: 0;
+}
+.sc-now .sc-pulse {
+  animation: sc-travel 1.5s 0.3s ease-in-out 3;
+}
+@keyframes sc-travel {
+  from {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -1;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-now .sc-pulse {
+    animation: none;
+  }
+}
+.sc-wire-name {
+  position: absolute;
+  display: grid;
+  border-radius: 8px;
+  background: rgba(10, 41, 36, 0.94);
+  color: var(--sc-gold);
+  font-size: 16px;
+  line-height: 19px;
+  letter-spacing: -0.1px;
+  text-align: center;
+  white-space: pre;
+  opacity: 0;
+  place-content: center;
+  transition: opacity 0.3s;
+}
+.sc-wire-name.sc-now {
+  opacity: 1;
+}
+
+/* ---- diagram with the layout "states" */
+.sc-state {
+  padding: 6px 26px;
+  border-radius: 60px;
+}
+.sc-state .sc-source {
+  top: calc(50% - 12px);
+  right: 9px;
+}
+
+/* ---- terms */
+.sc-terms {
+  position: absolute;
+  inset: 34px 50px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(26px * var(--sc-scale, 1));
+  align-content: center;
+  --sc-size: 42px;
+}
+.sc-terms1 {
+  grid-template-columns: 860px;
+  justify-content: center;
+  --sc-size: 64px;
+}
+.sc-terms2,
+.sc-terms4 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.sc-terms2 {
+  --sc-size: 50px;
+}
+.sc-terms4 {
+  --sc-size: 46px;
+}
+.sc-terms5,
+.sc-terms6 {
+  --sc-size: 36px;
+}
+.sc-term {
+  position: relative;
+  padding: calc(24px * var(--sc-scale, 1)) 30px calc(26px * var(--sc-scale, 1));
+  border: 2px solid rgba(191, 234, 208, 0.38);
+  border-radius: 16px;
+  background: var(--sc-box);
+  overflow-wrap: anywhere;
+}
+.sc-term.sc-now {
+  border-color: var(--sc-gold);
+  background: #1e584d;
+}
+.sc-term-name {
+  font:
+    calc(var(--sc-size) * var(--sc-scale, 1)) / 1.12 Georgia,
+    serif;
+  letter-spacing: -0.4px;
+}
+.sc-term-code {
+  margin-top: 6px;
+  color: var(--sc-mint);
+  font:
+    max(18px, calc(var(--sc-size) * var(--sc-scale, 1) * 0.5)) / 1.2 'SF Mono',
+    Menlo,
+    monospace;
+}
+.sc-term-meaning {
+  margin-top: 12px;
+  color: var(--sc-soft);
+  font-size: max(20px, calc(var(--sc-size) * var(--sc-scale, 1) * 0.62));
+  line-height: 1.26;
+}
+
+/* ---- record */
+.sc-record {
+  position: absolute;
+  inset: 30px 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.sc-record-name {
+  padding-bottom: calc(14px * var(--sc-scale, 1));
+  border-bottom: 2px solid rgba(191, 234, 208, 0.5);
+  font:
+    calc(42px * var(--sc-scale, 1)) / 1.15 Georgia,
+    serif;
+  letter-spacing: -0.4px;
+}
+.sc-record-row {
+  display: grid;
+  grid-template-columns: 0.9fr 0.55fr 2.1fr;
+  gap: 0 28px;
+  align-items: baseline;
+  padding: calc(17px * var(--sc-scale, 1)) 0 calc(17px * var(--sc-scale, 1)) 16px;
+  border-bottom: 1px solid var(--sc-faint);
+  box-shadow: inset 4px 0 0 transparent;
+  overflow-wrap: anywhere;
+}
+.sc-untyped .sc-record-row {
+  grid-template-columns: 1fr 2.4fr;
+}
+.sc-record-row.sc-el {
+  transform: translateX(-26px);
+}
+.sc-record-row.sc-on {
+  transform: none;
+}
+.sc-record-row.sc-now {
+  box-shadow: inset 4px 0 0 var(--sc-gold);
+}
+.sc-record-field,
+.sc-record-type {
+  font:
+    600 max(20px, calc(25px * var(--sc-scale, 1))) / 1.2 'SF Mono',
+    Menlo,
+    monospace;
+}
+.sc-record-row.sc-now .sc-record-field {
+  color: var(--sc-gold);
+}
+.sc-record-type {
+  color: var(--sc-mint);
+  font-size: max(18px, calc(20px * var(--sc-scale, 1)));
+  font-weight: 400;
+}
+.sc-record-meaning {
+  font-size: max(20px, calc(25px * var(--sc-scale, 1)));
+  line-height: 1.24;
+}
+
+/* ---- why */
+.sc-reason {
+  position: absolute;
+  inset: 34px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(28px * var(--sc-scale, 1));
+  justify-content: center;
+}
+.sc-reason-part {
+  padding-left: 30px;
+  border-left: 5px solid rgba(191, 234, 208, 0.3);
+}
+.sc-reason-part.sc-now {
+  border-left-color: var(--sc-gold);
+}
+.sc-reason-label {
+  margin-bottom: 4px;
+  color: var(--sc-mint);
+  font-size: 20px;
+  font-weight: 600;
+}
+.sc-reason-text {
+  font-size: calc(30px * var(--sc-scale, 1));
+  line-height: 1.26;
+}
+.sc-reason-decision .sc-reason-text {
+  font:
+    calc(44px * var(--sc-scale, 1)) / 1.18 Georgia,
+    serif;
+  letter-spacing: -0.4px;
+}
+/* What was not chosen is said more quietly than what was. */
+.sc-reason-instead .sc-reason-text {
+  color: var(--sc-soft);
+  font-size: max(20px, calc(27px * var(--sc-scale, 1)));
+}
+.sc-sure {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: -8px;
+  padding: 9px 20px 10px;
+  border: 2px solid rgba(191, 234, 208, 0.38);
+  border-radius: 26px;
+  background: rgba(191, 234, 208, 0.1);
+  color: var(--sc-mint);
+  font-size: 21px;
+}
+.sc-sure b {
+  flex: none;
+  font-weight: 600;
+}
+.sc-sure code {
+  flex: none;
+  color: var(--sc-ink);
+  font:
+    19px 'SF Mono',
+    Menlo,
+    monospace;
+}
+.sc-sure span {
+  overflow: hidden;
+  color: var(--sc-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A guess must not be taken for a fact, also when the eye is on another part of the scene. */
+.sc-sure-inferred {
+  border: 2px dashed var(--sc-gold);
+  background: rgba(255, 198, 136, 0.14);
+  color: var(--sc-gold);
+}
+.sc-focus .sc-sure.sc-on:not(.sc-now) {
+  opacity: 1;
 }

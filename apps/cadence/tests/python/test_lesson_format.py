@@ -646,6 +646,18 @@ class RepositoryGroundingTests(unittest.TestCase):
             )
             self.assertEqual(scene["ref"]["line"], found)
 
+    def test_a_statement_over_several_lines_must_be_there_whole(self):
+        context = repo_context({"call.py": "x = 1\nsend(\n    job,\n\n    retry=True,\n)\ndone = 1\n"})
+        for anchor, checked in (
+            ("send( job, retry=True, )", True),
+            ("send(job, retry=True,", True),
+            ("send( job, retry=True, encrypts=True )", False),
+            ("retry=True, ) done = 1 and then it deletes the job", False),
+            ("d", False),
+        ):
+            scene, _ = checked_scene(points(ref=dict(path="call.py", line=2, anchor=anchor)), context)
+            self.assertEqual(scene["ref"], dict(file=0, line=2, checked=checked), anchor)
+
     def test_unknown_anchor_or_file(self):
         ref, problems = self.ref(path="app.swift", line=99, anchor="no such text")
         self.assertEqual(ref, dict(file=0, line=4, checked=False))

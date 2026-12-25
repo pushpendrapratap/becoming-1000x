@@ -14,6 +14,7 @@ const Scenes = require(path.join(root, 'reader', 'scenes.js'))
 const read = (name) => JSON.parse(fs.readFileSync(path.join(root, 'tests', 'lessons', name), 'utf8'))
 const book = read('book.json')
 const repo = read('repo.json')
+const walk = read('walk.json')
 const sceneOf = (lesson, kind) => lesson.scenes.find((scene) => scene.kind === kind)
 const sorted = (set) => [...set].sort()
 
@@ -275,6 +276,200 @@ for (const lesson of [book, repo]) {
 }
 console.log('PASS a sequence keeps its messages in order, top to bottom')
 
+// ---- The map of a repository: one picture, whatever the steps are about
+const links = (pairs) =>
+  pairs.map(([from, to], i) => ({
+    k: from + '>' + to, from, to, label: ['asks for a token', 'reads', 'sends the finished job', 'configuration'][i % 4],
+  })) // prettier-ignore
+/** A map of n parts. Each step points at `each` links. */
+function mapOf(n, pairs, each = 3) {
+  const edges = links(pairs.map(([from, to]) => ['p' + from, 'p' + to]))
+  const steps = [{ show: ['p0'] }]
+  for (let i = 0; i < edges.length; i += each) steps.push({ show: edges.slice(i, i + each).map((e) => e.k) })
+  return { kind: 'system', nodes: Array.from({ length: n }, (_, i) => ({ k: 'p' + i, label: 'Part ' + i })), edges, steps }
+} // prettier-ignore
+
+/** Points all along a wire: curves in the gaps, straight lines through the columns. */
+function pointsOf(d) {
+  const points = []
+  for (const piece of d.slice(1).split('L')) {
+    const [x1, y1, ax, ay, bx, by, x2, y2] = piece.match(/-?[\d.]+/g).map(Number)
+    const before = points.at(-1)
+    if (before) for (let i = 1; i < 20; i++) points.push({ x: before.x + ((x1 - before.x) * i) / 20, y: y1 })
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20,
+        u = 1 - t
+      points.push({
+        x: u * u * u * x1 + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * x2,
+        y: u * u * u * y1 + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * y2,
+      })
+    }
+  }
+  return points
+}
+const inStage = (box) => box.x >= 0 && box.y >= 0 && box.x + box.w <= W && box.y + box.h <= H
+
+function checkMap(scene, name) {
+  const { nodes, edges, labels } = Scenes.layout(scene)
+  const parts = Object.entries(nodes)
+  assert.equal(parts.length, scene.nodes.length, name + ': every part has a box')
+  parts.forEach(([k, box], i) => {
+    assert.ok(box.w >= 130 && box.h >= 56 && inStage(box), name + ': ' + k + ' is readable and on the stage')
+    for (const [other, its] of parts.slice(0, i))
+      assert.ok(!overlap(box, its), name + ': ' + k + ' and ' + other + ' overlap')
+  })
+  const starts = [...new Set(parts.map(([, box]) => box.x))].sort((a, b) => a - b)
+  assert.ok(starts.length <= 5, name + ': at most five columns')
+  starts
+    .slice(1)
+    .forEach((x, i) =>
+      assert.ok(x - starts[i] - parts[0][1].w >= 119.9, name + ': a gap has room for the name of a link'),
+    )
+  for (const x of starts)
+    assert.ok(parts.filter(([, box]) => box.x === x).length <= 7, name + ': at most seven rows')
+  for (const edge of scene.edges)
+    for (const { x, y } of pointsOf(edges[edge.k])) {
+      assert.ok(x >= 0 && x <= W && y >= 0 && y <= H, name + ': ' + edge.k + ' leaves the stage')
+      for (const [k, box] of parts)
+        assert.ok(!overlap({ x, y, w: 0, h: 0 }, box), name + ': ' + edge.k + ' runs over ' + k)
+    }
+  scene.steps.forEach((step, n) => {
+    const { now } = Scenes.state(scene, n),
+      shown = scene.edges.filter((edge) => now.has(edge.k))
+    shown.forEach(({ k }, i) => {
+      assert.ok(labels[k] && inStage(labels[k]), name + ': ' + k + ' has its name on the stage')
+      for (const [part, box] of parts)
+        assert.ok(!overlap(labels[k], box), name + ': ' + k + ' covers ' + part)
+      for (const other of shown.slice(0, i))
+        assert.ok(!overlap(labels[k], labels[other.k]), name + ': the names of ' + k + ' and ' + other.k)
+    })
+  })
+  assert.deepEqual(Scenes.layout(scene), { nodes, edges, labels }, name + ': the same every time')
+  return { nodes, edges, labels }
+}
+
+// prettier-ignore
+const thirty = [
+  [0, 1], [1, 2], [1, 3], [1, 4], [1, 8], [4, 5], [4, 8], [5, 6], [6, 7], [6, 8], [6, 10], [7, 9], [7, 11], [10, 13], [10, 8],
+  [1, 11], [4, 11], [6, 11], [2, 12], [4, 12], [6, 12], [7, 12], [14, 8], [1, 14], [6, 4], [9, 1], [3, 12], [10, 12], [2, 8], [14, 13],
+]
+// A survey of this app's own pipeline, as a tutor wrote it: links that run in circles, and long names.
+const surveyKinds = {
+  app: 'actor',
+  library: 'store',
+  speech: 'service',
+  tutor: 'job',
+  'pdf-import': 'job',
+  'repo-import': 'job',
+}
+// prettier-ignore
+const survey = [
+  'app>pdf-import: starts PDF import', 'app>repo-import: starts repository import',
+  'app>speech: requests audio', 'app>tutor: requests lessons', 'library>app: opens the course',
+  'app>library: saves progress', 'pdf-import>edition: formats the book',
+  'repo-import>edition: formats the tour', 'pdf-import>library: installs PDF edition',
+  'repo-import>library: installs repository edition', 'pdf-import>study-helper: scans and questions',
+  'pdf-import>speech: names audio files', 'repo-import>speech: names audio files',
+  'repo-import>github: downloads snapshot', 'repo-import>git: lists files',
+  'speech>edition: reads course data', 'library>speech: supplies spoken text',
+  'speech>library: adds audio', 'models>speech: loads speech models',
+  'speech>lesson-check: decodes lesson steps', 'lesson-check>speech: names step audio',
+  'tutor>edition: reads course data', 'library>tutor: supplies source text',
+  'tutor>tutor-cli: asks for lesson', 'tutor>lesson-check: submits answers',
+  'tutor>library: saves lessons',
+].map((line) => {
+  const [k, label] = line.split(': '),
+    [from, to] = k.split('>')
+  return { k, from, to, label }
+})
+const pipeline = {
+  kind: 'system',
+  nodes: ['edition', 'speech', 'pdf-import', 'repo-import', 'lesson-check', 'tutor', 'app', 'library', 'study-helper', 'tutor-cli', 'github', 'git', 'models'].map((k) => ({ k, label: k, kind: surveyKinds[k] })),
+  edges: survey,
+  steps: Array.from({ length: 9 }, (_, i) => ({ show: survey.slice(i * 3, i * 3 + 3).map((edge) => edge.k) })),
+} // prettier-ignore
+const maps = {
+  'the pipeline of this app': pipeline,
+  '15 parts, 30 links': mapOf(15, thirty),
+  '15 parts, 30 links, 6 in a step': mapOf(15, thirty, 6),
+  '15 parts, no links': mapOf(15, []),
+  'a chain of 9': mapOf(9, Array.from({ length: 8 }, (_, i) => [i, i + 1])),
+  'a cycle of 7': mapOf(7, Array.from({ length: 7 }, (_, i) => [i, (i + 1) % 7])),
+  'one part that feeds 14': mapOf(15, Array.from({ length: 14 }, (_, i) => [0, i + 1])),
+  'there and back': mapOf(2, [[0, 1], [1, 0]]),
+  '2 linked parts, 13 without links': mapOf(15, [[0, 1]]),
+  'one part': mapOf(1, []),
+} // prettier-ignore
+for (const name of Object.keys(maps)) checkMap(maps[name], name)
+{
+  const { nodes } = Scenes.layout(pipeline)
+  const first = Math.min(...Object.values(nodes).map((box) => box.x))
+  assert.equal(nodes.app.x, first, 'where links run in circles, the flow starts at who uses it')
+}
+const sampleMaps = walk.scenes.filter((scene) => scene.kind === 'system')
+assert.ok(sampleMaps.length === 3 && sampleMaps[0].nodes.length === 13 && sampleMaps[0].edges.length === 18)
+{
+  // The scenes of an edition differ in their steps only, so every part and wire stays where it was.
+  const [first, ...others] = sampleMaps.map((scene) => checkMap(scene, scene.title))
+  for (const other of others) assert.deepEqual([other.nodes, other.edges], [first.nodes, first.edges])
+  // An extra link is drawn, but it moves nothing.
+  const without = { ...sampleMaps[0], edges: sampleMaps[0].edges.filter((edge) => !edge.extra) },
+    plain = Scenes.layout(without)
+  assert.ok(without.edges.length < sampleMaps[0].edges.length)
+  assert.deepEqual(plain.nodes, first.nodes)
+  for (const k of Object.keys(plain.edges)) assert.equal(first.edges[k], plain.edges[k], k + ' stays')
+  // The flow runs from left to right.
+  assert.ok(first.nodes.dev.x < first.nodes.api.x && first.nodes.api.x < first.nodes.workers.x)
+  // Odd input: edges to nowhere, repeated and missing keys, a name without end.
+  const odd = Scenes.layout({
+    kind: 'system', nodes: [{ k: 'a' }, null, { label: 'no key' }, { k: 3 }, { k: 'a' }],
+    edges: [null, { from: 'a', to: 3, label: 'x'.repeat(90) }, { from: 'a', to: 'zz' }, { from: 'a', to: 'a' }], steps: [{ show: ['a>3'] }],
+  }) // prettier-ignore
+  assert.deepEqual([Object.keys(odd.nodes).sort(), Object.keys(odd.edges)], [['3', 'a'], ['a>3']])
+  assert.ok(odd.labels['a>3'].w <= 120 && odd.labels['a>3'].h <= 90)
+  assert.deepEqual(Scenes.layout({ kind: 'system' }), { nodes: {}, edges: {}, labels: {} })
+}
+console.log(
+  'PASS a map keeps its parts in place, on the stage and apart, and no wire or name runs over a part (' +
+    (Object.keys(maps).length + sampleMaps.length) +
+    ' maps)',
+)
+{
+  // "states" is a flow with other boxes.
+  const life = sceneOf(walk, 'diagram')
+  assert.equal(life.layout, 'states')
+  checkDiagram(life, 'states')
+  assert.deepEqual(Scenes.layout(life), Scenes.layout({ ...life, layout: 'flow' }))
+}
+{
+  // The names of the arrows stand clear of the boxes and of each other. With more boxes than this,
+  // the other layouts have no free place left for the longest names.
+  const most = { flow: 9, states: 9, hub: 8, cycle: 9, down: 7 }
+  const names = ['asks for a token', 'reads', 'sends the finished job', 'configuration', 'read back later', 'finds template']
+  let count = 0
+  for (const layout of Object.keys(most))
+    for (const pattern of ['chain', 'fan', 'cycle', 'backAndForth', 'tree'])
+      for (let n = 2; n <= most[layout]; n++) {
+        const keys = Array.from({ length: n }, (_, i) => 'n' + i)
+        const edges = new Map(patterns[pattern](keys).map(([from, to]) => [from + '>' + to, { from, to }]))
+        const scene = {
+          kind: 'diagram', layout, nodes: keys.map((k) => ({ k, label: k })),
+          edges: [...edges].map(([k, edge], i) => ({ k, ...edge, label: names[i % names.length] })),
+        }
+        const name = layout + ' ' + pattern + ' ' + n + ' with names'
+        const { nodes } = checkDiagram(scene, name),
+          labels = Object.entries(Scenes.layout(scene).labels)
+        labels.forEach(([k, label], i) => {
+          assert.ok(inStage(label), name + ': the name of ' + k + ' is on the stage')
+          for (const node of keys) assert.ok(!overlap(label, nodes[node]), name + ': ' + k + ' covers ' + node)
+          for (const [other, its] of labels.slice(0, i)) assert.ok(!overlap(label, its), name + ': ' + k + ' and ' + other)
+        })
+        count += labels.length
+      }
+  assert.ok(count > 300)
+} // prettier-ignore
+console.log('PASS states lie where a flow puts them, and the names of arrows stand clear of the boxes')
+
 // ---- What is visible after each step
 {
   const diagram = sceneOf(book, 'diagram')
@@ -333,6 +528,40 @@ console.log('PASS a sequence keeps its messages in order, top to bottom')
   assert.equal(all.length, sorted(Scenes.state(diagram, diagram.steps.length - 1).on).length)
 }
 console.log('PASS each step shows the right things, an edge brings its nodes, and stepping back undoes it')
+
+{
+  // A map is different at its end: what no step mentions stays dim instead of coming up.
+  const map = {
+    kind: 'system',
+    nodes: ['a', 'b', 'c', 'd'].map((k) => ({ k, label: k })),
+    edges: [{ k: 'a>b', from: 'a', to: 'b' }, { k: 'b>c', from: 'b', to: 'c' }, { k: 'c>d', from: 'c', to: 'd' }],
+    steps: [{ show: ['a>b'] }, { show: ['b>c'] }, { show: ['nothing'] }],
+  } // prettier-ignore
+  const at = (n) => {
+    const { on, now } = Scenes.state(map, n)
+    return [sorted(on).join(' '), sorted(now).join(' ')]
+  }
+  assert.deepEqual(at(-1), ['', ''])
+  assert.deepEqual(at(0), ['a a>b b', 'a a>b b'], 'a link brings its two parts')
+  assert.deepEqual(at(1), ['a a>b b b>c c', 'b b>c c'], 'both ends of a link light up, also one seen before')
+  assert.deepEqual(at(2), ['a a>b b b>c c', ''], 'd and its link were never mentioned')
+
+  // The other new kinds: each step brings what it names, and at the end nothing is missing.
+  for (const [kind, field] of [['terms', 'terms'], ['record', 'fields'], ['why', 'parts']]) {
+    const scenes = walk.scenes.filter((scene) => scene.kind === kind)
+    assert.ok(scenes.length, kind)
+    for (const scene of scenes) {
+      const keys = scene[field].map((one) => one.k)
+      assert.deepEqual(sorted(Scenes.state(scene, 0).now), sorted(scene.steps[0].show), scene.title)
+      assert.deepEqual(sorted(Scenes.state(scene, scene.steps.length - 1).on), sorted(keys), scene.title)
+      const silent = { ...scene, steps: [{ say: 'nothing is named' }] }
+      assert.deepEqual(sorted(Scenes.state(silent, 0).on), sorted(keys), kind + ': nothing stays hidden')
+    }
+  } // prettier-ignore
+  const sure = walk.scenes.filter((scene) => scene.kind === 'why').map((scene) => scene.sure)
+  assert.deepEqual(sure, ['record', 'comment', 'inferred'], 'the sample shows every badge')
+}
+console.log('PASS a map leaves unmentioned parts dim, and terms, records and reasons appear step by step')
 
 // ---- Sliders of a lab
 {

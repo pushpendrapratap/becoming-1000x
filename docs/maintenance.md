@@ -60,6 +60,7 @@ These appear in data that already exists on your Macs. Changing one makes old da
 | `local.becoming1000x.Cadence` and the other bundle identifiers | each `resources/Info.plist` | Settings, Keychain items and macOS permissions |
 | `heart-103-v2` | `apps/cadence/pipeline/voice.py` | Names of new audio files. After a change, a rebuilt Evals edition no longer finds its recordings |
 | `codebase-v3` | `apps/cadence/pipeline/import_repo.py` | Folder names of imported repositories. After a change, importing the same code again makes a second copy |
+| `w0`, `w1`… and the other lesson ids | `reader/library/*/lessons/` and `progress.json` | Your place in each lesson, and finding the lessons already written |
 | Question and passage IDs | `reader/library/*/progress.json` | Your scores and bookmarks |
 | `cadence-moment://` links | `shared/Handoff.swift`, Cadence | Links saved in notes and plans |
 | `~/Library/Application Support/Cadence Handoffs/` and version 1 of the message format | `shared/Handoff.swift`, `apps/overnight/src/handoff.py` | Messages not opened yet |

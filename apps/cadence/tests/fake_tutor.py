@@ -16,6 +16,8 @@ FAKE_TUTOR chooses what it does:
     signin     fails like a helper that is not signed in
     limit      fails like a helper whose usage limit is reached
     slow       never answers, for tests that cancel
+    onepart    a walkthrough in which the part "worker" cannot be explained
+    nosurvey   a survey that names no part
 
 FAKE_TUTOR_LOG names a file that gets one JSON line per call, for tests that check how the
 helper was started. Uses only the standard library and runs on the Python that macOS ships.
@@ -162,10 +164,147 @@ def repository_lesson(source):
     return {"title": "A test lesson", "summary": "Made by the fake tutor.", "scenes": scenes}
 
 
+def quotes_of(source):
+    """{path: [(line number, text), …]} of the numbered files in the source."""
+    files, path = {}, None
+    for line in source:
+        heading = re.fullmatch(r"=== (.+) \(\d+ lines\) ===", line)
+        numbered = re.match(r"\s*(\d+)\| (.*)", line)
+        if heading:
+            path = heading.group(1)
+            files[path] = []
+        elif path and numbered and 6 <= len(numbered.group(2).strip()) < 300:
+            files[path].append((int(numbered.group(1)), numbered.group(2).strip()))
+    return {path: lines for path, lines in files.items() if lines}
+
+
+def place(path, lines, n=0):
+    number, text = lines[min(n, len(lines) - 1)]
+    return {"path": path, "line": number + 1, "anchor": text}  # a little off, as tutors are
+
+
+def survey(source):
+    """One part for each folder at the top, and one outside system in front of the first."""
+    files = quotes_of(source)
+    folders = {}
+    for path in files:
+        folders.setdefault(path.split("/")[0] + ("/" if "/" in path else ""), []).append(path)
+    names = [name for name in folders if name != "README.md"][:6]  # README.md is left to nobody
+    parts = [
+        {
+            "k": re.sub(r"\W", "-", name.strip("/").rsplit(".", 1)[0]),
+            "name": name.strip("/"),
+            "kind": "module",
+            "inside": True,
+            "say": "This part does the work of " + name.strip("/").replace(".", " "),
+            "paths": [name],
+            "refs": [place(folders[name][0], files[folders[name][0]])],
+        }
+        for name in names
+    ]
+    keys = [part["k"] for part in parts]
+    person = {
+        "k": "person", "name": "Person", "kind": "actor", "inside": False, "say": "Someone starts it.",
+        "refs": [],
+    }  # fmt: skip
+    links = [
+        {"from": start, "to": end, "label": "hands over", "via": "call", "say": "One calls the other.",
+         "refs": parts[n - 1]["refs"] if n else []}
+        for n, (start, end) in enumerate(zip(["person", *keys], keys))
+    ]  # fmt: skip
+    first = parts[0]["refs"]
+    return {
+        "purpose": {
+            "steps": [{"say": "It runs jobs for a person."}, {"say": "Each part hands on."}],
+            "precise": "main.run hands a job to worker.submit.",
+            "refs": first,
+        },
+        "parts": [*parts, person],
+        "links": links,
+        "terms": [
+            {"term": "Job", "meaning": "one piece of work", "code": "job", "say": "A job is work.",
+             "refs": first},
+        ],
+        "journeys": [
+            {"name": "A job runs", "say": "A person starts a job.", "parts": ["person", *keys]},
+        ],
+        "order": keys,
+        "quiz": [{**quiz(None), "refs": first}],
+    }  # fmt: skip
+
+
+def chapter(source):
+    """A chapter with one scene of each new kind. One of its quotes is false on purpose."""
+    files = quotes_of(source)
+    path, lines = next(iter(files.items()))
+    proof = place(path, lines)
+    listed = "\n".join(source)
+    keys = re.findall(r"^- ([\w-]+) \(\w+, ", listed, re.M)
+    link = re.search(r"^- ([\w-]+>[\w-]+)", listed, re.M)
+    commit = re.search(r"^([0-9a-f]{7,40}) \d{4}-\d\d-\d\d ", listed, re.M)
+    exact = "The exact version, with names."
+    why = {
+        "kind": "why",
+        "title": "Why it is so",
+        "precise": exact,
+        "decision": "It hands over at once.",
+        "because": "Nothing has to wait.",
+        "instead": "It could keep a list.",
+        "sure": "record" if commit else "inferred",
+        "commit": commit.group(1) if commit else "",
+        "refs": [],
+        "steps": [
+            {"say": "It hands over at once.", "show": ["decision"]},
+            {"say": "Because nothing has to wait.", "show": ["because", "instead"]},
+        ],
+    }
+    scenes = [
+        {"kind": "system", "title": "Where it sits", "precise": exact, "refs": [proof],
+         "steps": [{"say": "This is the part.", "show": keys[:1]},
+                   {"say": "It is reached like this.", "show": [link.group(1)] if link else []}]},
+        {"kind": "record", "title": "A job", "name": "job", "precise": exact,
+         "refs": [{"path": path, "line": 1, "anchor": "this line was never written by anyone"}],
+         "fields": [{"k": "id", "field": "id", "type": "str", "meaning": "names the job"}],
+         "steps": [{"say": "A job has a name.", "show": ["id"]}]},
+        {"kind": "terms", "title": "New words", "precise": exact, "refs": [proof],
+         "terms": [{"k": "w", "term": "Worker", "meaning": "does the job", "code": "worker"}],
+         "steps": [{"say": "A worker does the job.", "show": ["w"]}]},
+        why,
+        {"kind": "code", "title": "The real lines", "path": path, "from": proof["line"],
+         "to": proof["line"] + 2, "anchor": proof["anchor"], "precise": exact,
+         "marks": [{"k": "top", "from": proof["line"], "to": proof["line"], "note": "Starts here"}],
+         "steps": [{"say": "This is where it starts.", "show": ["top"]}]},
+        {**quiz(None), "refs": [proof]},
+    ]  # fmt: skip
+    # Every other file is quoted, except one that is passed over with a reason.
+    others = [name for name in files if name != path]
+    for name in others[1:]:
+        scenes[2]["refs"] = [*scenes[2]["refs"], place(name, files[name])][:3]
+    skipped = [{"path": name, "why": "Nothing happens in it."} for name in others[:1]]
+    return {"title": "A test chapter", "summary": "Made by the fake tutor.", "scenes": scenes,
+            "skipped": skipped}  # fmt: skip
+
+
+def walkthrough_answer(prompt, source, behaviour):
+    """The answer to one of the three questions of walkthrough_prompts.py, or None."""
+    if prompt.startswith("You explain source code"):  # ChatGPT gets the system prompt in front
+        prompt = prompt.split("\n\n", 1)[1]
+    if prompt.startswith("You are surveying the repository"):
+        return {"parts": []} if behaviour == "nosurvey" else survey(source)
+    if not prompt.startswith("You are writing one chapter of a narrated, animated walkthrough"):
+        return None
+    if behaviour == "onepart" and "about one part: worker" in prompt:
+        return {"scenes": []}
+    return chapter(source)
+
+
 def answer_to(prompt, behaviour):
     if behaviour == "garbage":
         return "I would rather talk about something else."
     source = source_of(prompt)
+    walkthrough = walkthrough_answer(prompt, source, behaviour)
+    if walkthrough:
+        return "Here it is:\n" + json.dumps(walkthrough)
     is_repository = any(re.fullmatch(r"=== .+ \(\d+ lines\) ===", line) for line in source)
     lesson = repository_lesson(source) if is_repository else book_lesson(source)
     if behaviour == "repair" and REPAIR_MARKER not in prompt:
@@ -196,6 +335,7 @@ def main():
             "files": sorted(os.listdir("."))[:50],
             "keys": keys,
             "repair": REPAIR_MARKER in prompt,
+            "prompt": prompt,
         }
         with open(os.environ["FAKE_TUTOR_LOG"], "a") as log:
             log.write(json.dumps(call) + "\n")

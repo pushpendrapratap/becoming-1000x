@@ -23,7 +23,7 @@ extension ReaderWindow {
         case "repo": chooseRepo()
         case "github":
             if let url = data["url"] as? String, url.hasPrefix("https://github.com/") {
-                runImporter(url, code: true)
+                offerRepository(url)
             }
         case "quick": skipGeneratedQuestions()
         case "cancelImport":

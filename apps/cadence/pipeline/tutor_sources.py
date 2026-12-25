@@ -80,6 +80,14 @@ class Edition:
             return "this book"
 
     @property
+    def history(self):
+        """The commits that import_repo.py saved, newest first. Empty when there were none."""
+        try:
+            return json.loads((self.folder / "history.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    @property
     def files(self):
         """The file records of a repository edition."""
         if self._files is None:
@@ -374,25 +382,12 @@ def _packed(edition, introduction, order, minimum, largest=LARGEST_PACKED_FILE):
     sections, listed = [introduction], []
     room = PACKED_CHARACTERS - len(introduction) - LIST_CHARACTERS
     for file in dict.fromkeys(order):
-        record = files[file]
-        lines = edition.text(file).splitlines() or [""]
-        shown, size = [], 0
-        for number, line in enumerate(lines, 1):
-            if len(line) > LONGEST_PACKED_LINE:
-                line = line[:LONGEST_PACKED_LINE] + "…"
-            entry = f"{number:>5}| {line}"
-            if size + len(entry) + 1 > min(room - 200, largest):
-                break
-            shown.append(entry)
-            size += len(entry) + 1
-        if len(shown) < min(len(lines), 40):  # a few lines of a file would only mislead
+        text, shown, _ = excerpt(edition, file, min(room - 200, largest))
+        if shown < min(files[file]["size"], 40):  # a few lines of a file would only mislead
             listed.append(file)
             continue
-        heading = f"=== {record['path']} ({record['size']} lines) ==="
-        if len(shown) < len(lines):
-            shown.append(f"… lines {len(shown) + 1} to {len(lines)} are not shown here.")
-        sections.append("\n".join([heading, *shown]))
-        room -= size + len(heading) + 80
+        sections.append(text)
+        room -= len(text) + 80
     if listed:
         names, size = [], 0
         for file in listed:
@@ -405,6 +400,30 @@ def _packed(edition, introduction, order, minimum, largest=LARGEST_PACKED_FILE):
         heading = "Files of this selection that are not shown, with their first symbols:"
         sections.append("\n".join([heading, *names]))
     return Source("\n\n".join(sections), RepoContext(files, edition.text, minimum))
+
+
+def excerpt(edition, file, room, most_lines=None):
+    """(a file under its heading with line numbers, how many lines are shown, how many whole).
+
+    It is cut to room characters and most_lines. The text then says which lines are missing.
+    """
+    record = edition.files[file]
+    lines = edition.text(file).splitlines() or [""]
+    shown, size, shortened = [f"=== {record['path']} ({record['size']} lines) ==="], 0, 0
+    for number, line in enumerate(lines[:most_lines], 1):
+        is_long = len(line) > LONGEST_PACKED_LINE
+        if is_long:
+            line = line[:LONGEST_PACKED_LINE] + "…"
+        entry = f"{number:>5}| {line}"
+        if size + len(entry) + 1 > room:
+            break
+        shortened += is_long
+        shown.append(entry)
+        size += len(entry) + 1
+    count = len(shown) - 1
+    if count < len(lines):
+        shown.append(f"… lines {count + 1} to {len(lines)} are not shown here.")
+    return "\n".join(shown), count, count - shortened
 
 
 def export_snapshot(edition, folder):

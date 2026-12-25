@@ -28,7 +28,8 @@ class EditionTests(unittest.TestCase):
         )
         self.assertEqual(
             scripts(code=True),
-            "book pages tests /app rubrics repairs cases /oral /codebase /extras /scenes /lesson /library",
+            "book pages tests /app rubrics repairs cases /oral /codebase /extras /scenes /lesson"
+            " /walkthrough /library",
         )
 
     def test_audio_names_are_stable(self):

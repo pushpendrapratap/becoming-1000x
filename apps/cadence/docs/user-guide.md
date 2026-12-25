@@ -6,6 +6,8 @@
 - **Your code:** drop a project folder, or press ⇧⌘O. Cadence copies the readable files and never changes or runs the project. In a Git checkout, or a folder inside one, it leaves out the files that Git ignores.
 - **Public GitHub repository:** open **Library → GitHub URL**.
 
+For code, a sheet asks two things. **Branch** is `main` or `master` unless you pick another, and **Files on disk now** includes changes you have not committed, but not a new file that was never added to Git. Your working copy and the branch you are on stay as they are. **Explained by** is who writes a [walkthrough](#a-walkthrough-of-the-whole-project). With **Nobody**, nothing is sent and you get the tour that Cadence makes on this Mac.
+
 After an import, **Check this book** appears if Cadence had trouble reading the PDF. It says what is wrong, so you can decide before you start listening. If it names only a page or two, the rest of the book is fine to listen to.
 
 Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable.
@@ -52,6 +54,7 @@ Lessons are written by your own Claude or ChatGPT subscription, so they are off 
 | ← → | Previous or next step |
 | ↑ ↓ | Previous or next scene |
 | 1 2 3 | Answer a question |
+| D | Read the exact details aloud (walkthroughs) |
 | Esc | Close |
 
 At a question the lesson waits for your answer. At a lab it waits so that you can move the sliders.
@@ -80,9 +83,28 @@ Practicing again before a question is due does not postpone it. **Review tomorro
 
 Changed code creates a new edition, so old bookmarks still point at the lines you studied. For vLLM, Cadence adds hand-written chapters when the expected code is present.
 
-Hearing code read aloud only goes so far. With a tutor chosen (see [Animated lessons](#animated-lessons)), a repository gets three more ways in:
+### A walkthrough of the whole project
 
-- **The map.** The first lesson in **Lessons** shows the main components and follows real actions through them, one call at a time. Start here.
+Hearing code read aloud only goes so far. A walkthrough shows how everything fits together, in chapters you watch: the big picture, a few journeys that follow a request from start to end, then each part. Choose who explains it when you import the project, or press **Create walkthrough** in **Lessons** later.
+
+- **Essentials** covers the core of every part. A small project takes five to ten minutes to write.
+- **Thorough** sends every file that fits, with several chapters for a large part. A large project can take half an hour or more. A very large one does not fit. Cadence says how much of it does before anything is sent. Import one of its folders to cover all of that folder.
+
+You can watch each chapter as soon as it is ready. If your plan's limit is reached, press **Try the missing chapters again** later: what was finished is not asked again. Another tutor or depth starts from the beginning and replaces the chapters. Cadence says so first.
+
+**The map stays the same.** Every part keeps its place in every chapter, and only what is being explained lights up. Click a part to see what it calls, what calls it, its files and its chapter.
+
+**Easy first, exact when you want it.** The voice uses plain words. **Exact details** shows the real names, limits and edge cases of a scene, and D reads them aloud.
+
+**Honest about reasons.** A scene that says why something was built that way also says how it knows: from a commit, from a comment in the source, or worked out by the guide with nothing written to confirm it.
+
+**See what was left out.** The button below the chapters shows how much was read. It lists the files that were not read, cut short, or passed over with a reason, and the scenes without proof.
+
+### Single lessons
+
+With a tutor chosen (see [Animated lessons](#animated-lessons)), a repository has three more ways in:
+
+- **The map.** A single lesson that shows the main components and follows real actions through them, one call at a time. A quick start when you do not need a whole walkthrough.
 - **A lesson for each area,** on the role of that folder and how its main pieces work.
 - **Explain file,** in the file viewer, walks through one file from top to bottom.
 
@@ -101,7 +123,9 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Create** sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+
+A walkthrough also sends the messages of recent commits, without names or addresses. **Study** keeps your choice of Claude or ChatGPT in Tutor Settings, and **Cancel** changes nothing. While another tutor is still writing lessons, the import goes ahead but the walkthrough may not start. Start it later from **Lessons**.
 
 A tutor can only read. It gets no tool that writes, runs a command or goes online. For a repository, Claude may read a temporary copy of the snapshot and no other folder.
 
