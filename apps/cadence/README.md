@@ -13,7 +13,7 @@ You need an Apple silicon Mac on macOS 26 or later, Apple's Command Line Tools (
 open Cadence.app
 ```
 
-Drop a PDF or a project folder on the window. The [user guide](docs/user-guide.md) covers daily use.
+Drop a PDF or a project folder on the window. Press ⌘N for another window, to study a second book or repository beside the first. The [user guide](docs/user-guide.md) covers daily use.
 
 Keep `Cadence.app` in this folder, because it uses the files beside it. Add it to the Dock if you want it handy.
 
@@ -21,7 +21,7 @@ Keep `Cadence.app` in this folder, because it uses the files beside it. Add it t
 
 | Path | What it is |
 |---|---|
-| `src/` | The Mac app, in Swift. Start at `AppController.swift`, which lists the other files |
+| `src/` | The Mac app, in Swift. Start at `AppController.swift`, which lists the other files. `ReaderWindow.swift` is one window |
 | `reader/` | The interface, in plain JavaScript and CSS with no framework or build step |
 | `pipeline/` | Python scripts: import a PDF, import a repository, narrate, transcribe, write lessons |
 | `helper/` | A small Swift program that gives Python access to Mac OCR and Apple Intelligence |
@@ -65,6 +65,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` |
 | Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css` |
 | Add a message between page and app | `src/Bridge.swift` and `send(...)` in `reader/` (`library.js` for the Library dialog), then the table in `docs/architecture.md` |
+| Change what windows share or keep apart | `src/ReaderWindow.swift` holds what belongs to one window, `src/AppController.swift` what there is only one of. [Windows](docs/architecture.md#windows) has the rules |
 
 Add a test beside the existing ones: `tests/python/` for the pipeline, `tests/js/` for the reader, `tests/swift/` for the app, `tests/ui/` for anything that needs the real window.
 
@@ -74,7 +75,7 @@ After changing Swift, quit Cadence and run `./build.sh`. An existing edition kee
 
 ```sh
 ./test.sh                          # a few seconds: Python, JavaScript and Swift logic
-tests/ui/run.sh                    # opens windows: import, study, save and reopen
+tests/ui/run.sh                    # opens windows: import, study, save and reopen, two windows at once
 tests/ui/run.sh course offline     # same, for the Evals edition
 tests/swift/grading.sh             # grades known answers with Apple Intelligence
 ```

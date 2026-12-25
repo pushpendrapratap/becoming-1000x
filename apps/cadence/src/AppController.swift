@@ -1,10 +1,12 @@
-import AVFoundation
 import AppKit
 import MediaPlayer
-import WebKit
 
-/// Owns the window, the menu and all shared state. The work is in extensions, one job per file:
+/// The application: the menu, the list of open windows, and the few things there is only one
+/// of however many windows are open, which are the media keys and the job that writes lessons.
 ///
+/// Each window is a ReaderWindow with its own edition. The work is in its extensions, one job per file:
+///
+///   ReaderWindow.swift    one window: the state of its edition, opening and closing it
 ///   ReaderPage.swift      load an edition into the web view, call its JavaScript
 ///   Bridge.swift          handle messages sent by that JavaScript
 ///   Library.swift         list, open and import editions
@@ -24,59 +26,32 @@ import WebKit
     }
 }
 
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler,
-    WKNavigationDelegate, AVSpeechSynthesizerDelegate
-{
-    var window: NSWindow!
-    var view: WKWebView!
+final class AppController: NSObject, NSApplicationDelegate {
+    /// Every open window. No two show the same edition: see `select` in Library.swift.
+    var readers: [ReaderWindow] = []
+    /// The window used last. What arrives from outside the app goes there: links and media keys.
+    weak var current: ReaderWindow?
 
-    // Library: the open edition and the import in progress.
-    /// Folder name inside reader/library. Empty while the library is empty.
-    var key = ""
-    var bookTitle = ""
-    var importer: Process?
-    var importStatus = ""
-
-    // Narration.
-    var narrator: Process?
-    var narratorInput: Pipe?
-    let speaker = AVSpeechSynthesizer()
-    var utterance: AVSpeechUtterance?
-    var utteranceToken = 0
-
-    // Spoken answers. The page sends a token with each request. A reply is dropped
-    // unless its token is still current, so a cancelled task can never change the screen.
-    var oralToken = -1
-    var recorder: AVAudioRecorder?
-    var recordingURL: URL?
-    var transcriber: Process?
-    var grading: Task<Void, Never>?
-
-    // Lessons. `tutorJob` writes them and may outlive the page that asked: `tutorEdition` is the
-    // folder it writes into, and only that edition's page hears from it. `tutorPlan` lists them.
+    // Lessons. One job for the whole app, because each already runs several requests on one
+    // subscription. `tutorJob` may outlive the page and the window that asked: `tutorEdition` is
+    // the folder it writes into, and only a window that shows that edition hears from it.
     var tutorJob: Process?
     var tutorEdition = ""
     var tutorCancelled = false
-    var tutorPlan: Process?
-    /// True when a plan was asked for while another one was still running.
-    var planAgain = false
 
-    // Links from other apps, waiting for the right edition to load.
-    var queuedMoment: URL?
-    var approvedMoment: URL?
-
-    /// True after a failed save, until a later save succeeds or the user discards the changes.
-    var unsaved = false
-    /// True while the open edition has a progress.json that cannot be read. Nothing is saved then,
-    /// because the page starts empty and saving that would destroy what the file still holds.
-    var progressUnreadable = false
+    /// A link that started the app, kept until the first window exists.
+    var launchMoment: URL?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
-        speaker.delegate = self
-        makeWindow()
+        // Windows are for seeing two things side by side. As tabs of one window, which macOS
+        // can make of them, they would hide each other.
+        NSWindow.allowsAutomaticWindowTabbing = false
         connectMediaKeys()
-        openLastEdition()
+        let first = openWindow()
+        first.queuedMoment = launchMoment
+        launchMoment = nil
+        first.openLastEdition()
     }
 
     private func makeMenu() -> NSMenu {
@@ -90,12 +65,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             holder.submenu = submenu
             return holder
         }
+        // No item names a target. macOS then offers the action to the window in front, whose
+        // delegate is its ReaderWindow, and after that to this object. So Import PDF acts on
+        // the window you are looking at, and New Window arrives here.
         // An uppercase key equivalent means Shift is part of the shortcut.
         let main = NSMenu()
         main.addItem(
             menu(
                 "Cadence",
                 [
+                    ("New Window", "newWindow", "n"),
                     ("Import PDF…", "choosePDF", "o"),
                     ("Open Repository…", "chooseRepo", "O"),
                     ("Examiner Settings…", "examSettings", ","),
@@ -109,29 +88,45 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
                     ("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
                 ]))
-        main.addItem(
-            menu("Window", [("Minimize", "performMiniaturize:", "m"), ("Close", "performClose:", "w")]))
-        // Every item except Quit, which belongs to the application.
-        for item in main.items[0].submenu!.items.dropLast() { item.target = self }
+        let windows = menu("Window", [("Minimize", "performMiniaturize:", "m"), ("Close", "performClose:", "w")])
+        main.addItem(windows)
+        // macOS lists the open windows at the end of this menu.
+        NSApp.windowsMenu = windows.submenu
         return main
     }
 
-    private func makeWindow() {
-        let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1240, height: 840)
-        window = NSWindow(
-            contentRect: NSRect(
-                x: 0, y: 0, width: min(screen.width - 30, 1280), height: min(screen.height - 58, 850)),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "Cadence"
-        window.minSize = NSSize(width: 900, height: 620)
-        window.delegate = self
-        window.center()
-        window.setFrameAutosaveName("CadenceMain")
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    // MARK: Windows
+
+    /// A new window beside the one used last. The caller decides what it shows.
+    @discardableResult func openWindow() -> ReaderWindow {
+        let reader = ReaderWindow(app: self, beside: current)
+        readers.append(reader)
+        current = reader
+        return reader
+    }
+
+    /// A new window starts on the welcome page, which offers an import and the library.
+    @objc func newWindow() { openWindow().loadReader() }
+
+    /// The window that shows this edition, if there is one.
+    func reader(showing edition: String) -> ReaderWindow? {
+        edition.isEmpty ? nil : readers.first { $0.key == edition }
+    }
+
+    /// Run JavaScript in every window that shows an edition. For settings, which all windows share.
+    func tellEditions(_ code: String) {
+        for reader in readers where !reader.key.isEmpty { reader.js(code) }
+    }
+
+    /// One voice at a time: a window that starts to speak pauses the others.
+    func quietAll(except speaker: ReaderWindow) {
+        for reader in readers where reader !== speaker && !reader.key.isEmpty {
+            reader.js("quietForOtherWindow()")
+        }
     }
 
     /// Keyboard media keys and headphone buttons call the same functions as the page's buttons.
+    /// They go to the window that is playing, else to the one used last.
     private func connectMediaKeys() {
         let remote = MPRemoteCommandCenter.shared()
         let commands = [
@@ -141,35 +136,43 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         ]
         for (command, javaScript) in commands {
             command.addTarget { [weak self] _ in
-                self?.js(javaScript)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let target = self.readers.first { $0.nowPlaying } ?? self.current ?? self.readers.first
+                    if target?.key.isEmpty == false { target?.js(javaScript) }
+                }
                 return .success
             }
         }
     }
 
-    /// Ask before closing, quitting or switching editions while a save has failed.
-    func mayLeaveReader() -> Bool {
-        guard unsaved else { return true }
-        let prompt = NSAlert()
-        prompt.messageText = "Leave with unsaved progress?"
-        prompt.informativeText =
-            "Stay to retry saving your place, notes and test answers. Leaving discards changes since the last successful save."
-        prompt.addButton(withTitle: "Stay").keyEquivalent = "\r"
-        prompt.addButton(withTitle: "Discard changes").hasDestructiveAction = true
-        guard prompt.runModal() == .alertSecondButtonReturn else { return false }
-        unsaved = false
-        return true
+    /// A cadence-moment link was clicked in another app. It goes to the window that already
+    /// shows its edition, else to the one used last, which asks before it switches.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first, Handoff.validMoment(url.absoluteString) else { return }
+        let edition = ReaderWindow.momentEdition(url) ?? ""
+        if let reader = reader(showing: edition) ?? current ?? readers.first {
+            reader.receiveMoment(url)
+        } else {
+            launchMoment = url
+        }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { mayLeaveReader() }
+    // MARK: Quitting
+
+    /// Every window with a failed save asks before the app quits. The first "Stay" ends the asking.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        mayLeaveReader() ? .terminateNow : .terminateCancel
+        let asking = readers.filter(\.unsaved)
+        for (position, reader) in asking.enumerated() where !reader.mayLeaveReader() {
+            // The app stays open, so the windows that agreed to discard still have changes to lose.
+            for earlier in asking[..<position] { earlier.unsaved = true }
+            return .terminateCancel
+        }
+        return .terminateNow
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
-        stopImport()
-        cancelOral()
-        stopNarrator()
+        for reader in readers { reader.shutDown() }
         stopTutor()
     }
 }

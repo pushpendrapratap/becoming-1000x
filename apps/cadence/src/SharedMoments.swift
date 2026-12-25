@@ -3,7 +3,7 @@ import AppKit
 /// A "moment" is a link to one passage: cadence-moment://read/<edition>/<index>/<audio id>[/pdf/<page>|/file/<n>/<line>]
 /// Cadence attaches it to text shared with other apps, and macOS opens Cadence when it is clicked.
 /// The format is checked by Handoff.validMoment. The hand-made edition is called "curated" in links.
-extension AppController {
+extension ReaderWindow {
     func shareMoment(
         position: Int, segment: String, location: String, text: String, suffix: String, isCode: Bool
     ) {
@@ -15,8 +15,16 @@ extension AppController {
         if let receipt { js("toast(\(encoded(receipt)))") }
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first, Handoff.validMoment(url.absoluteString) else { return }
+    /// The edition a link points to, as a folder name in reader/library.
+    static func momentEdition(_ url: URL) -> String? {
+        let parts = url.pathComponents  // ["/", edition, index, audio id, optional suffix…]
+        guard parts.count >= 4 else { return nil }
+        return parts[1] == "curated" ? handMadeEdition : parts[1]
+    }
+
+    /// A link arrived for this window (AppController chose it). The link was checked there.
+    func receiveMoment(_ url: URL) {
+        window.makeKeyAndOrderFront(nil)
         queuedMoment = url
         if view != nil && !view.isLoading { resumeSharedMoment() }
     }
@@ -25,9 +33,8 @@ extension AppController {
     func resumeSharedMoment() {
         guard let url = queuedMoment else { return }
         queuedMoment = nil
-        let parts = url.pathComponents  // ["/", edition, index, audio id, optional suffix…]
-        guard parts.count >= 4, let index = Int(parts[2]) else { return }
-        let id = parts[1] == "curated" ? Self.handMadeEdition : parts[1]
+        let parts = url.pathComponents
+        guard let id = Self.momentEdition(url), let index = Int(parts[2]) else { return }
         guard let book = books().first(where: { $0.key == id }) else {
             js("toast('That edition or snapshot is no longer available.')")
             return

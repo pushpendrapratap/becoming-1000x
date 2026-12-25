@@ -4,7 +4,7 @@ import WebKit
 /// Messages from the page. JavaScript calls `send(op, data)` (reader/app.js), which arrives here.
 /// Replies go back as function calls through `js(_:)`. docs/architecture.md lists both directions.
 /// Treat every value as untrusted: check its type and ignore anything unexpected.
-extension AppController {
+extension ReaderWindow {
     func userContentController(
         _ controller: WKUserContentController, didReceive message: WKScriptMessage
     ) {
@@ -17,7 +17,7 @@ extension AppController {
 
         switch op {
         // Library
-        case "library": js("shelf(\(encoded(books())),\(encoded(key)))")
+        case "library": js("shelf(\(encoded(shelf())),\(encoded(key)))")
         case "select": if let id = data["key"] as? String { select(id) }
         case "import": choosePDF()
         case "repo": chooseRepo()
@@ -56,9 +56,13 @@ extension AppController {
                     rate: (data["rate"] as? NSNumber)?.floatValue ?? 1, token: token)
             }
         case "stop": stopSystemVoice()
+        case "speaking": app.quietAll(except: self)
         case "playing":
-            showNowPlaying(
-                title: data["title"] as? String ?? "Cadence", active: data["active"] as? Bool == true)
+            nowPlaying = data["active"] as? Bool == true
+            // Control Center shows one title. A silent window must not replace the one that plays.
+            if nowPlaying || !app.readers.contains(where: \.nowPlaying) {
+                showNowPlaying(title: data["title"] as? String ?? "Cadence", active: nowPlaying)
+            }
 
         // Spoken answers
         case "record": if let token = data["token"] as? Int { beginAnswer(token) }

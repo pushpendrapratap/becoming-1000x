@@ -73,6 +73,19 @@ async function main() {
     assert.doesNotMatch($('panel').innerHTML, />Create</)
     closePanel()
     assert.equal(L.view, '')
+    // Several windows: one that starts to speak tells the app, which calls this in the others.
+    start()
+    assert.equal(playing, true)
+    assert.equal(ops('speaking').length, 1, 'a window that starts to speak tells the app')
+    quietForOtherWindow()
+    assert.equal(playing, false, 'narration pauses when another window speaks')
+    const before = ops('playing').length + ops('save').length
+    quietForOtherWindow()
+    assert.equal(ops('playing').length + ops('save').length, before, 'a silent window is left alone')
+    // Something read aloud on request stops too.
+    sayText('A page read aloud')
+    quietForOtherWindow()
+    assert.equal(sent.at(-1).op, 'stop')
   `)
 
   // ---- With a tutor: the plan, creating, progress, and opening the lesson that was waited for.
@@ -241,6 +254,16 @@ async function main() {
     assert.equal(players[0].playing, false)
     key(' ')
     assert.equal(P.playing, true)
+    // Another window starts to speak: the lesson pauses like that too, and only once.
+    assert.ok(ops('speaking').length, 'a lesson that speaks tells the app')
+    quietForOtherWindow()
+    assert.deepEqual([P.playing, players[0].playing], [false, false])
+    quietForOtherWindow()
+    assert.equal(P.playing, false)
+    const told = ops('speaking').length
+    key(' ')
+    assert.equal(P.playing, true)
+    assert.ok(ops('speaking').length > told, 'going on after a pause tells the app too')
     // Space on a focused button is that button's, and keys typed into a slider are the slider's.
     assert.deepEqual(key(' ', { closest: () => ({}) }), [false, false])
     assert.deepEqual(key('ArrowRight', { matches: () => true }), [false, false])

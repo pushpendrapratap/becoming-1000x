@@ -5,7 +5,7 @@ import MediaPlayer
 /// - "Heart", a neural voice. pipeline/narrate.py writes one WAV per passage, or per step of a
 ///   lesson, into the edition's audio folder and the page plays the files.
 /// - A Mac system voice, spoken here. It starts at once and is the fallback.
-extension AppController {
+extension ReaderWindow {
     /// Make sure passages `items` have audio. `audioIDs` are their file names without ".wav".
     func warm(_ items: [Int], audioIDs: [String]) {
         var missing = [Int]()
@@ -90,7 +90,7 @@ extension AppController {
     private func tellPage(_ code: String, from worker: Process) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.narrator === worker else { return }
-            self.view.evaluateJavaScript(code, completionHandler: nil)
+            self.view?.evaluateJavaScript(code, completionHandler: nil)
         }
     }
 
@@ -103,6 +103,7 @@ extension AppController {
 
     func speakWithSystemVoice(_ text: String, voice: String, rate: Float, token: Int) {
         stopSystemVoice()
+        app.quietAll(except: self)
         let next = AVSpeechUtterance(string: text)
         next.voice = AVSpeechSynthesisVoice(identifier: voice) ?? AVSpeechSynthesisVoice(language: "en-US")
         next.rate = min(0.65, 0.49 * rate)

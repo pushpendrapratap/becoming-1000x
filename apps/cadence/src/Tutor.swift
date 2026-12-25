@@ -5,7 +5,10 @@ import AppKit
 ///
 /// The app decides only who writes and when. What the tutor is given and how its answer is
 /// checked is tutor.py's job. TutorMessages.swift checks everything that crosses this boundary.
-extension AppController {
+///
+/// A window lists the lessons of its own edition. The job that writes them is kept by the
+/// app (see AppController), so there is one at a time however many windows are open.
+extension ReaderWindow {
     /// Bring lessons/index.js up to date. Quick and offline, so it may run beside a writing job.
     func lessonPlan() {
         guard !key.isEmpty else { return }
@@ -38,13 +41,25 @@ extension AppController {
         }
     }
 
+    /// For closing the window: end the script without telling a page.
+    func stopPlan() {
+        tutorPlan?.terminationHandler = nil
+        if tutorPlan?.isRunning == true { tutorPlan?.terminate() }
+        tutorPlan = nil
+    }
+
     /// Start writing what a `lessonMake` message asks for. One job at a time, because each
     /// already runs several requests on one subscription.
     func makeLessons(_ data: [String: Any]) {
         guard !key.isEmpty, let request = TutorMessages.request(data) else { return }
-        guard tutorJob == nil else {
+        guard app.tutorJob == nil else {
             // Not lessonDone: the page would take that as the end of the job that is running.
-            js("toast('Lessons are already being written. Wait for them to finish or cancel.')")
+            // Only the window that shows the job's edition can cancel it.
+            js(
+                key == app.tutorEdition
+                    ? "toast('Lessons are already being written. Wait for them to finish or cancel.')"
+                    : "toast('Lessons are being written for another book. Wait for them to finish, or cancel them there.')"
+            )
             return
         }
         guard let tutor = Provider.tutor else {
@@ -69,59 +84,61 @@ extension AppController {
             js("lessonDone('Could not start the tutor. Run setup.sh in apps/cadence.')")
             return
         }
-        tutorJob = process
-        tutorEdition = key
-        tutorCancelled = false
-        tellLessonPage("lessonProgress(\(encoded("Asking " + tutor.tutorTitle + "…")))")
-        Task {
+        app.tutorJob = process
+        app.tutorEdition = key
+        app.tutorCancelled = false
+        app.tellLessonPage("lessonProgress(\(encoded("Asking " + tutor.tutorTitle + "…")))")
+        // The job reports through `app` and never through this window, which may close first.
+        Task { [app] in
             var result: String?
             do {
                 for try await line in output.fileHandleForReading.bytes.lines {
                     switch TutorMessages.line(line) {
-                    case .ready(let id): tellLessonPage("lessonsChanged(\(encoded(id)))")
+                    case .ready(let id): app.tellLessonPage("lessonsChanged(\(encoded(id)))")
                     case .done: result = ""
                     case .failed(let reason): result = reason
-                    case .progress(let text): tellLessonPage("lessonProgress(\(encoded(text)))")
+                    case .progress(let text): app.tellLessonPage("lessonProgress(\(encoded(text)))")
                     }
                 }
             } catch {}
-            guard tutorJob === process else { return }
+            guard app.tutorJob === process else { return }
             let message =
                 result == "" ? ""
-                : tutorCancelled ? "Cancelled. Finished lessons are kept."
+                : app.tutorCancelled ? "Cancelled. Finished lessons are kept."
                 : result ?? "The tutor stopped before it finished."
-            tellLessonPage("lessonDone(\(encoded(message)))")
-            tutorJob = nil
-            tutorEdition = ""
+            app.tellLessonPage("lessonDone(\(encoded(message)))")
+            app.tutorJob = nil
+            app.tutorEdition = ""
         }
-    }
-
-    /// A job keeps running when another edition is opened, because lessons take minutes.
-    /// Its messages are for the page of its own edition only. Back there, the page asks for
-    /// the plan again and finds what was saved meanwhile.
-    private func tellLessonPage(_ code: String) {
-        if key == tutorEdition { js(code) }
     }
 
     /// Stop writing. tutor.py ends its helpers and keeps every lesson that was already saved.
     /// The page hears `lessonDone` from the job itself, once its output has ended.
+    /// Only the window that shows the job's edition may stop it.
     func cancelLessons() {
-        guard let process = tutorJob, process.isRunning, !tutorCancelled else { return }
-        tutorCancelled = true
+        guard key == app.tutorEdition, let process = app.tutorJob, process.isRunning, !app.tutorCancelled
+        else { return }
+        app.tutorCancelled = true
         process.terminate()
         // A script that ignores the request would keep every later lesson waiting.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            if self?.tutorJob === process, process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [app] in
+            if app.tutorJob === process, process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
     }
+}
 
-    /// For quitting: end both scripts without telling a page.
+extension AppController {
+    /// A job keeps running when another edition is opened or its window is closed, because
+    /// lessons take minutes. Its messages are for the page of its own edition only. Back
+    /// there, the page asks for the plan again and finds what was saved meanwhile.
+    func tellLessonPage(_ code: String) {
+        reader(showing: tutorEdition)?.js(code)
+    }
+
+    /// For quitting: end the job without telling a page.
     func stopTutor() {
-        for process in [tutorJob, tutorPlan] {
-            process?.terminationHandler = nil
-            if process?.isRunning == true { process?.terminate() }
-        }
+        tutorJob?.terminationHandler = nil
+        if tutorJob?.isRunning == true { tutorJob?.terminate() }
         tutorJob = nil
-        tutorPlan = nil
     }
 }

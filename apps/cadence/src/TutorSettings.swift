@@ -103,16 +103,16 @@ import AppKit
     }
 }
 
-extension AppController {
+extension ReaderWindow {
     @objc func tutorSettings() {
         // A running job keeps the tutor it was started with, which this sheet could contradict.
-        guard tutorJob == nil else {
+        guard app.tutorJob == nil else {
             NSSound.beep()
             return
         }
         guard window.attachedSheet == nil else { return }
-        TutorSettings().present(on: window) { [weak self] in
-            self?.js("updateTutor(\(encoded(Provider.tutorLabel)))")
+        TutorSettings().present(on: window) { [app] in
+            app.tellEditions("updateTutor(\(encoded(Provider.tutorLabel)))")
         }
     }
 }

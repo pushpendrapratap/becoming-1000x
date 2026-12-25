@@ -5,7 +5,7 @@ import FoundationModels
 /// The spoken-answer pipeline: record (macOS) → transcribe (pipeline/transcribe.py) → grade.
 /// Grading uses LocalExaminer, or CloudExaminer if the user chose one in Examiner Settings.
 /// Every step reports to the page through `oralEvent(token, kind, value)` in reader/oral.js.
-extension AppController: AVAudioRecorderDelegate {
+extension ReaderWindow: AVAudioRecorderDelegate {
     func oralReply(_ token: Int, _ kind: String, _ value: Any = "") {
         guard token == oralToken,
             let data = try? JSONSerialization.data(withJSONObject: [token, kind, value]),
@@ -13,6 +13,8 @@ extension AppController: AVAudioRecorderDelegate {
         else { return }
         js("oralEvent(...\(payload))")
     }
+    /// True from the first word of a spoken answer until its grade.
+    var answering: Bool { grading != nil || recorder != nil || transcriber != nil }
     func discardRecording() {
         recorder?.delegate = nil
         recorder?.stop()

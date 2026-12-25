@@ -2,11 +2,12 @@ import AVFoundation
 import WebKit
 
 /// Loads an edition's index.html into a new web view and passes it the saved progress.
-extension AppController {
+extension ReaderWindow {
     /// Run JavaScript in the page. Use `encoded(_:)` for any value inside the string.
+    /// A call for a window that has closed meanwhile does nothing.
     func js(_ code: String) {
         DispatchQueue.main.async { [weak self] in
-            self?.view.evaluateJavaScript(code, completionHandler: nil)
+            self?.view?.evaluateJavaScript(code, completionHandler: nil)
         }
     }
 

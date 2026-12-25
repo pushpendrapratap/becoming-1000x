@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- Shown while the library is empty. The native app calls importing, panel, closePanel and toast. -->
+<!-- Shown while the library is empty, and in a new window until you choose what to study there.
+     The native app calls shelf, importing, panel, closePanel and toast. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -43,6 +44,27 @@
       #status {
         min-height: 3em;
         max-width: 32em;
+        margin: 0 auto;
+      }
+      #shelf {
+        max-width: 32em;
+        max-height: 40vh;
+        margin: 0 auto;
+        overflow-y: auto;
+      }
+      #shelf button {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 4px 0;
+        border-radius: 10px;
+        text-align: left;
+        color: #173f36;
+        background: white;
+      }
+      #shelf small {
+        display: block;
+        opacity: 0.65;
       }
     </style>
   </head>
@@ -62,12 +84,18 @@
         <button id="quick" onclick="useTextRecall()">Use text recall for remaining tests</button>
         <button onclick="send('cancelImport')">Cancel import</button>
       </div>
+      <div id="shelf" hidden><p>Or open one from your library.</p></div>
     </main>
     <script>
       const send = (op, data = {}) => window.webkit?.messageHandlers.cadence.postMessage({ op, ...data })
-      const [status, controls, quick, github, url] = ['status', 'controls', 'quick', 'github', 'url'].map((id) =>
-        document.getElementById(id),
-      )
+      const [status, controls, quick, github, url, list] = [
+        'status',
+        'controls',
+        'quick',
+        'github',
+        'url',
+        'shelf',
+      ].map((id) => document.getElementById(id))
       const esc = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
       const toast = (text) => (status.textContent = text)
       const importing = (text, code = false) => {
@@ -81,6 +109,20 @@
         toast('')
       }
       const panel = (title, html) => (status.innerHTML = html)
+      // The app's reply to `library`. A book that is open in another window says so in `detail`,
+      // and choosing it brings that window forward.
+      function shelf(books) {
+        list.querySelectorAll('button').forEach((button) => button.remove())
+        list.hidden = !books.length
+        for (const { key, title, detail } of books) {
+          const button = document.createElement('button')
+          button.textContent = title
+          button.appendChild(document.createElement('small')).textContent = detail
+          button.onclick = () => send('select', { key })
+          list.appendChild(button)
+        }
+      }
+      send('library')
       function useTextRecall() {
         send('quick')
         quick.disabled = true

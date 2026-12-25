@@ -37,7 +37,8 @@
     sendTest('snap', { name: 'repo-stop' })
     await wait(350)
     page()
-    await wait(500)
+    // The file is read from disk, which takes longer while other tests run beside this one.
+    for (let i = 0; i < 20 && !$('sourceView')?.querySelector('.anchor'); i++) await wait(250)
     assert($('sourceView').querySelector('.anchor'), 'lazy source')
     sendTest('snap', { name: 'repo-file' })
     await wait(350)
