@@ -152,6 +152,8 @@ Three rules keep windows out of each other's way:
 - **One window speaks at a time.** A page sends `speaking` when it starts to speak, and the app calls `quietForOtherWindow()` in every other window.
 - **One job writes lessons.** It belongs to the app, so it goes on when its window closes or shows another edition. Only a window that shows the job's edition hears from it and can cancel it.
 
+Swift reads what a script prints with `Pipe.lines` (`src/ScriptOutput.swift`). The built-in `FileHandle.bytes` makes all its readers in an app take turns, so an import would wait for a silent tutor.
+
 A new window loads `reader/welcome.html`, which asks for `library` and lists the answer. A link from another app goes to the window that shows its edition, else to the window used last.
 
 Closing a window stops what belongs to it (`shutDown` in `src/ReaderWindow.swift`). The app quits when the last window closes.

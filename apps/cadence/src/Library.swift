@@ -164,17 +164,15 @@ extension ReaderWindow {
         importSource = source
         Task {
             var result: String?
-            do {
-                for try await line in output.fileHandleForReading.bytes.lines {
-                    guard importer === process else { return }
-                    if line.hasPrefix("OPEN ") {
-                        result = String(line.dropFirst(5))
-                        continue
-                    }
-                    importStatus = line
-                    js("importing(\(encoded(line)),\(code))")
+            for await line in output.lines {
+                guard importer === process else { return }
+                if line.hasPrefix("OPEN ") {
+                    result = String(line.dropFirst(5))
+                    continue
                 }
-            } catch {}
+                importStatus = line
+                js("importing(\(encoded(line)),\(code))")
+            }
             guard importer === process else { return }
             importer = nil
             if let result {

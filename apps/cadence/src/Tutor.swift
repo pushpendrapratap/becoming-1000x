@@ -91,16 +91,14 @@ extension ReaderWindow {
         // The job reports through `app` and never through this window, which may close first.
         Task { [app] in
             var result: String?
-            do {
-                for try await line in output.fileHandleForReading.bytes.lines {
-                    switch TutorMessages.line(line) {
-                    case .ready(let id): app.tellLessonPage("lessonsChanged(\(encoded(id)))")
-                    case .done: result = ""
-                    case .failed(let reason): result = reason
-                    case .progress(let text): app.tellLessonPage("lessonProgress(\(encoded(text)))")
-                    }
+            for await line in output.lines {
+                switch TutorMessages.line(line) {
+                case .ready(let id): app.tellLessonPage("lessonsChanged(\(encoded(id)))")
+                case .done: result = ""
+                case .failed(let reason): result = reason
+                case .progress(let text): app.tellLessonPage("lessonProgress(\(encoded(text)))")
                 }
-            } catch {}
+            }
             guard app.tutorJob === process else { return }
             let message =
                 result == "" ? ""
