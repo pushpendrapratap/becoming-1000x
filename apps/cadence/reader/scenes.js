@@ -8,7 +8,7 @@
 //   Scenes.draw(host, scene, options)   fill host; returns { apply(step, instant), destroy() }
 //   Scenes.flatten(lesson)              every step in order, as { scene, step, say, id }
 //   Scenes.evaluate(expr, values)       the value of a lab formula
-//   Scenes.layout(scene)                where a diagram or sequence puts its boxes
+//   Scenes.layout(scene)                where a diagram, sequence or system map puts its boxes
 //   Scenes.state(scene, step)           which elements are visible and which are highlighted
 //
 // A lesson is written by a language model, so two rules hold everywhere below:
@@ -148,6 +148,10 @@ const Scenes = (() => {
     chart: ['series'],
     formula: ['parts'],
     code: ['marks'],
+    system: ['nodes', 'edges'],
+    terms: ['terms'],
+    record: ['fields'],
+    why: ['parts'],
   }
   const edgeKey = (edge) => (isKey(edge?.k) ? edge.k : text(edge?.from) + '>' + text(edge?.to))
   const keyOf = (element, field) => String(field === 'edges' ? edgeKey(element) : element?.k)
@@ -181,14 +185,16 @@ const Scenes = (() => {
     n = Math.min(wanted, last)
     // A scene without steps has nothing to wait for, so it shows everything at once.
     if (!steps.length && wanted >= 0) for (const key of known) on.add(key)
-    const ends = {}
-    if (scene?.kind === 'diagram')
+    const ends = {},
+      map = scene?.kind === 'system'
+    if (scene?.kind === 'diagram' || map)
       for (const edge of list(scene.edges))
         if (edge) ends[edgeKey(edge)] = [String(edge.from), String(edge.to)]
 
     const show = (key, current) => {
       if (!known.has(key)) return
-      if (current && !on.has(key)) now.add(key)
+      // A map is crossed again and again, so there both ends of a link light up with it every time.
+      if (current && (map || !on.has(key))) now.add(key)
       on.add(key)
     }
     for (let s = 0; s <= n; s++) {
@@ -207,8 +213,9 @@ const Scenes = (() => {
           if (Object.hasOwn(values, k) && Number.isFinite(set[k])) values[k] = limit(set[k], ...range[k])
     }
     // Nothing may stay hidden for good. lesson_format.py already adds forgotten elements to the last
-    // step. This is the same rule, for a lesson that was written by hand.
-    if (n >= last && n >= 0) {
+    // step. This is the same rule, for a lesson that was written by hand. A map hides nothing: its
+    // parts are always there, and one that no step mentions stays dim because the scene is not about it.
+    if (n >= last && n >= 0 && !map) {
       const named = new Set(steps.flatMap((step) => list(step?.show).map(String)))
       for (const key of known)
         if (!on.has(key) && !named.has(key)) {
@@ -236,7 +243,8 @@ const Scenes = (() => {
       if (!edge) continue
       const from = String(edge.from),
         to = String(edge.to)
-      if (seen.has(from) && seen.has(to) && from !== to) edges.push({ k: edgeKey(edge), from, to })
+      if (seen.has(from) && seen.has(to) && from !== to)
+        edges.push({ k: edgeKey(edge), from, to, name: text(edge.label), extra: !!edge.extra })
     }
     return { nodes, edges }
   }
@@ -289,23 +297,28 @@ const Scenes = (() => {
     return ranks
   }
 
+  /** A layer with more boxes than can be read side by side continues in the layer after it. */
+  const splitTall = (ranks, most) =>
+    ranks.flatMap((members) => {
+      const parts = Math.ceil(members.length / most),
+        each = Math.ceil(members.length / parts)
+      return Array.from({ length: parts }, (_, i) => members.slice(i * each, (i + 1) * each))
+    })
+
   /**
    * `flow` (left to right) and `down` (top to bottom). Called "main" and "cross" below: layers
    * advance along the main direction. More layers than fit in one line continue in a second line
    * that runs back the other way, so the last box of one line stands next to the first of the next.
    */
   function layeredBoxes(nodes, edges, down) {
-    // A layer with more boxes than can be read side by side continues in the layer after it.
-    const most = down ? 6 : 8
-    const ranks = layers(nodes, edges).flatMap((members) => {
-      const parts = Math.ceil(members.length / most),
-        each = Math.ceil(members.length / parts)
-      return Array.from({ length: parts }, (_, i) => members.slice(i * each, (i + 1) * each))
-    })
+    const ranks = splitTall(layers(nodes, edges), down ? 6 : 8)
     const mainLength = (down ? H : W) - 2 * PAD,
       crossLength = (down ? W : H) - 2 * PAD
     const widest = Math.max(...ranks.map((members) => members.length)),
       crossGap = down ? (widest > 4 ? 20 : 36) : widest > 4 ? 14 : 26
+
+    // Names of arrows stand between the layers of a flow, so long names push those apart.
+    const between = limit(Math.max(...edges.map((edge) => narrowest(edge.name))) + 10, 110, 190)
 
     // The sizes that follow from putting the layers into this many lines.
     const plan = (lines) => {
@@ -313,7 +326,7 @@ const Scenes = (() => {
         lineGap = lines > 1 ? 50 : 0,
         band = (crossLength - (lines - 1) * lineGap) / lines
       const size = limit(
-        (mainLength - (perLine - 1) * (down ? 64 : 110)) / perLine,
+        (mainLength - (perLine - 1) * (down ? 64 : between)) / perLine,
         down ? 64 : 150,
         down ? 112 : 250,
       )
@@ -395,6 +408,12 @@ const Scenes = (() => {
     return { x: at('x'), y: at('y') }
   }
 
+  /** A curve as the text of an SVG path. `start` is M, or L to go on from where the path is. */
+  const pathOf = (curve, start) => {
+    const [p1, c1, c2, p2] = curve.map((p) => round(p.x) + ' ' + round(p.y))
+    return start + p1 + 'C' + c1 + ',' + c2 + ',' + p2
+  }
+
   /**
    * A curve from one layer to the next that leaves and arrives square to the boxes, as in a flow
    * chart. `shift` moves it to one side, to leave room for the arrow that comes back.
@@ -451,7 +470,7 @@ const Scenes = (() => {
   }
 
   /**
-   * An arrow between two boxes: its path, where its label sits and where its head points. Several
+   * An arrow between two boxes: its path and where its head points. nameArrows adds its name. Several
    * shapes are tried, the plainest first, and the first that crosses no other box is used.
    * `twin` says that an arrow also runs the other way between the same two boxes.
    */
@@ -464,39 +483,130 @@ const Scenes = (() => {
     const forward = down ? b.y > a.y : b.x > a.x
     const shapes = []
     if (apart)
-      shapes.push({
-        curve: squareCurve(a, b, down, twin ? (forward ? -17 : 17) : 0),
-        side: twin ? (forward ? -1 : 1) : 0,
-      })
+      shapes.push(squareCurve(a, b, down, twin ? (forward ? -17 : 17) : 0))
     // A bow to the other side would lie where the twin bends, so a twin only bends its own way.
     for (const amount of twin ? [0.12, 0.3, 0.5, 0.8] : [0.12, 0.3, -0.3, 0.5, -0.5, 0.8, -0.8])
-      shapes.push({ curve: bowCurve(a, b, amount), side: 0 })
+      shapes.push(bowCurve(a, b, amount))
     let best = shapes[0],
       least = Infinity
     for (const candidate of shapes) {
-      const found = trouble(candidate.curve, boxes, [edge.from, edge.to])
+      const found = trouble(candidate, boxes, [edge.from, edge.to])
       if (found < least) [best, least] = [candidate, found]
       if (!found) break
     }
-    const [p1, c1, c2, p2] = best.curve
-    const d =
-      'M' + round(p1.x) + ' ' + round(p1.y) + 'C' + round(c1.x) + ' ' + round(c1.y) + ',' +
-      round(c2.x) + ' ' + round(c2.y) + ',' + round(p2.x) + ' ' + round(p2.y) // prettier-ignore
+    const [p1, , c2, p2] = best
     const heading = c2.x === p2.x && c2.y === p2.y ? p1 : c2
     return {
-      d,
-      label: along(best.curve, 0.5),
+      d: pathOf(best, 'M'),
+      curve: best,
       tip: { x: p2.x, y: p2.y, angle: Math.atan2(p2.y - heading.y, p2.x - heading.x) },
       length: Math.hypot(p2.x - p1.x, p2.y - p1.y),
-      steep: Math.abs(p2.y - p1.y) > Math.abs(p2.x - p1.x),
-      // -1 or 1 when the arrow was moved aside for its twin: the label then goes on the outer side.
-      side: best.side,
+    }
+  }
+
+  // ---- Where the names of arrows go
+
+  // About how wide a letter is, as a multiple of its size. Node has no page to measure it on.
+  const LETTERS = [
+    [/[ijl.,:;'|! ]/, 0.27],
+    [/[frt()\-]/, 0.38],
+    [/[mwMW]/, 0.86],
+    [/[A-Z]/, 0.68],
+    [/./s, 0.58],
+  ]
+  const widthOf = (line) =>
+    [...line].reduce((sum, letter) => sum + LETTERS.find(([these]) => these.test(letter))[1], 0)
+  const widest = (lines) => Math.max(...lines.map(widthOf))
+
+  /** A name on at most four lines, each of which passes `fits`. Only a word that is too long is cut. */
+  function labelLines(name, fits) {
+    const lines = []
+    for (let word of name.split(/\s+/).filter(Boolean)) {
+      if (lines.length && fits(lines.at(-1) + ' ' + word)) {
+        lines[lines.length - 1] += ' ' + word
+        continue
+      }
+      while (!fits(word)) {
+        let n = word.length - 1
+        while (n > 1 && !fits(word.slice(0, n))) n--
+        lines.push(word.slice(0, n))
+        word = word.slice(n)
+      }
+      lines.push(word)
+    }
+    return lines.length > 4 ? [...lines.slice(0, 3), lines[3].slice(0, -1) + '…'] : lines
+  }
+
+  const dots = (curve) => Array.from({ length: 13 }, (_, i) => along(curve, i / 12))
+  const near = (a, b, margin) =>
+    a.x < b.x + b.w + margin &&
+    b.x < a.x + a.w + margin &&
+    a.y < b.y + b.h + margin &&
+    b.y < a.y + a.h + margin
+  const boxOf = (name) => name && { x: name.x, y: name.y, w: name.w, h: name.h }
+  const cheapest = (places) => places.reduce((a, b) => (b.cost < a.cost ? b : a))
+
+  /**
+   * The best place for a name around `at`, moved up or down in steps of 8, or `sideways`. It keeps
+   * clear of the boxes in `taken`, and rather stands beside the arrows that run through `points` than
+   * on them.
+   */
+  function freePlace(at, { w, h }, taken, points, cost = 0, sideways = false) {
+    const places = []
+    for (let shift = -H; shift <= H; shift += 8) {
+      const box = { x: at.x - w / 2, y: at.y - h / 2, w, h }
+      box[sideways ? 'x' : 'y'] += shift
+      if (sideways ? box.x < 6 || box.x + w > W - 6 : box.y < 6 || box.y + h > H - 6) continue
+      const touched = taken.filter((other) => near(box, other, 4)).length,
+        covered = points.filter((p) => near(box, { ...p, w: 0, h: 0 }, 4)).length
+      places.push({ ...box, cost: cost + Math.abs(shift) + 10 * covered + 3000 * touched })
+    }
+    return cheapest(places)
+  }
+
+  /** The width of the plate under a name in a flow, whose letters are 20px. */
+  const plateOf = (lines) => widest(lines) * 20 + 22
+  /** The narrowest plate that holds this name on two lines. */
+  function narrowest(name) {
+    const words = name.split(/\s+/)
+    return Math.min(...words.map((_, i) => plateOf([words.slice(0, i).join(' '), words.slice(i).join(' ')])))
+  }
+
+  /**
+   * Names for the arrows, clear of every box. In a flow their lines fit between two columns, where
+   * they move up and down. In a down layout there is room for one line between two rows, where they
+   * move sideways. Around a hub or in a cycle they do either.
+   */
+  function nameArrows(edges, arrows, boxes, kind) {
+    const all = Object.values(boxes),
+      starts = [...new Set(all.map((box) => box.x))].sort((a, b) => a - b),
+      gaps = kind === 'flow' ? starts.slice(1).map((x, i) => x - starts[i] - all[0].w) : []
+    const down = kind === 'down',
+      ways = down ? [true] : kind === 'flow' ? [false] : [false, true],
+      room = down ? 340 : Math.max(90, Math.min(240, ...gaps) - 9)
+    const taken = [...all]
+    for (const { k, name } of edges) {
+      const lines = labelLines(name, (line) => plateOf([line]) <= room)
+      if (!lines.length) continue
+      const size = { w: plateOf(lines), h: lines.length * 25 + 6 },
+        { curve, length } = arrows[k]
+      // On a short arrow the name would hide the arrow, so it stands beside it. A long one may run through.
+      const others = edges.filter((edge) => edge.k !== k || length < size.w + 100)
+      const points = others.flatMap((edge) => dots(arrows[edge.k].curve))
+      const places = [0.5, 0.4, 0.6, 0.3, 0.7].flatMap((t) =>
+        ways.map((sideways) =>
+          freePlace(along(curve, t), size, taken, points, 200 * Math.abs(t - 0.5), sideways),
+        ),
+      )
+      arrows[k].name = { ...cheapest(places), lines }
+      taken.push(arrows[k].name)
     }
   }
 
   function diagramGeometry(scene) {
     const { nodes, edges } = graphOf(scene)
-    const kind = ['flow', 'down', 'cycle', 'hub'].includes(scene?.layout) ? scene.layout : 'flow'
+    // "states" is a flow as well. Only its boxes look different.
+    const kind = ['down', 'cycle', 'hub'].includes(scene?.layout) ? scene.layout : 'flow'
     let boxes = {}
     if (nodes.length)
       boxes =
@@ -507,7 +617,258 @@ const Scenes = (() => {
     const arrows = {}
     for (const edge of edges)
       arrows[edge.k] = arrow(edge, boxes, kind, joined.has(edge.to + '\n' + edge.from))
+    nameArrows(edges, arrows, boxes, kind)
     return { boxes, arrows }
+  }
+
+  // ---- Where the parts of a system map go
+  //
+  // The map is one picture that a whole set of lessons returns to, so a part must never move. All of
+  // this is worked out from the parts and links of the scene. The steps only decide which names of
+  // links have to stay clear of each other.
+
+  const COLUMNS = 5,
+    ROWS = 7
+
+  /**
+   * The parts in the order in which the flow reaches for them. Links often run in circles, so it has to
+   * start somewhere: at the people, then at the entry points, then at what starts more than it is asked.
+   */
+  function inTurn(nodes, edges, scene) {
+    const kinds = ['', 'entry', 'actor'],
+      rank = Object.fromEntries(nodes.map((k) => [k, 0]))
+    for (const edge of edges) {
+      rank[edge.from]++
+      rank[edge.to]--
+    }
+    for (const node of list(scene.nodes))
+      if (node) rank[node.k] += 100 * Math.max(0, kinds.indexOf(node.kind))
+    return [...nodes].sort((a, b) => rank[b] - rank[a])
+  }
+
+  /** The columns of the map from left to right: the layers of a flow, made to fit the stage. */
+  function mapColumns(nodes, edges) {
+    const ends = new Set(edges.flatMap((edge) => [edge.from, edge.to])),
+      linked = nodes.filter((k) => ends.has(k)),
+      loose = nodes.filter((k) => !ends.has(k))
+    const columns = splitTall(layers(linked, edges), ROWS)
+    while (columns.length > COLUMNS) {
+      // Join the two neighbours that suffer least: few parts, and few links that end up inside.
+      const harm = columns.slice(1).map((next, i) => {
+        const both = [...columns[i], ...next],
+          inside = edges.filter((edge) => both.includes(edge.from) && both.includes(edge.to))
+        return both.length + 2 * inside.length + (both.length > ROWS ? 100 : 0)
+      })
+      const i = harm.indexOf(Math.min(...harm))
+      columns.splice(i, 2, [...columns[i], ...columns[i + 1]])
+    }
+    // A part without links has no place in the flow, so it goes where there is room.
+    for (const k of loose) {
+      if (columns.length < COLUMNS && nodes.length > 4 * columns.length) columns.push([])
+      columns.reduce((a, b) => (b.length < a.length ? b : a)).push(k)
+    }
+    return columns
+  }
+
+  /**
+   * How wide a map of n columns makes its boxes and gaps, and where column c starts. The name of a link
+   * stands in a gap, and 120 is the width that a line of 13 letters needs.
+   */
+  function mapGrid(n) {
+    const width = W - 24,
+      w = Math.min(230, (width - (n - 1) * (n > 4 ? 120 : 150)) / n),
+      gap = n > 1 ? Math.min(300, (width - n * w) / (n - 1)) : 300
+    return { w, gap, left: (c) => W / 2 + (c - (n - 1) / 2) * (w + gap) - w / 2 }
+  }
+
+  function mapBoxes(columns) {
+    const { w, left } = mapGrid(columns.length),
+      height = H - 36,
+      h = limit(height / Math.max(...columns.map((members) => members.length)) - 20, 10, 122)
+    const boxes = {}
+    columns.forEach((members, c) => {
+      const pitch = Math.min(height / members.length, h + 90)
+      members.forEach((k, i) => {
+        boxes[k] = { x: left(c), y: H / 2 + (i - (members.length - 1) / 2) * pitch - h / 2, w, h }
+      })
+    })
+    return boxes
+  }
+
+  /** The free height between two boxes of a column, which is also kept above the first and below the last. */
+  const spaceIn = (members, boxes) => {
+    const [first, second] = members.map((k) => boxes[k])
+    return second ? Math.min(40, second.y - first.y - first.h) : 40
+  }
+
+  /**
+   * The way of a wire, as the gaps between columns that it crosses (gap 0 is right of column 0) and
+   * its height before, between and after them. It passes a column between two boxes, never over one.
+   */
+  function wayOf(edge, columns, boxes) {
+    const columnOf = (k) => columns.findIndex((members) => members.includes(k)),
+      from = columnOf(edge.from),
+      to = columnOf(edge.to)
+    const start = centre(boxes[edge.from]).y,
+      end = centre(boxes[edge.to]).y
+    // Two parts of one column are joined by a loop in the gap beside them.
+    const beside = Math.min(from, Math.max(0, columns.length - 2))
+    if (from === to) return { first: from, step: 0, gaps: [beside], ys: [start, end] }
+    const step = Math.sign(to - from),
+      gaps = [],
+      ys = [start]
+    for (let c = from; c !== to; c += step) {
+      gaps.push(Math.min(c, c + step))
+      if (c + step === to) break
+      const wanted = ys.at(-1) + (end - ys.at(-1)) / Math.abs(to - c),
+        inOrder = columns[c + step].map((k) => boxes[k]),
+        space = spaceIn(columns[c + step], boxes)
+      const free = inOrder.map((box, i) => (i ? (inOrder[i - 1].y + box.h + box.y) / 2 : box.y - space / 2))
+      free.push(inOrder.at(-1).y + inOrder.at(-1).h + space / 2)
+      ys.push(free.reduce((a, b) => (Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a)))
+    }
+    return { first: from, step, gaps, ys: [...ys, end] }
+  }
+
+  /** How hard the wires are to follow: how far they climb, and above all how often they cross. */
+  function tangle(edges, columns, start) {
+    const inGap = columns.map(() => []),
+      boxes = mapBoxes(columns)
+    // Reading starts at the top left, so that is a good place for the part where the flow starts.
+    let sum = start ? boxes[start].y * 0.3 : 0
+    for (const edge of edges) {
+      const { step, gaps, ys } = wayOf(edge, columns, boxes)
+      gaps.forEach((gap, i) => {
+        sum += Math.abs(ys[i + 1] - ys[i])
+        // Inside a column the first part belongs above the one it leads to.
+        if (!step && ys[1] < ys[0]) sum += 100
+        if (step) inGap[gap].push(step > 0 ? [ys[i], ys[i + 1]] : [ys[i + 1], ys[i]])
+      })
+    }
+    for (const wires of inGap)
+      wires.forEach(([left, right], i) => {
+        for (const [l, r] of wires.slice(0, i)) if ((left - l) * (right - r) < 0) sum += 150
+      })
+    return sum
+  }
+
+  /** Change places inside the columns as long as that makes the wires easier to follow. */
+  function untangle(edges, columns, start) {
+    let least = tangle(edges, columns, start),
+      before
+    do {
+      before = least
+      for (const members of columns)
+        for (let i = 1; i < members.length; i++)
+          for (let j = 0; j < i; j++) {
+            const swap = () => ([members[i], members[j]] = [members[j], members[i]])
+            swap()
+            const found = tangle(edges, columns, start)
+            if (found < least - 1) least = found
+            else swap()
+          }
+    } while (least < before)
+    return least
+  }
+
+  /** Wires that meet at the side of a box, or between two boxes, each get a place of their own. */
+  function spreadWires(wires, columns, boxes) {
+    const places = {}
+    for (const wire of wires) {
+      const { first, step, gaps, ys } = wire
+      ys.forEach((y, i) => {
+        const box = i === 0 ? wire.from : i === ys.length - 1 ? wire.to : null,
+          column = first + i * step,
+          place = box ? 'box ' + box + ' ' + gaps[Math.max(0, i - 1)] : 'column ' + column + ' ' + y,
+          room = box ? boxes[box].h - 24 : spaceIn(columns[column], boxes) - 10
+        // Wires lie in the order of where they go next, and after that of where they end.
+        const next = (ys[i - 1] ?? ys[i + 1]) + (ys[i + 1] ?? ys[i - 1]),
+          order = next + (ys[0] + ys.at(-1)) / 100
+        ;(places[place] ??= []).push({ wire, i, y, order, room })
+      })
+    }
+    for (const stops of Object.values(places)) {
+      // An extra link comes last, so that the others lie where they would lie without it.
+      const extra = stops.filter((stop) => stop.wire.extra),
+        own = stops.filter((stop) => !stop.wire.extra).sort((a, b) => a.order - b.order)
+      const count = own.length || 1,
+        room = stops[0].room,
+        apart = Math.min(16, room / Math.max(count - 1, 1))
+      ;[...own, ...extra].forEach(({ wire, i, y }, n) => {
+        wire.ys[i] = y + limit((n - (count - 1) / 2) * apart, -room / 2, room / 2)
+      })
+    }
+  }
+
+  /** The curves of a wire, one for each gap it crosses. In between it runs straight through a column. */
+  function wireCurves({ first, step, gaps, ys }, { w, gap, left }) {
+    const side = (c, right) => left(c) + (right ? w : 0),
+      margin = 6
+    if (!step) {
+      const out = gaps[0] === first ? 1 : -1,
+        x = side(first, out > 0) + margin * out,
+        far = x + out * gap * 0.4
+      return [[{ x, y: ys[0] }, { x: far, y: ys[0] }, { x: far, y: ys[1] }, { x, y: ys[1] }]] // prettier-ignore
+    }
+    return gaps.map((_, i) => {
+      const c = first + i * step,
+        x1 = side(c, step > 0) + (i ? 0 : margin * step),
+        x2 = side(c + step, step < 0) - (i < gaps.length - 1 ? 0 : margin * step),
+        middle = (x1 + x2) / 2
+      return [{ x: x1, y: ys[i] }, { x: middle, y: ys[i] }, { x: middle, y: ys[i + 1] }, { x: x2, y: ys[i + 1] }] // prettier-ignore
+    })
+  }
+
+  /**
+   * Give each wire that some step points at a place for its name: in the gap nearest its middle,
+   * where there is never a box, moved up or down until it is clear of the names it appears with.
+   */
+  function placeLabels(scene, wires, grid) {
+    const steps = list(scene.steps).map((_, n) => state(scene, n).now)
+    for (const wire of wires) {
+      const seen = steps.filter((now) => now.has(wire.k)),
+        lines = labelLines(wire.name, (line) => line.length <= 13 && widthOf(line) * 16 <= 108)
+      if (!seen.length || !lines.length) continue
+      const beside = wires.filter((other) => seen.some((now) => now.has(other.k))),
+        taken = beside.flatMap((other) => other.label || [])
+      const w = widest(lines) * 16 + 12,
+        h = lines.length * 19 + 8
+      const places = wire.gaps.map((gap, i) => {
+        const points = beside.flatMap((other) =>
+          other.curves.filter((_, j) => other.gaps[j] === gap).flatMap((curve) => dots(curve)),
+        )
+        const at = { x: grid.left(gap) + grid.w + grid.gap / 2, y: along(wire.curves[i], 0.5).y }
+        // Another gap than the nearest is used only when no place in the nearest is free.
+        const far = Math.floor(Math.abs(i - (wire.gaps.length - 1) / 2))
+        return freePlace(at, { w, h }, taken, points, 1000 * far)
+      })
+      wire.label = { ...cheapest(places), lines }
+    }
+  }
+
+  function systemGeometry(scene) {
+    const { nodes, edges } = graphOf(scene)
+    if (!nodes.length) return { boxes: {}, wires: [] }
+    const own = edges.filter((edge) => !edge.extra),
+      ordered = inTurn(nodes, own, scene),
+      // The search stops at the first arrangement that no single change improves. A second one, that
+      // begins upside down, often finds a better picture.
+      upright = mapColumns(ordered, own),
+      turned = upright.map((members) => [...members].reverse())
+    const columns =
+      untangle(own, turned, ordered[0]) < untangle(own, upright, ordered[0]) - 1 ? turned : upright
+    const boxes = mapBoxes(columns),
+      grid = mapGrid(columns.length)
+    const wires = edges.map((edge) => ({ ...edge, ...wayOf(edge, columns, boxes) }))
+    spreadWires(wires, columns, boxes)
+    for (const wire of wires) {
+      wire.curves = wireCurves(wire, grid)
+      wire.d = wire.curves.map((curve, i) => pathOf(curve, i ? 'L' : 'M')).join('')
+      const [, , c, tip] = wire.curves.at(-1)
+      wire.tip = { ...tip, angle: c.x > tip.x ? Math.PI : 0 }
+    }
+    placeLabels(scene, wires, grid)
+    return { boxes, wires }
   }
 
   function sequenceGeometry(scene) {
@@ -535,19 +896,27 @@ const Scenes = (() => {
     return { actors, messages, bottom: top + row * valid.length + 8 }
   }
 
-  /** Where a diagram or a sequence puts things, in stage units (the stage is 1200 by 620). */
+  /** Where a diagram, a sequence or a map puts things, in stage units (the stage is 1200 by 620). */
   function layout(scene) {
     if (scene?.kind === 'diagram') {
       const { boxes, arrows } = diagramGeometry(scene)
       return {
         nodes: boxes,
         edges: Object.fromEntries(Object.entries(arrows).map(([k, a]) => [k, a.d])),
-        labels: Object.fromEntries(Object.entries(arrows).map(([k, a]) => [k, a.label])),
+        labels: Object.fromEntries(
+          Object.entries(arrows).map(([k, a]) => [k, boxOf(a.name) || along(a.curve, 0.5)]),
+        ),
       }
     }
     if (scene?.kind === 'sequence') {
       const { actors, messages } = sequenceGeometry(scene)
       return { actors, messages }
+    }
+    if (scene?.kind === 'system') {
+      const { boxes, wires } = systemGeometry(scene)
+      const labels = {}
+      for (const { k, label } of wires) if (label) labels[k] = boxOf(label)
+      return { nodes: boxes, edges: Object.fromEntries(wires.map((wire) => [wire.k, wire.d])), labels }
     }
     return {}
   }
@@ -611,6 +980,19 @@ const Scenes = (() => {
     if (box.h != null) element.style.height = box.h + 'px'
     return element
   }
+  /** The layer under the boxes that holds the arrows of a scene. */
+  function lineLayer(view) {
+    const lines = shape('svg', { class: 'sc-lines', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' })
+    view.stage.append(lines)
+    return lines
+  }
+  const arrowHead = ({ x, y, angle }) =>
+    shape('path', {
+      d: 'M0 0L-17 -7.5L-13 0L-17 7.5Z',
+      class: 'sc-head',
+      transform:
+        'translate(' + round(x) + ' ' + round(y) + ') rotate(' + round((angle * 180) / Math.PI) + ')',
+    })
   const hasSource = (at) => at && Number.isInteger(at.file) && typeof document !== 'undefined'
 
   /** A small button that opens the source a box or a message refers to. */
@@ -638,7 +1020,61 @@ const Scenes = (() => {
     }
   }
 
-  // ---- The ten kinds. Each fills view.stage and registers what a step can show with view.add(key, element).
+  /**
+   * Make the text of a box fit, giving up the least important thing first: the note gets smaller
+   * letters, then the label does, then the note gets one line, then it goes. Resting the pointer
+   * on the box always shows the whole note. The label starts at `size` and never gets below `least`.
+   */
+  function fitBox(box, size, least) {
+    box.classList.remove('sc-fine', 'sc-tight', 'sc-tighter', 'sc-clear')
+    box.style.setProperty('--sc-label', size + 'px')
+    const label = box.querySelector('.sc-node-label'),
+      note = box.querySelector('.sc-node-note')
+    const tooTall = () =>
+      box.scrollHeight > box.clientHeight + 1 || label.scrollHeight > label.clientHeight + 1
+    const cut = () => !!note && note.scrollHeight > note.clientHeight + 1
+    // A word wider than the box would be cut in two, and smaller letters are better than that.
+    const tooWide = () => {
+      label.classList.add('sc-whole')
+      const wide = label.scrollWidth > label.clientWidth + 1
+      label.classList.remove('sc-whole')
+      return wide
+    }
+    const smaller = (still) => {
+      while (size > least && still()) box.style.setProperty('--sc-label', --size + 'px')
+    }
+    if (tooTall() || cut()) box.classList.add('sc-fine')
+    smaller(() => tooTall() || tooWide())
+    if (cut()) {
+      // Smaller letters in the label can free a line for the note. If they do not, they go back.
+      const kept = size
+      smaller(cut)
+      if (cut()) box.style.setProperty('--sc-label', (size = kept) + 'px')
+    }
+    if (tooTall()) box.classList.add('sc-tight')
+    if (tooTall()) box.classList.add('sc-tighter')
+    // No text may run under the source button. After smaller letters the last way out is shorter
+    // lines, but not at the price of a word cut in two or a line pushed out of the box.
+    const button = box.querySelector('.sc-source')
+    const hidden = () =>
+      !!button && [label, note].some((part) => part && linesOf(part).some((line) => meets(line, button)))
+    smaller(hidden)
+    if (hidden()) box.classList.add('sc-clear')
+    if (tooTall() || tooWide()) box.classList.remove('sc-clear')
+  }
+  const linesOf = (part) => {
+    const range = document.createRange()
+    range.selectNodeContents(part)
+    return [...range.getClientRects()]
+  }
+  const meets = (line, button) => {
+    const at = button.getBoundingClientRect()
+    // A line is taller than its letters, so its upper edge may touch the button.
+    const top = line.top + line.height / 4
+    return line.right > at.left && line.left < at.right && line.bottom > at.top && top < at.bottom
+  }
+
+  // ---- The fourteen kinds. Each fills view.stage and registers what a step can show with view.add(key, element).
 
   function drawPoints(view, scene) {
     const points = list(scene.points).filter(Boolean)
@@ -656,40 +1092,19 @@ const Scenes = (() => {
 
   function drawDiagram(view, scene) {
     const { boxes, arrows } = diagramGeometry(scene)
-    const lines = shape('svg', { class: 'sc-lines', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' })
-    view.stage.append(lines)
-    const labelOf = {}
-    for (const edge of list(scene.edges)) if (edge) labelOf[edgeKey(edge)] = text(edge.label)
+    const lines = lineLayer(view)
     for (const k of Object.keys(arrows)) {
-      const { d, label, tip, length, steep, side } = arrows[k]
+      const { d, name, tip } = arrows[k]
       const group = shape('g', { class: 'sc-el sc-edge' })
       group.append(shape('path', { d, pathLength: 1, class: 'sc-arrow' }))
-      const head = shape('path', {
-        d: 'M0 0L-17 -7.5L-13 0L-17 7.5Z',
-        class: 'sc-head',
-        transform:
-          'translate(' +
-          round(tip.x) +
-          ' ' +
-          round(tip.y) +
-          ') rotate(' +
-          round((tip.angle * 180) / Math.PI) +
-          ')',
-      })
-      group.append(head)
+      group.append(arrowHead(tip))
       lines.append(group)
       view.add(k, group)
-      if (labelOf[k]) {
-        const plate = place(make('div', 'sc-edge-label sc-el', labelOf[k]), label)
-        // On a short arrow the name would hide the arrow, so it sits just above it instead, or
-        // beside it when the arrow points up or down. Of two arrows there and back, each has its
-        // name on its outer side.
-        if (side)
-          plate.classList.add(
-            'sc-edge-' + (steep ? (side < 0 ? 'left' : 'beside') : side < 0 ? 'above' : 'below'),
-          )
-        else if (length < labelOf[k].length * 11 + 110)
-          plate.classList.add(steep ? 'sc-edge-beside' : 'sc-edge-above')
+      if (name) {
+        const plate = place(
+          make('div', 'sc-edge-label sc-el', name.lines.join('\n')),
+          centre(name),
+        )
         view.stage.append(plate)
         view.add(k, plate)
       }
@@ -699,61 +1114,30 @@ const Scenes = (() => {
       if (!node || !boxes[node.k] || drawn.has(String(node.k))) continue
       drawn.add(String(node.k))
       const box = place(
-        make('div', 'sc-node sc-el' + (boxes[node.k].w < 190 ? ' sc-narrow' : '')),
+        make('div', 'sc-node sc-el' + (scene.layout === 'states' ? ' sc-state' : '')),
         boxes[node.k],
       )
-      const label = make('div', 'sc-node-label', node.label)
-      box.append(label)
+      box.append(make('div', 'sc-node-label', node.label))
       if (text(node.note)) box.append(make('div', 'sc-node-note', node.note))
       // In a crowded diagram the note is cut to one line. Resting the pointer on the box shows it whole.
       if (text(node.note)) box.title = text(node.label) + ' — ' + text(node.note)
       if (hasSource(node.at)) box.append(sourceButton(node.at, text(node.label), view))
       view.stage.append(box)
       view.add(node.k, box)
-      // Make the text fit its box, giving up the least important thing first: the note gets
-      // smaller letters, then the label does, then the note gets one line, then it goes. Resting
-      // the pointer on the box always shows the whole note.
-      view.fit.push(() => {
-        box.classList.remove('sc-fine', 'sc-tight', 'sc-tighter')
-        box.style.removeProperty('--sc-label')
-        const note = box.querySelector('.sc-node-note')
-        const tooTall = () =>
-          box.scrollHeight > box.clientHeight + 1 || label.scrollHeight > label.clientHeight + 1
-        const cut = () => !!note && note.scrollHeight > note.clientHeight + 1
-        // A word wider than the box would be cut in two, and smaller letters are better than that.
-        const tooWide = () => {
-          label.classList.add('sc-whole')
-          const wide = label.scrollWidth > label.clientWidth + 1
-          label.classList.remove('sc-whole')
-          return wide
-        }
-        let size = boxes[node.k].w < 190 ? 22 : 25
-        const smaller = (still) => {
-          while (size > 19 && still()) box.style.setProperty('--sc-label', --size + 'px')
-        }
-        if (tooTall() || cut()) box.classList.add('sc-fine')
-        smaller(() => tooTall() || tooWide())
-        if (cut()) {
-          // Smaller letters in the label can free a line for the note. If they do not, they go back.
-          const kept = size
-          smaller(cut)
-          if (cut()) box.style.setProperty('--sc-label', (size = kept) + 'px')
-        }
-        if (tooTall()) box.classList.add('sc-tight')
-        if (tooTall()) box.classList.add('sc-tighter')
-      })
+      view.fit.push(() => fitBox(box, boxes[node.k].w < 190 ? 22 : 25, 19))
     }
+  }
+
+  /** A piece of a table built from plain blocks, with a role that tells a screen reader what it is. */
+  function cell(className, content, role) {
+    const element = make('div', className, content)
+    element.setAttribute('role', role)
+    return element
   }
 
   function drawCompare(view, scene) {
     const columns = list(scene.columns).map(text),
       rows = list(scene.rows).filter(Boolean)
-    // Built from plain blocks, with roles that tell a screen reader it is a table.
-    const cell = (className, content, role) => {
-      const element = make('div', className, content)
-      element.setAttribute('role', role)
-      return element
-    }
     const table = cell('sc-compare', null, 'table')
     table.style.setProperty('--sc-columns', Math.max(columns.length, 1))
     const head = cell('sc-compare-head', null, 'row')
@@ -774,8 +1158,7 @@ const Scenes = (() => {
 
   function drawSequence(view, scene) {
     const { actors, messages, bottom } = sequenceGeometry(scene)
-    const lines = shape('svg', { class: 'sc-lines', viewBox: '0 0 ' + W + ' ' + H, 'aria-hidden': 'true' })
-    view.stage.append(lines)
+    const lines = lineLayer(view)
     for (const actor of list(scene.actors)) {
       const box = actor && actors[actor.k]
       if (!box || box.drawn) continue
@@ -808,11 +1191,7 @@ const Scenes = (() => {
         tip = { x: at.x2 + (right ? -8 : 8), y: at.y, angle: right ? 0 : Math.PI }
       }
       group.append(shape('path', { d, pathLength: 1, class: 'sc-arrow' }))
-      group.append(shape('path', {
-        d: 'M0 0L-17 -7.5L-13 0L-17 7.5Z',
-        class: 'sc-head',
-        transform: 'translate(' + tip.x + ' ' + tip.y + ') rotate(' + (tip.angle * 180) / Math.PI + ')',
-      })) // prettier-ignore
+      group.append(arrowHead(tip))
       group.append(shape('circle', { cx: at.x1, cy: self ? at.y - 22 : at.y, r: 5, class: 'sc-origin' }))
       lines.append(group)
       view.add(message.k, group)
@@ -1417,6 +1796,140 @@ const Scenes = (() => {
     }
   }
 
+  // What a part is, in a word an engineer knows before knowing this repository. Other kinds say it already.
+  const PART_KINDS = { actor: 'user', entry: 'entry point', external: 'service' }
+  // Three kinds are told apart at a glance: someone, a place where data stays, and a line that waits.
+  const MARKS = {
+    actor: 'M8 7.6a3.2 3.2 0 1 0 0-6.4a3.2 3.2 0 0 0 0 6.4M1.8 15c0-3.4 2.6-4.8 6.2-4.8s6.2 1.4 6.2 4.8',
+    store: 'M2 3.8c0-3 12-3 12 0s-12 3-12 0v8.4c0 3 12 3 12 0v-8.4',
+    queue: 'M1.5 3h3.2v10h-3.2zM6.4 3h3.2v10h-3.2zM11.3 3h3.2v10h-3.2z',
+  }
+
+  function drawSystem(view, scene) {
+    const { boxes, wires } = systemGeometry(scene)
+    const lines = lineLayer(view),
+      names = []
+    for (const { k, d, tip, label } of wires) {
+      const wire = shape('g', { class: 'sc-wire' })
+      wire.append(shape('path', { d, pathLength: 1, class: 'sc-arrow' }), arrowHead(tip))
+      wire.append(shape('path', { d, pathLength: 1, class: 'sc-pulse' }))
+      lines.append(wire)
+      view.add(k, wire)
+      if (!label) continue
+      const name = place(make('div', 'sc-wire-name', label.lines.join('\n')), label)
+      names.push(name)
+      view.add(k, name)
+    }
+    const drawn = new Set()
+    for (const node of list(scene.nodes)) {
+      if (!node || !boxes[node.k] || drawn.has(String(node.k))) continue
+      drawn.add(String(node.k))
+      const kind = text(node.kind),
+        outside = node.inside === false,
+        word = PART_KINDS[kind] || kind,
+        // There is room for one word. A store or a queue has its mark as well.
+        short = outside && kind !== 'actor' ? 'outside' : word
+      const box = place(make('div', 'sc-node sc-part-box' + (outside ? ' sc-outside' : '')), boxes[node.k])
+      const line = make('div', 'sc-part-kind')
+      if (MARKS[kind]) {
+        const mark = shape('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' })
+        mark.append(shape('path', { d: MARKS[kind] }))
+        line.append(mark)
+      }
+      line.append(make('span', '', short))
+      if (short) box.append(line)
+      box.append(make('div', 'sc-node-label', node.label))
+      if (text(node.note)) {
+        box.append(make('div', 'sc-node-note', node.note))
+        box.title = text(node.label) + ' — ' + text(node.note)
+      }
+      // The button lies over the box instead of around it, because the box may hold a second one.
+      if (view.options.part) {
+        const button = make('button', 'sc-part-open')
+        button.type = 'button'
+        const said = [text(node.label), word, outside && 'outside the imported files', text(node.note)]
+        button.setAttribute('aria-label', said.filter(Boolean).join(', '))
+        button.onclick = () => view.options.part?.(String(node.k))
+        box.append(button)
+        view.interactive = true
+      }
+      if (hasSource(node.at)) box.append(sourceButton(node.at, text(node.label), view))
+      view.stage.append(box)
+      view.add(node.k, box)
+      view.fit.push(() => fitBox(box, 23, 18))
+    }
+    view.stage.append(...names)
+  }
+
+  function drawTerms(view, scene) {
+    const terms = list(scene.terms).filter(Boolean)
+    const grid = make('div', 'sc-terms sc-terms' + limit(terms.length, 1, 6))
+    for (const term of terms) {
+      const card = make('div', 'sc-term sc-el')
+      card.append(make('div', 'sc-term-name', term.term))
+      if (text(term.code)) card.append(make('div', 'sc-term-code', term.code))
+      card.append(make('div', 'sc-term-meaning', term.meaning))
+      if (hasSource(term.at)) card.append(sourceButton(term.at, text(term.term), view))
+      grid.append(card)
+      view.add(term.k, card)
+    }
+    view.stage.append(grid)
+    view.fit.push(() => shrinkToFit(grid))
+  }
+
+  function drawRecord(view, scene) {
+    const fields = list(scene.fields).filter(Boolean),
+      typed = fields.some((field) => text(field.type))
+    const table = cell('sc-record' + (typed ? '' : ' sc-untyped'), null, 'table')
+    if (text(scene.name)) table.append(cell('sc-record-name', scene.name, 'caption'))
+    for (const field of fields) {
+      const row = cell('sc-record-row sc-el', null, 'row')
+      row.append(cell('sc-record-field', field.field, 'rowheader'))
+      if (typed) row.append(cell('sc-record-type', field.type, 'cell'))
+      row.append(cell('sc-record-meaning', field.meaning, 'cell'))
+      table.append(row)
+      view.add(field.k, row)
+    }
+    view.stage.append(table)
+    view.interactive = true
+    view.fit.push(() => shrinkToFit(table))
+  }
+
+  const WHY = { decision: 'The decision', because: 'Because', instead: 'Not chosen' }
+  const SURE = {
+    record: 'From the commit history',
+    comment: 'Written in the source',
+    inferred: 'Worked out by the guide. Nothing written confirms it.',
+  }
+
+  function drawWhy(view, scene) {
+    const parts = list(scene.parts).filter(Boolean),
+      reason = parts.find((part) => part.k === 'because')
+    // Whoever cannot say how sure a reason is does not know it, so anything odd counts as a guess.
+    const sure = Object.hasOwn(SURE, text(scene.sure)) ? scene.sure : 'inferred'
+    const badge = make('div', 'sc-sure sc-el sc-sure-' + sure)
+    badge.append(make('b', '', SURE[sure]))
+    if (sure === 'record' && scene.commit) {
+      if (text(scene.commit.id)) badge.append(make('code', '', text(scene.commit.id).slice(0, 10)))
+      badge.append(make('span', '', scene.commit.subject))
+    }
+    const box = make('div', 'sc-reason')
+    for (const part of parts) {
+      const piece = make('div', 'sc-reason-part sc-el sc-reason-' + (WHY[part.k] ? part.k : 'other'))
+      if (WHY[part.k]) piece.append(make('div', 'sc-reason-label', WHY[part.k]))
+      piece.append(make('div', 'sc-reason-text', part.text))
+      box.append(piece)
+      view.add(part.k, piece)
+      // The badge speaks about the reason, so it stands under the reason and comes with it.
+      if (part === (reason || parts[0])) {
+        box.append(badge)
+        view.add(part.k, badge)
+      }
+    }
+    view.stage.append(box)
+    view.fit.push(() => shrinkToFit(box))
+  }
+
   const KINDS = {
     points: drawPoints,
     diagram: drawDiagram,
@@ -1428,6 +1941,10 @@ const Scenes = (() => {
     code: drawCode,
     figure: drawFigure,
     quiz: drawQuiz,
+    system: drawSystem,
+    terms: drawTerms,
+    record: drawRecord,
+    why: drawWhy,
   }
 
   /**

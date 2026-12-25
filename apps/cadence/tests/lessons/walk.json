@@ -1,0 +1,281 @@
+{
+  "id": "w0",
+  "title": "How the job runner works",
+  "summary": "A job comes in, waits in line, is run by a worker and ends as a message in the team's chat.",
+  "source": { "kind": "repo", "ch": 0 },
+  "by": "Claude",
+  "model": "example-model",
+  "made": "2026-12-25",
+  "checked": [9, 9],
+  "scenes": [
+    {
+      "kind": "system",
+      "title": "The whole runner in one picture",
+      "ref": { "file": 0, "line": 1, "checked": true },
+      "precise": "relay serve starts the API, the scheduler loop and WORKERS worker processes. They share nothing but PostgreSQL, the in-process ready queue and the log directory.",
+      "also": [],
+      "nodes": [
+        { "k": "dev", "label": "Developer", "note": "starts jobs and reads results", "kind": "actor", "inside": false },
+        { "k": "cli", "label": "Command line", "note": "turns a command into a request", "kind": "entry", "inside": true, "at": { "file": 1, "line": 12 } },
+        { "k": "api", "label": "Web API", "note": "the only door for new jobs", "kind": "entry", "inside": true, "at": { "file": 2, "line": 31 } },
+        { "k": "check", "label": "Job validator", "note": "refuses broken job files", "kind": "module", "inside": true, "at": { "file": 3, "line": 9 } },
+        { "k": "db", "label": "Job database", "note": "PostgreSQL, the single truth", "kind": "store", "inside": false },
+        { "k": "sched", "label": "Scheduler", "note": "decides which job is due", "kind": "service", "inside": true, "at": { "file": 4, "line": 44 } },
+        { "k": "queue", "label": "Ready queue", "note": "job ids waiting for a worker", "kind": "queue", "inside": true, "at": { "file": 5, "line": 7 } },
+        { "k": "workers", "label": "Worker pool", "note": "takes a job and sees it through", "kind": "service", "inside": true, "at": { "file": 6, "line": 58 } },
+        { "k": "runner", "label": "Step runner", "note": "runs one command in a sandbox", "kind": "module", "inside": true, "at": { "file": 7, "line": 21 } },
+        { "k": "logs", "label": "Log files", "note": "one file per job", "kind": "store", "inside": true, "at": { "file": 8, "line": 5 } },
+        { "k": "notify", "label": "Notifier", "note": "tells the owner how it went", "kind": "module", "inside": true, "at": { "file": 9, "line": 16 } },
+        { "k": "chat", "label": "Team chat", "note": "where messages arrive", "kind": "external", "inside": false },
+        { "k": "config", "label": "Settings", "note": "limits and timeouts", "kind": "support", "inside": true, "at": { "file": 10, "line": 1 } }
+      ],
+      "edges": [
+        { "k": "dev>cli", "from": "dev", "to": "cli", "label": "types a command" },
+        { "k": "dev>api", "from": "dev", "to": "api", "label": "opens the status page" },
+        { "k": "cli>api", "from": "cli", "to": "api", "label": "sends the job" },
+        { "k": "api>check", "from": "api", "to": "check", "label": "checks the job" },
+        { "k": "api>db", "from": "api", "to": "db", "label": "saves the job" },
+        { "k": "api>sched", "from": "api", "to": "sched", "label": "wakes it up" },
+        { "k": "sched>db", "from": "sched", "to": "db", "label": "finds due jobs" },
+        { "k": "sched>queue", "from": "sched", "to": "queue", "label": "adds the job id" },
+        { "k": "queue>workers", "from": "queue", "to": "workers", "label": "hands over one id" },
+        { "k": "workers>db", "from": "workers", "to": "db", "label": "claims the job" },
+        { "k": "workers>runner", "from": "workers", "to": "runner", "label": "starts each step" },
+        { "k": "runner>logs", "from": "runner", "to": "logs", "label": "writes output" },
+        { "k": "api>logs", "from": "api", "to": "logs", "label": "reads output" },
+        { "k": "workers>notify", "from": "workers", "to": "notify", "label": "job is finished" },
+        { "k": "notify>chat", "from": "notify", "to": "chat", "label": "posts a message" },
+        { "k": "notify>db", "from": "notify", "to": "db", "label": "looks up the owner" },
+        { "k": "workers>sched", "from": "workers", "to": "sched", "label": "asks for a retry" },
+        { "k": "workers>config", "from": "workers", "to": "config", "label": "reads limits", "extra": true }
+      ],
+      "steps": [
+        { "say": "A developer starts a job from the command line, or looks at one in the browser. Both end up at the web API.", "id": "000000000000000201", "show": ["dev>cli", "dev>api", "cli>api"] },
+        { "say": "The API checks the job and saves it. From here on the database is the only truth.", "id": "000000000000000202", "show": ["api>check", "api>db"] },
+        { "say": "The scheduler looks for jobs that are due and puts their ids in the ready queue.", "id": "000000000000000203", "show": ["sched>db", "sched>queue"] },
+        { "say": "Workers take one id at a time and run the job step by step. The output goes to log files.", "id": "000000000000000204", "show": ["queue>workers", "workers>runner", "runner>logs"] },
+        { "say": "When a job ends, the notifier posts the result in the team's chat.", "id": "000000000000000205", "show": ["workers>notify", "notify>chat"] }
+      ]
+    },
+    {
+      "kind": "terms",
+      "title": "Four words this code leans on",
+      "ref": { "file": 11, "line": 3, "checked": true },
+      "precise": "Lease and heartbeat are columns of the jobs table, not separate tables: leased_until and heartbeat_at.",
+      "also": [],
+      "terms": [
+        { "k": "job", "term": "Job", "meaning": "A list of commands to run in order, with a name and an owner.", "code": "class Job", "at": { "file": 11, "line": 14 } },
+        { "k": "lease", "term": "Lease", "meaning": "A worker's right to a job until a certain time. After that, anyone may take it.", "code": "leased_until", "at": { "file": 11, "line": 38 } },
+        { "k": "beat", "term": "Heartbeat", "meaning": "A worker saying every ten seconds that it is still alive.", "code": "heartbeat_at", "at": { "file": 6, "line": 97 } },
+        { "k": "backoff", "term": "Backoff", "meaning": "Waiting longer after each failure, so a broken job does not hammer the system." }
+      ],
+      "steps": [
+        { "say": "A job is the thing people ask for. It is a list of commands, run in order.", "id": "000000000000000206", "show": ["job"] },
+        { "say": "A worker never owns a job. It holds a lease, and a lease runs out.", "id": "000000000000000207", "show": ["lease"] },
+        { "say": "While it works, it sends a heartbeat, and each heartbeat makes the lease longer.", "id": "000000000000000208", "show": ["beat"] },
+        { "say": "A job that fails is tried again, but after a longer wait each time.", "id": "000000000000000209", "show": ["backoff"] }
+      ]
+    },
+    {
+      "kind": "system",
+      "title": "One job, from command to chat message",
+      "ref": { "file": 6, "line": 58, "checked": true },
+      "precise": "The claim is one UPDATE … WHERE state = 'queued' RETURNING id. Two workers that race for the same id cannot both get a row back.",
+      "also": [],
+      "nodes": [
+        { "k": "dev", "label": "Developer", "note": "starts jobs and reads results", "kind": "actor", "inside": false },
+        { "k": "cli", "label": "Command line", "note": "turns a command into a request", "kind": "entry", "inside": true, "at": { "file": 1, "line": 12 } },
+        { "k": "api", "label": "Web API", "note": "the only door for new jobs", "kind": "entry", "inside": true, "at": { "file": 2, "line": 31 } },
+        { "k": "check", "label": "Job validator", "note": "refuses broken job files", "kind": "module", "inside": true, "at": { "file": 3, "line": 9 } },
+        { "k": "db", "label": "Job database", "note": "PostgreSQL, the single truth", "kind": "store", "inside": false },
+        { "k": "sched", "label": "Scheduler", "note": "decides which job is due", "kind": "service", "inside": true, "at": { "file": 4, "line": 44 } },
+        { "k": "queue", "label": "Ready queue", "note": "job ids waiting for a worker", "kind": "queue", "inside": true, "at": { "file": 5, "line": 7 } },
+        { "k": "workers", "label": "Worker pool", "note": "takes a job and sees it through", "kind": "service", "inside": true, "at": { "file": 6, "line": 58 } },
+        { "k": "runner", "label": "Step runner", "note": "runs one command in a sandbox", "kind": "module", "inside": true, "at": { "file": 7, "line": 21 } },
+        { "k": "logs", "label": "Log files", "note": "one file per job", "kind": "store", "inside": true, "at": { "file": 8, "line": 5 } },
+        { "k": "notify", "label": "Notifier", "note": "tells the owner how it went", "kind": "module", "inside": true, "at": { "file": 9, "line": 16 } },
+        { "k": "chat", "label": "Team chat", "note": "where messages arrive", "kind": "external", "inside": false },
+        { "k": "config", "label": "Settings", "note": "limits and timeouts", "kind": "support", "inside": true, "at": { "file": 10, "line": 1 } }
+      ],
+      "edges": [
+        { "k": "dev>cli", "from": "dev", "to": "cli", "label": "types a command" },
+        { "k": "dev>api", "from": "dev", "to": "api", "label": "opens the status page" },
+        { "k": "cli>api", "from": "cli", "to": "api", "label": "sends the job" },
+        { "k": "api>check", "from": "api", "to": "check", "label": "checks the job" },
+        { "k": "api>db", "from": "api", "to": "db", "label": "saves the job" },
+        { "k": "api>sched", "from": "api", "to": "sched", "label": "wakes it up" },
+        { "k": "sched>db", "from": "sched", "to": "db", "label": "finds due jobs" },
+        { "k": "sched>queue", "from": "sched", "to": "queue", "label": "adds the job id" },
+        { "k": "queue>workers", "from": "queue", "to": "workers", "label": "hands over one id" },
+        { "k": "workers>db", "from": "workers", "to": "db", "label": "claims the job" },
+        { "k": "workers>runner", "from": "workers", "to": "runner", "label": "starts each step" },
+        { "k": "runner>logs", "from": "runner", "to": "logs", "label": "writes output" },
+        { "k": "api>logs", "from": "api", "to": "logs", "label": "reads output" },
+        { "k": "workers>notify", "from": "workers", "to": "notify", "label": "job is finished" },
+        { "k": "notify>chat", "from": "notify", "to": "chat", "label": "posts a message" },
+        { "k": "notify>db", "from": "notify", "to": "db", "label": "looks up the owner" },
+        { "k": "workers>sched", "from": "workers", "to": "sched", "label": "asks for a retry" },
+        { "k": "workers>config", "from": "workers", "to": "config", "label": "reads limits", "extra": true }
+      ],
+      "steps": [
+        { "say": "Follow one job. The command line sends it to the API.", "id": "000000000000000210", "show": ["cli>api"] },
+        { "say": "The API saves it, and wakes the scheduler so that nobody waits for the next round.", "id": "000000000000000211", "show": ["api>db", "api>sched"] },
+        { "say": "Its id goes through the ready queue to a free worker.", "id": "000000000000000212", "show": ["sched>queue", "queue>workers"] },
+        { "say": "The worker claims the job in the database. If someone else was faster, it lets go.", "id": "000000000000000213", "show": ["workers>db"] },
+        { "say": "It reads the time limit from the settings and starts the first step.", "id": "000000000000000214", "show": ["workers>config", "workers>runner"] },
+        { "say": "At the end the notifier looks up who asked, and tells them.", "id": "000000000000000215", "show": ["workers>notify", "notify>db", "notify>chat"] }
+      ]
+    },
+    {
+      "kind": "record",
+      "title": "What a job looks like in the database",
+      "ref": { "file": 11, "line": 14, "checked": true },
+      "precise": "Defined in relay/models.py and created by migration 0001. The pair (state, run_after) has an index, because the scheduler asks for it once a second.",
+      "also": [],
+      "name": "Job",
+      "fields": [
+        { "k": "id", "field": "id", "type": "uuid", "meaning": "Names the job everywhere, also in the log file's name." },
+        { "k": "state", "field": "state", "type": "text", "meaning": "Where it is in its life: queued, running, done, failed or cancelled." },
+        { "k": "steps", "field": "steps", "type": "json list", "meaning": "The commands to run, in order." },
+        { "k": "run_after", "field": "run_after", "type": "timestamp", "meaning": "Not before this moment. A retry moves it into the future." },
+        { "k": "attempts", "field": "attempts", "type": "integer", "meaning": "How often it was tried. After five, it stays failed." },
+        { "k": "leased_until", "field": "leased_until", "type": "timestamp", "meaning": "Until when the current worker may keep it." }
+      ],
+      "steps": [
+        { "say": "Every job is one row. Its id is also the name of its log file.", "id": "000000000000000216", "show": ["id"] },
+        { "say": "The state says where it is, and the steps say what to do.", "id": "000000000000000217", "show": ["state", "steps"] },
+        { "say": "Two fields make retries work: when it may run again, and how often it was tried.", "id": "000000000000000218", "show": ["run_after", "attempts"] },
+        { "say": "The last one is the lease. It is how a job survives the death of its worker.", "id": "000000000000000219", "show": ["leased_until"] }
+      ]
+    },
+    {
+      "kind": "diagram",
+      "title": "The life of a job",
+      "ref": { "file": 11, "line": 52, "checked": true },
+      "precise": "Transitions are guarded in Job.move_to(). Any other pair of states raises IllegalMove.",
+      "also": [],
+      "layout": "states",
+      "nodes": [
+        { "k": "queued", "label": "Queued", "note": "waits for a worker" },
+        { "k": "running", "label": "Running", "note": "a worker holds the lease", "at": { "file": 11, "line": 60 } },
+        { "k": "done", "label": "Done", "note": "every step succeeded" },
+        { "k": "failed", "label": "Failed", "note": "five attempts used up" },
+        { "k": "cancelled", "label": "Cancelled", "note": "a person stopped it" }
+      ],
+      "edges": [
+        { "k": "queued>running", "from": "queued", "to": "running", "label": "is claimed" },
+        { "k": "running>done", "from": "running", "to": "done", "label": "last step ends" },
+        { "k": "running>queued", "from": "running", "to": "queued", "label": "retry later" },
+        { "k": "running>failed", "from": "running", "to": "failed", "label": "no tries left" },
+        { "k": "queued>cancelled", "from": "queued", "to": "cancelled", "label": "stop" }
+      ],
+      "steps": [
+        { "say": "A new job is queued until a worker claims it.", "id": "000000000000000220", "show": ["queued>running"] },
+        { "say": "If every step succeeds, it is done, and nothing changes any more.", "id": "000000000000000221", "show": ["running>done"] },
+        { "say": "If a step fails, the job goes back to the queue with a later start.", "id": "000000000000000222", "show": ["running>queued"] },
+        { "say": "After five attempts it stays failed.", "id": "000000000000000223", "show": ["running>failed"] },
+        { "say": "A person can stop a job, but only while it still waits.", "id": "000000000000000224", "show": ["queued>cancelled"] }
+      ]
+    },
+    {
+      "kind": "why",
+      "title": "Why the queue holds only ids",
+      "ref": { "file": 5, "line": 7, "checked": true },
+      "precise": "ReadyQueue is an asyncio.Queue[UUID] with maxsize 1000. The full row is read again by the worker's claim.",
+      "also": [],
+      "parts": [
+        { "k": "decision", "text": "The ready queue carries a job's id and nothing else." },
+        { "k": "because", "text": "A copy of the job in the queue went stale when someone cancelled it. Workers then ran cancelled jobs." },
+        { "k": "instead", "text": "Putting the whole job in the queue, which saves one read per job." }
+      ],
+      "sure": "record",
+      "commit": { "id": "9f31c2e", "date": "2026-08-14", "subject": "Queue ids only, so a cancelled job cannot start" },
+      "steps": [
+        { "say": "The queue carries only the id of a job.", "id": "000000000000000225", "show": ["decision"] },
+        { "say": "It once carried the whole job, and a copy can be out of date. Cancelled jobs started anyway.", "id": "000000000000000226", "show": ["because"] },
+        { "say": "The price is one more read from the database for every job.", "id": "000000000000000227", "show": ["instead"] }
+      ]
+    },
+    {
+      "kind": "why",
+      "title": "Why a lease and not a lock",
+      "ref": { "file": 6, "line": 71, "checked": true },
+      "precise": "LEASE = 30 seconds, HEARTBEAT = 10 seconds: two heartbeats may be lost before the job is given to someone else.",
+      "also": [],
+      "parts": [
+        { "k": "decision", "text": "A worker holds a job for thirty seconds at a time and keeps renewing." },
+        { "k": "because", "text": "A worker that dies cannot give a lock back. A lease ends by itself." },
+        { "k": "instead", "text": "A database lock held for as long as the job runs." }
+      ],
+      "sure": "comment",
+      "steps": [
+        { "say": "A worker holds its job for thirty seconds at a time.", "id": "000000000000000228", "show": ["decision"] },
+        { "say": "If it dies, nobody has to clean up. The lease simply ends.", "id": "000000000000000229", "show": ["because"] },
+        { "say": "A lock would have stayed, or needed an open connection for hours.", "id": "000000000000000230", "show": ["instead"] }
+      ]
+    },
+    {
+      "kind": "why",
+      "title": "Why output goes to files",
+      "ref": { "file": 8, "line": 5, "checked": true },
+      "precise": "LogFile appends with O_APPEND and never seeks. The API reads the same path with a byte offset.",
+      "also": [],
+      "parts": [
+        { "k": "decision", "text": "Output is written to plain files, not to the database." },
+        { "k": "because", "text": "Output is large and only ever added to, and the API can serve a file while it still grows." }
+      ],
+      "sure": "inferred",
+      "steps": [
+        { "say": "The output of a job never touches the database.", "id": "000000000000000231", "show": ["decision"] },
+        { "say": "Nobody wrote down why. It fits how the output is used: it is long, and it only grows.", "id": "000000000000000232", "show": ["because"] }
+      ]
+    },
+    {
+      "kind": "system",
+      "title": "When a worker dies",
+      "ref": { "file": 4, "line": 88, "checked": true },
+      "precise": "Scheduler.reap() selects state = 'running' AND leased_until < now() on every tick and calls move_to('queued').",
+      "also": [],
+      "nodes": [
+        { "k": "dev", "label": "Developer", "note": "starts jobs and reads results", "kind": "actor", "inside": false },
+        { "k": "cli", "label": "Command line", "note": "turns a command into a request", "kind": "entry", "inside": true, "at": { "file": 1, "line": 12 } },
+        { "k": "api", "label": "Web API", "note": "the only door for new jobs", "kind": "entry", "inside": true, "at": { "file": 2, "line": 31 } },
+        { "k": "check", "label": "Job validator", "note": "refuses broken job files", "kind": "module", "inside": true, "at": { "file": 3, "line": 9 } },
+        { "k": "db", "label": "Job database", "note": "PostgreSQL, the single truth", "kind": "store", "inside": false },
+        { "k": "sched", "label": "Scheduler", "note": "decides which job is due", "kind": "service", "inside": true, "at": { "file": 4, "line": 44 } },
+        { "k": "queue", "label": "Ready queue", "note": "job ids waiting for a worker", "kind": "queue", "inside": true, "at": { "file": 5, "line": 7 } },
+        { "k": "workers", "label": "Worker pool", "note": "takes a job and sees it through", "kind": "service", "inside": true, "at": { "file": 6, "line": 58 } },
+        { "k": "runner", "label": "Step runner", "note": "runs one command in a sandbox", "kind": "module", "inside": true, "at": { "file": 7, "line": 21 } },
+        { "k": "logs", "label": "Log files", "note": "one file per job", "kind": "store", "inside": true, "at": { "file": 8, "line": 5 } },
+        { "k": "notify", "label": "Notifier", "note": "tells the owner how it went", "kind": "module", "inside": true, "at": { "file": 9, "line": 16 } },
+        { "k": "chat", "label": "Team chat", "note": "where messages arrive", "kind": "external", "inside": false },
+        { "k": "config", "label": "Settings", "note": "limits and timeouts", "kind": "support", "inside": true, "at": { "file": 10, "line": 1 } }
+      ],
+      "edges": [
+        { "k": "dev>cli", "from": "dev", "to": "cli", "label": "types a command" },
+        { "k": "dev>api", "from": "dev", "to": "api", "label": "opens the status page" },
+        { "k": "cli>api", "from": "cli", "to": "api", "label": "sends the job" },
+        { "k": "api>check", "from": "api", "to": "check", "label": "checks the job" },
+        { "k": "api>db", "from": "api", "to": "db", "label": "saves the job" },
+        { "k": "api>sched", "from": "api", "to": "sched", "label": "wakes it up" },
+        { "k": "sched>db", "from": "sched", "to": "db", "label": "finds due jobs" },
+        { "k": "sched>queue", "from": "sched", "to": "queue", "label": "adds the job id" },
+        { "k": "queue>workers", "from": "queue", "to": "workers", "label": "hands over one id" },
+        { "k": "workers>db", "from": "workers", "to": "db", "label": "claims the job" },
+        { "k": "workers>runner", "from": "workers", "to": "runner", "label": "starts each step" },
+        { "k": "runner>logs", "from": "runner", "to": "logs", "label": "writes output" },
+        { "k": "api>logs", "from": "api", "to": "logs", "label": "reads output" },
+        { "k": "workers>notify", "from": "workers", "to": "notify", "label": "job is finished" },
+        { "k": "notify>chat", "from": "notify", "to": "chat", "label": "posts a message" },
+        { "k": "notify>db", "from": "notify", "to": "db", "label": "looks up the owner" },
+        { "k": "workers>sched", "from": "workers", "to": "sched", "label": "asks for a retry" },
+        { "k": "workers>config", "from": "workers", "to": "config", "label": "reads limits", "extra": true }
+      ],
+      "steps": [
+        { "say": "A worker stops in the middle of a job. Its lease is still written in the database.", "id": "000000000000000233", "show": ["workers", "db"] },
+        { "say": "The scheduler finds the lease that ran out, and puts the job back in line.", "id": "000000000000000234", "show": ["sched>db", "sched>queue"] },
+        { "say": "Another worker takes it, and the job goes on as if nothing had happened.", "id": "000000000000000235", "show": ["queue>workers", "workers>db"] }
+      ]
+    }
+  ]
+}

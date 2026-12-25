@@ -95,17 +95,23 @@ Both are scripts for the same reason as the other data files. The page loads the
 
 ### A scene
 
-Every scene has `kind`, `title` and `steps`. A step is `{say, id, show}`: the sentence that is spoken, the name of its audio file (made like a passage's `id`), and the keys of the elements that appear with it. An element stays visible once shown. The elements of the current step are highlighted. Every element is shown by some step: `lesson_format.py` adds forgotten ones to the last step.
+Every scene has `kind`, `title` and `steps`. A step is `{say, id, show}`: the sentence that is spoken, the name of its audio file (made like a passage's `id`), and the keys of the elements that appear with it. An element stays visible once shown. The elements of the current step are highlighted. Every element is shown by some step: `lesson_format.py` adds forgotten ones to the last step, except on a `system` map, where they stay dim.
 
 A scene may have `ref`, the place in the source that supports it:
 
 - Book: `{quote, i, p, checked}`. The tutor copies `quote` from the text. The pipeline finds it and adds the passage `i` and page `p`.
-- Repository: `{file, line, checked}`. The tutor names a path, a line and the text of that line. The pipeline finds the line again, so a count that is off by a few lines is corrected.
+- Repository: `{file, line, checked}`. The tutor names a path, a line and the text of that line. The pipeline finds the line again, so a count that is off by a few lines is corrected. A statement over several lines may be quoted as one, but all of it must be there.
+
+In a walkthrough a scene has more:
+
+- `precise`: the exact version of what it says, with names, limits and edge cases. The page shows it below the picture on request.
+- `also`: up to two more places that prove it, as `[{file, line}]`.
+- `dropped`: how many quoted lines were not in the source. A scene without a single proof has `ref: {checked: false}`.
 
 | `kind` | Fields | Keys a step can show |
 |---|---|---|
 | `points` | `points: [{k, text, note?}]` | points |
-| `diagram` | `layout` (`flow` left to right, `down` top to bottom, `cycle`, or `hub` with the first node in the middle), `nodes: [{k, label, note?, at?}]`, `edges: [{k, from, to, label?}]` where `k` is `"from>to"` | nodes and edges. An edge brings its two nodes with it |
+| `diagram` | `layout` (`flow` left to right, `down` top to bottom, `cycle`, `hub` with the first node in the middle, or `states` for a lifecycle), `nodes: [{k, label, note?, at?}]`, `edges: [{k, from, to, label?}]` where `k` is `"from>to"` | nodes and edges. An edge brings its two nodes with it |
 | `compare` | `columns: [text]` (two or three), `rows: [{k, label, cells: [text]}]` | rows |
 | `sequence` | `actors: [{k, label}]`, `messages: [{k, from, to, label, at?}]` | messages |
 | `chart` | `type` (`bar` or `line`), `x: [text]`, `series: [{k, label, values: [number]}]`, `unit?` | series |
@@ -125,10 +131,10 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Function | Purpose |
 |---|---|
-| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (picture addresses for a `figure`), `open(at)` (a source link was pressed), `pick(choice)` and `picked` (for a `quiz`) |
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (picture addresses for a `figure`), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`) |
 | `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
-| `Scenes.layout(scene)` | Where a diagram or sequence puts its boxes, for tests |
+| `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests |
 | `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests |
 | `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
 
@@ -143,6 +149,10 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 | The open edition and its `progress.json` | The settings: examiner, tutor and API keys |
 | An import | The job that writes lessons (`tutor.py make`) |
 | The narration worker (`narrate.py`) and the system voice | Media keys and the title in Control Center |
+| `system` | Walkthroughs only. The map of all parts: `nodes: [{k, label, kind, inside, at?}]` and `edges: [{k, from, to, label?, extra?}]`. Always the whole map in the same places. The tutor only says what lights up. An `extra` edge is one that the survey missed, and moves nothing | nodes and edges. What no step names stays dim |
+| `terms` | Walkthroughs only. `terms: [{k, term, meaning, code?, at?}]` | terms |
+| `record` | Walkthroughs only. One piece of data: `name`, `fields: [{k, field, type?, meaning}]` | fields |
+| `why` | Walkthroughs only. A decision: `parts: [{k, text}]` with `k` one of `decision`, `because`, `instead`, and `sure`, which says where the reason comes from: `record` (a commit, in `commit: {id, date, subject}`), `comment` (the line in `ref`) or `inferred`. A commit or comment that cannot be found becomes `inferred` | parts |
 | A spoken answer: recording, transcript and grade | The edition to reopen at the next start (`currentEdition` in the preferences) |
 | The list of lessons (`tutor.py plan`) | |
 | A link from another app that waits for its edition | |
