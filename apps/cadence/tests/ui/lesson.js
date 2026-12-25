@@ -1,6 +1,6 @@
-// Write lessons with the stand-in tutor (tests/fake_tutor.py), watch one, ask a question and have a
-// file explained, all in the real window. run.sh starts this with CADENCE_TUTOR=claude, so no
-// subscription is used and nothing leaves the Mac.
+// Write lessons with the stand-in tutor (tests/fake_tutor.py), watch one, ask a question, have a
+// file explained and then the whole project, all in the real window. run.sh starts this with
+// CADENCE_TUTOR=claude, so no subscription is used and nothing leaves the Mac.
 ;(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const sendTest = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
@@ -80,7 +80,8 @@
     )
     closePanel()
 
-    // A question.
+    // A question. The lesson arrives a moment before its job has ended, and only one can run.
+    await until(() => !L.job, 'the job has ended')
     openLessons()
     askLesson()
     $('lsQuestion').value = '-- where is progress saved?'
@@ -94,6 +95,40 @@
     L.index = null
     await lessonRefresh()
     assert(['c0p1', 'f0', 'q1'].every(lessonReady), 'lessons are on disk')
+
+    // The whole project: the first chapter opens by itself, and the others follow.
+    await until(() => !L.job, 'the question has ended')
+    openLessons()
+    assert($('panel').innerText.includes('Create walkthrough'), 'a walkthrough is offered')
+    walkForm()
+    assert($('panel').innerText.includes('sent to Claude'), 'the form says what is sent')
+    sendTest('snap', { name: 'walk-form' })
+    await wait(350)
+    startWalkthrough('essentials')
+    await until(() => L.play?.id === 'w0', 'the big picture opens')
+    const parts = walk().parts.length
+    const box = $('lsStage').querySelectorAll('.sc-stage button[aria-label], .sc-stage [role=button]')
+    assert(box.length >= parts, 'every part of the map can be pressed')
+    if (!$('lsExact').hidden) throw Error('the exact details start folded')
+    walkRead()
+    assert(!$('lsExact').hidden && L.play.exact, 'the exact details are read aloud')
+    walkRead()
+    await until(() => !L.job, 'every chapter written', 120)
+    assert(walkChapters().every((chapter) => lessonReady(chapter.id)), 'no chapter is missing')
+    lessonStep(1)
+    sendTest('snap', { name: 'walk-map' })
+    await wait(350)
+    walkPart(walk().parts[0].k)
+    assert($('panel').innerText.includes('Back to the lesson'), 'the card of a part leads back')
+    openLessons()
+    assert($('panel').innerText.toLowerCase().includes('part by part'), 'chapters are listed')
+    sendTest('snap', { name: 'walk-list' })
+    await wait(350)
+    walkCoverage()
+    assert(walk().read.length === files.length, 'every file is accounted for')
+    sendTest('snap', { name: 'walk-coverage' })
+    await wait(350)
+    closePanel()
     report('TEST COMPLETE')
     sendTest('done')
   } catch (e) {

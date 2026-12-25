@@ -81,7 +81,7 @@ class LessonSteps:
         """The step named by "<lesson id>:<step>", as {"t": text, "id": audio file name}."""
         name, _, number = entry.partition(":")
         # The id becomes a file name, so it may only look like one that tutor.py gives out.
-        if not re.fullmatch(r"(c\d+p\d+|f\d+|q\d+)", name) or not number.isdecimal():
+        if not re.fullmatch(r"(c\d+p\d+|f\d+|q\d+|w\d+)", name) or not number.isdecimal():
             raise ValueError(f"Not a lesson step: {entry}")
         file = self.folder / f"{name}.js"
         changed = file.stat().st_mtime_ns

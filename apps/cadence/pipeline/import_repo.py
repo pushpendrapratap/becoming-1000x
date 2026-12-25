@@ -8,8 +8,8 @@ progress and opens the edition. The key depends on the name, revision and conten
 unchanged repository opens its existing edition and a changed one gets a new edition. Without
 --branch it reads the files on disk, or the default branch on GitHub.
 
---inspect imports nothing. It prints one line of JSON with the branches to choose from, or
-"ERROR <reason>".
+--inspect imports nothing. It prints one line of JSON with the branches to choose from and how
+much of the source a walkthrough could read, or "ERROR <reason>".
 
 The steps: read the files (repo_files.py), index them (repo_index.py), choose lessons
 (vllm_course.py and repo_questions.py), save everything (edition.py).
@@ -27,6 +27,7 @@ from typing import NamedTuple
 
 import paths
 import vllm_course
+import walkthrough
 from edition import Question, QuestionBanks, edition_html, write_script
 from repo_files import MAX_FILE, open_repository, read_history, survey_repository
 from repo_index import index_file, link_imports, split_into_areas
@@ -51,9 +52,15 @@ class Lesson(NamedTuple):
 
 
 def inspect(location):
-    """What the app shows before an import: the branches to choose from."""
+    """What the app shows before an import: the branches, and the reach of a walkthrough."""
     branches, suggested, sizes = survey_repository(location)
-    return dict(branches=branches, suggested=suggested, disk=sizes is not None)
+    on_disk = sizes is not None
+    return dict(
+        branches=branches,
+        suggested=suggested,
+        disk=on_disk,
+        reach=walkthrough.reach(len(sizes), sum(sizes)) if on_disk else None,
+    )
 
 
 def install(location, library=None, branch=""):

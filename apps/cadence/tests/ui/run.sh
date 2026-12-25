@@ -2,7 +2,8 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, repository, save, damaged, lesson and windows (under a minute)
+#   tests/ui/run.sh                       library, repository, save, damaged, lesson, windows and
+#                                         import-options (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -13,7 +14,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library repository save damaged lesson windows)
+(( ${#names} )) || names=(library repository save damaged lesson windows import-options)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -31,7 +32,8 @@ run_test() {
     ln -s "$app/.venv" "$box/.venv"
     cp build/study-helper "$box/build/"
     .venv/bin/python3 tests/make_fixtures.py "$box"
-    if [[ -n "$repository" ]]; then
+    # import-options makes commits, which must never happen in a repository of yours.
+    if [[ -n "$repository" && $name != import-options ]]; then
         rm -rf "$box/fixture-repo"
         ln -s "$repository" "$box/fixture-repo"
     fi
@@ -72,6 +74,20 @@ run_test() {
                 launch damaged ;;
             course) launch course; launch course ;;
             lesson) CADENCE_TUTOR=claude launch lesson ;;
+            import-options)
+                # Two branches that differ, and a file that is in neither. Nothing of your Git setup is used.
+                in_fixture() { GIT_CONFIG_GLOBAL=/dev/null git -C fixture-repo -c user.name=Test -c user.email=test@example.invalid "$@" }
+                in_fixture add .
+                in_fixture commit -qm "First version"
+                in_fixture branch -M main
+                in_fixture checkout -qb feature/second
+                echo "def only_on_second(): return 2" > fixture-repo/only_on_second.py
+                in_fixture add .
+                in_fixture commit -qm "Add a second branch"
+                in_fixture checkout -q main
+                echo "def not_committed(): return 0" > fixture-repo/not_committed.py
+                in_fixture add not_committed.py
+                launch import-options ;;
             windows)
                 launch windows
                 # Two windows, two editions: each must have written its own file.

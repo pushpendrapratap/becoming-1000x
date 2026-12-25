@@ -6,16 +6,17 @@ import MediaPlayer
 ///
 /// Each window is a ReaderWindow with its own edition. The work is in its extensions, one job per file:
 ///
-///   ReaderWindow.swift    one window: the state of its edition, opening and closing it
-///   ReaderPage.swift      load an edition into the web view, call its JavaScript
-///   Bridge.swift          handle messages sent by that JavaScript
-///   Library.swift         list, open and import editions
-///   Narration.swift       neural voice worker and Mac system voices
-///   OralAssessment.swift  record, transcribe and grade spoken answers
-///   SharedMoments.swift   links that other apps use to return to a passage
-///   Tutor.swift           have a Claude or ChatGPT subscription write animated lessons
-///   TutorMessages.swift   check the lesson messages of the page and the scripts
-///   TutorSettings.swift   choose that subscription
+///   ReaderWindow.swift       one window: the state of its edition, opening and closing it
+///   ReaderPage.swift         load an edition into the web view, call its JavaScript
+///   Bridge.swift             handle messages sent by that JavaScript
+///   Library.swift            list, open and import editions
+///   RepositoryOptions.swift  ask which branch to import and who explains it
+///   Narration.swift          neural voice worker and Mac system voices
+///   OralAssessment.swift     record, transcribe and grade spoken answers
+///   SharedMoments.swift      links that other apps use to return to a passage
+///   Tutor.swift              have a Claude or ChatGPT subscription write animated lessons
+///   TutorMessages.swift      check the lesson messages of the page and the scripts
+///   TutorSettings.swift      choose that subscription
 @main struct Cadence {
     static func main() {
         let app = NSApplication.shared

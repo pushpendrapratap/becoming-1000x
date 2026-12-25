@@ -103,19 +103,23 @@ enum Provider: String, CaseIterable {
 
 /// The tutor: the subscription that writes lessons. Only Claude and Codex can, because their
 /// helpers run on a subscription's own sign-in. Codex is the helper inside the ChatGPT app,
-/// so people see it as "ChatGPT". Chosen in TutorSettings, used by Tutor.swift.
+/// so people see it as "ChatGPT". Chosen in TutorSettings or RepositoryOptions, used by Tutor.swift.
 extension Provider {
     /// Nil until a tutor is chosen, which is the default. Nothing is sent anywhere before that.
-    static var tutor: Provider? {
-        #if UITEST
-            // UI tests never read your settings. tests/ui/run.sh names a provider here instead.
-            let name = ProcessInfo.processInfo.environment["CADENCE_TUTOR"] ?? ""
-            return [Provider.claude, .codex].first { $0.tutorName == name }
-        #else
-            let stored = Provider(rawValue: UserDefaults.standard.string(forKey: "tutorProvider") ?? "")
-            return stored == .claude || stored == .codex ? stored : nil
-        #endif
-    }
+    #if UITEST
+        // UI tests never read or change your settings. tests/ui/run.sh names a provider here instead.
+        static var tutor: Provider? = [Provider.claude, .codex].first {
+            $0.tutorName == ProcessInfo.processInfo.environment["CADENCE_TUTOR"]
+        }
+    #else
+        static var tutor: Provider? {
+            get {
+                let stored = Provider(rawValue: UserDefaults.standard.string(forKey: "tutorProvider") ?? "")
+                return stored == .claude || stored == .codex ? stored : nil
+            }
+            set { UserDefaults.standard.set(newValue?.rawValue ?? "", forKey: "tutorProvider") }
+        }
+    #endif
     /// What the page shows: "" while no tutor is chosen, else "Claude" or "ChatGPT".
     static var tutorLabel: String { tutor?.tutorTitle ?? "" }
     var tutorTitle: String { self == .codex ? "ChatGPT" : rawValue }

@@ -10,6 +10,9 @@ enum TutorMessages {
         case lessons([String])
         case file(Int)
         case question(String, chapter: Int, passage: Int?)
+        /// Explain the whole repository. `large` means that less than half of it fits and the
+        /// person knows.
+        case walk(depth: String, large: Bool)
     }
 
     /// One line printed by `tutor.py make`.
@@ -29,26 +32,31 @@ enum TutorMessages {
 
     /// A lesson the plan offers, such as c3p1.
     static let plannedID = "c[0-9]{1,4}p[0-9]{1,3}"
-    /// Any saved lesson: planned, about one file (f120) or an answer (q4).
-    static let lessonID = plannedID + "|f[0-9]{1,7}|q[0-9]{1,5}"
+    /// Any saved lesson: planned, about one file (f120), an answer (q4) or part of a walkthrough (w2).
+    static let lessonID = plannedID + "|f[0-9]{1,7}|q[0-9]{1,5}|w[0-9]{1,3}"
+    /// How much of a repository a walkthrough reads.
+    static let depths = ["essentials", "thorough"]
 
     /// Whether all of `text` matches. Swift's `$` would also accept a trailing line break.
     static func matches(_ text: String, _ pattern: String) -> Bool {
         text.range(of: "\\A(?:" + pattern + ")\\z", options: .regularExpression) != nil
     }
 
-    /// A whole number of zero or more. JavaScript's `true` also arrives as a number, and is refused.
+    /// JavaScript's `true` also arrives as a number, and Swift reads 1 as `true`. This tells them apart.
+    private static func isBoolean(_ value: Any?) -> Bool {
+        (value as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+    }
+
+    /// A whole number of zero or more.
     private static func count(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-            let whole = value as? Int, whole >= 0
-        else { return nil }
+        guard !isBoolean(value), let whole = value as? Int, whole >= 0 else { return nil }
         return whole
     }
 
     /// The request in a `lessonMake` message, or nil if anything about it is unexpected.
-    /// Exactly one of `ids`, `file` and `question` must be present.
+    /// Exactly one of `ids`, `file`, `question` and `walk` must be present.
     static func request(_ data: [String: Any]) -> Request? {
-        let given = ["ids", "file", "question"].filter { data[$0] != nil && !(data[$0] is NSNull) }
+        let given = ["ids", "file", "question", "walk"].filter { data[$0] != nil && !(data[$0] is NSNull) }
         guard given.count == 1 else { return nil }
         switch given[0] {
         case "ids":
@@ -60,6 +68,11 @@ enum TutorMessages {
             return .lessons(ids.filter { seen.insert($0).inserted })
         case "file":
             return count(data["file"]).map { .file($0) }
+        case "walk":
+            guard let depth = data["walk"] as? String, depths.contains(depth) else { return nil }
+            let large = data["large"]
+            if large == nil || large is NSNull { return .walk(depth: depth, large: false) }
+            return isBoolean(large) ? .walk(depth: depth, large: large as? Bool == true) : nil
         default:
             guard let text = data["question"] as? String, let chapter = count(data["ch"]) else { return nil }
             let passage = data["i"]
@@ -96,6 +109,7 @@ enum TutorMessages {
             // Joined with "=", so a question that starts with a dash is not read as an option.
             arguments += ["--ask=" + text, "--chapter", String(chapter)]
             if let passage { arguments += ["--passage", String(passage)] }
+        case .walk(let depth, let large): arguments += ["--walk", depth] + (large ? ["--large"] : [])
         }
         return arguments
     }

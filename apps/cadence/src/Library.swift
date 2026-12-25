@@ -90,6 +90,7 @@ extension ReaderWindow {
             view.stopLoading()
         }
         key = id
+        queuedWalk = nil
         // The old page was removed without a chance to say that it stopped playing.
         nowPlaying = false
         rememberEdition()
@@ -106,7 +107,7 @@ extension ReaderWindow {
         queuedMoment = nil
         approvedMoment = nil
         // A window that shows nothing yet has no reason to stay behind.
-        if key.isEmpty && importer == nil { window.close() } else { js("closePanel()") }
+        if key.isEmpty && importer == nil && inspector == nil { window.close() } else { js("closePanel()") }
         return true
     }
 
@@ -125,32 +126,48 @@ extension ReaderWindow {
     }
 
     @objc func chooseRepo() {
+        guard window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.prompt = "Study repository"
         panel.message = "Cadence saves a local snapshot of readable files. Choose a project folder."
         panel.beginSheetModal(for: window) { [weak self] response in
+            // Its closing animation could still be running when the next sheet is ready.
+            panel.orderOut(nil)
             if response == .OK, let url = panel.url { self?.importSource(url) }
         }
     }
 
-    func importSource(_ url: URL) { runImporter(url.path, code: url.hasDirectoryPath) }
+    /// A PDF is imported at once. A folder is a repository, which has a few choices first.
+    func importSource(_ url: URL) {
+        if url.hasDirectoryPath { offerRepository(url.path) } else { runImporter(url.path, code: false) }
+    }
 
-    /// Runs import_pdf.py or import_repo.py. The script prints progress lines, then either
-    /// "OPEN <edition>" or "ERROR <reason>".
-    func runImporter(_ source: String, code: Bool) {
+    /// Whether this window can import `source` now. If it cannot, the page says why.
+    func mayImport(_ source: String) -> Bool {
         guard importer == nil else {
             js("importing(\(encoded(importStatus)))")
-            return
+            return false
         }
         // Two imports of one source would both try to create the same edition folder.
         guard !app.readers.contains(where: { $0.importer != nil && $0.importSource == source }) else {
             js("closePanel();toast('Another window is already importing this.')")
-            return
+            return false
         }
-        let process = Locations.pythonProcess(
-            code ? "import_repo.py" : "import_pdf.py", [source] + (code ? [] : ["--interactive"]))
+        return true
+    }
+
+    /// Runs import_pdf.py or import_repo.py. The script prints progress lines, then either
+    /// "OPEN <edition>" or "ERROR <reason>". `branch` and `walk` are what RepositoryOptions.swift
+    /// asked. Without a branch, a folder is read as it is on disk.
+    func runImporter(
+        _ source: String, code: Bool, branch: String? = nil, walk: RepositoryOptions.Walkthrough? = nil
+    ) {
+        guard mayImport(source) else { return }
+        // Joined with "=", so a branch can never be read as another option.
+        let options = code ? branch.map { ["--branch=" + $0] } ?? [] : ["--interactive"]
+        let process = Locations.pythonProcess(code ? "import_repo.py" : "import_pdf.py", [source] + options)
         let output = Pipe()
         process.standardOutput = output
         process.standardInput = Pipe()
@@ -176,16 +193,19 @@ extension ReaderWindow {
             guard importer === process else { return }
             importer = nil
             if let result {
-                select(result == "curated" ? Self.handMadeEdition : result)
+                openImported(result == "curated" ? Self.handMadeEdition : result, walk: walk)
             } else {
-                let error =
-                    importStatus.hasPrefix("ERROR ")
-                    ? String(importStatus.dropFirst(6)) : "Unable to read this source."
-                js(
-                    "closePanel();panel('Import failed','<h2>Couldn’t add this edition</h2><p>'+esc(\(encoded(error)))+'</p>')"
-                )
+                showImportFailure(importStatus)
             }
         }
+    }
+
+    /// `line` is the last one a script printed. It has the reason if it starts with "ERROR".
+    func showImportFailure(_ line: String) {
+        let error = line.hasPrefix("ERROR ") ? String(line.dropFirst(6)) : "Unable to read this source."
+        js(
+            "closePanel();panel('Import failed','<h2>Couldn’t add this edition</h2><p>'+esc(\(encoded(error)))+'</p>')"
+        )
     }
 
     /// A newline tells import_pdf.py to stop generating questions and use text recall.
@@ -195,8 +215,10 @@ extension ReaderWindow {
         }
     }
 
+    /// Also ends the look at a repository that comes before its import.
     func stopImport() {
-        if importer?.isRunning == true { importer?.terminate() }
+        for process in [importer, inspector] where process?.isRunning == true { process?.terminate() }
         importer = nil
+        inspector = nil
     }
 }

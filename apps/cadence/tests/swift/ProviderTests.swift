@@ -45,14 +45,14 @@ import Foundation
         }
     }
 
-    /// What the page may ask a tutor for: exactly one of ids, file and question.
+    /// What the page may ask a tutor for: exactly one of ids, file, question and walk.
     static func lessonRequests() {
         typealias Request = TutorMessages.Request
         let request = TutorMessages.request
         precondition(request(["ids": ["c3p1", "c0p1", "c3p1"]]) == .lessons(["c3p1", "c0p1"]))
         precondition(request(["ids": ["c9999p999"]]) == .lessons(["c9999p999"]))
         for bad: [Any] in [
-            [], ["c3"], ["c3p1 "], ["c3p1\n"], ["f12"], ["q1"], ["../c3p1"], ["c12345p1"], ["c1p1234"],
+            [], ["c3"], ["c3p1 "], ["c3p1\n"], ["f12"], ["q1"], ["w1"], ["../c3p1"], ["c12345p1"], ["c1p1234"],
             ["c٣p1"], [3], ["c1p1", 3],
         ] {
             precondition(request(["ids": bad]) == nil, "refuse ids \(bad)")
@@ -83,7 +83,22 @@ import Foundation
         precondition(request(["question": "Why?", "ch": 1, "i": "4"]) == nil)
         precondition(request(["question": 5, "ch": 1]) == nil)
 
+        precondition(request(["walk": "essentials"]) == .walk(depth: "essentials", large: false))
+        precondition(request(["walk": "thorough", "large": false]) == .walk(depth: "thorough", large: false))
+        precondition(request(["walk": "thorough", "large": true]) == .walk(depth: "thorough", large: true))
+        precondition(request(["walk": "thorough", "large": NSNull()]) == .walk(depth: "thorough", large: false))
+        for bad: Any in ["", "Thorough", "thorough\n", "essentials ", "--large", true, 1, ["thorough"], NSNull()] {
+            precondition(request(["walk": bad]) == nil, "refuse walk \(bad)")
+        }
+        for bad: Any in [1, 0, 1.0, "true", "", [true]] {
+            precondition(request(["walk": "thorough", "large": bad]) == nil, "refuse large \(bad)")
+        }
+
         precondition(request([:]) == nil)
+        precondition(request(["large": true]) == nil)
+        for other: (String, Any) in [("ids", ["c1p1"]), ("file", 2), ("question", "Why?")] {
+            precondition(request(["walk": "thorough", other.0: other.1, "ch": 1]) == nil)
+        }
         precondition(request(["ids": ["c1p1"], "file": 2]) == nil)
         precondition(request(["file": 2, "question": "Why?", "ch": 1]) == nil)
         print("PASS lesson requests")
@@ -104,6 +119,10 @@ import Foundation
         precondition(
             arguments(.question("--helper /bin/sh", chapter: 3, passage: nil))
                 == start + ["--ask=--helper /bin/sh", "--chapter", "3"])
+        precondition(arguments(.walk(depth: "essentials", large: false)) == start + ["--walk", "essentials"])
+        precondition(
+            arguments(.walk(depth: "thorough", large: true), model: "opus")
+                == start + ["--model", "opus", "--walk", "thorough", "--large"])
         // A name that could be read as an option never reaches the command line.
         for bad in ["--dangerously-skip-permissions", "-m", "a b", "a/b", "", String(repeating: "a", count: 101)] {
             precondition(arguments(.file(1), model: bad) == start + ["--file", "1"], "refuse model \(bad)")
@@ -119,6 +138,8 @@ import Foundation
         precondition(line("DONE") == .done)
         precondition(line("READY c3p1") == .ready("c3p1"))
         precondition(line("READY f120") == .ready("f120") && line("READY q7") == .ready("q7"))
+        precondition(line("READY w0") == .ready("w0") && line("READY w12") == .ready("w12"))
+        precondition(line("READY w1234") == .progress("READY w1234") && line("READY w") == .progress("READY w"))
         precondition(line("ERROR Sign in first.") == .failed("Sign in first."))
         precondition(line("ERROR") == .failed("The tutor could not write the lesson."))
         precondition(line("ERROR   ") == .failed("The tutor could not write the lesson."))
@@ -136,6 +157,7 @@ import Foundation
         precondition(narrated("c3p1:12") == .step(lesson: "c3p1", 12))
         precondition(narrated("f120:0") == .step(lesson: "f120", 0))
         precondition(narrated("q4:3") == .step(lesson: "q4", 3))
+        precondition(narrated("w10:3") == .step(lesson: "w10", 3))
         precondition(narrated("error") == .failed)
         for bad in ["", "-3", "+3", "1.5", "c3p1", "c3p1:", ":4", "c3p1:x", "c3p1:1:2", "x1:2", "c3p1:-1", "Traceback"] {
             precondition(narrated(Substring(bad)) == nil, "ignore \(bad)")
@@ -148,6 +170,7 @@ import Foundation
         let key = "00000000000000001a"
         let good = TutorMessages.steps(["lesson": "c3p1", "steps": [0, 5], "keys": [key, key]])
         precondition(good?.lesson == "c3p1" && good?.steps ?? [] == [0, 5] && good?.keys ?? [] == [key, key])
+        precondition(TutorMessages.steps(["lesson": "w3", "steps": [1], "keys": [key]])?.lesson == "w3")
         precondition(TutorMessages.steps(["lesson": "q2", "steps": [Int](), "keys": [String]()]) != nil)
         precondition(TutorMessages.steps(["lesson": "f9", "steps": Array(0..<8), "keys": Array(repeating: key, count: 8)]) != nil)
         let bad: [[String: Any]] = [

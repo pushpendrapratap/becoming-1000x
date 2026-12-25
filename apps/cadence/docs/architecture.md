@@ -57,6 +57,7 @@ A passage in `book.items`:
 | `oral` | Unfinished spoken answers |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
 | `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks` (the option you chose in each question scene) |
+| `walked` | Which walkthrough the places in `w0`, `w1` … belong to. They are cleared when another one replaces it |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
 
 Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7. An independent answer before the due date changes nothing.
@@ -70,26 +71,54 @@ Adding a field is safe if the reader handles it being absent (`S.newField ??= {}
 A lesson is a short animated explanation: scenes that build up step by step while a voice explains each step. Lessons are optional. They are written by a *tutor*, which is the Claude or ChatGPT subscription you chose in Tutor Settings, through the same command-line helpers that grade answers.
 
 ```
- lessons/index.js     lessonIndex({version, plan, ready})
+ lessons/index.js     lessonIndex({version, plan, ready, walk?})
  lessons/<id>.js      lessonData("<id>", lesson)
+ lessons/answers/     what the tutor answered for a walkthrough, one file per question
 ```
 
 Both are scripts for the same reason as the other data files. The page loads them when needed, with a changing `?…` after the name so that a rewritten file is read again.
 
-**Ids.** `c<chapter>p<part>` is a lesson the plan offers. A long book chapter is split into several parts at section headings, so that no section is skipped. A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
+**Ids.** `c<chapter>p<part>` is a lesson the plan offers. A long book chapter is split into several parts at section headings, so that no section is skipped. A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `w<n>` is a chapter of a [walkthrough](#a-walkthrough). `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
 
 **`plan`** lists every `c…p…` lesson: `id`, `ch`, `part`, `parts`, `title`, `from` and `to` (the first passage, and the one after the last), `words` and, for a book, `pages` as `[first, last]`. It is computed from `book.js` alone, without a tutor.
 
 **`ready`** maps the id of each saved lesson to a summary: `title`, `scenes`, `steps`, `minutes`, `by`, `checked` and, where they apply, `covered`, `ch`, `file` and `question`.
+
+### A walkthrough
+
+A walkthrough explains a whole repository: the big picture, two to four journeys from start to end, then every part. Its chapters are ordinary lessons, so the player, the voice and the checks are the same. `tutor.py make --walk` writes it in three steps:
+
+1. **Survey.** The tutor gets the whole repository when it fits in one question, else a digest, and names the parts, the links between them, the words to know and the journeys. `walkthrough.py` then decides by rule. Every file belongs to exactly one part, and what the survey forgot becomes the part "Everything else". The first chapter, `w0`, is made from the survey without asking again, so every part, link and word is in it.
+2. **Parts.** One question for each part with its files in full, and the lines elsewhere that use what they declare. With depth `thorough`, up to six. Files that do not fit are named to the tutor and listed for the reader.
+3. **Journeys.** Each gets what the chapters about its parts established and the files they quote.
+
+A part that cannot be explained keeps its place in the list and does not stop the others. Every usable answer is kept in `lessons/answers/`, named by the SHA-256 of provider, effort and question. So trying again asks only what is missing, also with another model. Another depth or tutor replaces the chapters, but only once it has a survey, and the form says so before it starts.
+
+`walk` in the index says what there is:
+
+| Field | Meaning |
+|---|---|
+| `reach` | `{essentials, thorough}`: the share of the text, in percent, that each depth can read at most. Always present for a repository. Below 50, starting needs `--large` |
+| `depth`, `by` | What was asked for, and the tutor |
+| `chapters` | `[{id, kind, title, part?}]` in the order to watch them, written or not. `kind` is `picture`, `journey` or `part` |
+| `parts` | `[{k, name, kind, inside, say, files, calls, called}]`. `files` are file numbers, `calls` and `called` other parts |
+| `read` | One digit for each file: `0` not read, `1` read in part, `2` read, `3` read and quoted |
+| `lines` | `[shown to the tutor, all]`. The page rounds the share down |
+| `skipped` | `[[file, reason]]`: files the tutor read and chose not to explain |
+| `dropped`, `unproven` | Quoted lines that are not in the source, and scenes left without any proof |
+| `lost`, `unlinked` | Scenes that could not be drawn, and links of the survey that are not on the map. It shows 30 at most |
+
+`read` counts only what was shown for a chapter that was then saved. A file that was cut to fit, or has a line of more than 400 characters, which is cut too, is never counted as read. The page asks for the plan first when `reach` is missing, so nothing is sent before it is known how much fits.
 
 ### A lesson
 
 | Field | Meaning |
 |---|---|
 | `id`, `title`, `summary` | |
-| `source` | `{kind: "book", ch, part, parts, from, to, pages}`, `{kind: "repo", ch}` or `{kind: "repo", file}`. An answer also has `question`, and for a book `i`, the passage it was asked at |
+| `source` | `{kind: "book", ch, part, parts, from, to, pages}`, `{kind: "repo", ch}`, `{kind: "repo", file}` or `{kind: "repo", walk}` with the kind of chapter. An answer also has `question`, and for a book `i`, the passage it was asked at |
 | `by`, `model`, `made` | The tutor, its model if known, and the date |
 | `checked` | `[found, cited]`: scenes whose source was found, of those that cite one |
+| `skipped`, `lost` | Walkthroughs only. `[[file, reason]]`, and how many scenes could not be drawn |
 | `covered` | Books only. `[with a scene, all]`: sections of this part |
 | `scenes` | See below |
 
@@ -120,6 +149,10 @@ In a walkthrough a scene has more:
 | `code` | `code: [line]`, `start` (number of the first line), `marks: [{k, from, to, note}]`, `lang?`, and `file` in a repository | marks |
 | `figure` | `item`, a passage that is a visual stop | none |
 | `quiz` | `question`, `options: [text]` (three), `answer` (index), `why`. Two steps: the question, then the explanation. The page waits for a choice in between | none |
+| `system` | Walkthroughs only. The map of all parts: `nodes: [{k, label, kind, inside, at?}]` and `edges: [{k, from, to, label?, extra?}]`. Always the whole map in the same places. The tutor only says what lights up. An `extra` edge is one that the survey missed, and moves nothing | nodes and edges. What no step names stays dim |
+| `terms` | Walkthroughs only. `terms: [{k, term, meaning, code?, at?}]` | terms |
+| `record` | Walkthroughs only. One piece of data: `name`, `fields: [{k, field, type?, meaning}]` | fields |
+| `why` | Walkthroughs only. A decision: `parts: [{k, text}]` with `k` one of `decision`, `because`, `instead`, and `sure`, which says where the reason comes from: `record` (a commit, in `commit: {id, date, subject}`), `comment` (the line in `ref`) or `inferred`. A commit or comment that cannot be found becomes `inferred` | parts |
 
 `at` is `{file, line}` and links a node or a message to the source. In a repository `code` scene the tutor only names the lines. The code itself is copied from the edition, so it cannot be misquoted.
 
@@ -138,7 +171,7 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 | `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests |
 | `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
 
-`reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place.
+`reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place. `reader/walkthrough.js` adds what only a walkthrough has: its chapters in the list, starting one, the exact details, the card of a part, and the account of what was read. Only repositories load it.
 
 ## Windows
 
@@ -147,12 +180,8 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 | Belongs to one window | There is only one |
 |---|---|
 | The open edition and its `progress.json` | The settings: examiner, tutor and API keys |
-| An import | The job that writes lessons (`tutor.py make`) |
+| An import, and the look at a repository before it | The job that writes lessons (`tutor.py make`) |
 | The narration worker (`narrate.py`) and the system voice | Media keys and the title in Control Center |
-| `system` | Walkthroughs only. The map of all parts: `nodes: [{k, label, kind, inside, at?}]` and `edges: [{k, from, to, label?, extra?}]`. Always the whole map in the same places. The tutor only says what lights up. An `extra` edge is one that the survey missed, and moves nothing | nodes and edges. What no step names stays dim |
-| `terms` | Walkthroughs only. `terms: [{k, term, meaning, code?, at?}]` | terms |
-| `record` | Walkthroughs only. One piece of data: `name`, `fields: [{k, field, type?, meaning}]` | fields |
-| `why` | Walkthroughs only. A decision: `parts: [{k, text}]` with `k` one of `decision`, `because`, `instead`, and `sure`, which says where the reason comes from: `record` (a commit, in `commit: {id, date, subject}`), `comment` (the line in `ref`) or `inferred`. A commit or comment that cannot be found becomes `inferred` | parts |
 | A spoken answer: recording, transcript and grade | The edition to reopen at the next start (`currentEdition` in the preferences) |
 | The list of lessons (`tutor.py plan`) | |
 | A link from another app that waits for its edition | |
@@ -162,6 +191,8 @@ Three rules keep windows out of each other's way:
 - **An edition is open in one window at most.** Two pages would each hold their own copy of the progress and overwrite the other's `progress.json`. `select` in `src/Library.swift` brings the other window forward instead, and closes the asking window if it shows nothing yet. For the same reason the same source is not imported in two windows at once.
 - **One window speaks at a time.** A page sends `speaking` when it starts to speak, and the app calls `quietForOtherWindow()` in every other window.
 - **One job writes lessons.** It belongs to the app, so it goes on when its window closes or shows another edition. Only a window that shows the job's edition hears from it and can cancel it.
+
+A walkthrough asked for during an import starts in the window that shows the edition when it is ready, which can be another one. It does not start if the tutor is then no longer the one the sheet named.
 
 Swift reads what a script prints with `Pipe.lines` (`src/ScriptOutput.swift`). The built-in `FileHandle.bytes` makes all its readers in an app take turns, so an import would wait for a silent tutor.
 
@@ -185,12 +216,12 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `assess` | `token`, `question`, `criteria`, `answer` | Grade an answer |
 | `examSettings` | | Open Examiner Settings |
 | `library`, `select` | `key` | List or open editions. An edition that is open in another window is not opened again: that window comes forward |
-| `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository |
+| `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
 | `quick`, `cancelImport` | | Skip generated questions, or stop importing |
 | `pdf` | | Open the source PDF in Preview |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
 | `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` |
-| `lessonMake` | `ids`, or `file`, or `question` with `ch` and `i` | Write lessons with the chosen tutor. One request at a time |
+| `lessonMake` | `ids`, or `file`, or `question` with `ch` and `i`, or `walk` (`essentials` or `thorough`) with `large` | Write lessons with the chosen tutor. One request at a time |
 | `lessonCancel` | | Stop writing lessons. Finished ones are kept |
 | `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
 | `tutorSettings` | | Open Tutor Settings |
@@ -213,7 +244,8 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
 | `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
-| `updateTutor(label)` | The tutor was changed in Tutor Settings |
+| `updateTutor(label)` | The tutor was changed in Tutor Settings, or chosen for an import |
+| `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake` |
 
 Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`).
 
@@ -225,13 +257,13 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 |---|---|---|
 | `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, then `OPEN <id>` or `ERROR <reason>` |
 | `import_repo.py FOLDER_OR_URL [--branch NAME]` | | Same. Without a branch it reads the files on disk, or the default branch on GitHub |
-| `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
+| `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk, reach}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
 | `narrate.py EDITION` | One JSON list per line. An entry is a passage number, or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, or `error` |
 | `tutor.py plan EDITION` | | Writes `lessons/index.js` if it is missing or out of date, then `DONE` |
-| `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]` | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
+| `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]`, or `--walk essentials\|thorough [--large]` | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
 | `transcribe.py FILE.wav` | 16 kHz mono recording | The transcript |
 
-`import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer.
+`import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer. A walkthrough has `walkthrough_sources.py` and `walkthrough_prompts.py` for the same two jobs, and `walkthrough.py` for everything that follows from the survey by rule.
 
 Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 
@@ -240,8 +272,8 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 - **Imported code is never run.** It is read as text, and shown escaped with `esc()`. That includes programs named in the settings of a Git repository. A branch is read with `git ls-tree` and `git cat-file`, never with `git archive` or `git checkout`, which start such programs, and the working copy is not touched. Branches and history are only offered when the Git data belongs to the folder: a `.git` file could otherwise name a private repository elsewhere.
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
-- **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create.
-- **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt.
+- **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create. For an import, that button is **Study** in a sheet that says what is sent and to whom.
+- **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt. For a walkthrough neither gets a tool, because only then is it known exactly which files were read.
 - **A lesson is data, never code.** The page draws it from a fixed set of scene kinds, writes its text with `textContent` or `esc()`, and computes a lab's formula with `Scenes.evaluate`, a small parser. Nothing in a lesson reaches `eval` or `innerHTML` unescaped.
 - **A lesson says what it could not confirm.** Quotes and line numbers are looked up in the edition by `lesson_format.py`. A scene whose source was not found is kept and marked, so the page can say so.
 - **Leave the version strings alone** unless you mean it. `heart-103-v2` is part of new audio names, so a rebuilt Evals edition would no longer find its recordings. `codebase-v3` is part of a repository's folder name, so importing the same code again would make a second copy. Existing editions are not affected by either.

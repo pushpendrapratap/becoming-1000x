@@ -129,6 +129,11 @@ def edition_html(code):
             '<script src="../../extras.js">',
             '<script src="../../codebase.js"></script>',
         )
+        html = _insert_before(
+            html,
+            '<script src="../../library.js">',
+            '<script src="../../walkthrough.js"></script>',
+        )
     return html
 
 

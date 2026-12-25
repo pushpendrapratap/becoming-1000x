@@ -33,9 +33,9 @@ function switchBook(i) {
 function githubForm() {
   panel(
     'Codebase Cadence',
-    '<h2>Study a public repository</h2><p>Download the default branch from GitHub. For a private project, choose its local folder.</p><input id="githubUrl" type="url" aria-label="Public GitHub repository" placeholder="https://github.com/owner/repo" style="width:100%;padding:12px;margin-top:18px"><div class="actions">' +
+    '<h2>Study a public repository</h2><p>Cadence asks which branch before it downloads anything. For a private project, choose its local folder.</p><input id="githubUrl" type="url" aria-label="Public GitHub repository" placeholder="https://github.com/owner/repo" style="width:100%;padding:12px;margin-top:18px"><div class="actions">' +
       btn('Open folder', "send('repo')") +
-      btn('Download & study', 'importGithub()', 'solid') +
+      btn('Continue', 'importGithub()', 'solid') +
       '</div><p id="urlError"></p>',
   )
   $('githubUrl').focus()
@@ -186,12 +186,15 @@ if (bridge) {
   )
 }
 
-// Editions imported before animated lessons existed open with an older index.html, which names
-// neither the lesson scripts nor their styles. Those files are the reader's own data and are never
-// rewritten, so add what is missing here. New editions get all four from edition.html.
-if (typeof Scenes === 'undefined' && document.createElement) {
-  for (const name of ['scenes', 'lesson']) {
+// Editions imported before animated lessons or walkthroughs existed open with an older index.html,
+// which does not name their scripts and styles. Those files are the reader's own data and are never
+// rewritten, so add what is missing here. New editions get everything from pipeline/edition.py.
+if (document.createElement) {
+  const missing = typeof Scenes === 'undefined' ? ['scenes', 'lesson'] : []
+  for (const name of missing)
     document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="../../' + name + '.css" />')
+  if (book.code && !window.walkShelf) missing.push('walkthrough')
+  for (const name of missing) {
     const script = document.createElement('script')
     script.src = '../../' + name + '.js'
     script.async = false // run in this order: lesson.js uses Scenes

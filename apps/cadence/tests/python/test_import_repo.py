@@ -443,9 +443,10 @@ class ImportRepoTests(unittest.TestCase):
 
     def test_inspect(self):
         self.make_branches()
+        full = dict(essentials=100, thorough=100)
         self.assertEqual(
             import_repo.inspect(str(self.repo)),
-            dict(branches=["main", "work"], suggested="main", disk=True),
+            dict(branches=["main", "work"], suggested="main", disk=True, reach=full),
         )
         # A branch that only the remote has is offered under its full name.
         clone = self.repo.parent / "clone"
@@ -457,9 +458,12 @@ class ImportRepoTests(unittest.TestCase):
         plain = self.repo.parent / "plain"
         plain.mkdir()
         (plain / "notes.md").write_text("words " * 200_000)
-        self.assertEqual(
-            import_repo.inspect(str(plain)), dict(branches=[], suggested="", disk=True)
-        )
+        with patch("import_repo.walkthrough.reach", return_value=full) as reach:
+            self.assertEqual(
+                import_repo.inspect(str(plain)),
+                dict(branches=[], suggested="", disk=True, reach=full),
+            )
+            reach.assert_called_once_with(1, 1_200_000)
         with self.assertRaisesRegex(ValueError, "Choose a folder"):
             import_repo.inspect(str(plain / "gone"))
 
@@ -471,7 +475,7 @@ class ImportRepoTests(unittest.TestCase):
         with patch("repo_files.subprocess.run", return_value=Mock(stdout=listing)) as run:
             self.assertEqual(
                 import_repo.inspect("https://github.com/org/project.git"),
-                dict(branches=["develop", "a/b"], suggested="develop", disk=False),
+                dict(branches=["develop", "a/b"], suggested="develop", disk=False, reach=None),
             )
             command, environment = run.call_args.kwargs["args"], run.call_args.kwargs["env"]
             self.assertIn("https://github.com/org/project", command)

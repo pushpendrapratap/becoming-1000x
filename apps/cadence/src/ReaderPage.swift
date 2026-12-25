@@ -70,7 +70,9 @@ extension ReaderWindow {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if webView === view { resumeSharedMoment() }
+        guard webView === view else { return }
+        resumeSharedMoment()
+        startQueuedWalk()
     }
 
     /// The page may never navigate away from the open edition.

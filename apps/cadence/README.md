@@ -2,7 +2,7 @@
 
 A Mac app that turns a PDF or a code repository into a course you listen to. It reads aloud, stops when there is something to look at, tests you after each chapter and brings back what you missed.
 
-Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a part of a book or of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source.
+Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a part of a book or of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
 
 ## Run it
 
@@ -59,11 +59,13 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
 | Support another programming language | `DECLARATION` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
-| Change how lessons teach | The instructions in `pipeline/tutor_prompts.py`. Lessons made from then on follow them |
-| Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter is split into parts, and which files of a repository are sent |
+| Change how lessons teach | The instructions in `pipeline/tutor_prompts.py`, or `walkthrough_prompts.py` for a walkthrough. Lessons made from then on follow them |
+| Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter is split into parts, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
+| Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
 | Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`. Open `tests/lessons/demo.html` to see every kind |
-| Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` |
-| Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css` |
+| Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` or `walkthrough_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` or `walk.json` |
+| Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css`. `reader/walkthrough.js` for what only a walkthrough has |
+| Change what is asked before a repository is imported | `src/RepositoryOptions.swift`. Its text is the consent to send data, so keep it complete |
 | Add a message between page and app | `src/Bridge.swift` and `send(...)` in `reader/` (`library.js` for the Library dialog), then the table in `docs/architecture.md` |
 | Change what windows share or keep apart | `src/ReaderWindow.swift` holds what belongs to one window, `src/AppController.swift` what there is only one of. [Windows](docs/architecture.md#windows) has the rules |
 
@@ -96,7 +98,8 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 - Lessons can be wrong too. Cadence checks that each quoted sentence and each line of code exists in the source and marks what it could not find. It cannot check that the explanation built on them is right. The source is one press away for that reason.
 - A lesson teaches the ideas of a part in a few minutes. It does not contain every sentence. The audio course and the tests still do.
 - Lessons need the Claude or ChatGPT desktop app, or their command-line tools, and a subscription. Writing a whole book takes many requests and can reach your plan's usage limit. Finished lessons are kept, and you can continue later.
-- For a repository, ChatGPT only sees the files Cadence picks, about 200,000 characters. Claude can read the whole snapshot.
+- A walkthrough of a very large repository covers a small share of it. Cadence says how much before it starts, and lists every file that was not read. Import a folder of it instead.
+- For the single lessons of a repository, ChatGPT only sees the files Cadence picks, about 200,000 characters. Claude can read the whole snapshot.
 - The neural voice and the exercises work best in English.
 - The Mac app and helper programs need this folder. Moving `Cadence.app` out of it leaves the app without its reader.
 - PyMuPDF, which reads the PDFs, is under the AGPL or a commercial licence, and the neural voice uses GPL packages. That is fine for your own use. Read [Licence](../../README.md#licence) before you pass on a copy that includes them or use it in a company product.

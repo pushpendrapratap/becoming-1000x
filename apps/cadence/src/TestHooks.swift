@@ -26,6 +26,29 @@
             NSApp.terminate(nil)
         }
 
+        /// Every view of one kind in the open sheet, in no particular order.
+        private func sheetViews<Kind: NSView>(_ kind: Kind.Type) -> [Kind] {
+            func inside(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + inside($0) } }
+            return (window.attachedSheet?.contentView).map(inside)?.compactMap { $0 as? Kind } ?? []
+        }
+
+        private struct Sheet: Encodable {
+            struct Menu: Encodable { let titles: [String], chosen: String, enabled: Bool }
+            let texts: [String], menus: [String: Menu]
+        }
+
+        /// What the open sheet says and offers. Nil while there is none.
+        private func readSheet() -> Sheet? {
+            guard window.attachedSheet != nil else { return nil }
+            let menus = sheetViews(NSPopUpButton.self).map {
+                ($0.accessibilityLabel() ?? "",
+                    Sheet.Menu(titles: $0.itemTitles, chosen: $0.titleOfSelectedItem ?? "", enabled: $0.isEnabled))
+            }
+            return Sheet(
+                texts: sheetViews(NSTextField.self).map(\.stringValue),
+                menus: Dictionary(menus, uniquingKeysWith: { first, _ in first }))
+        }
+
         func handleTestMessage(_ op: String, _ data: [String: Any]) -> Bool {
             let build = Locations.home.appendingPathComponent("build")
             switch op {
@@ -33,10 +56,24 @@
                 print(data["value"] ?? "")
                 fflush(stdout)
             case "importFixture":
-                importSource(
-                    Locations.home.appendingPathComponent(
-                        data["repository"] as? Bool == true ? "fixture-repo" : "fixture.pdf",
-                        isDirectory: data["repository"] as? Bool == true))
+                // Straight to the importer. `offerFixture` asks about the repository first, as the app does.
+                let isCode = data["repository"] as? Bool == true
+                runImporter(
+                    Locations.home.appendingPathComponent(isCode ? "fixture-repo" : "fixture.pdf").path,
+                    code: isCode)
+            case "offerFixture":
+                importSource(Locations.home.appendingPathComponent("fixture-repo", isDirectory: true))
+            case "readSheet": js("sheetRead(\(encoded(readSheet())))")
+            case "chooseInSheet":
+                // {menu, title}: as a click on that title in the menu with that label.
+                let menu = sheetViews(NSPopUpButton.self).first {
+                    $0.accessibilityLabel() == data["menu"] as? String
+                }
+                guard let menu, let title = data["title"] as? String else { return true }
+                menu.selectItem(withTitle: title)
+                menu.sendAction(menu.action, to: menu.target)
+            case "pressInSheet":
+                sheetViews(NSButton.self).first { $0.title == data["button"] as? String }?.performClick(nil)
             case "transcribeFixture":
                 // Stands in for the microphone.
                 cancelOral()

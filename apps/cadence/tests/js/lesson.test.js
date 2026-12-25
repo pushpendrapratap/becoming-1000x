@@ -44,6 +44,257 @@ function open(savedState) {
   return page
 }
 
+/** What reader/walkthrough.js adds for a repository. The index is made up, as tutor.py writes it. */
+async function walkthrough() {
+  let { run, sent } = open()
+  await settle()
+  run(`
+    var walkLesson = JSON.parse(${JSON.stringify(sample('walk'))})
+    updateTutor('Claude')
+    // Nothing yet: it is offered, and starting it says what is sent and how much fits.
+    lessonIndex({ version: 1, plan: planned, ready: {}, walk: { reach: { essentials: 7, thorough: 60 } } })
+    openLessons()
+    assert.match($('panel').innerHTML, /Create walkthrough/)
+    walkForm()
+    assert.match($('panel').innerHTML, /messages of recent commits if Cadence has them, are sent to Claude/)
+    assert.match($('panel').innerHTML, /At most about 7% of this project fits/)
+    assert.equal(ops('lessonMake').length, 0, 'looking at the form sends nothing')
+    startWalkthrough('everything')
+    startWalkthrough('essentials')
+    assert.equal(ops('lessonMake').length, 0, 'most of it would not fit: that has to be confirmed')
+    startWalkthrough('essentials', true)
+    assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', walk: 'essentials', large: true }])
+    assert.match($('panel').innerHTML, /Explaining the whole project/)
+    lessonProgress('Step 1 of 3')
+
+    // The chapters arrive one by one. The first opens by itself, because it was waited for.
+    var chapters = [
+      { id: 'w0', kind: 'picture', title: 'The big picture' },
+      { id: 'w1', kind: 'journey', title: 'A job runs' },
+      { id: 'w2', kind: 'part', title: 'Web <API>', part: 'api' },
+      { id: 'w3', kind: 'part', title: 'Workers', part: 'worker' },
+    ]
+    var walkIndex = {
+      reach: { essentials: 100, thorough: 100 }, depth: 'essentials', by: 'Claude', chapters,
+      parts: [
+        { k: 'api', name: 'Web <API>', kind: 'entry', inside: true, say: 'The only door.', files: [0, 1], calls: ['db'], called: [] },
+        { k: 'worker', name: 'Workers', kind: 'job', inside: true, say: 'They work.', files: [2], calls: [], called: [] },
+        { k: 'db', name: 'Database', kind: 'store', inside: false, say: 'It keeps jobs.', files: [], calls: [], called: ['api'] },
+      ],
+      read: '312' + '0'.repeat(files.length - 3), lines: [996, 1000], skipped: [[2, 'Only <names>']], dropped: 1, unproven: 2,
+    }
+    S.lessons.w2 = { scene: 4, step: 0, done: true, picks: {} }
+    lessonIndex({ version: 1, plan: planned, ready: { w0: summary(walkLesson) }, walk: walkIndex })
+    lessonScript = async (name) => { if (name[0] === 'w') lessonData(name, walkLesson) }
+    lessonsChanged('w0')
+  `)
+  await settle()
+  await settle()
+  run(`
+    assert.equal(L.play?.id, 'w0', 'the big picture opens when it is ready')
+    assert.equal(S.lessons.w2, undefined, 'a place in a chapter that was replaced is forgotten')
+    // A part of the map opens its card, and the card leads back.
+    var scenes = walkLesson.scenes
+    drawn.at(-1).options.part('api')
+    assert.equal(L.view, 'part')
+    assert.match($('panel').innerHTML, /Web &lt;API&gt;/)
+    assert.match($('panel').innerHTML, /2 files/)
+    assert.match($('panel').innerHTML, /Calls/)
+    assert.doesNotMatch($('panel').innerHTML, /Called by/)
+    assert.match($('panel').innerHTML, /watchLesson\\('w0',\\{paused:true\\}\\)/)
+    walkPart('db')
+    assert.match($('panel').innerHTML, /Outside the imported files/)
+    watchLesson('w0', { paused: true })
+  `)
+  await settle()
+  run(`
+    // Exact details: folded at first, kept open from scene to scene, and read aloud with D.
+    assert.equal($('lsExact').hidden, true)
+    assert.equal($('lsMore').hidden, false)
+    walkToggle()
+    assert.equal($('lsExact').hidden, false)
+    assert.ok($('lsExact').innerHTML.includes(esc(scenes[0].precise)))
+    lessonScene(1)
+    assert.ok($('lsExact').innerHTML.includes(esc(scenes[1].precise)))
+    walkToggle()
+    assert.equal($('lsExact').hidden, true)
+    assert.deepEqual(key('d'), [true, true])
+    assert.equal(ops('speak').at(-1).t, scenes[1].precise)
+    assert.deepEqual([L.play.exact, L.play.playing], [true, false], 'the lesson waits')
+    key('d')
+    assert.equal(L.play.exact, false, 'D again stops it')
+    key('d')
+    key('ArrowRight')
+    assert.equal(L.play.exact, false, 'moving on stops it too')
+    // Every proof is a link. A scene that has none says so, and names what was dropped.
+    var doubtful = JSON.parse(JSON.stringify(walkLesson))
+    doubtful.scenes[0].also = [{ file: 1, line: 2 }, { file: 99999, line: 1 }]
+    Object.assign(doubtful.scenes[1], { ref: { checked: false }, dropped: 2 })
+    lessonData('w1', doubtful)
+    watchLesson('w1', { paused: true })
+  `)
+  await settle()
+  run(`
+    assert.equal($('lsLinks').innerHTML.match(/ ✓/g).length, 2)
+    lessonScene(1)
+    assert.match($('lsLinks').innerHTML, /not proven/)
+    assert.match($('lsExact').innerHTML, /2 quoted lines could not be found/)
+
+    // The list: what is missing says so while and after writing.
+    openLessons()
+    assert.match($('panel').innerHTML, /Not written yet|Writing…/)
+    lessonDone('1 of 4 chapters could not be explained.')
+  `)
+  await settle()
+  run(`
+    openLessons()
+    assert.match($('panel').innerHTML, /Not explained yet/)
+    assert.match($('panel').innerHTML, /99% of the lines read/, 'rounded down')
+    assert.match($('panel').innerHTML, /Try the missing 3 chapters again/)
+    assert.doesNotMatch($('panel').innerHTML, /createLessons\\(\\['w/, 'a chapter is never asked for alone')
+    walkAgain()
+    assert.deepEqual(ops('lessonMake').at(-1), { op: 'lessonMake', walk: 'essentials', large: true })
+    lessonDone('')
+  `)
+  await settle()
+  run(`
+    // The account of what was read.
+    walkCoverage()
+    var account = $('panel').innerHTML
+    assert.match(account, /3 chapters could not be explained: A job runs, Web &lt;API&gt;, Workers/)
+    assert.match(account, /2 scenes without a line/)
+    assert.match(account, /1 quoted line not found/)
+    assert.match(account, /Not read/)
+    assert.match(account, /Read in part/)
+    assert.match(account, /Only &lt;names&gt;/)
+    for (const file of files.slice(0, 5)) assert.ok(account.includes(esc(file.path)), file.path)
+
+    // Complete: the main screen leads to the next chapter, and asking again asks nothing.
+    var all = Object.fromEntries(chapters.map(({ id }) => [id, summary(walkLesson)]))
+    lessonIndex({ version: 1, plan: planned, ready: all, walk: walkIndex })
+    S.i = 0
+    S.lessons.w0.done = true
+    assert.match(lessonOffer()[0], /Walkthrough: A job runs/)
+    const asked = ops('lessonMake').length
+    startWalkthrough('essentials')
+    assert.equal(ops('lessonMake').length, asked)
+    assert.match($('panel').innerHTML, /Go deeper/)
+    watchLesson('w1', { paused: true })
+  `)
+  await settle()
+  run(`
+    lessonGo(L.play.flat.length)
+    assert.match($('lsStage').innerHTML, /Watch next: Web &lt;API&gt;/)
+    assert.doesNotMatch($('lsStage').innerHTML, /Back to listening/)
+    closePanel()
+
+    // Another tutor: a form that named the first one closes, and going on names the new one first.
+    var made = ops('lessonMake').length
+    walkForm()
+    assert.doesNotMatch($('panel').innerHTML.split('Thorough')[0], /Replaces/, 'the same again replaces nothing')
+    assert.match($('panel').innerHTML.split('Thorough')[1], /Replaces the 4 chapters you have/)
+    updateTutor('ChatGPT')
+    assert.equal(L.view, 'shelf', 'the form that named Claude is closed')
+    lessonIndex({ version: 1, plan: planned, ready: { w0: summary(walkLesson) }, walk: walkIndex })
+    walkAgain()
+    assert.equal(ops('lessonMake').length, made, 'nothing is sent before the form')
+    assert.match($('panel').innerHTML, /are sent to ChatGPT/)
+    assert.match($('panel').innerHTML.split('Thorough')[0], /Replaces the 1 chapter you have/)
+    askLesson()
+    $('lsQuestion').value = 'Why does this wait?'
+    updateTutor('Claude')
+    sendQuestion()
+    assert.equal(ops('lessonMake').length, made, 'the question form named ChatGPT')
+    assert.match($('lsAskError').textContent, /Your tutor is now Claude/)
+
+    // The account while chapters are still being written, and what could not be shown.
+    lessonProgress('Step 2 of 3')
+    lessonIndex({ version: 1, plan: planned, ready: { w0: summary(walkLesson) }, walk: { ...walkIndex, lost: 1, unlinked: 2 } })
+    walkCoverage()
+    assert.match($('panel').innerHTML, /3 chapters not written yet: A job runs/)
+    assert.match($('panel').innerHTML, /1 scene left out because Cadence could not draw it/)
+    assert.match($('panel').innerHTML, /2 connections between parts that the map does not show/)
+    lessonDone('')
+  `)
+  await settle()
+  run(`
+    // Unknown how much fits: the plan is asked for first, and a small share needs the form.
+    var plans = ops('lessonPlan').length
+    lessonIndex({ version: 1, plan: planned, ready: {} })
+    walkForm()
+    assert.ok($('panel').innerHTML.includes("startWalkthrough('essentials',false)"), 'the size was not confirmed')
+    startWalkthrough('essentials')
+    assert.deepEqual([ops('lessonPlan').length, ops('lessonMake').length], [plans + 1, made])
+    lessonIndex({ version: 1, plan: planned, ready: {}, walk: { reach: { essentials: 30, thorough: 90 } } })
+    lessonsChanged('')
+  `)
+  await settle()
+  await settle()
+  run(`
+    assert.equal(ops('lessonMake').length, made, 'too little of it fits')
+    assert.match($('panel').innerHTML, /At most about 30% of this project fits/)
+    lessonIndex({ version: 1, plan: planned, ready: {} })
+    startWalkthrough('essentials')
+    lessonIndex({ version: 1, plan: planned, ready: {}, walk: { reach: { essentials: 100, thorough: 100 } } })
+    lessonsChanged('')
+  `)
+  await settle()
+  await settle()
+  run(`
+    assert.equal(ops('lessonMake').length, made + 1, 'all of it fits, so it starts')
+    lessonDone('')
+  `)
+  await settle()
+  await settle()
+  run(`
+    // A plan that fails says so once, and does not ask for ever.
+    lessonIndex({ version: 1, plan: planned, ready: {} })
+    startWalkthrough('essentials')
+    plans = ops('lessonPlan').length
+    assert.deepEqual(Array.from(L.queuedWalk), ['essentials', false])
+    lessonsChanged('')
+  `)
+  await settle()
+  await settle()
+  run(`
+    assert.deepEqual([ops('lessonPlan').length, L.queuedWalk], [plans, null])
+
+    // New chapters arrive while an old one is open: it goes on, and its place is forgotten.
+    lessonIndex({ version: 1, plan: planned, ready: all, walk: walkIndex })
+    lessonsChanged('w0')
+  `)
+  await settle()
+  await settle()
+  run("watchLesson('w3', { paused: true })")
+  await settle()
+  run(`
+    S.lessons.w1 = { scene: 2, step: 0, done: true, picks: {} }
+    lessonIndex({ version: 1, plan: planned, ready: all, walk: { ...walkIndex, depth: 'thorough' } })
+    lessonsChanged('w0')
+  `)
+  await settle()
+  await settle()
+  run(`
+    assert.deepEqual([S.lessons.w1, S.lessons.w3], [undefined, undefined], 'also after the page was opened again')
+    lessonScene(1)
+    lessonGo(L.play.flat.length)
+    assert.equal(L.play.ended, true)
+    closePanel()
+    watchLesson('w3', { paused: true })
+  `)
+  await settle()
+  run(`
+    // Space while the exact details are read: that voice stops before the lesson speaks.
+    S.voice = 'heart'
+    key('d')
+    assert.equal(L.play.exact, true)
+    var stops = ops('stop').length
+    key(' ')
+    assert.deepEqual([L.play.exact, L.play.playing, ops('stop').length], [false, true, stops + 1])
+    closePanel()
+  `)
+}
+
 async function main() {
   // ---- No tutor chosen: nothing is asked of the app, and nothing is offered.
   let { run, sent } = open()
@@ -440,6 +691,7 @@ async function main() {
       drawn.at(-1).options.open({ file: 99999, line: 2 })
       assert.deepEqual(opened.slice(0, 2), [1, 2], 'a link to a file that is not there does nothing')
     `)
+    await walkthrough()
   } else {
     // A book: a scene whose quote was not found says so.
     run(`
