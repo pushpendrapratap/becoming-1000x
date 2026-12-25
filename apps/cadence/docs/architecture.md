@@ -12,7 +12,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 
 ## An edition
 
-`reader/library/<id>/` where `<id>` is the SHA-256 of the PDF, or of a repository's files and revision. The same source always gives the same id, so importing twice opens the existing edition. For a folder inside a Git checkout the revision is left out, so commits elsewhere do not create a new edition. The hand-made edition's id is `evals`.
+`reader/library/<id>/` where `<id>` is the SHA-256 of the PDF, or of a repository's files and revision. The same source always gives the same id, so importing twice opens the existing edition. For a folder inside a Git checkout the revision is left out, so commits elsewhere do not create a new edition. The name of a branch is not part of the id either: it stands in `meta.json` and `book.js` as `branch` when one was chosen. The hand-made edition's id is `evals`.
 
 | File | Contents |
 |---|---|
@@ -27,6 +27,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 | `pages/`, `figures/` | Page images and the cover |
 | `source/` | Repository text in chunks, loaded when a file is opened |
 | `audio/<id>.wav` | Narration, generated as you listen |
+| `history.json` | Repositories only: up to 400 commits, newest first, as `{id, date, subject, body, files}`, without merges, author names or addresses. Absent for a GitHub download and outside Git |
 | `lessons/` | Animated lessons written by a tutor. See [Lessons](#lessons) |
 | `progress.json` | Your progress. The only file that cannot be generated again |
 
@@ -213,7 +214,8 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 | Script | Input | Output |
 |---|---|---|
 | `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, then `OPEN <id>` or `ERROR <reason>` |
-| `import_repo.py FOLDER_OR_URL` | | Same |
+| `import_repo.py FOLDER_OR_URL [--branch NAME]` | | Same. Without a branch it reads the files on disk, or the default branch on GitHub |
+| `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
 | `narrate.py EDITION` | One JSON list per line. An entry is a passage number, or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, or `error` |
 | `tutor.py plan EDITION` | | Writes `lessons/index.js` if it is missing or out of date, then `DONE` |
 | `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]` | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
@@ -225,7 +227,7 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 
 ## Rules worth keeping
 
-- **Imported code is never run.** It is read as text, and shown escaped with `esc()`.
+- **Imported code is never run.** It is read as text, and shown escaped with `esc()`. That includes programs named in the settings of a Git repository. A branch is read with `git ls-tree` and `git cat-file`, never with `git archive` or `git checkout`, which start such programs, and the working copy is not touched. Branches and history are only offered when the Git data belongs to the folder: a `.git` file could otherwise name a private repository elsewhere.
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
 - **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create.

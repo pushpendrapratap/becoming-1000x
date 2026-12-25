@@ -2,17 +2,20 @@
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import support
 import import_repo
+import repo_files
 import vllm_course
 from edition import read_script
 
@@ -80,6 +83,11 @@ class ImportRepoTests(unittest.TestCase):
     def git(self, folder, *arguments, **options):
         subprocess.run(["git", "-C", str(folder), *arguments], check=True, **options)
 
+    def ask_git(self, folder, *arguments, **options):
+        """What Git prints, without the line break at the end."""
+        command = ["git", "-C", str(folder), *arguments]
+        return subprocess.run(command, capture_output=True, **options).stdout.decode().strip()
+
     def commit(self, folder):
         """Commit what is staged, with the same commit id on every run."""
         date = "2026-01-01T00:00:00Z"
@@ -103,10 +111,21 @@ class ImportRepoTests(unittest.TestCase):
             file.write_text(text)
         self.git(self.repo, "add", ".")
 
-    def install_folder(self, folder):
+    def install_folder(self, folder, branch=""):
         """Import folder. Returns the edition key and the paths of the saved files."""
-        key = import_repo.install(str(folder), self.library)
+        key = import_repo.install(str(folder), self.library, branch)
         return key, [file["path"] for file in read_script(self.library / key / "pages.js")]
+
+    def make_branches(self):
+        """The checkout above on branch work, with a commit that main does not have."""
+        self.make_checkout()
+        self.commit(self.repo)
+        self.git(self.repo, "branch", "-M", "main")
+        self.git(self.repo, "checkout", "-qb", "work")
+        (self.repo / "main.py").write_text("def run(job):\n    return retry(job)\n")
+        (self.repo / "service/new.py").write_text("def new(request):\n    return request\n")
+        self.git(self.repo, "add", ".")
+        self.commit(self.repo)
 
     def test_checkout_key_is_stable(self):
         """As above, for a checkout with a commit, whose id is part of the key."""
@@ -190,6 +209,286 @@ class ImportRepoTests(unittest.TestCase):
         )
         self.assertEqual(self.install_folder(submodule)[1][:2], [".gitignore", "main.py"])
 
+    def test_a_folder_cannot_borrow_another_repository(self):
+        """.git can be a file that names any folder. Its branches belong to someone else then."""
+        self.make_branches()
+        borrower = self.repo.parent / "borrower"
+        borrower.mkdir()
+        (borrower / "notes.md").write_text("A folder that someone sent.")
+        (borrower / ".git").write_text(f"gitdir: {self.repo}/.git\n")
+        found = import_repo.inspect(str(borrower))
+        self.assertEqual((found["branches"], found["suggested"]), ([], ""))
+        self.assertEqual(repo_files.read_history(str(borrower)), [])
+        with self.assertRaisesRegex(ValueError, "belongs to another folder"):
+            self.install_folder(borrower, "main")
+
+        # A linked worktree and a submodule need such a file, and keep their branches.
+        worktree, outer = self.repo.parent / "worktree", self.repo.parent / "outer"
+        self.git(self.repo, "worktree", "add", "-q", str(worktree), "main")
+        outer.mkdir()
+        self.git(outer, "init", "-q")
+        allow = ["-c", "protocol.file.allow=always"]
+        self.git(outer, *allow, "submodule", "--quiet", "add", str(self.repo), "libs/example")
+        for checkout in (worktree, outer / "libs/example"):
+            self.assertIn("work", " ".join(import_repo.inspect(str(checkout))["branches"]))
+            self.assertTrue(repo_files.read_history(str(checkout)))
+
+    def test_branch_is_read_without_touching_the_checkout(self):
+        self.make_branches()
+        (self.repo / "main.py").write_text("def run(job):\n    return unfinished(job)\n")
+        (self.repo / "service/api.py").unlink()
+
+        def state():
+            index = (self.repo / ".git/index").read_bytes()
+            head = (self.repo / ".git/HEAD").read_text()
+            return index, head, self.ask_git(self.repo, "status", "--porcelain")
+
+        self.ask_git(self.repo, "status")  # updates the index, so do it before comparing
+        before = state()
+        key, files = self.install_folder(self.repo, "main")
+        self.assertEqual(state(), before)
+        self.assertEqual(
+            files, [".gitignore", "main.py", "service/api.py", "service/deep/find.py"]
+        )
+        source = (self.library / key / "source/0.js").read_text()
+        self.assertIn("submit(job)", source)
+        self.assertNotIn("unfinished", source)
+        details = json.loads((self.library / key / "meta.json").read_text())
+        commit = self.ask_git(self.repo, "rev-parse", "--short", "main")
+        self.assertEqual(details["branch"], "main")
+        self.assertEqual(details["author"], f"Codebase · main · {commit}")
+        self.assertEqual(read_script(self.library / key / "book.js")["branch"], "main")
+
+    def test_branch_and_clean_checkout_share_an_edition(self):
+        self.make_branches()
+        (self.repo / "link.py").symlink_to("main.py")
+        (self.repo / ".env").write_text("password")
+        (self.repo / "large.txt").write_text("words " * 400_000)
+        self.git(self.repo, "add", ".")
+        self.commit(self.repo)
+        editions = []
+        for library, branch in (("disk", ""), ("branch", "work")):
+            library = self.library / library
+            editions.append(library / import_repo.install(str(self.repo), library, branch))
+        self.assertEqual(editions[0].name, editions[1].name)
+        disk, branch = (json.loads((e / "meta.json").read_text()) for e in editions)
+        self.assertNotIn("branch", disk)
+        self.assertEqual(disk["skipped"], {"excluded": 1, "link or missing": 1, "large": 1})
+        self.assertEqual(branch["skipped"], disk["skipped"])
+
+    def test_branch_of_a_folder_inside_a_checkout(self):
+        self.make_branches()
+        key, files = self.install_folder(self.repo / "service", "main")
+        self.assertEqual(files, ["api.py", "deep/find.py"])
+        # Commits elsewhere do not make a new edition, as for the files on disk.
+        self.git(self.repo, "checkout", "-q", "main")
+        self.assertEqual(self.install_folder(self.repo / "service")[0], key)
+        details = json.loads((self.library / key / "meta.json").read_text())
+        self.assertEqual(details["author"], f"Codebase · main · {key[:10]}")
+        with self.assertRaisesRegex(ValueError, "main has no readable files in this folder"):
+            self.install_folder(self.repo / "private", "main")
+
+    def test_branch_of_a_remote(self):
+        self.make_branches()
+        clone = self.repo.parent / "clone"
+        self.git(self.repo, "clone", "-q", str(self.repo), str(clone))
+        self.assertIn("service/new.py", self.install_folder(clone, "origin/work")[1])
+        self.assertNotIn("service/new.py", self.install_folder(clone, "origin/main")[1])
+
+    def test_unusable_branch_names(self):
+        self.make_branches()
+        with self.assertRaisesRegex(ValueError, "no branch called gone"):
+            self.install_folder(self.repo, "gone")
+        with self.assertRaisesRegex(ValueError, "not in a Git checkout"):
+            self.install_folder(self.repo.parent, "main")
+        bad = """--all -x /main main/ a..b a//b a/.b .a a. a.lock a.lock/b main~1 main^ main:service
+            main@{1} a?b a*b a[b a\\b""".split()
+        with patch("repo_files.urllib.request.urlopen") as fetch:
+            for name in [*bad, "a b", "a\nb", "a\x7fb", "a\udcffb"]:
+                for location in (str(self.repo), "https://github.com/org/project"):
+                    with (
+                        self.subTest(name=name, location=location),
+                        self.assertRaisesRegex(ValueError, "is not a branch name"),
+                    ):
+                        import_repo.install(location, self.library, name)
+            fetch.assert_not_called()
+
+    def test_settings_of_a_repository_run_nothing(self):
+        """Git can be told to run programs in many ways. Each trap here leaves a file behind."""
+        self.make_checkout()
+        ran = self.repo.parent / "ran"
+        trap = self.repo.parent / "trap"
+        trap.write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+        trap.chmod(0o755)
+        (self.repo / ".gitattributes").write_text("*.py filter=trap\nservice export-ignore\n")
+        self.git(self.repo, "add", ".")
+        # A tree with a file that only the remote has, and a commit that claims to be signed.
+        listing = self.ask_git(self.repo, "ls-tree", self.ask_git(self.repo, "write-tree"))
+        listing += f"\n100644 blob {'1' * 40}\tzz.py\n"
+        tree = self.ask_git(self.repo, "mktree", "--missing", input=listing.encode())
+        person = "Test <test@example.com> 1767225600 +0000"
+        signature = "-----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----"
+        commit = f"tree {tree}\nauthor {person}\ncommitter {person}\ngpgsig {signature}\n\nSigned\n"
+        commit = self.ask_git(
+            self.repo, "hash-object", "-t", "commit", "-w", "--stdin", input=commit.encode()
+        )
+        self.git(self.repo, "update-ref", "refs/heads/main", commit)
+        self.git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        for name, value in {
+            "core.repositoryformatversion": "1",
+            "extensions.partialClone": "origin",
+            "remote.origin.promisor": "true",
+            "remote.origin.url": f"ext::{trap}",
+            "protocol.ext.allow": "always",
+            "filter.trap.smudge": str(trap),
+            "gpg.program": str(trap),
+            "log.showSignature": "true",
+            "core.fsmonitor": str(trap),
+        }.items():
+            self.git(self.repo, "config", name, value)
+
+        self.assertEqual(import_repo.inspect(str(self.repo))["branches"], ["main"])
+        for branch in ("", "main"):
+            key, files = self.install_folder(self.repo, branch)
+            self.assertIn("service/api.py", files)
+            history = json.loads((self.library / key / "history.json").read_text())
+            self.assertEqual(history[0]["subject"], "Signed")
+        self.assertFalse(ran.exists())
+
+        # The traps do work when Git is asked without care.
+        for careless in ("archive main main.py", "log", "status", "ls-tree -l main"):
+            with self.subTest(careless=careless):
+                self.ask_git(self.repo, *careless.split())
+                self.assertTrue(ran.exists())
+                ran.unlink()
+
+    def test_history(self):
+        """400 commits, 60 files and 400 characters at most, and nobody's address."""
+        message = (
+            "Retry jobs, asked by ann@example.com\n\nBecause lodash@4.17.21 fails at night."
+            f" {'Very often. ' * 50}\n\nCo-Authored-By: Ann Example <ann@example.com>\n"
+        )
+        short = "Keep it\n\nReported by bob@example.com.\n\nSigned-off-by: Bob <bob@example.com>\n"
+        stream = ""
+        for number in range(405):
+            text = {404: message, 403: short}.get(number, f"Change {number}\n")
+            paths = [f"service/{i}.py" for i in range(70)] if number == 404 else ["main.py"]
+            stream += (
+                "commit refs/heads/main\n"
+                f"committer Ann Example <ann@example.com> {1767225600 + number} +0000\n"
+                f"data {len(text)}\n{text}\n"
+            )
+            for path in [*paths, "yarn.lock"]:
+                stream += f"M 644 inline {path}\ndata <<END\nvalue = {number}\nEND\n"
+        self.git(self.repo, "init", "-q", "-b", "main")
+        self.git(self.repo, "fast-import", "--quiet", input=stream.encode())
+        key, _ = self.install_folder(self.repo, "main")
+        saved = (self.library / key / "history.json").read_text()
+        self.assertNotIn("example.com", saved)
+        self.assertNotIn("Ann", saved)
+        history = json.loads(saved)
+        self.assertEqual(len(history), 400)
+        latest, before, *_, oldest = history
+        self.assertEqual(oldest["subject"], "Change 5")
+        self.assertEqual(latest["id"], self.ask_git(self.repo, "rev-parse", "--short", "main"))
+        self.assertEqual(latest["date"], "2026-01-01")
+        self.assertEqual(latest["subject"], "Retry jobs, asked by …")
+        self.assertTrue(latest["body"].startswith("Because lodash@4.17.21 fails"))
+        self.assertEqual(len(latest["body"]), 400)
+        self.assertEqual(len(latest["files"]), 60)
+        self.assertEqual(before["body"], "Reported by ….")
+        self.assertEqual(before["files"], ["main.py"])
+
+        # Of a folder: only what changed it, with paths relative to it.
+        self.git(self.repo, "checkout", "-q", "main")
+        key, _ = self.install_folder(self.repo / "service")
+        history = json.loads((self.library / key / "history.json").read_text())
+        self.assertEqual([commit["id"] for commit in history], [latest["id"]])
+        self.assertIn("0.py", history[0]["files"])
+
+    def test_history_is_added_to_an_older_edition(self):
+        """One made before the history was kept. Nothing else in it may change."""
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        self.git(self.repo, "init", "-q", "-b", "main")
+        self.git(self.repo, "add", ".")
+        self.commit(self.repo)
+        edition = self.install()
+        history = edition / "history.json"
+        first = history.read_text()
+        history.unlink()
+        (edition / "progress.json").write_text('{"mine": 1}')
+        before = {path: path.read_bytes() for path in edition.rglob("*") if path.is_file()}
+        self.assertEqual(self.install(), edition)
+        self.assertEqual(history.read_text(), first)
+        after = {path: path.read_bytes() for path in edition.rglob("*") if path.is_file() and path != history}
+        self.assertEqual(after, before)
+
+    def test_no_history(self):
+        """Outside Git, before the first commit, and when Git fails."""
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        self.assertFalse((self.install() / "history.json").exists())
+        self.git(self.repo, "init", "-q")
+        self.git(self.repo, "add", ".")
+        self.assertFalse((self.install() / "history.json").exists())
+        self.commit(self.repo)
+        ask = repo_files._git
+
+        def fail(folder, command, *arguments, **options):
+            if command == "log":
+                raise subprocess.TimeoutExpired("git log", 20)
+            return ask(folder, command, *arguments, **options)
+
+        with patch("repo_files._git", fail):
+            self.assertFalse((self.install() / "history.json").exists())
+
+    def test_inspect(self):
+        self.make_branches()
+        self.assertEqual(
+            import_repo.inspect(str(self.repo)),
+            dict(branches=["main", "work"], suggested="main", disk=True),
+        )
+        # A branch that only the remote has is offered under its full name.
+        clone = self.repo.parent / "clone"
+        self.git(self.repo, "clone", "-q", str(self.repo), str(clone))
+        found = import_repo.inspect(str(clone / "service"))
+        self.assertEqual(found["branches"], ["work", "origin/main"])
+        self.assertEqual(found["suggested"], "work")
+
+        plain = self.repo.parent / "plain"
+        plain.mkdir()
+        (plain / "notes.md").write_text("words " * 200_000)
+        self.assertEqual(
+            import_repo.inspect(str(plain)), dict(branches=[], suggested="", disk=True)
+        )
+        with self.assertRaisesRegex(ValueError, "Choose a folder"):
+            import_repo.inspect(str(plain / "gone"))
+
+    def test_inspect_github(self):
+        listing = (
+            b"ref: refs/heads/develop\tHEAD\n1111\tHEAD\n"
+            b"1111\trefs/heads/a/b\n2222\trefs/heads/develop\n3333\trefs/heads/-x\n"
+        )
+        with patch("repo_files.subprocess.run", return_value=Mock(stdout=listing)) as run:
+            self.assertEqual(
+                import_repo.inspect("https://github.com/org/project.git"),
+                dict(branches=["develop", "a/b"], suggested="develop", disk=False),
+            )
+            command, environment = run.call_args.kwargs["args"], run.call_args.kwargs["env"]
+            self.assertIn("https://github.com/org/project", command)
+            self.assertIn("credential.helper=", command)
+            self.assertEqual(command[command.index("-C") + 1], "/")
+            self.assertEqual(environment["GIT_ALLOW_PROTOCOL"], "https")
+            self.assertEqual(environment["GIT_TERMINAL_PROMPT"], "0")
+            self.assertEqual(run.call_args.kwargs["timeout"], 20)
+            run.reset_mock()
+            for bad in ("https://other.example/org/project", "https://github.com/org/../x"):
+                with self.assertRaises(ValueError):
+                    import_repo.inspect(bad)
+            run.assert_not_called()
+            run.side_effect = subprocess.TimeoutExpired("git", 20)
+            with self.assertRaisesRegex(ValueError, "org/project.*No answer in 20 seconds"):
+                import_repo.inspect("https://github.com/org/project")
+
     def test_every_idea_names_its_own_source(self):
         """For generated lessons and for the hand-written ones about vLLM."""
         (self.repo / "main.py").write_text(
@@ -230,8 +529,25 @@ class ImportRepoTests(unittest.TestCase):
         files = read_script(self.library / key / "pages.js")
         self.assertEqual(len(files), 2)
         self.assertEqual(files[0]["imports"], [1])
+        self.assertFalse((self.library / key / "history.json").exists())
         with self.assertRaises(ValueError):
             import_repo.install("https://other.example/org/project", self.library)
+
+        # A branch has an address of its own.
+        url = "https://codeload.github.com/org/project/zip/refs/heads/fix/caf%C3%A9%231"
+        library = self.library / "branch"
+        response = io.BytesIO(archive.getvalue())
+        with patch("repo_files.urllib.request.urlopen", return_value=response) as fetch:
+            key = import_repo.install("https://github.com/org/project", library, "fix/café#1")
+            self.assertEqual(fetch.call_args.args[0], url)
+        details = json.loads((library / key / "meta.json").read_text())
+        self.assertEqual(details["branch"], "fix/café#1")
+        missing = urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        with (
+            patch("repo_files.urllib.request.urlopen", side_effect=missing),
+            self.assertRaisesRegex(ValueError, "no public branch called gone"),
+        ):
+            import_repo.install("https://github.com/org/project", library, "gone")
 
     def test_source_is_inert(self):
         (self.repo / "empty").write_bytes(b"\0")

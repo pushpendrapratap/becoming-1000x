@@ -1,10 +1,15 @@
 """Turn a repository into an edition: a narrated tour of its source code with tests.
 
-    import_repo.py FOLDER_OR_GITHUB_URL
+    import_repo.py FOLDER_OR_GITHUB_URL [--branch NAME]
+    import_repo.py FOLDER_OR_GITHUB_URL --inspect
 
 Prints progress lines, then "OPEN <edition key>" or "ERROR <reason>". The app shows the
 progress and opens the edition. The key depends on the name, revision and contents, so an
-unchanged repository opens its existing edition and a changed one gets a new edition.
+unchanged repository opens its existing edition and a changed one gets a new edition. Without
+--branch it reads the files on disk, or the default branch on GitHub.
+
+--inspect imports nothing. It prints one line of JSON with the branches to choose from, or
+"ERROR <reason>".
 
 The steps: read the files (repo_files.py), index them (repo_index.py), choose lessons
 (vllm_course.py and repo_questions.py), save everything (edition.py).
@@ -23,7 +28,7 @@ from typing import NamedTuple
 import paths
 import vllm_course
 from edition import Question, QuestionBanks, edition_html, write_script
-from repo_files import MAX_FILE, open_repository
+from repo_files import MAX_FILE, open_repository, read_history, survey_repository
 from repo_index import index_file, link_imports, split_into_areas
 from repo_questions import SourceStop, tour_area
 from voice import audio_id
@@ -45,14 +50,23 @@ class Lesson(NamedTuple):
     authored: bool  # written by hand in vllm_course.py
 
 
-def install(location, library=None):
+def inspect(location):
+    """What the app shows before an import: the branches to choose from."""
+    branches, suggested, sizes = survey_repository(location)
+    return dict(branches=branches, suggested=suggested, disk=sizes is not None)
+
+
+def install(location, library=None, branch=""):
     """Add the repository to the library unless it is there already. Returns its key."""
     library = library or paths.LIBRARY
     library.mkdir(parents=True, exist_ok=True)
     skipped = Counter()
-    title, revision, entries = open_repository(location, skipped)
+    title, revision, entries = open_repository(location, skipped, branch)
     files, source, key = read_source(title, revision, entries, skipped)
     if (library / key).exists():
+        # Editions made before the history was kept get it now. Nothing else in them is touched.
+        if not (library / key / "history.json").exists():
+            save_history(library / key, location, branch)
         return key
     print("Tracing lessons and building recall exercises…", flush=True)
     # Build under a name the app ignores, so a cancelled import leaves no half edition.
@@ -72,13 +86,21 @@ def install(location, library=None):
             revision=revision,
             code=True,
             pages=len(files),
-            author=f"Codebase · {revision or key[:10]}",
+            author=" · ".join(filter(None, ("Codebase", branch, revision or key[:10]))),
             skipped=dict(skipped),
             curated=curated,
         )
+        if branch:
+            details["branch"] = branch
         write_edition(folder, details, course, files)
+        save_history(folder, location, branch)
         folder.rename(library / key)
     return key
+
+
+def save_history(edition, location, branch):
+    if history := read_history(location, branch):
+        (edition / "history.json").write_text(json.dumps(history), encoding="utf-8")
 
 
 # ---- Reading
@@ -283,11 +305,16 @@ if __name__ == "__main__":
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("repo", help="a folder or https://github.com/owner/repo")
-    location = parser.parse_args().repo
+    parser.add_argument("--branch", default="", help="read this branch, not the files on disk")
+    parser.add_argument("--inspect", action="store_true", help="only list the branches")
+    options = parser.parse_args()
     # Exit normally when the app cancels the import, so the temporary folder is removed.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
     try:
-        print("OPEN " + install(location), flush=True)
+        if options.inspect:
+            print(json.dumps(inspect(options.repo)), flush=True)
+        else:
+            print("OPEN " + install(options.repo, branch=options.branch), flush=True)
     except Exception as error:
         print("ERROR " + " ".join(str(error).splitlines()), flush=True)
         sys.exit(1)

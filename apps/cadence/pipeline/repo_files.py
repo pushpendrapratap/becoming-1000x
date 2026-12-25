@@ -1,18 +1,27 @@
 """Decide which files of a repository become part of an edition, and read them.
 
 Handles a local folder, a local Git checkout or a folder inside one, and a public GitHub
-repository. Files that Git ignores are never read. Nothing in a repository is ever run. The
-filters below keep out bulk and obvious secrets, but they cannot recognize every secret, so
-treat an edition as being as private as its source.
+repository. A branch of a checkout is read from Git's own storage, so the files on disk and the
+branch that is checked out stay as they are. Files that Git ignores are never read. Nothing in
+a repository is ever run, and that includes programs named in its Git settings. The filters
+below keep out bulk and obvious secrets, but they cannot recognize every secret, so treat an
+edition as being as private as its source.
+
+Also lists the branches to choose from, and reads the latest commits.
 """
 
+import contextlib
 import io
 import os
 import re
 import stat
 import subprocess
+import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
+from collections import Counter
+from itertools import takewhile
 from pathlib import Path
 
 import paths
@@ -27,22 +36,111 @@ SKIPPED_NAMES = re.compile(
     r"|\.p12$|\.lock$|lock\.json$|\.min\.(css|js)$|\.map$)",
     re.I,
 )
+# Only for the estimate before an import, which opens no file. The import looks inside instead.
+NOT_TEXT = re.compile(
+    r"\.(png|jpe?g|gif|webp|ico|icns|pdf|zip|gz|jar|woff2?|ttf|otf|mp[34]|wav|m4a|mov|onnx|bin"
+    r"|so|dylib|a|o|class|pyc|sqlite|db|npy|parquet)$",
+    re.I,
+)
 MAX_FILE = 2 * 1024**2
 MAX_ARCHIVE = 256 * 1024**2
 GITHUB_URL = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/?", re.ASCII)
+# What Git forbids in a branch name. Some of it, like ~ and @{, would select another commit.
+BAD_BRANCH = re.compile(
+    r"^[-/.]|\.\.|//|/\.|@\{|[\s\x00-\x1f\x7f-\x9f\ud800-\udfff~^:?*\[\\]|\.lock(/|$)|[/.]$"
+)
+PATIENCE = 20  # seconds to wait for GitHub's branches, and for the history of a huge repository
+
+MAX_COMMITS = 400
+MAX_COMMIT_FILES = 60
+MAX_SUBJECT, MAX_BODY = 200, 400  # characters
+# "Signed-off-by: Name <address>" and similar lines, and addresses anywhere else.
+PEOPLE = re.compile(r"^[\w-]+(-by:|:.*<\S+@).*$", re.I | re.M)
+ADDRESS = re.compile(r"<?[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}>?", re.I)
 
 
-def open_repository(location, skipped):
+def open_repository(location, skipped, branch=""):
     """Return (title, revision, files) for a folder path or a GitHub URL.
 
-    files yields (path, bytes) and counts what it leaves out in skipped, by reason.
+    files yields (path, bytes) and counts what it leaves out in skipped, by reason. Without a
+    branch it reads the files on disk, or the default branch on GitHub.
+    """
+    if BAD_BRANCH.search(branch):
+        raise ValueError(f"{branch!r} is not a branch name.")
+    if location.startswith("https://"):
+        return _download_from_github(location, branch, skipped)
+    folder = _find_folder(location)
+    if branch:
+        return _open_branch(folder, branch, skipped)
+    return _open_folder(folder, skipped)
+
+
+def survey_repository(location):
+    """Return (branches, suggested branch, file sizes) without reading a file.
+
+    The sizes are those of the suggested branch, or of the files on disk when there is none.
+    They are None for GitHub, which does not tell.
     """
     if location.startswith("https://"):
-        return _download_from_github(location, skipped)
-    folder = Path(location).expanduser().resolve()
-    if not folder.is_dir():
-        raise ValueError("Choose a folder or a public GitHub repository URL.")
-    return _open_folder(folder, skipped)
+        return *_list_github_branches(location), None
+    folder = _find_folder(location)
+    in_checkout = _find_checkout(folder)
+    has_branches = in_checkout and _owns_its_history(in_checkout)
+    branches, suggested = _list_branches(folder) if has_branches else ([], "")
+    if suggested:
+        with _explained(folder):
+            files = _list_branch_files(folder, _find_commit(folder, suggested), Counter())
+    else:
+        names = _list_git_files(folder)[0] if in_checkout else _list_all_files(folder)
+        files = _pick_files(folder, names, Counter())
+    return branches, suggested, [size for name, size, *_ in files if not NOT_TEXT.search(name)]
+
+
+def read_history(location, branch=""):
+    """The latest commits that changed a folder, newest first.
+
+    Says why the code changed, not who changed it: names and addresses are left out. Merges are
+    too, because the commits they bring in are listed. Empty when there is no history or Git
+    cannot read it, since an edition is useful without.
+    """
+    if location.startswith("https://"):
+        return []
+    try:
+        folder = _find_folder(location)
+        checkout = _find_checkout(folder)
+        if not checkout or not _owns_its_history(checkout):
+            return []
+        # The options say no to every program that the repository's settings could start here.
+        log = _git(
+            folder, "log", "-z", "--no-show-signature", "--no-ext-diff", "--no-textconv",
+            f"--max-count={MAX_COMMITS}", "--no-merges", "--no-renames",
+            "--name-only", "--relative", "--encoding=UTF-8", "--format=%x00%h%x00%as%x00%s%x00%b",
+            _find_commit(folder, branch) if branch else "HEAD", "--", ".", timeout=PATIENCE,
+        )  # fmt: skip
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    history = []
+    fields = iter(log.decode(errors="replace").split("\0")[1:])
+    for commit in fields:
+        date, subject, body = next(fields), next(fields), next(fields)
+        # An empty field ends the list of files. A line break comes before the first one.
+        files = [name.lstrip("\n") for name in takewhile(bool, fields)]
+        history.append(
+            dict(
+                id=commit,
+                date=date,
+                subject=_shorten(subject, MAX_SUBJECT),
+                body=_shorten(body, MAX_BODY),
+                files=[name for name in files if is_allowed(name)][:MAX_COMMIT_FILES],
+            )
+        )
+    return history
+
+
+def _shorten(message, limit):
+    """Part of a commit message, without names and addresses."""
+    # Cut twice, because searching for addresses in a message of megabytes takes minutes.
+    return ADDRESS.sub("…", PEOPLE.sub("", message[: 10 * limit])).strip()[:limit]
 
 
 def is_allowed(name):
@@ -56,8 +154,40 @@ def is_allowed(name):
 # ---- Local folders
 
 
+def _find_folder(location):
+    folder = Path(location).expanduser().resolve()
+    if not folder.is_dir():
+        raise ValueError("Choose a folder or a public GitHub repository URL.")
+    return folder
+
+
+def _find_checkout(folder):
+    return next((f for f in (folder, *folder.parents) if (f / ".git").exists()), None)
+
+
+def _owns_its_history(checkout):
+    """Whether the repository that a checkout names belongs to it.
+
+    .git can be a file that points to a folder elsewhere. Someone could send you a folder that
+    points to a private repository of yours, whose branches and messages would then be imported
+    as if they were that folder's own. In a linked worktree and in a submodule, the two kinds of
+    checkout that need such a file, the other side names the checkout as well.
+    """
+    link = checkout / ".git"
+    if link.is_symlink() or link.is_dir():
+        return not link.is_symlink() and not (link / "commondir").exists()
+    try:
+        target = (checkout / link.read_text().removeprefix("gitdir:").strip()).resolve()
+        if (target / "gitdir").exists():
+            return (target / (target / "gitdir").read_text().strip()).resolve() == link
+        config = ("config", "--file", str(target / "config"), "core.worktree")
+        return (target / os.fsdecode(_git(checkout, *config)).strip()).resolve() == checkout
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def _open_folder(folder, skipped):
-    checkout = next((f for f in (folder, *folder.parents) if (f / ".git").exists()), None)
+    checkout = _find_checkout(folder)
     if not checkout:
         return folder.name, "", _read_files(folder, _list_all_files(folder), skipped)
     names, revision = _list_git_files(folder)
@@ -73,10 +203,32 @@ def _open_folder(folder, skipped):
     return folder.name, revision, _read_files(folder, names, skipped)
 
 
-def _git(folder, *arguments):
+def _git_call(folder, *arguments, **environment):
+    """The command line and the environment that every use of Git starts from."""
     # fsmonitor is off because a repository could configure it to run a program.
     command = ["/usr/bin/git", "-c", "core.fsmonitor=false", "-C", str(folder), *arguments]
-    return subprocess.run(command, capture_output=True, check=True).stdout
+    # A partial clone would otherwise download the objects it lacks, with a program it names.
+    return dict(args=command, env={**os.environ, "GIT_NO_LAZY_FETCH": "1", **environment})
+
+
+def _git(folder, *arguments, timeout=None, **environment):
+    call = _git_call(folder, *arguments, **environment)
+    return subprocess.run(**call, capture_output=True, check=True, timeout=timeout).stdout
+
+
+@contextlib.contextmanager
+def _explained(folder):
+    """Turn a failure of Git into a sentence for the person who chose the folder."""
+    try:
+        yield
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError(f"Git could not list the files in {folder}. {_reason(error)}") from error
+
+
+def _reason(error):
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"No answer in {error.timeout} seconds."
+    return (getattr(error, "stderr", None) or b"").decode(errors="replace").strip() or error
 
 
 def _list_git_files(folder):
@@ -87,7 +239,7 @@ def _list_git_files(folder):
     include the ignored ones, which are often private.
     """
     revision = ""
-    try:
+    with _explained(folder):
         names = _git(folder, "ls-files", "-z", "--cached")
         if names:
             try:
@@ -96,9 +248,6 @@ def _list_git_files(folder):
                 pass  # Newly staged project with no commits yet.
         else:
             names = _git(folder, "ls-files", "-z", "--others", "--exclude-standard")
-    except (OSError, subprocess.CalledProcessError) as error:
-        reason = getattr(error, "stderr", b"").decode(errors="replace").strip() or error
-        raise ValueError(f"Git could not list the files in {folder}. {reason}") from error
     return sorted({os.fsdecode(name) for name in names.split(b"\0") if name}), revision
 
 
@@ -118,7 +267,8 @@ def _list_all_files(folder):
     return sorted(names)
 
 
-def _read_files(folder, names, skipped):
+def _pick_files(folder, names, skipped):
+    """The files on disk that pass the filters, as (path, size)."""
     for name in names:
         path = folder / name
         in_library = path == paths.LIBRARY or paths.LIBRARY in path.parents
@@ -130,27 +280,187 @@ def _read_files(folder, names, skipped):
             if path.resolve() != path or not path.is_file():
                 skipped["link or missing"] += 1
                 continue
-            if path.stat().st_size > MAX_FILE:
-                skipped["large"] += 1
-                continue
-            with path.open("rb") as file:
-                yield name, file.read(MAX_FILE + 1)
+            size = path.stat().st_size
         except (OSError, RuntimeError):
             skipped["unreadable"] += 1
+            continue
+        if size > MAX_FILE:
+            skipped["large"] += 1
+        else:
+            yield name, size
+
+
+def _read_files(folder, names, skipped):
+    for name, _ in _pick_files(folder, names, skipped):
+        try:
+            with (folder / name).open("rb") as file:
+                data = file.read(MAX_FILE + 1)
+        except OSError:
+            skipped["unreadable"] += 1
+        else:
+            yield name, data
+
+
+# ---- Branches of a checkout
+
+
+def _suggest(branches, default, current=""):
+    """Return (branches, suggested): the one most people want comes first, the rest as given."""
+    branches = [name for name in branches if not BAD_BRANCH.search(name)]
+    wanted = ("main", "master", default, current)
+    suggested = next((name for name in wanted if name in branches), "")
+    return sorted(branches, key=lambda name: name != suggested), suggested
+
+
+def _list_branches(folder):
+    """Local branches, and those of a remote ("origin/name") that have no local one."""
+    form = "--format=%(refname)%00%(symref)%00%(HEAD)"
+    with _explained(folder):
+        listing = _git(
+            folder, "for-each-ref", "--sort=-committerdate", form, "refs/heads", "refs/remotes"
+        )
+    refs = [line.split("\0") for line in os.fsdecode(listing).split("\n") if line]
+    local = {ref.removeprefix("refs/heads/") for ref, *_ in refs if ref.startswith("refs/heads/")}
+
+    def shown(ref):
+        name = ref.removeprefix("refs/remotes/")
+        branch = name.partition("/")[2]
+        return branch if branch in local else name
+
+    branches, default, current = [], "", ""
+    for ref, target, head in refs:
+        if ref.startswith("refs/heads/"):
+            branches.append(ref.removeprefix("refs/heads/"))
+            current = branches[-1] if head == "*" else current
+        elif ref.endswith("/HEAD"):
+            default = shown(target)  # the remote's default branch
+        elif shown(ref) not in local:
+            branches.append(shown(ref))
+    return _suggest(branches, default, current)
+
+
+def _find_commit(folder, branch):
+    """The id of the branch's last commit. After this, Git is only given the id."""
+    for kind in ("heads", "remotes"):
+        name = f"refs/{kind}/{branch}^{{commit}}"
+        try:
+            found = _git(folder, "rev-parse", "--verify", "--quiet", "--end-of-options", name)
+            return found.decode().strip()
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:  # 1 means that there is no such branch
+                raise
+    raise ValueError(f"This repository has no branch called {branch}.")
+
+
+def _open_branch(folder, branch, skipped):
+    checkout = _find_checkout(folder)
+    if not checkout:
+        raise ValueError("This folder is not in a Git checkout, so it has no branches.")
+    if not _owns_its_history(checkout):
+        raise ValueError("The Git data of this folder belongs to another folder.")
+    with _explained(folder):
+        commit = _find_commit(folder, branch)
+        files = _list_branch_files(folder, commit, skipped)
+        revision = _git(folder, "rev-parse", "--short", commit).decode().strip()
+    if not files:
+        raise ValueError(f"The branch {branch} has no readable files in this folder.")
+    # Without a revision for a folder inside the checkout, as in _open_folder.
+    return folder.name, revision if checkout == folder else "", _read_branch(folder, files)
+
+
+def _list_branch_files(folder, commit, skipped):
+    """The files of a commit that pass the filters, as (path, size, object id).
+
+    Git limits the list to folder and gives paths relative to it.
+    """
+    files = []
+    for entry in _git(folder, "ls-tree", "-r", "-z", "-l", commit).split(b"\0")[:-1]:
+        details, _, name = entry.partition(b"\t")
+        mode, _, object_id, size = details.split()
+        name = os.fsdecode(name)
+        if not is_allowed(name):
+            skipped["excluded"] += 1
+        elif mode in (b"120000", b"160000"):  # a symbolic link, a submodule
+            skipped["link or missing"] += 1
+        elif not size.isdigit():  # a partial clone does not have this file
+            skipped["unreadable"] += 1
+        elif int(size) > MAX_FILE:
+            skipped["large"] += 1
+        else:
+            files.append((name, int(size), object_id))
+    return sorted(files)
+
+
+def _read_branch(folder, files):
+    """Read stored files as they are.
+
+    Commands that recreate files, like git archive, run filter programs from the repository's
+    settings and leave out what it marks as export-ignore. cat-file does neither.
+    """
+    pipes = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    with subprocess.Popen(**_git_call(folder, "cat-file", "--batch"), **pipes) as git:
+        for name, size, object_id in files:
+            git.stdin.write(object_id + b"\n")
+            git.stdin.flush()
+            # The answer is "<id> blob <size>", the file and a line break.
+            found = git.stdout.readline().split()[1:] == [b"blob", b"%d" % size]
+            data = git.stdout.read(size + 1) if found else b""
+            if len(data) != size + 1:
+                raise ValueError(f"Git could not read {name}. The repository may be damaged.")
+            yield name, data[:-1]
 
 
 # ---- GitHub
 
 
-def _download_from_github(url, skipped):
+def _parse_github_url(url):
     match = GITHUB_URL.fullmatch(url.strip().removesuffix(".git"))
     if not match or any(part in (".", "..") for part in match.groups()):
         raise ValueError("Use a public repository URL like https://github.com/owner/repo")
-    owner, repository = match.groups()
+    return match.groups()
+
+
+def _list_github_branches(url):
+    """Ask GitHub as a stranger would: without saved passwords, questions or personal settings.
+
+    Runs in the root folder, because inside a repository Git would follow its settings.
+    """
+    owner, repository = _parse_github_url(url)
+    address = f"https://github.com/{owner}/{repository}"
+    try:
+        listing = _git(
+            "/", "-c", "credential.helper=", "ls-remote", "--symref", address, "HEAD",
+            "refs/heads/*", timeout=PATIENCE, GIT_ALLOW_PROTOCOL="https",
+            GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/usr/bin/true",
+            GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+        )  # fmt: skip
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError(
+            f"GitHub did not list the branches of {owner}/{repository}. Is it a public"
+            f" repository? {_reason(error)}"
+        ) from error
+    branches, default = [], ""
+    for line in os.fsdecode(listing).split("\n"):
+        value, _, ref = line.partition("\t")
+        if ref == "HEAD" and value.startswith("ref: "):
+            default = value.removeprefix("ref: refs/heads/")
+        elif ref.startswith("refs/heads/"):
+            branches.append(ref.removeprefix("refs/heads/"))
+    return _suggest(branches, default)
+
+
+def _download_from_github(url, branch, skipped):
+    owner, repository = _parse_github_url(url)
     print("Downloading public GitHub snapshot…", flush=True)
-    snapshot = f"https://codeload.github.com/{owner}/{repository}/zip/HEAD"
-    with urllib.request.urlopen(snapshot, timeout=45) as response:
-        data = response.read(MAX_ARCHIVE + 1)
+    version = "refs/heads/" + urllib.parse.quote(branch) if branch else "HEAD"
+    snapshot = f"https://codeload.github.com/{owner}/{repository}/zip/{version}"
+    try:
+        with urllib.request.urlopen(snapshot, timeout=45) as response:
+            data = response.read(MAX_ARCHIVE + 1)
+    except urllib.error.HTTPError as error:
+        if branch and error.code == 404:
+            raise ValueError(f"GitHub has no public branch called {branch} here.") from error
+        raise
     if len(data) > MAX_ARCHIVE:
         raise ValueError("Archive too large. Choose a local checkout instead.")
     archive = zipfile.ZipFile(io.BytesIO(data))
