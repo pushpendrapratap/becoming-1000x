@@ -354,6 +354,8 @@ def find_equation(blocks):
 def find_problems(items, pages):
     """Signs that this PDF was read badly, as sentences the app shows when the book opens.
 
+    showProblems in reader/library.js words its notice more calmly when they name one or two pages.
+
     PDFs are built in many ways, and a new one can defeat pdf_pages.py. This measures the
     result instead of the cause, so that it also notices layouts nobody has thought of yet.
     """

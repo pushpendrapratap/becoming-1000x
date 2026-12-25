@@ -75,11 +75,31 @@ function importing(status, code = false) {
 // Signs of a badly read PDF, found by find_problems in import_pdf.py. Shown until you start
 // listening, because it is better to know before spending hours on the book.
 function showProblems() {
+  // One or two bad pages are no reason to doubt the book. Problems that only name pages end with them.
+  const named = book.problems.map((problem) => problem.match(/ pages? (\d+(, \d+)*)\.$/)?.[1].split(', '))
+  const count = named.every(Boolean) ? new Set(named.flat()).size : Infinity
+  const [title, intro, advice] =
+    count <= 2
+      ? [
+          count === 1 ? 'One page may sound wrong' : 'Two pages may sound wrong',
+          '',
+          'Cadence found no problems in the rest of the book. When you get there, press P to see the original page.',
+        ]
+      : [
+          'Some of this may sound wrong',
+          '<p class="summary">Cadence had trouble reading this PDF.</p>',
+          'While you listen, press P to see the original page. Another copy of the book, such as a different PDF, may read better.',
+        ]
   panel(
     'Check this book',
-    '<h2>Some of this may sound wrong</h2><p class="summary">Cadence had trouble reading this PDF.</p>' +
+    '<h2>' +
+      title +
+      '</h2>' +
+      intro +
       book.problems.map((problem) => '<p>' + esc(problem) + '</p>').join('') +
-      '<p class="summary">While you listen, press P to see the original page. Another copy of the book, such as a different PDF, may read better.</p><div class="actions">' +
+      '<p class="summary">' +
+      advice +
+      '</p><div class="actions">' +
       btn('Continue', 'closePanel()', 'solid') +
       '</div>',
   )

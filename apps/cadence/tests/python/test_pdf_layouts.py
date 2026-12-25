@@ -349,8 +349,9 @@ class ProblemTests(unittest.TestCase):
         self.assertIn("75%", problem)
 
     def test_unreadable_text(self):
+        # The app reads the page numbers from the end of this sentence.
         [problem] = self.problems("Ro\ufffdts h\ufffdld the s\ufffdil.")
-        self.assertIn("page 1", problem)
+        self.assertEqual(problem, "Some text is unreadable on page 1.")
 
 
 if __name__ == "__main__":

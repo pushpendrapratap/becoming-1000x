@@ -6,7 +6,7 @@
 - **Your code:** drop a project folder, or press ⇧⌘O. Cadence copies the readable files and never changes or runs the project. In a Git checkout, or a folder inside one, it leaves out the files that Git ignores.
 - **Public GitHub repository:** open **Library → GitHub URL**.
 
-After an import, **Check this book** appears if Cadence had trouble reading the PDF. It says what is wrong, so you can decide before you start listening.
+After an import, **Check this book** appears if Cadence had trouble reading the PDF. It says what is wrong, so you can decide before you start listening. If it names only a page or two, the rest of the book is fine to listen to.
 
 Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable.
 
