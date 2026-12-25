@@ -8,6 +8,8 @@ of the prompt's own source, so that the pipeline's checks against the source pas
     Claude style (default)   prints the JSON object that `claude --output-format json` prints
     Codex style (-o FILE)    writes the answer to FILE
 
+It also lists made-up models when src/ModelCatalog.swift asks, in the format of each helper.
+
 FAKE_TUTOR chooses what it does:
 
     (unset)    a good lesson
@@ -320,9 +322,45 @@ def answer_to(prompt, behaviour):
     return "```json\n" + json.dumps(lesson) + "\n```"
 
 
+def list_models(arguments):
+    """Answer like `claude --input-format stream-json`, `codex app-server` or `agy models`."""
+    if arguments == ["models"]:
+        print("Fetching available models...\ngemini-9-high\tGemini 9 (High)\ngemini-9-low\tGemini 9 (Low)")
+        return
+    for line in sys.stdin:
+        asked = json.loads(line)
+        if asked.get("method") == "initialize":
+            print(json.dumps({"id": asked["id"], "result": {"userAgent": "fake"}}))
+            print(json.dumps({"method": "status/changed", "params": {}}), flush=True)
+        elif asked.get("method") == "model/list":
+            data = [
+                {"model": "gpt-9", "displayName": "GPT-9", "description": "Newest.", "hidden": False,
+                 "isDefault": True},
+                {"model": "gpt-8", "displayName": "GPT-8", "description": "Older.", "hidden": False,
+                 "isDefault": False},
+                {"model": "gpt-secret", "displayName": "Secret", "hidden": True, "isDefault": False},
+            ]  # fmt: skip
+            print(json.dumps({"id": asked["id"], "result": {"data": data}}), flush=True)
+        elif asked.get("type") == "control_request":
+            models = [
+                {"value": "default", "resolvedModel": "claude-opus-9", "displayName": "Default"},
+                {"value": "opus", "resolvedModel": "claude-opus-9", "displayName": "Opus 9",
+                 "description": "For complex work"},
+                {"value": "sonnet", "resolvedModel": "claude-sonnet-9", "displayName": "Sonnet 9"},
+                {"value": "sonnet[1m]", "resolvedModel": "claude-sonnet-9", "displayName": "Long"},
+                {"value": "claude-opus-8", "resolvedModel": "claude-opus-8", "displayName": "Opus 8",
+                 "overflow": True},
+            ]  # fmt: skip
+            answer = {"subtype": "success", "request_id": asked["request_id"], "response": {"models": models}}
+            print(json.dumps({"type": "control_response", "response": answer}), flush=True)
+
+
 def main():
-    prompt = sys.stdin.read()
     arguments = sys.argv[1:]
+    if "--input-format" in arguments or arguments in (["app-server"], ["models"]):
+        list_models(arguments)
+        return 0
+    prompt = sys.stdin.read()
     behaviour = os.environ.get("FAKE_TUTOR", "")
     if os.environ.get("FAKE_TUTOR_LOG"):
         keys = [

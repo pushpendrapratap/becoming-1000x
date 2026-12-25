@@ -113,7 +113,7 @@ function walkForm() {
     'confirm',
     'Walkthrough',
     '<h2>Explain the whole project</h2><p>' +
-      tutor +
+      lessonWriter() +
       ' first reads the project and draws its map, then explains each part and follows requests from start to end.</p>' +
       choice('essentials', 'The core of every part. A small project takes five to ten minutes.') +
       choice(
@@ -127,6 +127,7 @@ function walkForm() {
       tutor +
       ' through your own subscription. The work counts against its allowance. You can stop at any time and go on later.</p><div class="actions">' +
       btn('Back', 'openLessons()') +
+      btn('Change model', "send('tutorSettings')") +
       '</div>',
   )
 }

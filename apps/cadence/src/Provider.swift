@@ -3,7 +3,7 @@ import Security
 
 /// The services that can grade an answer, how to find each one's command-line helper, and
 /// where its settings live. To add a service, add a case here, then handle it in
-/// CloudExaminer (`request` and `extract`, or `account`) and in ExaminerSettings.
+/// CloudExaminer (`request` and `extract`, or `account`), ModelCatalog and ExaminerSettings.
 enum Provider: String, CaseIterable {
     case local = "Apple Intelligence"
     case codex = "Codex"
@@ -16,6 +16,16 @@ enum Provider: String, CaseIterable {
         return supportsAPI && UserDefaults.standard.bool(forKey: "useAPI." + rawValue)
     }
     var helper: URL? {
+        #if UITEST
+            // A script that answers like the real helpers, without a network or an account.
+            let fake = Locations.home.appendingPathComponent("tests/fake_tutor.py")
+            return [.codex, .claude, .gemini].contains(self) && FileManager.default.fileExists(atPath: fake.path)
+                ? fake : nil
+        #else
+            return installedHelper
+        #endif
+    }
+    private var installedHelper: URL? {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         var paths = [String]()
@@ -53,13 +63,19 @@ enum Provider: String, CaseIterable {
         return paths.first { fm.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
 
-    var defaultModel: String {
-        switch self {
-        case .claude: return "claude-sonnet-4-6"
-        case .gemini: return "gemini-3.5-flash"
-        case .grok: return "grok-4.7"
-        default: return ""
-        }
+    /// The environment a helper runs in. pipeline/tutor.py does the same for lessons.
+    static var helperEnvironment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        // The app is not started from a shell, so it has no PATH that finds what a helper needs.
+        environment["PATH"] =
+            "/opt/homebrew/bin:/usr/local/bin:" + FileManager.default.homeDirectoryForCurrentUser.path
+            + "/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        // With a key in the environment a helper bills that key's account, not your subscription.
+        for key in [
+            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY",
+            "CODEX_API_KEY",
+        ] { environment.removeValue(forKey: key) }
+        return environment
     }
     static var selected: Provider {
         #if UITEST
@@ -69,7 +85,10 @@ enum Provider: String, CaseIterable {
                 ?? .local
         #endif
     }
-    var model: String { UserDefaults.standard.string(forKey: "model." + rawValue) ?? defaultModel }
+    /// The model that grades with an API key. ExaminerSettings saves none without one.
+    var model: String { UserDefaults.standard.string(forKey: "model." + rawValue) ?? "" }
+    /// The model that grades through the installed helper. Empty means the helper's own default.
+    var helperModel: String { UserDefaults.standard.string(forKey: "helperModel." + rawValue) ?? "" }
     static var direct: Bool { selected != .local && UserDefaults.standard.bool(forKey: "directGrading") }
     static var label: String {
         selected == .local
@@ -111,6 +130,11 @@ extension Provider {
         static var tutor: Provider? = [Provider.claude, .codex].first {
             $0.tutorName == ProcessInfo.processInfo.environment["CADENCE_TUTOR"]
         }
+        private static var testModels: [Provider: String] = [:]
+        var tutorModel: String {
+            get { Self.testModels[self] ?? "" }
+            nonmutating set { Self.testModels[self] = newValue }
+        }
     #else
         static var tutor: Provider? {
             get {
@@ -119,23 +143,17 @@ extension Provider {
             }
             set { UserDefaults.standard.set(newValue?.rawValue ?? "", forKey: "tutorProvider") }
         }
+        /// Empty means the helper's own default model.
+        var tutorModel: String {
+            get { UserDefaults.standard.string(forKey: "tutorModel." + rawValue) ?? "" }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "tutorModel." + rawValue) }
+        }
     #endif
     /// What the page shows: "" while no tutor is chosen, else "Claude" or "ChatGPT".
     static var tutorLabel: String { tutor?.tutorTitle ?? "" }
     var tutorTitle: String { self == .codex ? "ChatGPT" : rawValue }
     /// The value of tutor.py's --provider.
     var tutorName: String { self == .codex ? "codex" : self == .claude ? "claude" : "" }
-    /// Empty means the helper's own default model.
-    var tutorModel: String { UserDefaults.standard.string(forKey: "tutorModel." + rawValue) ?? "" }
-    var tutorHelper: URL? {
-        #if UITEST
-            // A script that answers like the real helper, without a network or an account.
-            let fake = Locations.home.appendingPathComponent("tests/fake_tutor.py")
-            return FileManager.default.fileExists(atPath: fake.path) ? fake : nil
-        #else
-            return helper
-        #endif
-    }
     var tutorInstallHint: String {
         self == .codex
             ? "Install the ChatGPT desktop app, then choose Sign in via Terminal in Tutor Settings."
@@ -152,8 +170,8 @@ enum GradeFailure: Error {
             return "Install the selected command-line helper, then sign in from Examiner Settings."
         case .invalid: return "The examiner returned an incomplete assessment."
         case .key: return "Check the provider’s API key and Keychain access in Examiner Settings."
-        case .connection: return "Check your connection, account sign-in and usage limits."
-        case .model: return "Check model availability and the model ID in Examiner Settings."
+        case .connection: return "Check your connection, account sign-in, chosen model and usage limits."
+        case .model: return "Choose a model in Examiner Settings. The one used is not offered to this account."
         case .limit: return "The provider’s rate or usage limit was reached."
         }
     }

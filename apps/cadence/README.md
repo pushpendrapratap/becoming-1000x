@@ -65,6 +65,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`. Open `tests/lessons/demo.html` to see every kind |
 | Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` or `walkthrough_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` or `walk.json` |
 | Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css`. `reader/walkthrough.js` for what only a walkthrough has |
+| Change how the models of a provider are found | `src/ModelCatalog.swift` asks the provider, `src/ModelPicker.swift` is the menu. There is no list of models to keep up to date |
 | Change what is asked before a repository is imported | `src/RepositoryOptions.swift`. Its text is the consent to send data, so keep it complete |
 | Add a message between page and app | `src/Bridge.swift` and `send(...)` in `reader/` (`library.js` for the Library dialog), then the table in `docs/architecture.md` |
 | Change what windows share or keep apart | `src/ReaderWindow.swift` holds what belongs to one window, `src/AppController.swift` what there is only one of. [Windows](docs/architecture.md#windows) has the rules |

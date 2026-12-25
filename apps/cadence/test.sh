@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT
 python_tests() { .venv/bin/python3 -m unittest discover -s tests/python }
 swift_tests() {
     swiftc -target arm64-apple-macos26.0 -module-cache-path build/module-cache src/CloudExaminer.swift src/Provider.swift src/TutorMessages.swift \
-        tests/swift/ProviderTests.swift -o "$work/provider-tests"
+        src/ModelCatalog.swift src/ScriptOutput.swift tests/swift/ProviderTests.swift -o "$work/provider-tests"
     "$work/provider-tests"
 }
 reader_tests() {

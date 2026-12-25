@@ -40,6 +40,15 @@
     if (sheet.menus[menu].chosen !== title) throw Error(menu + ' does not offer ' + title)
     return sheet
   }
+  // The list of models arrives a moment after the guide was chosen.
+  const models = async (name) => {
+    for (let i = 0; i < 100; i++) {
+      const sheet = await readSheet()
+      if (sheet.menus.Model.titles.includes(name)) return sheet
+      await wait(100)
+    }
+    throw Error('the menu does not offer ' + name)
+  }
   const says = (sheet, text) => sheet.texts.some((line) => line.includes(text))
   // The page is replaced when the import is done.
   const importing = async () => {
@@ -60,15 +69,32 @@
     if (typeof book === 'undefined') {
       let sheet = await openSheet()
       assert(says(sheet, 'Study fixture-repo'), 'the sheet names the repository')
-      const { Branch, Depth, 'Explained by': Guide } = sheet.menus
+      const { Branch, Depth, Model, 'Explained by': Guide } = sheet.menus
       assert(
         Branch.chosen === 'main' &&
           Branch.titles.join() === 'main,feature/second,Files on disk now, with uncommitted changes',
         'it lists the branches and the files on disk, with main chosen',
       )
       assert(Guide.titles.join() === 'Nobody,Claude,ChatGPT' && Guide.chosen === 'Nobody', 'nobody explains by default')
-      assert(!Depth.enabled && says(sheet, 'Nothing is sent'), 'without a guide there is no depth and nothing is sent')
-      sheet = await choose('Explained by', 'Claude')
+      assert(
+        !Depth.enabled && !Model.enabled && says(sheet, 'Nothing is sent'),
+        'without a guide there is no depth or model, and nothing is sent',
+      )
+      await choose('Explained by', 'ChatGPT')
+      sheet = await models('GPT-9')
+      assert(
+        sheet.menus.Model.chosen === 'Default · GPT-9' && !sheet.menus.Model.titles.includes('Secret'),
+        'the models come from the guide, and the default one is named',
+      )
+      await choose('Explained by', 'Claude')
+      sheet = await models('Opus 9')
+      assert(
+        sheet.menus.Model.chosen === 'Default · Opus 9' && !sheet.menus.Model.titles.includes('GPT-9'),
+        'another guide has other models',
+      )
+      await choose('Model', 'Sonnet 9')
+      sheet = await choose('Depth', 'Thorough · every file that fits')
+      assert(sheet.menus.Model.chosen === 'Sonnet 9', 'another depth keeps the model')
       assert(
         sheet.menus.Depth.enabled &&
           says(sheet, 'sends the text of this repository and its recent commit messages to Claude') &&
@@ -101,6 +127,8 @@
       await openSheet()
       await choose('Branch', 'feature/second')
       await choose('Explained by', 'ChatGPT')
+      await models('GPT-8')
+      await choose('Model', 'GPT-8')
       await choose('Depth', 'Thorough · every file that fits')
       // The app calls this before it starts the import, which replaces the page.
       window.updateTutor = (label) =>
@@ -117,8 +145,13 @@
     assert(has('only_on_second.py') && !has('not_committed.py'), 'the other branch is another edition')
     jump(1)
     mark()
-    const sheet = await openSheet()
-    assert(sheet.menus['Explained by'].chosen === 'ChatGPT', 'your tutor is chosen from the start')
+    await openSheet()
+    const sheet = await models('GPT-9')
+    assert(
+      sheet.menus['Explained by'].chosen === 'ChatGPT' && sheet.menus.Model.chosen === 'GPT-8',
+      'your tutor and its model are chosen from the start',
+    )
+    assert((await reply('tutorModelNamed', 'tutorModel')) === 'GPT-8', 'the page can name the model that writes')
     await choose('Branch', 'feature/second')
     await choose('Depth', 'Thorough · every file that fits')
     tell('pressInSheet', { button: 'Study' })

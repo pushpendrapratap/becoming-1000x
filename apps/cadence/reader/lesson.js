@@ -413,6 +413,16 @@ function createChapter(ch) {
 function createEvery() {
   createLessons(lessonMissing(lessonParts()))
 }
+/** Who writes, for example "Claude (Opus 5.6)". The app asks the tutor for the name of the model,
+    so that part is filled in by tutorModelNamed a moment later. */
+function lessonWriter() {
+  send('tutorModel')
+  return esc(lessonTutor()) + '<span id="lsModel"></span>'
+}
+function tutorModelNamed(name) {
+  const place = $('lsModel')
+  if (place) place.textContent = name ? ' (' + name + ')' : ''
+}
 function lessonProgressPanel() {
   const job = L.job
   if (!job || job.cancelled) return openLessons()
@@ -431,7 +441,7 @@ function lessonProgressPanel() {
       '</h2><p class="summary">' +
       (job.question
         ? '“' + esc(job.question) + '”'
-        : esc(lessonTutor()) +
+        : lessonWriter() +
           (job.walk
             ? ' draws the map of the project, explains each part and follows requests through it. Each chapter can be watched as soon as it is ready.'
             : ' reads the source, plans the scenes and writes the narration. Cadence then checks every scene against the source.')) +
@@ -542,11 +552,14 @@ function lessonFinished(error) {
   lessonStats()
 }
 function updateTutor(label) {
+  const same = window.tutorLabel === String(label || '')
   window.tutorLabel = String(label || '')
   L.queuedWalk = null
   lessonNeedPlan()
   // A form that names who gets the text must not stay open when that is someone else now.
-  if (['shelf', 'failed', 'confirm'].includes(L.view)) openLessons()
+  // With the same tutor only the model can have changed.
+  if (same && L.view === 'confirm') send('tutorModel')
+  else if (['shelf', 'failed', 'confirm'].includes(L.view)) openLessons()
   else lessonStats()
 }
 

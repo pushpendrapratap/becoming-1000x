@@ -1,14 +1,74 @@
 import Foundation
 
 /// Checks each online grader's request and reply handling with fake data, and the messages
-/// around lessons (src/TutorMessages.swift). No network, no keys, no helper is run.
+/// around lessons (src/TutorMessages.swift). No network, no keys. The only helper that is run is
+/// tests/fake_tutor.py.
 @main struct ProviderTests {
-    static func main() throws {
+    static func main() async throws {
         try graders()
         lessonRequests()
         tutorArguments()
         scriptLines()
         lessonAudio()
+        try modelsOfAnAPI()
+        try await modelsOfAHelper()
+    }
+
+    /// What each API answers when it is asked for its models. Only those that can grade are offered.
+    static func modelsOfAnAPI() throws {
+        typealias Model = ModelList.Model
+        func parse(_ provider: Provider, _ json: String) throws -> [Model] {
+            try ModelCatalog.parse(provider, Data(json.utf8)).models
+        }
+        let claude = try parse(
+            .claude,
+            #"{"data":[{"id":"claude-new-9","display_name":"Claude New 9","lifecycle":"active"},{"id":"claude-old-1","display_name":"Claude Old 1","lifecycle":"deprecated"},{"id":"claude-gone-0","display_name":"Gone","lifecycle":"retired"},{"id":"../../bad","display_name":"Bad"}]}"#)
+        precondition(
+            claude == [
+                Model(id: "claude-new-9", name: "Claude New 9"),
+                Model(id: "claude-old-1", name: "Claude Old 1", earlier: true),
+            ])
+        let gemini = try parse(
+            .gemini,
+            #"{"models":[{"name":"models/gemini-9","displayName":"Gemini 9","description":"Fast","supportedGenerationMethods":["generateContent"]},{"name":"models/embed-1","displayName":"Embed","supportedGenerationMethods":["embedContent"]}]}"#)
+        precondition(gemini == [Model(id: "gemini-9", name: "Gemini 9", about: "Fast")])
+        let grok = try parse(
+            .grok,
+            #"{"data":[{"id":"grok-8","created":8,"completion_text_token_price":1},{"id":"grok-image","created":10,"image_price":1},{"id":"grok-9","created":9,"completion_text_token_price":1}]}"#)
+        precondition(grok.map(\.id) == ["grok-9", "grok-8"], "newest first, without the image model")
+        for provider in [Provider.claude, .gemini, .grok] {
+            precondition((try? ModelCatalog.parse(provider, Data("{}".utf8))) == nil)
+            precondition((try? ModelCatalog.parse(provider, Data("<html>".utf8))) == nil)
+            let request = try ModelCatalog.request(provider, key: "fake-test-key")
+            let grading = try CloudExaminer.request(provider, "question", "fake-test-key", "example-model")
+            precondition(request.url!.scheme == "https" && request.url!.host == grading.url!.host)
+            precondition(request.httpMethod == "GET" && !request.url!.absoluteString.contains("fake-test-key"))
+            precondition(request.allHTTPHeaderFields!.values.contains { $0.hasSuffix("fake-test-key") })
+        }
+        print("PASS models of an API")
+    }
+
+    /// The whole conversation with a helper, with a program that answers like each of them.
+    static func modelsOfAHelper() async throws {
+        let fake = URL(fileURLWithPath: "tests/fake_tutor.py")
+        let claude = try await ModelCatalog.list(.claude, helper: fake)
+        precondition(claude.models.map(\.id) == ["opus", "sonnet", "claude-opus-8"], "an id with [ is left out")
+        precondition(claude.models.map(\.earlier) == [false, false, true])
+        precondition(claude.standard == "Opus 9" && claude.models[0].about == "For complex work")
+        precondition(claude.name(of: "") == "Opus 9" && claude.name(of: "sonnet") == "Sonnet 9")
+        precondition(claude.name(of: "claude-gone-1") == "claude-gone-1")
+        let codex = try await ModelCatalog.list(.codex, helper: fake)
+        precondition(codex.models.map(\.id) == ["gpt-9", "gpt-8"] && codex.standard == "GPT-9")
+        let gemini = try await ModelCatalog.list(.gemini, helper: fake)
+        precondition(gemini.models.map(\.name) == ["Gemini 9 (High)", "Gemini 9 (Low)"] && gemini.standard.isEmpty)
+
+        // One that quits at once, one that never answers, and one that is not there.
+        for path in ["/usr/bin/false", "/bin/cat", "/nowhere"] {
+            let list = try? await ModelCatalog.list(
+                .claude, helper: URL(fileURLWithPath: path), limit: .seconds(1))
+            precondition(list == nil, path)
+        }
+        print("PASS models of a helper")
     }
 
     static func graders() throws {
@@ -28,7 +88,7 @@ import Foundation
             ),
         ]
         for (p, host, header, fixture) in fixtures {
-            let req = try CloudExaminer.request(p, "question", "fake-test-key", p.defaultModel)
+            let req = try CloudExaminer.request(p, "question", "fake-test-key", "example-model")
             precondition(req.url!.host == host && req.url!.scheme == "https")
             precondition(req.value(forHTTPHeaderField: header)!.hasSuffix("fake-test-key"))
             precondition(!req.url!.absoluteString.contains("fake-test-key"))
