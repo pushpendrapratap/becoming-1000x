@@ -7,7 +7,7 @@
 #   $swift_flags   swiftc arguments that link the C++ model runner. They end with
 #                  "-rpath", so the caller must add the folder to load the library from.
 #
-# The caller must source scripts/build-stage.sh first and use bash.
+# The caller must source prepare.sh first and use bash.
 
 models="$(cd ../.. && pwd -P)/models"
 model_files=(
@@ -34,13 +34,6 @@ for file in "${model_files[@]}" "$onnx_name.tgz"; do
     fi
 done
 
-mkdir -p build
-# The compiler's cache contains absolute paths and fails with "missing required module" after
-# this folder was moved or copied. Start a new cache when the path has changed.
-if [ "$(cat build/location 2>/dev/null)" != "$PWD" ]; then
-    rm -rf build/modules
-    echo "$PWD" >build/location
-fi
 runtime="$PWD/build/$onnx_name"
 if [ ! -d "$runtime" ]; then
     # Unpack beside the final name first, so an interrupted run never looks complete.

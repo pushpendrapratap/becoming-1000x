@@ -5,13 +5,13 @@ APPS   := cadence voice-to-work chief-of-staff memory-engine overnight
 SHELL  := /bin/zsh
 .SHELLFLAGS := -euo pipefail -c
 
-.PHONY: help doctor setup build test test-integration clean $(APPS)
+.PHONY: help doctor setup build test test-build-cleanup test-integration clean $(APPS)
 
 help:
 	@echo "make doctor        check that this Mac has what the apps need"
 	@echo "make setup         first time on a Mac: download models, then build every app"
 	@echo "make build         rebuild every app after changing code"
-	@echo "make test          run every app's fast tests, then the tests between apps"
+	@echo "make test          check build cleanup, each app and messages between apps"
 	@echo "make -j3 test      the same, three at a time. Faster, but the output is mixed"
 	@echo "make clean         delete intermediate build files. Keeps the apps, your data and the models"
 	@echo
@@ -34,7 +34,11 @@ $(APPS):
 build:
 	@for app in $(APPS); do if [[ -x apps/$$app/build.sh ]]; then echo "== $$app"; apps/$$app/build.sh; fi; done
 
-test: $(addprefix test-,$(APPS)) test-integration
+test: test-build-cleanup $(addprefix test-,$(APPS)) test-integration
+
+test-build-cleanup:
+	@echo "== build cleanup"
+	@tests/build-cleanup.sh
 
 test-integration:
 	@echo "== between apps"

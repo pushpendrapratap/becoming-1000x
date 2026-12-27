@@ -37,7 +37,8 @@ For your own library, press ⌘O and choose one document or a small folder. The 
 |---|---|
 | `build.sh`, `test.sh` | Build the app, run the tests |
 | `restore.sh`, `restore/` | Offline restore into a fresh checkout, before launch |
-| `toolchain.sh` | Used by both: finds the models, unpacks ONNX Runtime, compiles the C++ part |
+| `prepare.sh` | Checks for a running app before build or restore, locks the folder and prepares the compiler cache |
+| `toolchain.sh` | Finds models, unpacks ONNX Runtime and compiles the C++ part |
 | **`src/core/`** | **Everything except the window and the models. Compiles on its own** |
 | `src/core/Library.swift` | Approved paths, indexing, forgetting, saving |
 | `src/core/Files.swift` | Which files may be read, size limits, splitting into passages |
@@ -108,7 +109,7 @@ Do not rename properties in `Records.swift` or `Library.swift`. Their names are 
 
 ## Test it
 
-Builds keep their compiler cache and remove temporary packaging files on exit. See [Free disk space](../../docs/maintenance.md#free-disk-space).
+Quit Memory before building, restoring or testing in its checkout. These commands lock the folder, keep the compiler cache and remove temporary packaging files on exit. See [Free disk space](../../docs/maintenance.md#free-disk-space).
 
 ```sh
 ./test.sh restore  # just the move and first refresh, no downloaded models needed
@@ -130,7 +131,7 @@ Messages waiting in the shared inbox are in `~/Library/Application Support/Caden
 
 **Before first launch** → restore documents → reconnect approved paths → check a corrected quote.
 
-1. Quit the app on both Macs. Keep a private copy of `.Memory.noindex/Library.plist` **outside the repository**, plus all approved files and folders. Use a trusted backup from before any files went missing. [Other apps and inboxes](../../docs/new-mac.md#bring-your-data) move separately.
+1. Quit the app on both Macs. First save a private copy of `.Memory.noindex/Library.plist` **outside the repository**, plus all approved files and folders. On the old Mac, check that the originals are present before refreshing. Only then reopen, press ⌘R and check Sources, corrections and exclusions. Quit and back up this matching snapshot separately. Keep the earlier copy in case a refresh lost a correction. [Other apps and inboxes](../../docs/new-mac.md#bring-your-data) move separately.
 2. On the new Mac, [install a fresh checkout](../../docs/new-mac.md#install). Copy documents to local, readable paths. Keep names, capitalization and layout inside each folder. The approved folder itself can move or change name. A separately approved file can move or change name within its file type.
 3. From the new repository root run the following, substituting your backup path. Leave the app closed.
 
@@ -141,9 +142,9 @@ Messages waiting in the shared inbox are in `~/Library/Application Support/Caden
 4. For each old source paste the absolute new path without quotes or a trailing slash. In Finder, select the item and press **⌥⌘C** to copy its path. Press Return to keep an unchanged path. Quick notes and kept messages need no paths.
 5. After success, keep the files in place, open the app and grant access to the documents. Compare **Sources** with the reported counts. Check a correction, a note and any exclusions before retiring your backup.
 
-The command checks file contents against the saved hashes, so a changed copy date is fine. It keeps corrections and vectors and rebuilds rename protection for excluded files copied at their original relative paths. Leave any renamed exclusions outside approved folders. The old Mac's file identifiers cannot identify them on a new disk.
+The command checks file contents against the saved hashes, so a changed copy date is fine. It skips unindexed links, empty files and PDFs without text. At the passage limit, it checks the saved prefix of the last file. Corrections on that prefix survive when more lines fit later. It keeps corrections and vectors and rebuilds rename protection for excluded files copied at their original relative paths. Leave any renamed exclusions outside approved folders. The old Mac's file identifiers cannot identify them on a new disk.
 
-**If it stops**, check for a missing or changed original, overlapping selections, links, blocked paths, extra supported files or a file truncated by the library budget. Restore the matching snapshot in a separate folder and retry. The command never replaces an existing library or changes the backup. Use a fresh checkout if you already launched the app.
+**If it stops**, check for missing or changed originals, overlapping selections, blocked paths or unexpected indexable files. Keep links out of approved paths to indexed originals. If a missing exclusion could be among files beyond the limit, put that exclusion back at its original relative path or move the overflow files outside the folder before retrying. Use a separate folder for the matching snapshot. The command never replaces an existing library or changes the backup. Use a fresh checkout if you already launched the app.
 
 Normal refresh still drops missing files and reindexes edited files, losing their corrections. A backup taken afterwards cannot bring those corrections back.
 

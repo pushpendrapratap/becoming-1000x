@@ -2,6 +2,9 @@
 import AppKit
 import SwiftUI
 
+// Keep the lock until this process exits, including while the demo is open.
+private let libraryAccess = Result { try Library.holdAppLock(storeDir.deletingLastPathComponent()) }
+
 extension MainView {
     func cancelSearch() {
         ticket = UUID()
@@ -117,6 +120,7 @@ extension MainView {
                     try next.add(Bundle.main.resourceURL!.appendingPathComponent("Demo/" + name).path, name)
                 }
             } else {
+                _ = try libraryAccess.get()
                 if fm.fileExists(atPath: storeDir.path), safeStat(storeDir.path) == nil {
                     throw Failure("Storage path unavailable")
                 }
