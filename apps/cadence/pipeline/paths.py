@@ -5,6 +5,8 @@ file, so a clone works from any folder.
 """
 
 import os
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]  # apps/cadence
@@ -28,3 +30,17 @@ def model(name):
     if not path.is_file():
         raise FileNotFoundError(f"Missing {path}. Run scripts/fetch-models.sh cadence")
     return path
+
+
+@contextmanager
+def preparing(file):
+    """Publish a completed output in one move and discard only this writer's scratch."""
+    # Walkthrough answers live one folder deeper than lessons.
+    if file.parent.is_symlink() or file.parent.parent.is_symlink():
+        raise ValueError("The output folder must not be a link.")
+    file.parent.mkdir(exist_ok=True)
+    # A private sibling directory keeps the rename on one disk and separates concurrent writers.
+    with tempfile.TemporaryDirectory(dir=file.parent, prefix=".writing-") as folder:
+        unfinished = Path(folder) / file.name
+        yield unfinished
+        os.replace(unfinished, file)
