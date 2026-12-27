@@ -27,9 +27,10 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 | `pages/`, `figures/` | Page images and the cover |
 | `source/` | Repository text in chunks, loaded when a file is opened |
 | `audio/<id>.wav` | Narration, generated as you listen |
+| `listening.js` | Optional private PDF listening notes. Preserve this file when copying an edition |
 | `history.json` | Repositories only: up to 400 commits, newest first, as `{id, date, subject, body, files}`, without merges, author names or addresses. Absent for a GitHub download and outside Git |
 | `lessons/` | Animated lessons written by a tutor. See [Lessons](#lessons) |
-| `progress.json` | Your progress. The only file that cannot be generated again |
+| `progress.json` | Your progress. Preserve it when moving or repairing an edition |
 
 The data files are `const name = <JSON>` so that they load from disk without a server.
 
@@ -41,6 +42,8 @@ A passage in `book.items`:
 | `p`, `ch`, `sec` | Page (or source reference), chapter number, section title |
 | `id` | Audio file name: a hash of voice version and normalized text |
 | `focus`, `title`, `crops`, `fig` | Present on a *visual stop*. Playback pauses until you continue |
+| `excerpt` | Optional source text for Read example, including code or captions shown at a stop |
+| `scan` | Show the source image beside an OCR passage without inserting a new pause |
 | `quiz` | Marks the end of a chapter |
 | `equation` | `[a, operator, b]` for the arithmetic lab |
 
@@ -49,12 +52,14 @@ A passage in `book.items`:
 | Field | Meaning |
 |---|---|
 | `i`, `at`, `wait` | Current passage, seconds into it, and whether it is waiting for you |
+| `recording` | Optional alternate audio ID for a saved offset. Absence means the original recording |
 | `rate`, `voice` | Playback settings |
 | `seen`, `marks` | Passages heard, and bookmarks, by passage number |
 | `tests` | Finished answers by chapter |
 | `retakes` | Answers of a test being taken again, by chapter. They replace the entry in `tests` when complete |
 | `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds a review put off before it was finished |
 | `oral` | Unfinished spoken answers |
+| `discovery` | Interactive practice, version 1. `records` maps an activity key to the prediction, control position, study date, deferral, first choice result, hint use and explanation (draft, grading attempts and feedback) |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
 | `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks` (the option you chose in each question scene) |
 | `walked` | Which walkthrough the places in `w0`, `w1` … belong to. They are cleared when another one replaces it |
@@ -65,6 +70,45 @@ Dates are whole days since 1 January 1970, local time. A miss or a coached answe
 If `progress.json` exists but cannot be read, the app sets `window.progressUnreadable` and refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. **Start over** renames the file to `progress-unreadable-<date>.json`.
 
 Adding a field is safe if the reader handles it being absent (`S.newField ??= {}`). Renaming one loses that part of everyone's saved progress.
+
+## Listening notes
+
+The optional local `listening.js` has the same format as other edition scripts. Write it with `edition.write_script` using the name `listening` and an object with `count` (original passage count) and `tracks`. Each track has an original zero-based index `i`, page `p`, original audio ID `source`, spoken text `t`, and `id` from `voice.audio_id(t)`. Optional `excerpt` holds the extracted example. Set `image` for a figure description. Read page joins that page’s descriptions in track order.
+
+The reader and worker reserve audio slots starting at `count` in track order. Only audio requests use these numbers. All progress, tests, citations, chapter boundaries and shared links retain their original indices and IDs. The worker checks the source anchors and recomputes each audio ID before synthesis. The reader keeps the original track for offsets saved before the change. Replaying starts at zero on the new track. The script comparison in Check coverage keeps its original inputs so descriptions never count as exact quotations.
+
+## Source coverage
+
+On PDF import, `pdf_coverage.py` reads each page’s embedded text separately from paragraph extraction. `book.sourceAudit[p-1]` holds nonblank `lines`, zero-based `extracted` and `spoken` matches, plus `visual`, `ocr` and `unread` flags. Matching folds whitespace and consumes spans once in order, with 4,096 characters of lookahead. `Narration.spoken_on` accounts for cross-page joins and actual caption text, omitting generated cues. The check concerns the script, before speech synthesis. Both text paths use PyMuPDF and share its limitations.
+
+The matcher folds selected ligatures, ellipses, nonbreaking hyphens and fraction glyphs. It preserves case, signs and exponents. It can consume up to eight consecutive lines joined at hyphenated word breaks when the whole span matches. For multi-line table cells the importer checks alignment and line spacing before joining paragraphs across rows.
+
+Two optional index lists explain differences in page text. `reordered` covers both cells only if swapping adjacent, horizontally separated PDF blocks with aligned tops and bottoms accounts for the entire transcript in order. `watermarks` covers omitted imprint lines only for the hand-made edition with the expected PDF digest. Both are separate from `extracted` and neither grants credit in `spoken`.
+
+For older editions, `reader/discovery-audit.js` requests a local check on first use. `SourceCoverage.swift` runs the same comparison against the original and saved scripts. Saved passage numbers approximate cross-page joins. OCR and unread flags are unknown. The result belongs to the requesting web view and stays in memory. Switching editions cancels the worker. Failure leaves the original accessible and reopening the panel retries.
+
+The panel counts unique primary anchors across the imported snapshot or exact primary quotes within individual narration passages. A scene with only a partial match cannot contribute an exact citation. Numbers and English qualifiers absent from the scene narration are review prompts. No step proves semantic equivalence.
+
+## Interactive lessons
+
+```
+edition → discovery-source + discovery-latency → local exercises
+lesson → discovery.py → checked scene → optional tutor exercise
+                          ↓
+              discovery.js + discovery-plan.js
+              ↙                            ↘
+  discovery-visual or latency           discovery-reason → oral.js
+```
+
+The shared reader builds local practice from imported passages, question banks or code stops. It never runs imported code. Chapter and content fingerprints prevent stale choices from appearing under a new question. Older edition pages load the missing scripts in order through `library.js`. Their files stay untouched.
+
+The lesson writer can include a `discovery` object with a zero-based scene, a prediction, a visual, an explanation, an optional application question, a teach-back prompt and criteria. `lesson_format.py` maps the original scene number to a surviving, checked reference. Invalid activities are omitted without another request solely for that activity. Visuals are data. The expression reader uses the same restricted evaluator as lessons. Checking a citation or the presence of a measurement cannot verify its meaning.
+
+A lab question passes `--lab` with `--ask` through `TutorMessages.swift`. The ordinary question path stays direct. A checked lab opens on its prediction. A missing activity leaves the animation available. The sample never enters progress. Optional `feedback` follows option order. `decision` is a reconstruction, while `history` must match the whole cited passage or line with whitespace collapsed. A `fork` pairs a hypothetical detail with each sequence or trace step. A `duel` plots two formulas on one slider and one output scale. Both expressions are checked at all stops, at most 201. Play and scrubbing use discrete values.
+
+The index flags an activity with `discovery`, `discoveryGraded` (there is an application question) and `discoveryId` (first 24 hexadecimal digits of SHA-256 over the activity and reference). Only the selected lesson script loads. The id must match before opening. A changed exercise starts a new record and the old record stays on disk.
+
+The map prioritizes next-day recall, unfinished work and then unseen activities. First choice and first explanation stay fixed across revisions. Scores cover the current distinct tutor cases, including unattempted cases in the denominator. Local practice is always separate. Leaving a panel cancels animation and pending recording or grading. `oral.js` routes terminal events to the active explanation by token.
 
 ## Lessons
 
@@ -208,7 +252,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 |---|---|---|
 | `save` | `value`, `retry` | Write `progress.json` |
 | `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside |
-| `warm` | `ids`, `keys` | Generate audio for up to 8 passages. Replaces the previous request |
+| `warm` | `ids`, `keys` | Generate audio for up to 8 recording slots, including listening notes. Replaces the previous request |
 | `speak`, `stop` | `t`, `token`, `voice`, `rate` | Mac system voice |
 | `speaking` | | This window starts to speak, in the course or in a lesson. The app pauses the other windows |
 | `playing` | `title`, `active` | Update Control Center |
@@ -219,9 +263,10 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
 | `quick`, `cancelImport` | | Skip generated questions, or stop importing |
 | `pdf` | | Open the source PDF in Preview |
+| `auditPDF` | | Compare the current PDF with the saved edition locally |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
 | `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` |
-| `lessonMake` | `ids`, or `file`, or `question` with `ch` and `i`, or `walk` (`essentials` or `thorough`) with `large` | Write lessons with the chosen tutor. One request at a time |
+| `lessonMake` | `ids`, or `file`, or `question` with `ch`, `i` and optional boolean `lab`, or `walk` (`essentials` or `thorough`) with `large` | Write lessons with the chosen tutor. One request at a time |
 | `lessonCancel` | | Stop writing lessons. Finished ones are kept |
 | `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
 | `tutorSettings` | | Open Tutor Settings |
@@ -237,6 +282,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `saveFailed()`, `saveRecovered()` | Result of a save, reported only when it changes |
 | `progressReset(name)` | The unreadable `progress.json` was renamed to `name`, and saving works again |
 | `shelf(books, current)` | Reply to `library`. Each book has `key`, `title` and `detail`, which starts with "In another window" for an edition that another window shows |
+| `SourceAudit.receive(report)` | JSON string for the requesting edition, or null on failure |
 | `quietForOtherWindow()` | Another window started to speak. Pause the course or the lesson |
 | `importing(status, isCode)` | Import progress |
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
@@ -258,9 +304,10 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 | Script | Input | Output |
 |---|---|---|
 | `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, then `OPEN <id>` or `ERROR <reason>` |
+| `pdf_coverage.py EDITION` | None | JSON report in page order. Never writes to the edition |
 | `import_repo.py FOLDER_OR_URL [--branch NAME]` | | Same. Without a branch it reads the files on disk, or the default branch on GitHub |
 | `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk, reach}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
-| `narrate.py EDITION` | One JSON list per line. An entry is a passage number, or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, or `error` |
+| `narrate.py EDITION` | One JSON list per line. An entry is a recording slot (passage or listening note), or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, or `error` |
 | `tutor.py plan EDITION` | | Writes `lessons/index.js` if it is missing or out of date, then `DONE` |
 | `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]`, or `--walk essentials\|thorough [--large]` | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
 | `transcribe.py FILE.wav` | 16 kHz mono recording | The transcript |

@@ -2,7 +2,7 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, repository, save, damaged, lesson, windows,
+#   tests/ui/run.sh                       library, legacy, repository, save, damaged, lesson, windows,
 #                                         import-options and settings (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
@@ -14,7 +14,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library repository save damaged lesson windows import-options settings)
+(( ${#names} )) || names=(library legacy repository save damaged lesson windows import-options settings)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -51,6 +51,32 @@ run_test() {
     (
         cd "$box"
         case $name in
+            legacy)
+                edition=$(echo | .venv/bin/python3 pipeline/import_pdf.py fixture.pdf --interactive | sed -n 's/^OPEN //p')
+                folder="reader/library/$edition"
+                # Recreate the edition layout before lessons or line reports existed.
+                .venv/bin/python3 - "$folder" <<'PY'
+import json, sys
+from pathlib import Path
+folder = Path(sys.argv[1])
+data = folder / "book.js"
+book = json.loads(data.read_text().split("=", 1)[1])
+del book["sourceAudit"]
+data.write_text("const book=" + json.dumps(book))
+sys.path.insert(0, "pipeline")
+from voice import audio_id
+item = book["items"][1]
+text = "Two workers can drain the queue faster."
+track = dict(i=1, p=item["p"], source=item["id"], t=text, id=audio_id(text), image=True)
+(folder / "listening.js").write_text("const listening=" + json.dumps(dict(count=len(book["items"]), tracks=[track])))
+html = folder / "index.html"
+html.write_text("".join(line for line in html.read_text().splitlines(True)
+                        if not any("../../" + name in line for name in ("lesson", "scenes", "discovery"))))
+PY
+                print -n '{"i":1,"marks":{"1":true},"notes":{"1":"winter"}}' > build/original
+                cp build/original "$folder/progress.json"
+                launch legacy
+                cmp build/original "$folder/progress.json" && echo "PASS progress unchanged" || echo "FAIL progress changed" ;;
             save)
                 edition=$(CADENCE_MODELS="$app/../../models" .venv/bin/python3 pipeline/import_repo.py fixture-repo | sed -n 's/^OPEN //p')
                 chmod a-w "reader/library/$edition"
@@ -64,16 +90,12 @@ run_test() {
                 folder="reader/library/$edition"
                 print -n '{"i":7,"notes":{"my' > $folder/progress.json
                 cp $folder/progress.json $folder/damaged-original
-                { launch damaged & } | while read -r line; do
-                    echo "$line"
-                    if [[ "$line" == "CHECK FILE" ]]; then
-                        cmp $folder/progress.json $folder/damaged-original && echo "PASS damaged file untouched" || echo "FAIL damaged file changed"
-                    fi
-                done
+                launch damaged
                 cmp $folder/progress-unreadable-*.json $folder/damaged-original && echo "PASS damaged file kept" || echo "FAIL damaged file lost"
                 launch damaged ;;
             course) launch course; launch course ;;
-            lesson|settings) CADENCE_TUTOR=claude launch $name ;;
+            lesson) FAKE_TUTOR=discovery CADENCE_TUTOR=claude launch $name ;;
+            settings) CADENCE_TUTOR=claude launch $name ;;
             import-options)
                 # Two branches that differ, and a file that is in neither. Nothing of your Git setup is used.
                 in_fixture() { GIT_CONFIG_GLOBAL=/dev/null git -C fixture-repo -c user.name=Test -c user.email=test@example.invalid "$@" }

@@ -1,0 +1,98 @@
+/* Both lanes share a clock. Hatched stretches show the wait before each first token. */
+.dv-stage.dl-race {
+  padding: 16px clamp(16px, 4%, 30px) 20px;
+  font-variant-numeric: tabular-nums;
+}
+.dl-race :is(.dl-top, .dl-caption) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.dl-count {
+  font-size: clamp(16px, 3.7cqw, 21px);
+  letter-spacing: -.4px;
+}
+.dl-race .dl-replay {
+  color: var(--dv-ink);
+  border-radius: 24px;
+  padding: 8px 14px;
+  min-height: 38px;
+  font-size: 14px;
+  background: var(--dv-mint);
+}
+.dl-race .dl-length {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 3px 0 0;
+  cursor: pointer;
+  accent-color: var(--dv-mint);
+}
+.dl-race :is(input, button):focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+}
+.dl-A { color: var(--dv-mint); }
+.dl-B { color: var(--dv-gold); }
+.dl-lane {
+  margin: 14px 0;
+  font-size: clamp(13px, 3cqw, 15px);
+}
+.dl-score {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.dl-track {
+  position: relative;
+  height: 12px;
+  margin: 10px 6px 9px 1px;
+  background: #ffffff0f;
+  border-radius: 4px;
+}
+.dl-wait {
+  height: 100%;
+  background: repeating-linear-gradient(-50deg, currentColor 0 1px, transparent 1px 4px);
+  opacity: .4;
+}
+.dl-bar {
+  position: absolute;
+  height: 2px;
+  top: 5px;
+  background: currentColor;
+}
+.dl-dot {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(4px, 1.85cqw, 11px);
+  aspect-ratio: 1;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--dv-ink);
+  opacity: .6;
+}
+.dl-lit {
+  opacity: 1;
+  background: currentColor;
+}
+.dl-dot:last-child {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+.dl-formula {
+  color: #fcfaf2;
+  font-size: 14px;
+}
+.dl-result {
+  display: block;
+  border-top: 1px solid #ffffff36;
+  padding-top: 12px;
+  font: 500 clamp(22px, 4.4cqw, 30px)/1.15 Georgia, serif;
+}
+.dl-note {
+  color: #cae4db;
+  margin-top: 5px;
+  font-size: 13px;
+}

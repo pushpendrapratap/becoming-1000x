@@ -17,6 +17,25 @@ from voice import audio_id, normalize
 
 
 class EditionTests(unittest.TestCase):
+    def test_listening_tracks_cannot_renumber_or_replace_original_audio(self):
+        with tempfile.TemporaryDirectory() as folder:
+            edition = Path(folder)
+            items = [dict(p=2, t="Look here.", id=audio_id("Look here."))]
+            self.assertEqual(narrate.recordings(edition, items), items)
+            text = "The slope doubles."
+            track = dict(i=0, p=2, source=items[0]["id"], t=text, id=audio_id(text))
+            file = edition / "listening.js"
+            write_script(file, "listening", dict(count=1, tracks=[track]))
+            self.assertEqual(narrate.recordings(edition, items), [*items, track])
+            self.assertEqual(len(items), 1)
+            for change in (dict(i=-1), dict(source="stale"), dict(p=3), dict(t="Changed."), dict(id="../bad")):
+                write_script(file, "listening", dict(count=1, tracks=[track | change]))
+                with self.assertRaises(ValueError):
+                    narrate.recordings(edition, items)
+            file.write_text("const listening={")
+            with self.assertRaises(ValueError):
+                narrate.recordings(edition, items)
+
     def test_script_order(self):
         def scripts(code):
             names = re.findall(r'<script src="([^"]+)\.js"', edition_html(code))
@@ -24,12 +43,15 @@ class EditionTests(unittest.TestCase):
 
         self.assertEqual(
             scripts(code=False),
-            "book pages tests /app rubrics repairs cases /oral /extras /scenes /lesson /library",
+            "book pages tests /app rubrics repairs cases /oral /extras /scenes /lesson "
+            "/discovery-source /discovery-visual /discovery-latency /discovery-reason "
+            "/discovery-plan /discovery-audit /discovery /library",
         )
         self.assertEqual(
             scripts(code=True),
             "book pages tests /app rubrics repairs cases /oral /codebase /extras /scenes /lesson"
-            " /walkthrough /library",
+            " /discovery-source /discovery-visual /discovery-latency /discovery-reason "
+            "/discovery-plan /discovery-audit /discovery /walkthrough /library",
         )
 
     def test_audio_names_are_stable(self):

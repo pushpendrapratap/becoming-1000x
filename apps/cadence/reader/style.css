@@ -479,6 +479,20 @@ footer {
   font-size: 30px;
   margin-top: 6px;
 }
+.stop > .row,
+.stop-actions {
+  flex-wrap: wrap;
+}
+.stop-actions {
+  justify-content: flex-start;
+}
+.stop details {
+  line-height: 1.5;
+}
+.stop summary {
+  cursor: pointer;
+  color: var(--accent);
+}
 .stop p,
 .explain {
   font: 19px/1.45 Georgia;
@@ -486,7 +500,7 @@ footer {
 .gallery {
   flex: 1;
   overflow: auto;
-  min-height: 0;
+  min-height: 180px;
   background: white;
   border: 1px solid #e0e5dd;
   border-radius: 14px;

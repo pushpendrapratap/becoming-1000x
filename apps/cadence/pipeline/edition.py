@@ -29,6 +29,10 @@ from typing import NamedTuple
 
 import paths
 
+# The hand-made importer omits this imprint. Only its exact PDF has that policy.
+EVALS_SHA256 = "d39c7d20e95cc802811b170e5b6b0333c10f722abca2602aeec8a919e3449c04"
+EVALS_WATERMARK = "OceanofPDF.com"
+
 # What the app needs to open a PDF edition. Audio is made later, and progress.json by the app.
 PDF_EDITION_PARTS = (
     "index.html",

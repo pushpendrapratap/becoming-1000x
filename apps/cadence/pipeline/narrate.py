@@ -23,7 +23,7 @@ from pathlib import Path
 import lesson_format
 import paths
 from edition import read_script
-from voice import synthesize, write_wav
+from voice import audio_id, synthesize, write_wav
 
 MINIMUM_BYTES = 4000  # less than a tenth of a second means the voice failed
 
@@ -116,6 +116,27 @@ def serve(items, audio_folder, lessons):
             print("error", flush=True)
 
 
+def recordings(edition, items):
+    """Append alternate audio slots without changing any existing passage number."""
+    file = edition / "listening.js"
+    try:
+        data = read_script(file)
+    except FileNotFoundError:
+        return items
+    if data["count"] != len(items):
+        raise ValueError("Listening notes belong to a different edition.")
+    seen = set()
+    for track in data["tracks"]:
+        i = track["i"]
+        if (type(i) is not int or not 0 <= i < len(items) or i in seen
+                or items[i].get("quiz") or items[i]["id"] != track["source"]
+                or items[i]["p"] != track["p"] or not track["t"].strip()
+                or audio_id(track["t"]) != track["id"]):
+            raise ValueError("Invalid listening track or changed source passage.")
+        seen.add(i)
+    return items + data["tracks"]
+
+
 def main():
     arguments = [a for a in sys.argv[1:] if a != "--warm"]
     edition = Path(arguments[0]) if arguments else paths.EVALS
@@ -123,7 +144,7 @@ def main():
     if "--warm" in sys.argv:
         warm(book, edition / "audio")
     else:
-        serve(book["items"], edition / "audio", LessonSteps(edition))
+        serve(recordings(edition, book["items"]), edition / "audio", LessonSteps(edition))
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ repository stands between the lines <source> and </source>, and lesson_format.py
 completes the answer. When a kind of scene changes there, change SCENES here too.
 """
 
-from tutor_prompts import SOURCE_END, SOURCE_START
+from tutor_prompts import CODE_DISCOVERY, SOURCE_END, SOURCE_START
 from walkthrough import count
 
 SYSTEM = (
@@ -161,7 +161,11 @@ QUIZ. Exactly four questions about how the whole works together. They test under
 and why, never recall of a name. Three options each, under 14 words and about the same length.
 One wrong option holds the belief a newcomer is most likely to have."""
     material = f"{source}\n\nHISTORY (newest first)\n{history or '(no commit history was available)'}"
-    return _prompt(task, RULES, material=material)
+    activity = CODE_DISCOVERY + """
+
+For this survey, place "discovery" INSIDE "purpose". Its "scene" is always 0, the opening
+scene Cadence will build from purpose. Use its first source reference for the decisive line."""
+    return _prompt(task, RULES, activity, material=material)
 
 
 def part(title, name, turn, turns, system, source, uses, unseen, history):
@@ -211,7 +215,7 @@ them is unknown to you: say so in "precise"."""
     if unseen:
         material += "\n\nFILES OF THIS PART THAT DID NOT FIT AND WERE NOT SHOWN TO YOU\n" + unseen
     material += f"\n\nHISTORY THAT MENTIONS THIS PART (newest first)\n{history or '(none)'}"
-    return _prompt(task, RULES, SCENES, material=material)
+    return _prompt(task, RULES, SCENES, CODE_DISCOVERY, material=material)
 
 
 def journey(title, name, say, system, established, source, history):
@@ -236,7 +240,7 @@ on the way reaches them. Put one to three "quiz" scenes directly after the idea 
         f"WHAT THE CHAPTERS ABOUT THESE PARTS ALREADY ESTABLISHED\n{established}\n\n"
         f"THE FILES THEY QUOTED\n\n{source}\n\nHISTORY (newest first)\n{history or '(none)'}"
     )
-    return _prompt(task, RULES, SCENES, material=material)
+    return _prompt(task, RULES, SCENES, CODE_DISCOVERY, material=material)
 
 
 def _prompt(*sections, material):

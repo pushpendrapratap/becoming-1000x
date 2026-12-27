@@ -110,6 +110,38 @@ const lastChapter = C.length - 1,
   finalTitle = book.title ? 'Final review' : 'Final release review'
 const pageCount = book.pages || 387,
   pdfFile = 'source.pdf'
+// Listening notes live beside the edition. Only playback uses alternate slots.
+// Bookmarks, lesson quotes, tests and shared links always refer to the original A.
+const recordings = A.slice(), alternatives = new Map()
+let activeRecording = -1
+function installListening(data) {
+  if (data?.count !== A.length || !Array.isArray(data.tracks) || alternatives.size)
+    throw Error('Wrong listening edition')
+  const seen = new Set()
+  for (const track of data.tracks) {
+    const q = A[track.i]
+    if (!Number.isInteger(track.i) || !q || q.quiz || seen.has(track.i) ||
+        q.id !== track.source || q.p !== track.p || !/^[a-f0-9]{18}$/.test(track.id) ||
+        typeof track.t !== 'string' || !track.t.trim() ||
+        (track.excerpt !== undefined && typeof track.excerpt !== 'string'))
+      throw Error('Invalid listening track')
+    seen.add(track.i)
+  }
+  for (const track of data.tracks) {
+    alternatives.set(track.i, recordings.length)
+    recordings.push(track)
+  }
+  if (!playing && !dlg.open) draw()
+}
+function recordingFor(i) {
+  const slot = alternatives.get(i)
+  // An offset recorded before the repair still belongs to the old WAV.
+  if (slot === undefined || (i === S.i && S.at > 0 && S.recording !== recordings[slot].id)) return i
+  return slot
+}
+function listeningNote(i) {
+  return recordings[alternatives.get(i)]
+}
 function plan() {
   if (book.code) {
     const count = Math.min(7, Math.ceil((C.length - 1) / 5))
@@ -337,15 +369,18 @@ function atBookEnd() {
 }
 function draw() {
   const q = cur(),
+    note = listeningNote(S.i),
     c = C[q.ch],
     stops = stopIds.filter((i) => A[i].ch === q.ch)
   const tag = q.ch ? 'Chapter ' + pad(q.ch) : 'Opening',
     next = stopIds.find((i) => i > S.i)
   $('stage').scrollTop = 0
   if (book.code) return drawCode(q, c, tag)
-  if (q.focus) {
+  if (q.focus || q.scan || note?.image) {
     let imgs = q.fig ? '<img alt="' + esc(q.title) + '" src="figures/' + q.fig + '.png">' : ''
-    for (let j = 0; j < q.crops.length; j++)
+    if (!q.focus) imgs = '<img alt="Original figure" src="pages/' + q.p + '.webp">'
+    const crops = q.crops || []
+    for (let j = 0; j < crops.length; j++)
       imgs +=
         '<img id="crop' +
         j +
@@ -355,16 +390,20 @@ function draw() {
         (book.title ? 'pages/' + q.crops[j][0] : 'excerpts/' + q.crops[j][0] + '-' + q.crops[j][1]) +
         '.webp">'
     $('stage').innerHTML =
-      '<div class="stop"><div class="row"><div><div class="label">Visual pause · PDF ' +
+      '<div class="stop"><div class="row"><div><div class="label">' +
+      (q.focus ? 'Visual pause' : note ? 'Figure description' : 'Scan · OCR') + ' · PDF ' +
       q.p +
       '</div><h2>' +
-      esc(q.title) +
-      '</h2></div><div class="row">' +
+      esc(q.title || q.sec) +
+      '</h2></div><div class="row stop-actions">' +
+      (note ? btn('Hear explanation', 'restart()') : '') +
+      (note?.excerpt || q.excerpt ? btn('Read example', 'readExample()') : '') +
       (labName() ? btn('Try the math', 'lab()', 'solid') : '') +
       '<button class="ghost" id="zoom" aria-pressed="false" onclick="toggleZoom()">Zoom in</button><button class="ghost" onclick="page()">Full page ↗</button></div></div><p>' +
-      esc(q.focus) +
-      '</p><div class="gallery ' +
-      (q.crops.length > 1 || (q.fig && q.crops.length) ? 'multi' : '') +
+      esc(q.focus || note?.t || q.t) + '</p>' +
+      (q.focus && note ? '<details><summary>Spoken explanation</summary>' + esc(note.t) + '</details>' : '') +
+      '<div class="gallery ' +
+      (crops.length > 1 || (q.fig && crops.length) ? 'multi' : '') +
       '" onclick="toggleZoom()">' +
       imgs +
       '</div></div>'
@@ -422,7 +461,7 @@ function draw() {
                 ? 'How do you know whether an AI application actually works?'
                 : q.quiz
                   ? c.name
-                  : q.t,
+                  : note?.t || q.t,
       ) +
       '</p>' +
       (opening
@@ -500,14 +539,15 @@ function warm() {
   if (voiceNow() !== 'heart' || !bridge) return
   let ids = []
   for (let i = S.i; i < Math.min(A.length, S.i + 6); i++) {
-    if (!cached.has(i)) ids.push(i)
+    const slot = i === S.i ? activeRecording : recordingFor(i)
+    if (!cached.has(slot)) ids.push(slot)
     if (A[i].focus || A[i].quiz) break
   }
-  send('warm', { ids, keys: ids.map((i) => A[i].id) })
+  send('warm', { ids, keys: ids.map((i) => recordings[i].id) })
 }
 function ready(i) {
   cached.add(i)
-  if (playing && loading && S.i === i && voiceNow() === 'heart') stream()
+  if (playing && loading && activeRecording === i && voiceNow() === 'heart') stream()
 }
 function fallback() {
   if (voiceNow() !== 'heart') return
@@ -590,6 +630,9 @@ function openTest() {
 function start() {
   if (cur().quiz) return openTest()
   quiet()
+  activeRecording = recordingFor(S.i)
+  if (activeRecording !== S.i && voiceNow() === 'heart') S.recording = recordings[activeRecording].id
+  else delete S.recording
   S.start ??= today()
   playing = true
   S.wait = false
@@ -598,7 +641,7 @@ function start() {
   send('speaking') // pauses the other windows
   if (voiceNow() === 'heart' && bridge) {
     loading = true
-    if (cached.has(S.i)) stream()
+    if (cached.has(activeRecording)) stream()
     else {
       offerTimer = setTimeout(() => {
         if (!loading) return
@@ -613,7 +656,7 @@ function start() {
     warm()
   } else {
     S.at = 0
-    sayText(cur().t, finish)
+    sayText(recordings[activeRecording].t, finish)
   }
   controls()
 }
@@ -634,7 +677,7 @@ function stream() {
     }
   }
   au.onerror = fail
-  au.src = 'audio/' + cur().id + '.wav'
+  au.src = 'audio/' + recordings[activeRecording].id + '.wav'
   au.playbackRate = S.rate
   if (S.at > 0) au.currentTime = S.at
   au.play()
@@ -701,7 +744,7 @@ function restart() {
 }
 function jump(i, go = false) {
   if (dlg.open) closePanel()
-  if (Math.abs(i - S.i) > 1) S.returnTo = { i: S.i, at: S.at, wait: S.wait }
+  if (Math.abs(i - S.i) > 1) S.returnTo = { i: S.i, at: S.at, wait: S.wait, recording: S.recording }
   quiet()
   loaded = -1
   S.i = clamp(Number(i), 0, A.length - 1)
@@ -752,6 +795,7 @@ function returnToPlace() {
   if (!target) return
   quiet()
   loaded = -1
+  delete S.recording
   Object.assign(S, target)
   delete S.returnTo
   save()

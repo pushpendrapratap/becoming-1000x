@@ -30,6 +30,7 @@ import json
 import math
 import re
 
+import discovery
 from voice import audio_id
 
 KINDS = (
@@ -95,7 +96,7 @@ _OPERATORS = {
 }
 
 
-def evaluate(expr, values):
+def evaluate(expr, values, *, finite=False):
     """The value of a lab formula for these variable values, as a float.
 
     Raises ValueError for anything that is not a formula. A formula that has no value at this
@@ -120,13 +121,21 @@ def evaluate(expr, values):
         tree = ast.parse(expr.strip().replace("^", "**"), mode="eval")
     except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
         raise ValueError("The formula is not complete.") from error
+
+    def calculate(node):
+        value = _formula_value(node, values, calculate)
+        # A finite final result can hide an invalid operation, e.g. min(x, sqrt(-1)).
+        if finite and not math.isfinite(value):
+            raise ValueError("The formula must be defined across the entire slider range.")
+        return value
+
     try:
-        return float(_formula_value(tree.body, values))
+        return float(calculate(tree.body))
     except RecursionError as error:
         raise ValueError("The formula is nested too deeply.") from error
 
 
-def _formula_value(node, values):
+def _formula_value(node, values, calculate):
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
         return float(node.value)
     if isinstance(node, ast.Name):
@@ -136,18 +145,18 @@ def _formula_value(node, values):
             return math.pi
         raise ValueError(f"The formula uses “{node.id}”, which is not one of the variables.")
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        return -_formula_value(node.operand, values)
+        return -calculate(node.operand)
     if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
-        left = _formula_value(node.left, values)
-        right = _formula_value(node.right, values)
+        left = calculate(node.left)
+        right = calculate(node.right)
         return _computed(_OPERATORS[type(node.op)], left, right)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
-        arguments = [_formula_value(argument, values) for argument in node.args]
+        arguments = [calculate(argument) for argument in node.args]
         name = node.func.id
         if name in _ONE_ARGUMENT and len(arguments) == 1:
             return _computed(_ONE_ARGUMENT[name], *arguments)
         if name in _ANY_ARGUMENTS and arguments:
-            return _computed(_ANY_ARGUMENTS[name], *arguments)
+            return _computed(_ANY_ARGUMENTS[name], arguments)
         raise ValueError(f"The formula uses “{name}(…)” in a way that is not allowed.")
     raise ValueError("The formula uses something other than numbers, variables and + - * / ^.")
 
@@ -402,7 +411,7 @@ def check(raw, context):
     if not isinstance(raw, dict) or not isinstance(raw.get("scenes"), list):
         return None, ['The answer must be one JSON object with "title", "summary" and "scenes".']
     kinds = KINDS + WALK_KINDS if context.walk else KINDS
-    scenes = []
+    scenes, positions = [], {}
     for number, raw_scene in enumerate(raw["scenes"], 1):
         kind = raw_scene.get("kind") if isinstance(raw_scene, dict) else None
         notes = _Notes(problems, number, kind if kind in kinds else "unknown kind")
@@ -413,6 +422,7 @@ def check(raw, context):
             continue
         try:
             scenes.append(_scene(kind, raw_scene, context, notes))
+            positions[number - 1] = len(scenes) - 1
         except _Unusable as reason:
             notes.add(f"{reason} This scene was left out.")
     if len(scenes) > context.most:
@@ -431,6 +441,11 @@ def check(raw, context):
         checked=[sum(ref["checked"] for ref in cited), len(cited)],
         scenes=scenes,
     )
+    if "discovery" in raw:
+        try:
+            lesson["discovery"] = discovery.check(raw["discovery"], scenes, positions, context, evaluate)
+        except ValueError as error:
+            problems.append(f"Discovery: {error}")
     if context.kind == "book":
         missing = uncovered_sections(lesson, context)
         lesson["covered"] = [len(context.sections) - len(missing), len(context.sections)]

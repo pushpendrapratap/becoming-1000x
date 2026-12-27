@@ -15,7 +15,8 @@ try {
   loadEdition(copy).run(`assert.ok(!$('modal').open)`)
 
   fs.appendFileSync(path.join(copy, 'book.js'), '\nbook.problems = ["Page <3> is unreadable."]\n')
-  const { run } = loadEdition(copy)
+  const { run, sent } = loadEdition(copy)
+  assert.ok(!sent.some(m => m.op === 'save'), 'Opening a scan warning must preserve saved progress')
   run(`
     assert.ok($('modal').open)
     assert.match($('panel').innerHTML, /Page &lt;3&gt; is unreadable/)

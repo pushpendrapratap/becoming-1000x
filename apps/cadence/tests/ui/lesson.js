@@ -70,6 +70,36 @@
     closePanel()
     assert(!L.play && S.lessons.c0p1, 'place saved, player closed')
 
+    assert(lessonReady('c0p1').discoveryGraded, 'new lesson includes a checked transfer problem')
+    await Discovery.tutor('c0p1')
+    const exercise = L.data.c0p1.discovery
+    const choose = n => document.querySelectorAll('#discovery .answer')[n].click()
+    choose(0)
+    assert($('dcFigure').querySelector('.dv-stage') && $('panel').innerText.includes(exercise.predict.repair),
+      'a missed prediction opens a trace and the alternate explanation')
+    assert(!$('panel').innerText.includes(exercise.apply.why), 'the new case is still private')
+    $('dcSource').click()
+    await until(() => $('sourceView')?.querySelector('.anchor'), 'the exercise points to a real line')
+    fileBack()
+    $('dcLater').click()
+    const record = S.discovery.records['g' + lessonReady('c0p1').discoveryId]
+    assert($('panel').innerText.includes('Ready tomorrow'), 'tomorrow stays separate from today')
+    await Discovery.tutor('c0p1')
+    assert($('dcFigure') && !$('panel').innerText.includes(exercise.apply.question), 'no early disclosure')
+    $('dcLater').click()
+    record.studied-- // Simulate opening the edition the next day.
+    Discovery.start()
+    assert($('panel').innerText.includes(exercise.apply.question) && !$('dcFigure'), 'cold case before notes')
+    choose(2)
+    assert(!$('panel').innerText.includes(exercise.apply.why) && $('dcNext').disabled, 'explain before reveal')
+    $('draft').value = 'An unrelated insertion moves later lines.'
+    $('draft').dispatchEvent(new Event('input'))
+    document.querySelector('.alternative').click()
+    $('dcNext').click()
+    assert($('panel').innerText.includes(exercise.apply.why) && record.reason.first === null,
+      'self-check reveals feedback without credit')
+    closePanel()
+
     // A file, explained.
     explainFile(0)
     await until(() => lessonReady('f0'), 'file explained')
@@ -89,6 +119,22 @@
     await until(() => lessonReady('q1'), 'question answered')
     assert(lessonReady('q1').question.includes('where is progress saved'), 'question kept with its answer')
     await until(() => L.play?.id === 'q1', 'answer opens')
+    closePanel()
+
+    await until(() => !L.job, 'question job ended')
+    Discovery.path()
+    document.querySelector('[onclick="askLesson(true)"]').click()
+    assert(!L.job && $('lsQuestion').value.includes('condition'), 'lab request waits for explicit submission')
+    sendQuestion()
+    await until(() => L.view === 'discovery' && document.querySelector('.answer'), 'lab starts on prediction')
+    const lab = L.data.q2.discovery
+    choose(0)
+    assert($('panel').innerText.includes(lab.predict.feedback[0]), 'feedback addresses just the selected option')
+    Array.from($('dcFigure').querySelectorAll('button')).find(b => b.innerText.includes('What if')).click()
+    assert($('dcFigure').innerText.includes(lab.visual.fork.steps[1]), 'changed input exposes the first different step')
+    await watchLesson('q2', { paused: true })
+    document.querySelector('#lsLinks [onclick*="SourceAudit"]').click()
+    assert($('panel').innerText.includes('primary source anchors'), 'lesson coverage uses the imported snapshot')
     closePanel()
 
     // The files survive a reload of the list.

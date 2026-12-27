@@ -20,6 +20,7 @@ swift_tests() {
 reader_tests() {
     node tests/js/evals-cases.test.js
     node tests/js/scenes.test.js
+    for check in tests/js/discovery-*.test.js; do node "$check"; done
     # Import the fixtures with the real pipeline, then run the page's code on the result.
     mkdir -p "$work/reader/library" "$work/build"
     cp reader/*.{js,css,html} "$work/reader/"
@@ -31,6 +32,7 @@ reader_tests() {
     repository=$(.venv/bin/python3 "$work/pipeline/import_repo.py" "$work/fixture-repo" | sed -n 's/^OPEN //p')
     local editions=("$work/reader/library/$pdf" "$work/reader/library/$repository")
     node tests/js/import-problems.test.js "$work/reader/library/$pdf"
+    for edition in $editions; do node tests/js/discovery.test.js "$edition"; done
     # Lessons: the list, writing requests and the player, with a made-up index and lesson.
     node tests/js/lesson.test.js "$work/reader/library/$pdf"
     node tests/js/lesson.test.js "$work/reader/library/$repository"

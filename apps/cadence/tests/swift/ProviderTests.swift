@@ -142,6 +142,13 @@ import Foundation
         precondition(request(["question": "Why?", "ch": 1, "i": -2]) == nil)
         precondition(request(["question": "Why?", "ch": 1, "i": "4"]) == nil)
         precondition(request(["question": 5, "ch": 1]) == nil)
+        precondition(request(["question": "Why?", "ch": 1, "lab": false]) == .question("Why?", chapter: 1, passage: nil))
+        for bad: Any in [1, 0, "true", NSNull()] {
+            precondition(request(["question": "Why?", "ch": 1, "lab": bad]) == nil)
+        }
+        precondition(request(["ids": ["c1p1"], "lab": true]) == nil)
+        precondition(request(["file": 0, "lab": false]) == nil)
+        precondition(request(["walk": "essentials", "lab": true]) == nil)
 
         precondition(request(["walk": "essentials"]) == .walk(depth: "essentials", large: false))
         precondition(request(["walk": "thorough", "large": false]) == .walk(depth: "thorough", large: false))
@@ -179,6 +186,9 @@ import Foundation
         precondition(
             arguments(.question("--helper /bin/sh", chapter: 3, passage: nil))
                 == start + ["--ask=--helper /bin/sh", "--chapter", "3"])
+        let lab = TutorMessages.request(["question": "--why?", "ch": 2, "i": 9, "lab": true])
+        precondition(lab == .question("--why?", chapter: 2, passage: 9, lab: true))
+        precondition(lab.map { arguments($0) } == start + ["--ask=--why?", "--chapter", "2", "--passage", "9", "--lab"])
         precondition(arguments(.walk(depth: "essentials", large: false)) == start + ["--walk", "essentials"])
         precondition(
             arguments(.walk(depth: "thorough", large: true), model: "opus")

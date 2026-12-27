@@ -1,9 +1,11 @@
 // Everything inside the dialog: page viewer, contents, listening plan, settings, multiple-choice
 // tests, spaced review and the math labs. Spoken answers continue in oral.js.
 // `wide` is true for the wide dialog, or 'theater' for the lesson player, which fills the window.
-function panel(title, html, wide = false) {
+function panel(title, html, wide = false, readOnly = false) {
   window.lessonClosed?.() // lesson.js: a lesson that this panel replaces must stop speaking
-  pause()
+  // Browsing coverage should not write new defaults into an older progress file.
+  if (readOnly && !playing && !loading) quiet()
+  else pause()
   dlg.classList.toggle('wide', wide === true)
   dlg.classList.toggle('theater', wide === 'theater')
   $('panel').innerHTML =
@@ -32,6 +34,21 @@ const line = (s, detail, act) =>
   btn('<span>' + esc(s) + '</span><span>' + esc(detail) + '</span>', act, 'line')
 let pageNo = 1,
   returnPage = null
+function readExample() {
+  const text = listeningNote(S.i)?.excerpt || cur().excerpt
+  panel('Source excerpt · PDF ' + cur().p,
+    '<div class="actions">' + btn('Read again', 'readExample()') + btn('Stop', 'stopSpeech()') +
+    '</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(text) + '</p>', true, true)
+  sayText(text)
+}
+function pageReading(p) {
+  const descriptions = []
+  for (const slot of alternatives.values()) {
+    const track = recordings[slot]
+    if (track.p === p && track.image) descriptions.push(track.t)
+  }
+  return descriptions.length ? descriptions.join(' ') : pageText[p]
+}
 function page(p = cur().p, back = null) {
   if (book.code) return codeSource(p, back)
   pageNo = clamp(Number(p) || 1, 1, pageCount)
@@ -48,7 +65,7 @@ function page(p = cur().p, back = null) {
       btn('›', 'page(pageNo+1,returnPage)') +
       '</div><div class="row">' +
       (back ? btn('‹ Back', 'returnPage()') : '') +
-      (pageText[pageNo] ? btn(icon('sound', 16) + ' Read page', 'sayText(pageText[pageNo])') : '') +
+      (pageReading(pageNo) ? btn(icon('sound', 16) + ' Read page', 'sayText(pageReading(pageNo))') : '') +
       btn('Stop', 'stopSpeech()') +
       (bridge ? btn('Share', 'shareMoment()') : '') +
       (bridge
@@ -59,6 +76,7 @@ function page(p = cur().p, back = null) {
       '" src="pages/' +
       pageNo +
       '.webp"></div>',
+    true,
     true,
   )
 }

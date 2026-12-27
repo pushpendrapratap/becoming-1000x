@@ -8,13 +8,15 @@ S.oral ??= {}
 let oralToken = 0,
   oralTimer = 0,
   oralClock = 0,
-  oralBusy = false
+  oralBusy = false,
+  oralReply = null // Discovery shares the microphone and examiner, but has its own attempt.
 function cancelOral() {
   clearInterval(oralClock)
   clearTimeout(oralTimer)
   if (oralBusy) send('cancelOral')
   oralToken++
   oralBusy = false
+  oralReply = null
 }
 function activeOral() {
   return S.oral[currentQuestion().key]
@@ -237,8 +239,9 @@ function storeDraft() {
   save()
   document.querySelector('.check').disabled = oralBusy || !bridge || !o.draft.trim()
 }
-function busyOral(label) {
+function busyOral(label, reply = null) {
   oralBusy = true
+  oralReply = reply
   stopSpeech()
   document
     .querySelectorAll('.mic,.hear,.source,.defer,.check,.alternative,#examinerSettings')
@@ -248,9 +251,9 @@ function busyOral(label) {
   $('oralStatus').className = 'summary working'
   return ++oralToken
 }
-function recordAnswer() {
+function recordAnswer(reply) {
   if (oralBusy) return
-  const token = busyOral('Waiting for microphone access…')
+  const token = busyOral('Waiting for microphone access…', reply)
   send('record', { token })
 }
 function finishAnswer() {
@@ -261,11 +264,14 @@ function finishAnswer() {
 }
 function checkAnswer() {
   if (oralBusy || !bridge || !activeOral().draft.trim()) return
-  const t = oralTask(),
-    token = busyOral('Checking the reasoning in your answer…')
+  const t = oralTask()
   const follow = onlineFeedback(activeOral())?.followUp
   const question = follow ? t.prompt + ' Follow-up: ' + follow : t.prompt
-  send('assess', { token, question, criteria: t.criteria, answer: activeOral().draft.trim() })
+  requestAssessment(question, t.criteria, activeOral().draft.trim())
+}
+function requestAssessment(question, criteria, answer, reply) {
+  const token = busyOral('Checking the reasoning in your answer…', reply)
+  send('assess', { token, question, criteria, answer })
   oralTimer = setTimeout(
     () =>
       oralEvent(
@@ -278,8 +284,7 @@ function checkAnswer() {
 }
 function oralEvent(token, kind, value) {
   if (!oralBusy || token !== oralToken || !dlg.open || !$('draft')) return
-  const mic = document.querySelector('.mic'),
-    o = activeOral()
+  const mic = document.querySelector('.mic')
   if (kind === 'online') {
     clearTimeout(oralTimer)
     $('oralStatus').textContent = value + ' is checking your reasoning…'
@@ -314,7 +319,10 @@ function oralEvent(token, kind, value) {
     )
     return
   }
+  const reply = oralReply
   cancelOral()
+  if (reply) return reply(kind, value)
+  const o = activeOral()
   if (kind === 'unscored') {
     o.examError = value
     save()
