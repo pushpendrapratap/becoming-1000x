@@ -36,6 +36,7 @@ For your own library, press ⌘O and choose one document or a small folder. The 
 | Path | What it is |
 |---|---|
 | `build.sh`, `test.sh` | Build the app, run the tests |
+| `restore.sh`, `restore/` | Offline restore into a fresh checkout, before launch |
 | `toolchain.sh` | Used by both: finds the models, unpacks ONNX Runtime, compiles the C++ part |
 | **`src/core/`** | **Everything except the window and the models. Compiles on its own** |
 | `src/core/Library.swift` | Approved paths, indexing, forgetting, saving |
@@ -108,13 +109,14 @@ Do not rename properties in `Records.swift` or `Library.swift`. Their names are 
 ## Test it
 
 ```sh
+./test.sh restore  # just the move and first refresh, no downloaded models needed
 ./test.sh          # about a minute: rules, import, rename, delete, forget, two question sets
 ./test.sh full     # about two minutes: all 949 questions in four modes, and 1,000 notes
 ```
 
 Use `full` after any change to search. The quick test does not reach every rule: with one rule of `CheckedRules.swift` taken out it still passed, while `full` failed.
 
-The tests use invented notes in a temporary folder and never open your library. They need `git` and the downloaded models. The window has no automated test. After changing it, build and click through the demo.
+The tests use invented notes in a temporary folder and never open your library. The quick and full suites need `git` and the downloaded models. The window has no automated test. After changing it, build and click through the demo.
 
 ## Where your data lives
 
@@ -122,13 +124,26 @@ Everything personal is in one file: **`apps/memory-engine/.Memory.noindex/Librar
 
 Messages waiting in the shared inbox are in `~/Library/Application Support/Cadence Handoffs/memory/`.
 
-To move to another Mac:
+### Restore on another Mac
 
-1. Quit the app on both Macs.
-2. Copy the folder `.Memory.noindex` to `apps/memory-engine/` in the other clone.
-3. Put your documents at the same paths as before, then start the app.
+**Before first launch** → restore documents → reconnect approved paths → check a corrected quote.
 
-Quick notes and kept messages always survive the move. Passages from files do not if the files are missing at their old path: the app drops them at the next refresh, together with your corrections. The old path stays listed under Sources, where you can forget it and add the new one.
+1. Quit the app on both Macs. Keep a private copy of `.Memory.noindex/Library.plist` **outside the repository**, plus all approved files and folders. Use a trusted backup from before any files went missing. [Other apps and inboxes](../../docs/new-mac.md#bring-your-data) move separately.
+2. On the new Mac, [install a fresh checkout](../../docs/new-mac.md#install). Copy documents to local, readable paths. Keep names, capitalization and layout inside each folder. The approved folder itself can move or change name. A separately approved file can move or change name within its file type.
+3. From the new repository root run the following, substituting your backup path. Leave the app closed.
+
+   ```sh
+   apps/memory-engine/restore.sh "$HOME/Backups/Memory/Library.plist"
+   ```
+
+4. For each old source paste the absolute new path without quotes or a trailing slash. In Finder, select the item and press **⌥⌘C** to copy its path. Press Return to keep an unchanged path. Quick notes and kept messages need no paths.
+5. After success, keep the files in place, open the app and grant access to the documents. Compare **Sources** with the reported counts. Check a correction, a note and any exclusions before retiring your backup.
+
+The command checks file contents against the saved hashes, so a changed copy date is fine. It keeps corrections and vectors and rebuilds rename protection for excluded files copied at their original relative paths. Leave any renamed exclusions outside approved folders. The old Mac's file identifiers cannot identify them on a new disk.
+
+**If it stops**, check for a missing or changed original, overlapping selections, links, blocked paths, extra supported files or a file truncated by the library budget. Restore the matching snapshot in a separate folder and retry. The command never replaces an existing library or changes the backup. Use a fresh checkout if you already launched the app.
+
+Normal refresh still drops missing files and reindexes edited files, losing their corrections. A backup taken afterwards cannot bring those corrections back.
 
 **Forget** removes a source, its text, corrections and vectors from the library. It does not erase backups or the original files.
 

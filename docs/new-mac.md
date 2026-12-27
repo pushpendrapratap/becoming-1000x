@@ -1,5 +1,7 @@
 # Set up another Mac
 
+**Moving your work?** [Back up the old Mac](#bring-your-data) → [install from source](#install) → restore before first launch → check a familiar item in each tool. Keep the old copy until every check succeeds.
+
 ## Before you start
 
 | You need | Why | How |
@@ -80,27 +82,27 @@ Do not turn certificate checking off, whatever a search result suggests. The che
 
 ## Bring your data
 
-Git holds the programs, not your data. Quit the app on both Macs, then copy the folder to the same place on the new one, for example with AirDrop or `rsync`.
+Save drafts, quit the apps on both Macs and let any running experiment finish before copying. Use a private, encrypted backup outside Git. Press **⌘⇧.** in Finder for hidden folders. Keep the originals as a fallback.
 
-| App | Folder to copy | What it holds |
+Restore to the same relative locations in a fresh checkout or your new home folder. **Stop if the destination already has personal data.** These tools do not merge histories.
+
+| Tool | Back up privately | Check after restoring |
 |---|---|---|
-| Cadence | `apps/cadence/reader/library/` | Books, your place, notes, scores, lessons and audio |
-| Voice to Work | `~/Library/Application Support/VoiceToWork/` | Saved notes and drafts |
-| Personal Memory Engine | `apps/memory-engine/.Memory.noindex/` | Your library |
-| Chief of Staff | `apps/chief-of-staff/.chief-data/` | Plans and undo history |
-| Overnight Engineering | `apps/overnight/runs/` | Reports, with copies of the code that was tested |
-| Messages between apps | `~/Library/Application Support/Cadence Handoffs/` | Messages you have sent and not opened yet |
+| [Cadence](../apps/cadence/README.md#where-your-data-lives) | `apps/cadence/reader/library/` including progress, lessons and listening notes. Only generated `audio/` folders are optional | Reopen a book at a saved spot |
+| [Voice to Work](../apps/voice-to-work/README.md#where-your-data-lives) | `~/Library/Application Support/VoiceToWork/Inbox.json` and a separate vocabulary preferences export. Unsaved audio disappears on quit | Check a saved draft and vocabulary term |
+| [Memory](../apps/memory-engine/README.md#restore-on-another-mac) | `apps/memory-engine/.Memory.noindex/Library.plist` **and the original documents**. Use the command below instead of copying the plist into the app | Check Sources, a corrected quote and a quick note |
+| [Chief](../apps/chief-of-staff/README.md#where-your-data-lives) | `apps/chief-of-staff/.chief-data/` including undo history | Open Personal and check a task and time zone |
+| [Overnight](../apps/overnight/README.md#where-your-data-lives) | `apps/overnight/runs/` including tested code and contracts | Open a saved report. Requeue pending work if the OS changed |
+| [Shared inboxes](handoff.md) | `~/Library/Application Support/Cadence Handoffs/` with its private permissions | Check for pending messages without sending anything |
 
-Folders that start with a dot are hidden in Finder. Press **Command Shift .** to see them.
-
-Personal Memory Engine also needs your documents at the same paths as before. Notes and kept messages move without that, but passages from missing files are dropped at the next refresh.
-
-To make the Cadence copy smaller, leave out the `audio` folders. They are most of the size and Cadence makes them again as you listen. Set up Cadence on the new Mac first, turn on Remote Login there (System Settings, General, Sharing), then run this from the top of the repository on the old Mac:
+**Memory must be restored before launch.** Copy the documents into place first. Keep the backed-up plist outside the checkout. From the new repository root, run this with the location of your backup.
 
 ```sh
-rsync -a --exclude audio apps/cadence/reader/library/ OTHER_MAC:becoming-1000x/apps/cadence/reader/library/
+apps/memory-engine/restore.sh "$HOME/Backups/Memory/Library.plist"
 ```
 
-Settings and API keys do not travel with these folders. Set them again on the new Mac. The README of Voice to Work shows how to move its vocabulary.
+Enter each new source path, or press Return if unchanged. [Restore instructions and refusal reasons](../apps/memory-engine/README.md#restore-on-another-mac) explain how to retry safely.
+
+Rebuild apps, models and Python environments with the setup commands. Set up Cadence preferences, provider sign-ins, Keychain entries and macOS permissions again. Keep edition and run folders under their original names so saved links still work.
 
 There is no sync between Macs. If you study on both, each keeps its own progress. Pick one as the main copy.

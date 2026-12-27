@@ -102,7 +102,7 @@ struct Library: Codable {
                     skipped += 1
                     continue
                 }
-                let stamp = "modified " + day(Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec)))
+                let stamp = modificationStamp(st)
                 let hash = digest(data) + "|" + stamp
                 var doc = Source(path: p, project: r.project, root: r.path, digest: hash, items: [])
                 if let cached = old[p], cached.digest == hash {

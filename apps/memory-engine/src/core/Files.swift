@@ -89,6 +89,11 @@ func listFolder(_ path: String) -> [String]? {
 
 func digest(_ data: Data) -> String { Data(SHA256.hash(data: data)).base64EncodedString() }
 
+// Refresh and offline restore must agree on the date in the cache key.
+func modificationStamp(_ st: stat) -> String {
+    "modified " + day(Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec)))
+}
+
 /// Splits a file into passages: one per line, or per page of a PDF, cut every 650 characters.
 /// `stamp` is the date for passages that do not mention one.
 func extract(_ p: String, _ data: Data, _ stamp: String, _ embed: Bool) throws -> [Passage] {
