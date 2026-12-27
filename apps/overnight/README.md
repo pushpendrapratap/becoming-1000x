@@ -40,6 +40,8 @@ open runs/ID/brief.html                                                         
 
 `./oe queue --help` lists the limits you can set. To see it work first, run `/usr/bin/python3 -ISB examples/demo.py`, or open the [sample report](tests/fixtures/runs/002363c82b/brief.html).
 
+The demo keeps its three jobs in `runs/`. It removes the generated example projects and contracts on return, including after `--prepare`, a failed queue or Ctrl-C. Queued jobs use their saved copies.
+
 ### The test contract
 
 ```json
@@ -131,6 +133,8 @@ The tests use temporary folders. `OE_RUNS` points the tool to another run histor
 
 | File | Checks |
 |---|---|
+| `tests/test_staging.py` | Interrupted queues, failed saves and stale links |
+| `tests/test_cleanup.py` | Demo cleanup after queueing and on failure |
 | `tests/test_runner.py` | Verdicts, sandbox, limits, interruption |
 | `tests/test_handoff.py` | Goals, verdicts, damaged messages |
 | `tests/audit_runs.py` | Checks finished jobs again without running them. Works on your own `runs/` too |
@@ -139,6 +143,8 @@ The tests use temporary folders. `OE_RUNS` points the tool to another run histor
 [tests/integration](../../tests/integration/README.md) covers the path through Chief and Memory.
 
 ## Where your data lives
+
+**Before updating the runner**, finish queued or paused jobs in the original checkout. The saved plan pins the runner code, so after updating you must queue those jobs again. Completed reports remain readable.
 
 Everything is in `runs/`. Each job has the copied source, the contract, all versions, the timings and the report, so treat it as private if the project is. Git ignores it.
 

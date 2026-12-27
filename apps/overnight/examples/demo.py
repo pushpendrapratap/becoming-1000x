@@ -3,7 +3,7 @@
     /usr/bin/python3 -ISB examples/demo.py             # queue and run, about 30 seconds
     /usr/bin/python3 -ISB examples/demo.py --prepare   # only queue, to try ./oe run yourself
 
-The projects are generated in a new temporary folder, which is printed first. The three jobs are
+The generated projects live in a temporary folder for the duration of the demo. The three jobs are
 added to your run history in runs/, or in $OE_RUNS if it is set. The demo also interrupts a job,
 resumes it, and proves that neither project changed. It uses git only inside its own projects.
 """
@@ -130,8 +130,13 @@ def interrupt_after_first_timing(job_id):
 
 
 def main():
-    # Resolved, because the tool refuses paths with symlinks and macOS /var is one.
-    folder = Path(tempfile.mkdtemp(prefix="overnight-demo-")).resolve()
+    # Only the projects expire. Queued jobs already have their own copies of all inputs.
+    with tempfile.TemporaryDirectory(prefix="overnight-demo-") as scratch:
+        # The tool refuses paths with symlinks and macOS /var is one.
+        demo(Path(scratch).resolve())
+
+
+def demo(folder):
     print(folder, flush=True)
     search = create_project(folder / "search", SEARCH_MODULE)
     filters = create_project(folder / "filter", FILTER_MODULE)

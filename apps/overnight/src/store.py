@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 TOOL = SOURCE.parent
@@ -86,12 +87,17 @@ def save(path, data):
     )
     if occupied + len(raw) > MAX_JOB_BYTES:
         raise Failure("artifact limit reached")
-    temp = path.parent / ".atomic.tmp"
-    with open(temp, "wb") as file:
-        file.write(raw)
-        file.flush()
-        os.fsync(file.fileno())
-    temp.replace(path)
+    # A fixed staging name could follow a stale link or clobber another writer.
+    temp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".save-", suffix=".tmp", delete=False)
+    try:
+        with temp:
+            temp.write(raw)
+            temp.flush()
+            os.fsync(temp.fileno())
+        os.replace(temp.name, path)
+    except BaseException:
+        Path(temp.name).unlink(missing_ok=True)
+        raise
 
 
 def read_json(path):
