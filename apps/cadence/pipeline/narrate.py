@@ -12,9 +12,9 @@ when stdin closes.
 """
 
 import json
-import os
 import queue
 import re
+import signal
 import sys
 import threading
 import traceback
@@ -30,18 +30,17 @@ MINIMUM_BYTES = 4000  # less than a tenth of a second means the voice failed
 
 def create_audio(item, audio_folder):
     """Write the audio file of one passage unless it exists already."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", item["id"]):
+        raise ValueError("Invalid audio name.")
     file = audio_folder / (item["id"] + ".wav")
     if file.exists():
         return
     samples = synthesize(item["t"])
     if len(samples) < MINIMUM_BYTES:
         raise ValueError("Silent segment")
-    # Deleting audio/ is the documented way to record an edition again.
-    audio_folder.mkdir(exist_ok=True)
     # The app plays a file as soon as it exists, so it must appear complete.
-    unfinished = file.with_suffix(f".{os.getpid()}.part")
-    write_wav(unfinished, samples)
-    os.replace(unfinished, file)
+    with paths.preparing(file) as unfinished:
+        write_wav(unfinished, samples)
 
 
 def warm(book, audio_folder):
@@ -148,4 +147,6 @@ def main():
 
 
 if __name__ == "__main__":
+    # Closing a reader sends SIGTERM. Unwind any in-progress audio write before exiting.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
     main()

@@ -99,6 +99,8 @@ Tests use disposable copies. They never touch your library.
 - `reader/library/<id>/` holds each book's text, images and audio. Your place, notes and scores are in its `progress.json`. Lessons are in its `lessons/` folder. Deleting that folder is safe, but writing the lessons again uses your plan again.
 - Settings are in macOS preferences and API keys are in Keychain, both under `local.becoming1000x.Cadence`. Neither is copied with the folder.
 
+To free space, quit Cadence and remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
+
 To move to another Mac, copy `reader/library/` into the same place there. See [Set up a new Mac](../../docs/new-mac.md).
 
 ## Known limits
@@ -113,4 +115,4 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 - The neural voice and the exercises work best in English.
 - The Mac app and helper programs need this folder. Moving `Cadence.app` out of it leaves the app without its reader.
 - PyMuPDF, which reads the PDFs, is under the AGPL or a commercial licence, and the neural voice uses GPL packages. That is fine for your own use. Read [Licence](../../README.md#licence) before you pass on a copy that includes them or use it in a company product.
-- Audio is large: about 1.1 GB for a 300-page book. Deleting an edition's `audio/` folder is safe. It is generated again as you listen.
+- Audio is large, about 1.1 GB for a 300-page book.

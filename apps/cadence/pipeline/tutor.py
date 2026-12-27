@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import lesson_format
+import paths
 import tutor_prompts
 import tutor_sources
 import walkthrough
@@ -126,6 +127,9 @@ class Index:
         return ready
 
     def _file(self, name):
+        # Names can come from a saved index, including when retiring an old walkthrough.
+        if not LESSON_FILE.fullmatch(f"{name}.js"):
+            raise ValueError("Invalid lesson name.")
         return self.folder / f"{name}.js"
 
     def save(self):
@@ -190,10 +194,8 @@ def summarize(lesson):
 
 def write_whole(path, text):
     """Replace a file in one move. The page loads lesson files the moment it hears of them."""
-    path.parent.mkdir(exist_ok=True)
-    unfinished = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
-    unfinished.write_text(text, encoding="utf-8")
-    os.replace(unfinished, path)
+    with paths.preparing(path) as unfinished:
+        unfinished.write_text(text, encoding="utf-8")
 
 
 # ---- What to write
