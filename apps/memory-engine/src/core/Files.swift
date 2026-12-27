@@ -94,6 +94,20 @@ func modificationStamp(_ st: stat) -> String {
     "modified " + day(Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec)))
 }
 
+/// Restore checks unlisted files with the same acceptance rules as refresh.
+/// A supported extension alone does not mean the file has indexable passages.
+func indexedPassages(_ p: String, _ data: Data, _ stamp: String, _ embed: Bool) -> [Passage]? {
+    if p.ext != "json" { return try? extract(p, data, stamp, embed) }
+    guard let entry = try? JSONDecoder().decode(Record.self, from: data),
+        !entry.text.trim.isEmpty, entry.text.count <= 8000,
+        entry.date.matches(#"^\d{4}-\d\d-\d\d$"#), entry.origin.count <= 80,
+        entry.origin.lines.count == 1
+    else { return nil }
+    var item = Passage(entry.text, 1, entry.date, embed)
+    item.origin = entry.origin
+    return [item]
+}
+
 /// Splits a file into passages: one per line, or per page of a PDF, cut every 650 characters.
 /// `stamp` is the date for passages that do not mention one.
 func extract(_ p: String, _ data: Data, _ stamp: String, _ embed: Bool) throws -> [Passage] {

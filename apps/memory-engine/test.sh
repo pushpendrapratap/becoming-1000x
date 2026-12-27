@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 mode="${1:-quick}"
 case "$mode" in quick | full | record | restore) ;; *) echo "Usage: ./test.sh [full|record|restore]" >&2; exit 2 ;; esac
 
-source ../../scripts/build-stage.sh
+source ./prepare.sh test
 if [ "$mode" != restore ]; then source ./toolchain.sh; fi
 
 # Tests index copies in a temporary folder. The app refuses paths with a folder called
@@ -21,7 +21,6 @@ if [ "$mode" != restore ]; then source ./toolchain.sh; fi
 # "pwd -P" because it also refuses paths that go through a symbolic link.
 scratch="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'cleanup_build_stage; rm -rf "$scratch"' EXIT
-mkdir -p build/modules
 core=(-target arm64-apple-macos26.0 -module-cache-path build/modules src/core/*.swift ../../shared/*.swift)
 echo "Offline restore"
 swiftc "${core[@]}" restore/*.swift -o "$stage/restore"

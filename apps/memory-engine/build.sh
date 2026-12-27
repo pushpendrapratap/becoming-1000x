@@ -9,11 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 app="Personal Memory Engine.app"
-if pgrep -qf "^$(pwd -P)/$app/Contents/MacOS/"; then
-    echo "Personal Memory Engine is running. Quit it, then run this again." >&2
-    exit 1
-fi
-source ../../scripts/build-stage.sh
+source ./prepare.sh build
 source ./toolchain.sh
 new="$stage/$app"
 

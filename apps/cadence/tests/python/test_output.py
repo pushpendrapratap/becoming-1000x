@@ -1,5 +1,7 @@
 """Only complete narration and lesson files should survive failed writes."""
 
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,9 +11,36 @@ from unittest.mock import patch
 import support
 import narrate
 import tutor
+from edition import write_script
 
 
 class OutputTests(unittest.TestCase):
+    def test_sigterm_during_narration_discards_partial_audio(self):
+        # Stop the real worker at the write itself, without a race or a voice model.
+        worker = """
+import runpy, signal, sys
+sys.path.insert(0, sys.argv.pop(1))
+import voice
+
+def interrupt(file, samples):
+    file.write_bytes(samples[:20])
+    signal.raise_signal(signal.SIGTERM)
+
+voice.synthesize = lambda text: bytes(4100)
+voice.write_wav = interrupt
+runpy.run_module("narrate", run_name="__main__")
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            edition = Path(folder)
+            book = dict(items=[dict(id="passage", t="Listen.")], chapters=[])
+            write_script(edition / "book.js", "book", book)
+            result = subprocess.run(
+                [sys.executable, "-ISB", "-c", worker, support.APP / "pipeline", edition, "--warm"],
+                timeout=5,
+            )
+            self.assertEqual(list((edition / "audio").iterdir()), [])
+            self.assertEqual(result.returncode, 2)
+
     def test_interrupted_narration_leaves_other_writers_alone(self):
         def interrupt(file, samples):
             file.write_bytes(samples[:20])

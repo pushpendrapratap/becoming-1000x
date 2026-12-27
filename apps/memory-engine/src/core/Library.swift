@@ -108,23 +108,22 @@ struct Library: Codable {
                 if let cached = old[p], cached.digest == hash {
                     doc = cached
                     reused += 1
-                } else if p.ext == "json" {
-                    guard let entry = try? JSONDecoder().decode(Record.self, from: data),
-                        !entry.text.trim.isEmpty, entry.text.count <= 8000,
-                        entry.date.matches(#"^\d{4}-\d\d-\d\d$"#), entry.origin.count <= 80,
-                        entry.origin.lines.count == 1
-                    else {
-                        skipped += 1
-                        continue
-                    }
-                    doc.items = [Passage(entry.text, 1, entry.date, embed)]
-                    doc.items[0].origin = entry.origin
                 } else {
-                    guard let items = try? extract(p, data, stamp, embed) else {
+                    guard let items = indexedPassages(p, data, stamp, embed) else {
                         skipped += 1
                         continue
                     }
                     doc.items = items
+                    // A previously capped file can now fit more lines. Keep the corrections
+                    // on its unchanged prefix without caching a truncated file as complete.
+                    if let cached = old[p], cached.digest == hash + "|partial" {
+                        for i in cached.items.indices.prefix(min(items.count, budget)) {
+                            let prior = cached.items[i]
+                            if prior.loc == items[i].loc && prior.text == items[i].text {
+                                doc.items[i].correction = prior.correction
+                            }
+                        }
+                    }
                 }
                 if doc.items.count >= Limits.passagesPerFile || doc.items.count > budget { partial += 1 }
                 if doc.items.count > budget {
@@ -152,6 +151,18 @@ struct Library: Codable {
         let e = PropertyListEncoder()
         e.outputFormat = .binary
         try e.encode(self).write(to: url, options: .atomic)
+    }
+
+    /// Hold the same directory lock as restore.sh before reading an empty library.
+    /// Otherwise a first save from an already open window could replace the restore.
+    static func holdAppLock(_ folder: URL) throws -> FileHandle {
+        let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else { throw Failure("Cannot open the app folder.") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard flock(fd, LOCK_SH | LOCK_NB) == 0 else {
+            throw Failure("Cannot lock the app folder. Reopen after any restore, test or build finishes.")
+        }
+        return handle
     }
 
     /// An empty library if nothing was saved yet.

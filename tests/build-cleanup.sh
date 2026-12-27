@@ -11,6 +11,8 @@ cd "$scratch"
 export PATH="$scratch/bin:$PATH"
 printf '#!/bin/sh\nexit 42\n' >bin/swiftc
 printf '#!/bin/sh\nexit 0\n' >bin/ps
+# A different stat on PATH must not change how the build identifies its scratch directory.
+printf '#!/bin/sh\nexit 44\n' >bin/stat
 chmod +x bin/*
 for name in chief-of-staff voice-to-work; do
     root="apps/$name"
@@ -40,7 +42,7 @@ done
 root=apps/memory-engine
 mkdir -p "$root/Personal Memory Engine.app"
 touch "$root/Personal Memory Engine.app/sentinel"
-cp "$OLDPWD/apps/memory-engine/"{build,toolchain}.sh "$root/"
+cp "$OLDPWD/apps/memory-engine/"*.sh "$root/"
 printf '#!/bin/sh\nexit 1\n' >bin/pgrep
 printf '#!/bin/sh\nmkdir "$4/partial"\nexit 43\n' >bin/tar
 chmod +x bin/{pgrep,tar}
@@ -49,11 +51,32 @@ touch models/{bge-small-en-v1.5-quantized.onnx,bge-small-en-v1.5-vocab.txt,rober
 [[ -f "$root/Personal Memory Engine.app/sentinel" && -z "$(find "$root/build" -name partial)" ]]
 echo "PASS Memory runtime extraction failure"
 
+# Even a running app with no library on disk can save over a restore.
+printf '#!/bin/sh\nexit 0\n' >bin/pgrep
+if "$root/restore.sh" unused >guard.log 2>&1; then exit 1; fi
+grep -q 'is running' guard.log
+printf '#!/bin/sh\nexit 3\n' >bin/pgrep
+if "$root/restore.sh" unused >guard.log 2>&1; then exit 1; fi
+grep -q 'Cannot check' guard.log
+printf '#!/bin/sh\nexit 1\n' >bin/pgrep
+mkdir -p "$root/build/modules" "$root/src/core" "$root/restore"
+touch "$root/build/modules/stale" "$root/src/core/test.swift" "$root/restore/main.swift"
+echo previous >"$root/build/location"
+"$root/restore.sh" unused && exit 1 || [[ $? == 42 ]]
+[[ ! -e "$root/build/modules/stale" && ! -e "$root/.Memory.noindex" ]]
+echo "PASS running app, process check failure and moved compiler cache"
+
 # The lock and scratch cleanup are shared by both shells.
 for shell in /bin/bash /bin/zsh; do
     "$shell" -c 'set -eu; source scripts/build-stage.sh; touch "$stage/partial"; kill -TERM $$' && exit 1 || [[ $? == 143 ]]
     [[ -z "$(find build -name 'stage.*')" ]]
-    "$shell" -c 'set -eu; source scripts/build-stage.sh; if /bin/bash -ec "source scripts/build-stage.sh" 2>/dev/null; then exit 1; fi; [[ -d "$stage" ]]'
+    "$shell" -c 'set -eu; source scripts/build-stage.sh
+        if /bin/bash -ec "source scripts/build-stage.sh" 2>/dev/null; then
+            exit 1
+        else
+            [[ $? == 75 ]] || exit 1
+        fi
+        [[ -d "$stage" ]]'
     "$shell" -c 'set -eu; source scripts/build-stage.sh; mv "$stage" owned; ln -s "$PWD/owned" "$stage"; touch owned/sentinel'
     [[ -f owned/sentinel ]]
     mv owned "saved-${shell##*/}"

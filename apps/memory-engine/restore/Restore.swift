@@ -42,43 +42,73 @@ func restore(_ backup: URL, into folder: URL, staging: URL, choose: (Root) throw
 
         // Enumerate the spellings refresh will actually see, even on case-insensitive disks.
         // Unknown files could be renamed exclusions or displace corrected passages at the cap.
+        var foundExclusions = Set<String>()
+        var overflow = false
         var pending = [base]
         while let path = pending.popLast() {
             if isBlocked(path) { continue }
             let old = root.path + path.dropFirst(base.count)
             guard let st = safeStat(path), st.st_mode & S_IFMT != S_IFLNK else {
-                throw Failure("Unreadable file or link at \(path.debugDescription).")
+                if files[old] != nil || path == base {
+                    throw Failure("Unreadable file or link at \(path.debugDescription).")
+                }
+                continue
             }
             if st.st_mode & S_IFMT == S_IFDIR {
                 guard !saved.excluded.contains(old) else {
                     throw Failure("Excluded file replaced by a folder at \(path.debugDescription).")
                 }
                 guard let children = listFolder(path) else { throw Failure("Cannot list \(path.debugDescription).") }
-                pending += children
+                pending += children.sorted(by: >)
                 continue
             }
             if saved.excluded.contains(old) {
+                foundExclusions.insert(old)
                 next.mutedIDs.insert("\(base)\n\(st.st_dev)-\(st.st_ino)")
                 continue
             }
             guard supportedExtensions.contains(path.ext) || (path == base && path.ext == "json") else {
                 continue
             }
-            guard let i = files.removeValue(forKey: old), saved.docs[i].root == root.path,
-                old.ext == path.ext
-            else { throw Failure("Unexpected file at \(path.debugDescription). Check names and exclusions.") }
-            let hash = digest(try readSafely(path))
+            let stamp = modificationStamp(st)
+            guard let i = files.removeValue(forKey: old) else {
+                // Refresh skips empty files, non-text PDFs and everything beyond its cap.
+                // Never add a new file during recovery, even if it would fit.
+                if budget == 0 {
+                    if st.st_size > 0 && st.st_mode & S_IFMT == S_IFREG { overflow = true }
+                } else if let data = try? readSafely(path),
+                    indexedPassages(path, data, stamp, false) != nil
+                {
+                    throw Failure("Unexpected file at \(path.debugDescription). Check names and exclusions.")
+                }
+                continue
+            }
             let doc = saved.docs[i]
-            guard doc.digest.hasPrefix(hash + "|modified "), !doc.digest.hasSuffix("|partial"),
-                doc.items.count <= budget
-            else { throw Failure("Changed or partially indexed file at \(path.debugDescription).") }
-            budget -= doc.items.count
+            let data = try readSafely(path)
+            let hash = digest(data)
+            guard doc.root == root.path, old.ext == path.ext,
+                doc.digest.hasPrefix(hash + "|modified "), doc.items.count <= budget
+            else { throw Failure("Changed or mismatched file at \(path.debugDescription).") }
+            let partial = doc.digest.hasSuffix("|partial")
+            if partial {
+                guard let items = indexedPassages(path, data, stamp, false),
+                    items.count > doc.items.count,
+                    zip(items, doc.items).allSatisfy({ $0.loc == $1.loc && $0.text == $1.text })
+                else { throw Failure("Cannot verify partially indexed file at \(path.debugDescription).") }
+                budget -= min(items.count, budget)
+            } else {
+                budget -= doc.items.count
+            }
             next.docs[i].path = path
             next.docs[i].root = base
-            next.docs[i].digest = hash + "|" + modificationStamp(st)
+            next.docs[i].digest = hash + "|" + stamp + (partial ? "|partial" : "")
         }
         // Keep the path blocked even when the excluded file wasn't copied.
         for old in saved.excluded where old.hasPrefix(root.path + "/") {
+            // A renamed exclusion beyond today's cap could surface on a later refresh.
+            if overflow && !foundExclusions.contains(old) {
+                throw Failure("Check missing exclusion \(old.debugDescription) before restoring overflow files.")
+            }
             next.excluded.insert(base + old.dropFirst(root.path.count))
             exclusions.remove(old)
         }

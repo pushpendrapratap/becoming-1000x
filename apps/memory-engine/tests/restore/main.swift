@@ -1,8 +1,30 @@
 // Exercise the offline command in a disposable checkout, then run the app's real refresh.
 import Foundation
+import CoreGraphics
 
 let scratch = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("move")
 try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
+// A launched app and a restore must exclude each other, in either order.
+do {
+    let held = try Library.holdAppLock(scratch)
+    let contender = Process()
+    contender.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
+    contender.arguments = ["-k", "-s", "-t", "0", scratch.path, "/usr/bin/true"]
+    try contender.run()
+    contender.waitUntilExit()
+    check(contender.terminationStatus == 75, "an open app blocks restore even before its first save")
+    try held.close()
+    let fd = open(scratch.path, O_RDONLY | O_DIRECTORY)
+    guard fd >= 0, flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Cannot simulate restore") }
+    defer { close(fd) }
+    do {
+        _ = try Library.holdAppLock(scratch)
+        check(false, "app must not load during restore")
+    } catch let error as Failure {
+        check(error.localizedDescription.contains("Cannot lock"), "restore blocks a concurrent app load")
+    }
+}
+
 let backup = scratch.appendingPathComponent("Backup.plist")
 let installed = scratch.appendingPathComponent(".Memory.noindex/Library.plist")
 let old = scratch.appendingPathComponent("Original")
@@ -119,4 +141,65 @@ let notesResult = try run([], from: onlyNotes)
 let notesLibrary = try Library.load(installed)
 check(notesResult.0 == 0 && notesLibrary.docs.count == 2 && notesLibrary.roots.isEmpty,
       "library with only notes and kept messages")
+
+// A faithful copy may include many entries that refresh never indexed.
+try fm.removeItem(at: installed.deletingLastPathComponent())
+let ignored = moved.appendingPathComponent("helper.md")
+try fm.createSymbolicLink(at: ignored, withDestinationURL: other)
+try Data().write(to: moved.appendingPathComponent("__init__.py"))
+try Data([0, 255]).write(to: moved.appendingPathComponent("binary.txt"))
+let blankPDF = moved.appendingPathComponent("blank.pdf")
+var box = CGRect(x: 0, y: 0, width: 100, height: 100)
+let pdf = CGContext(blankPDF as CFURL, mediaBox: &box, nil)!
+pdf.beginPDFPage(nil)
+pdf.endPDFPage()
+pdf.closePDF()
+let withSkipped = try run(answers)
+check(withSkipped.0 == 0, "ignore links, empty files, binary text and blank PDFs: \(withSkipped.1)")
+if withSkipped.0 == 0 {
+    var checked = try Library.load(installed)
+    checked.refresh(embed: false)
+    check(checked.docs.count == 4 && checked.reused == 2, "skipped files stay out on launch")
+    try fm.removeItem(at: installed.deletingLastPathComponent())
+}
+
+// Build a real partial file at the library boundary. The next file never fit.
+let capped = scratch.appendingPathComponent("Capped")
+try fm.createDirectory(at: capped, withIntermediateDirectories: false)
+for n in 0...4 {
+    let count = n == 4 ? 5999 : 6000
+    try Data(String(repeating: "Line.\n", count: count).utf8).write(to: capped.appendingPathComponent("\(n).txt"))
+}
+let tail = capped.appendingPathComponent("5.txt")
+try Data("Final line\nOverflow".utf8).write(to: tail)
+try body.write(to: capped.appendingPathComponent("6.txt"))
+var full = Library()
+try full.add(capped.path, "Capped")
+full.refresh(embed: false)
+guard full.docs.count == 6 && full.docs[5].items.count == 1 && full.docs[5].digest.hasSuffix("|partial")
+else { throw Failure("Wrong test boundary") }
+full.docs[5].items[0].correction = "Last correction"
+try full.save(partial)
+let relocated = scratch.appendingPathComponent("Relocated")
+try fm.moveItem(at: capped, to: relocated)
+// If an old exclusion went missing, an overflow file could be that renamed
+// exclusion. Do not let a later expansion index it without the owner checking.
+let ambiguous = scratch.appendingPathComponent("Ambiguous.plist")
+var uncertain = full
+uncertain.excluded.insert(capped.appendingPathComponent("Private.md").path)
+try uncertain.save(ambiguous)
+try rejects([relocated.path], "exclusion", from: ambiguous)
+let atLimit = try run([relocated.path], from: partial)
+check(atLimit.0 == 0, "restore at passage cap: \(atLimit.1)")
+if atLimit.0 == 0 {
+    var copy = try Library.load(installed)
+    copy.refresh(embed: false)
+    check(copy.docs.count == 6 && copy.docs.last?.items.first?.correction == "Last correction"
+        && copy.docs.last?.digest.hasSuffix("|partial") == true, "partial correction survives first refresh")
+    try fm.removeItem(at: relocated.appendingPathComponent("0.txt"))
+    copy.refresh(embed: false)
+    let expanded = copy.docs.first { $0.name == "5.txt" }
+    check(expanded?.items.count == 2 && expanded?.items.first?.correction == "Last correction",
+          "partial correction survives expansion")
+}
 finishChecks()

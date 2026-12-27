@@ -95,7 +95,7 @@ Restore to the same relative locations in a fresh checkout or your new home fold
 | [Overnight](../apps/overnight/README.md#where-your-data-lives) | `apps/overnight/runs/` including tested code and contracts | Open a saved report. Requeue pending work if the OS changed |
 | [Shared inboxes](handoff.md) | `~/Library/Application Support/Cadence Handoffs/` with its private permissions | Check for pending messages without sending anything |
 
-**Memory must be restored before launch.** Copy the documents into place first. Keep the backed-up plist outside the checkout. From the new repository root, run this with the location of your backup.
+**Memory must be restored before launch.** Keep a copy before refreshing on the old Mac. Verify the originals and corrections, then back up the matching library and documents together. Copy the documents into place first. Keep the backed-up plist outside the checkout. From the new repository root, run this with the location of your backup.
 
 ```sh
 apps/memory-engine/restore.sh "$HOME/Backups/Memory/Library.plist"
