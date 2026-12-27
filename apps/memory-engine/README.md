@@ -108,6 +108,8 @@ Do not rename properties in `Records.swift` or `Library.swift`. Their names are 
 
 ## Test it
 
+Builds keep their compiler cache and remove temporary packaging files on exit. See [Free disk space](../../docs/maintenance.md#free-disk-space).
+
 ```sh
 ./test.sh restore  # just the move and first refresh, no downloaded models needed
 ./test.sh          # about a minute: rules, import, rename, delete, forget, two question sets

@@ -9,8 +9,8 @@ command -v swiftc >/dev/null || { echo "Missing Swift. Run: xcode-select --insta
 [[ -f ../../shared/Handoff.swift ]] || { echo "Missing ../../shared. Build inside a full checkout of the repository." >&2; exit 1; }
 
 app="Chief of Staff.app"
-new="build/$app"
-rm -rf "$new"
+source ../../scripts/build-stage.sh
+new="$stage/$app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" build/modules
 
 swiftc -target arm64-apple-macos26.0 -module-cache-path build/modules src/*.swift ../../shared/*.swift -o "$new/Contents/MacOS/Chief"

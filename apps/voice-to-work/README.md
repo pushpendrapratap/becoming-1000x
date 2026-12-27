@@ -108,6 +108,8 @@ After changing a rule, add the sentence that went wrong to `src/RuleTests.swift`
 
 ## Test it
 
+Builds keep their compiler cache and remove temporary packaging files on exit. See [Free disk space](../../docs/maintenance.md#free-disk-space).
+
 | Command | Checks | Time |
 | --- | --- | --- |
 | `./test.sh` | Signature, draft rules, vocabulary, Inbox file | 1 second |

@@ -13,19 +13,20 @@ cd "$(dirname "$0")"
 mode="${1:-quick}"
 case "$mode" in quick | full | record | restore) ;; *) echo "Usage: ./test.sh [full|record|restore]" >&2; exit 2 ;; esac
 
+source ../../scripts/build-stage.sh
 if [ "$mode" != restore ]; then source ./toolchain.sh; fi
 
 # Tests index copies in a temporary folder. The app refuses paths with a folder called
 # "build", "dev" or "library" in them, and this repository may well be cloned into one.
 # "pwd -P" because it also refuses paths that go through a symbolic link.
 scratch="$(cd "$(mktemp -d)" && pwd -P)"
-trap 'rm -rf "$scratch"' EXIT
+trap 'cleanup_build_stage; rm -rf "$scratch"' EXIT
 mkdir -p build/modules
 core=(-target arm64-apple-macos26.0 -module-cache-path build/modules src/core/*.swift ../../shared/*.swift)
 echo "Offline restore"
-swiftc "${core[@]}" restore/*.swift -o build/restore
-swiftc "${core[@]}" tests/Support.swift tests/restore/main.swift -o build/restore-tests
-build/restore-tests "$scratch" "$PWD/build/restore"
+swiftc "${core[@]}" restore/*.swift -o "$stage/restore"
+swiftc "${core[@]}" tests/Support.swift tests/restore/main.swift -o "$stage/restore-tests"
+"$stage/restore-tests" "$scratch" "$stage/restore"
 if [ "$mode" = restore ]; then
     echo "PASS memory-engine (restore)"
     exit 0

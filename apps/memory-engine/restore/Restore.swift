@@ -2,9 +2,9 @@
 // or changed file before we have checked the entire move.
 import Foundation
 
-func restore(_ backup: URL, into folder: URL, choose: (Root) throws -> String) throws -> Library {
+func restore(_ backup: URL, into folder: URL, staging: URL, choose: (Root) throws -> String) throws -> Library {
     guard let file = safeStat(backup.path), file.st_mode & S_IFMT == S_IFREG,
-        safeStat(folder.path) != nil
+        safeStat(folder.path) != nil, safeStat(staging.path) != nil
     else { throw Failure("Choose a local backup and checkout without symbolic links.") }
     // Library.load treats a missing file as first launch. Here it must be an error.
     let saved = try PropertyListDecoder().decode(Library.self, from: Data(contentsOf: backup))
@@ -90,7 +90,7 @@ func restore(_ backup: URL, into folder: URL, choose: (Root) throws -> String) t
 
     // Publish the whole directory in one step, without replacing anything created
     // during validation. Interrupted staging stays private and ignored.
-    let stage = folder.appendingPathComponent(".Memory-restore-\(UUID().uuidString).noindex")
+    let stage = staging.appendingPathComponent(".Memory-restore-\(UUID().uuidString).noindex")
     let destination = folder.appendingPathComponent(".Memory.noindex")
     try fm.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     do {
