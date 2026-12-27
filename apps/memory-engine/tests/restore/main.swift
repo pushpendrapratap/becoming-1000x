@@ -20,7 +20,7 @@ func run(_ paths: [String], from input: URL = backup) throws -> (Int32, String) 
     let task = Process()
     task.executableURL = URL(fileURLWithPath: CommandLine.arguments[2])
     task.currentDirectoryURL = scratch
-    task.arguments = [input.path]
+    task.arguments = [input.path, scratch.path]
     let stdin = Pipe(), output = Pipe()
     task.standardInput = stdin
     task.standardOutput = output

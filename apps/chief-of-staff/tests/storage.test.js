@@ -11,6 +11,7 @@ const app = path.join(__dirname, '..')
 const build = path.join(app, 'build')
 const tool = path.join(build, 'storage-cli')
 fs.mkdirSync(build, { recursive: true })
+assert(!fs.lstatSync(build).isSymbolicLink(), 'build must be a local directory')
 execFileSync('swiftc', [
   '-module-cache-path',
   path.join(build, 'modules'),
@@ -21,6 +22,8 @@ execFileSync('swiftc', [
 ])
 
 const parent = fs.mkdtempSync(path.join(build, 'storage-'))
+// A failed assertion must not leave a new workspace behind on every run.
+process.once('exit', () => fs.rmSync(parent, { recursive: true }))
 const folder = path.join(parent, '.chief-data')
 const ask = (op, input = '') => execFileSync(tool, [folder, op], { input, encoding: 'utf8' })
 
@@ -42,5 +45,4 @@ assert.equal(ask('load-demo'), demo)
 assert.equal(ask('select', 'demo'), 'OK')
 assert.equal(ask('workspace'), 'demo')
 
-fs.rmSync(parent, { recursive: true })
 console.log('PASS storage across separate processes')

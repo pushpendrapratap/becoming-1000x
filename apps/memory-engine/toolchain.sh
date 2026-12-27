@@ -7,7 +7,7 @@
 #   $swift_flags   swiftc arguments that link the C++ model runner. They end with
 #                  "-rpath", so the caller must add the folder to load the library from.
 #
-# The caller must already be in apps/memory-engine and use bash.
+# The caller must source scripts/build-stage.sh first and use bash.
 
 models="$(cd ../.. && pwd -P)/models"
 model_files=(
@@ -44,11 +44,8 @@ fi
 runtime="$PWD/build/$onnx_name"
 if [ ! -d "$runtime" ]; then
     # Unpack beside the final name first, so an interrupted run never looks complete.
-    rm -rf build/unpacking
-    mkdir build/unpacking
-    tar -xzf "$models/$onnx_name.tgz" -C build/unpacking --exclude '*.dSYM'
-    mv "build/unpacking/$onnx_name" "$runtime"
-    rmdir build/unpacking
+    tar -xzf "$models/$onnx_name.tgz" -C "$stage" --exclude '*.dSYM'
+    mv "$stage/$onnx_name" "$runtime"
 fi
 
 clang++ -mmacosx-version-min=26.0 -std=c++17 -O3 -I"$runtime/include" -c src/models/ModelRunner.cpp -o build/ModelRunner.o

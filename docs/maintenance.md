@@ -15,6 +15,17 @@ For the owner, some time from now, without help.
 - **After a change:** the app's `build.sh` and `test.sh`. Also run `make test` if you changed `shared/`.
 - **Your data is not in Git.** Pushing code does not back up your books, notes or plans. Time Machine does, or copy the folders listed in [new-mac.md](new-mac.md#bring-your-data).
 
+## Free disk space
+
+| What grew | What to do |
+|---|---|
+| Compiler caches, test fixtures and unpacked libraries | Once all builds, restores and tests have finished, run `make clean` from the repository root. It keeps the apps, Cadence study helper, downloaded models and personal folders. The next build recreates caches |
+| Cadence audio | With Cadence closed, remove only a chosen edition's generated `audio/` folder. Keep progress, listening notes, lessons and cached tutor answers |
+| Download in progress | Run setup again to resume the model's `.part` file. Completed models are shared between tools |
+| Overnight reports | Keep or privately archive complete jobs. Moving them breaks links from plans and notes. Finish queued or paused work with the version that created it |
+
+Chief, Voice and Memory use [a private build folder](../scripts/build-stage.sh) for each attempt. Failure and normal interruption remove just that attempt. A forced kill or power loss can leave files behind. Keep backups separate and inspect unexpected files before cleaning. Run `tests/build-cleanup.sh` to exercise failure paths with synthetic inputs.
+
 ## When something breaks
 
 | You see | Do this |

@@ -4,7 +4,8 @@ import Foundation
 do {
     let backup = URL(fileURLWithPath: CommandLine.arguments[1])
     let here = URL(fileURLWithPath: fm.currentDirectoryPath)
-    let library = try restore(backup, into: here) { root in
+    let staging = URL(fileURLWithPath: CommandLine.arguments[2])
+    let library = try restore(backup, into: here, staging: staging) { root in
         print("Old source", root.path.debugDescription)
         print("Paste the new absolute path without quotes, or press Return to keep it.")
         guard let line = readLine() else { throw Failure("Restore cancelled.") }

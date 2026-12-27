@@ -112,6 +112,8 @@ To change the icon, edit `resources/make-icon.swift` and run `swift resources/ma
 
 ## Test it
 
+Builds keep their compiler cache and remove temporary packaging files on exit. See [Free disk space](../../docs/maintenance.md#free-disk-space).
+
 ```sh
 ./test.sh           # a few seconds, no window. Needs node
 ./test.sh window    # also runs the real app three times, behind your other windows

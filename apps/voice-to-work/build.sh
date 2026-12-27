@@ -26,9 +26,9 @@ if [[ $'\n'"$(ps -axo comm=)"$'\n' == *$'\n'"$PWD/$app/Contents/MacOS/VoiceToWor
     exit 1
 fi
 
-new="build/$app"
+source ../../scripts/build-stage.sh
+new="$stage/$app"
 contents="$new/Contents"
-rm -rf "$new"
 mkdir -p "$contents"/{MacOS,Frameworks,Resources} build/cache
 
 cp resources/Info.plist "$contents/"
