@@ -144,7 +144,11 @@ Messages waiting in the shared inbox are in `~/Library/Application Support/Caden
 
 The command checks file contents against the saved hashes, so a changed copy date is fine. It skips unindexed links, empty files and PDFs without text. At the passage limit, it checks the saved prefix of the last file. Corrections on that prefix survive when more lines fit later. It keeps corrections and vectors and rebuilds rename protection for excluded files copied at their original relative paths. Leave any renamed exclusions outside approved folders. The old Mac's file identifiers cannot identify them on a new disk.
 
-**If it stops**, check for missing or changed originals, overlapping selections, blocked paths or unexpected indexable files. Keep links out of approved paths to indexed originals. If a missing exclusion could be among files beyond the limit, put that exclusion back at its original relative path or move the overflow files outside the folder before retrying. Use a separate folder for the matching snapshot. The command never replaces an existing library or changes the backup. Use a fresh checkout if you already launched the app.
+**If it stops**, the backup and existing library stay intact.
+
+- For missing or changed originals, restore the matching snapshot in a separate folder. Check for overlapping selections, links, blocked paths and unexpected indexable files.
+- If an exclusion is missing, an unlisted file or link could be the renamed exclusion. Even blank files, unavailable downloads and files beyond the passage limit count. Put the excluded file back at its original relative path or move unlisted entries outside the approved folder before retrying.
+- If the app already created a library, use a fresh checkout.
 
 Normal refresh still drops missing files and reindexes edited files, losing their corrections. A backup taken afterwards cannot bring those corrections back.
 

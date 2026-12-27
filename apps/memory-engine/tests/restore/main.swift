@@ -59,6 +59,8 @@ func rejects(_ paths: [String], _ reason: String, from input: URL = backup) thro
     let (code, report) = try run(paths, from: input)
     check(code == 1 && report.contains(reason) && !fm.fileExists(atPath: installed.path),
           "no install on \(reason) — \(report)")
+    // Report each bad install independently, without blocking the next scenario.
+    if fm.fileExists(atPath: installed.path) { try fm.removeItem(at: installed.deletingLastPathComponent()) }
 }
 
 try fm.createDirectory(at: old, withIntermediateDirectories: false)
@@ -90,7 +92,34 @@ try rejects(answers, "Restore stopped", from: note)
 let extra = moved.appendingPathComponent("Unknown.md")
 try fm.moveItem(at: hidden, to: extra)
 try rejects(answers, "Unexpected file")
-try fm.moveItem(at: extra, to: hidden)
+
+// A formerly excluded file that cannot be read today can become readable tomorrow.
+// Bring it back before refresh to demonstrate what a mistaken install would expose.
+try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: extra.path)
+guard !fm.isReadableFile(atPath: extra.path) else { throw Failure("Expected an unreadable test file") }
+let unreadable = try run(answers)
+try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: extra.path)
+check(unreadable.0 == 1 && unreadable.1.contains("exclusion") && !fm.fileExists(atPath: installed.path),
+      "unreadable file with missing exclusion must prevent installation")
+if fm.fileExists(atPath: installed.path) {
+    var leaked = try Library.load(installed)
+    leaked.refresh(embed: false)
+    check(!leaked.docs.contains { $0.path == extra.path }, "renamed exclusion surfaced on refresh")
+    try fm.removeItem(at: installed.deletingLastPathComponent())
+}
+try fm.moveItem(at: extra, to: scratch.appendingPathComponent("Held.md"))
+try Data().write(to: extra)
+try rejects(answers, "exclusion")
+try fm.removeItem(at: extra)
+try fm.createSymbolicLink(at: moved.appendingPathComponent("LinkedFolder"), withDestinationURL: scratch)
+try rejects(answers, "exclusion")
+try fm.removeItem(at: moved.appendingPathComponent("LinkedFolder"))
+// Omitting the excluded file is safe if nothing unaccounted for remains.
+let omitted = try run(answers)
+let withoutDraft = try Library.load(installed)
+check(omitted.0 == 0 && withoutDraft.excluded == [hidden.path], "keep an absent exclusion by path")
+try fm.removeItem(at: installed.deletingLastPathComponent())
+try fm.moveItem(at: scratch.appendingPathComponent("Held.md"), to: hidden)
 let lower = moved.appendingPathComponent("study.md")
 try fm.moveItem(at: note, to: lower)
 try rejects(answers, "Unexpected file")
@@ -189,6 +218,10 @@ var uncertain = full
 uncertain.excluded.insert(capped.appendingPathComponent("Private.md").path)
 try uncertain.save(ambiguous)
 try rejects([relocated.path], "exclusion", from: ambiguous)
+let overflow = relocated.appendingPathComponent("6.txt")
+try Data().write(to: overflow)
+try rejects([relocated.path], "exclusion", from: ambiguous)
+try body.write(to: overflow)
 let atLimit = try run([relocated.path], from: partial)
 check(atLimit.0 == 0, "restore at passage cap: \(atLimit.1)")
 if atLimit.0 == 0 {
