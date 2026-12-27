@@ -7,9 +7,11 @@ or this tool cannot change what was approved.
 import datetime
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import sys
+import tempfile
 import time
 
 import engine
@@ -64,8 +66,21 @@ def create(plan, base, cases, agent, modules=None, root=None):
         len(store.job_folders(root)) < store.MAX_JOBS,
         "store full (32 runs). Archive a closed run first.",
     )
+    # The caller holds the store lock. Publish only a complete job, so a failed
+    # snapshot cannot occupy one of the limited slots or appear in ./oe list.
     folder = root / secrets.token_hex(5)
-    folder.mkdir()
+    with tempfile.TemporaryDirectory(dir=root, prefix=".queue-") as staging:
+        pending = Path(staging) / folder.name
+        write_snapshot(pending, plan, base, cases, agent, modules)
+        summary = plan_text(engine.Job(pending))
+        require(not os.path.lexists(folder), "run ID already exists")
+        pending.rename(folder)
+    print(summary, flush=True)
+    return folder
+
+
+def write_snapshot(folder, plan, base, cases, agent, modules):
+    folder.mkdir(mode=0o700)
     plan.update(
         runtime=engine.runtime(),
         base_sha=store.digest(base),
@@ -100,8 +115,6 @@ def create(plan, base, cases, agent, modules=None, root=None):
         ("state.json", state),
     ]:
         store.save(folder / name, content)
-    print(plan_text(engine.Job(folder)), flush=True)
-    return folder
 
 
 def queue(
