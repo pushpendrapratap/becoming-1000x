@@ -2,7 +2,13 @@
 # exits, so another build can't replace its outputs or unpack into its runtime.
 exec 9< .
 # Keep lockf's own diagnostic and exit code (75 for contention).
-/usr/bin/lockf -t 0 9 || exit $?
+/usr/bin/lockf -t 0 9 || {
+    lock_error=$?
+    if [[ $lock_error == 75 ]]; then
+        echo "Folder in use. Close the app or wait for the current build, test or restore to finish." >&2
+    fi
+    exit "$lock_error"
+}
 if [[ -L build ]]; then
     echo "Refusing a link in place of build/." >&2
     exit 1

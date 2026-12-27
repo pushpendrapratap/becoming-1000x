@@ -71,10 +71,11 @@ for shell in /bin/bash /bin/zsh; do
     "$shell" -c 'set -eu; source scripts/build-stage.sh; touch "$stage/partial"; kill -TERM $$' && exit 1 || [[ $? == 143 ]]
     [[ -z "$(find build -name 'stage.*')" ]]
     "$shell" -c 'set -eu; source scripts/build-stage.sh
-        if /bin/bash -ec "source scripts/build-stage.sh" 2>/dev/null; then
+        if /bin/bash -ec "source scripts/build-stage.sh" 2>lock.log; then
             exit 1
         else
             [[ $? == 75 ]] || exit 1
+            grep -q "Close the app" lock.log
         fi
         [[ -d "$stage" ]]'
     "$shell" -c 'set -eu; source scripts/build-stage.sh; mv "$stage" owned; ln -s "$PWD/owned" "$stage"; touch owned/sentinel'

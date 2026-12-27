@@ -43,12 +43,20 @@ func restore(_ backup: URL, into folder: URL, staging: URL, choose: (Root) throw
         // Enumerate the spellings refresh will actually see, even on case-insensitive disks.
         // Unknown files could be renamed exclusions or displace corrected passages at the cap.
         var foundExclusions = Set<String>()
-        var overflow = false
+        var unlisted: String?
         var pending = [base]
         while let path = pending.popLast() {
             if isBlocked(path) { continue }
             let old = root.path + path.dropFirst(base.count)
-            guard let st = safeStat(path), st.st_mode & S_IFMT != S_IFLNK else {
+            // Record unknown entries before any transient skip. A link or placeholder
+            // may become a readable file or a whole directory by the next refresh.
+            let metadata = safeStat(path)
+            if path != base, files[old] == nil, !saved.excluded.contains(old),
+                metadata.map({ $0.st_mode & S_IFMT }) != S_IFDIR
+            {
+                unlisted = path
+            }
+            guard let st = metadata, st.st_mode & S_IFMT != S_IFLNK else {
                 if files[old] != nil || path == base {
                     throw Failure("Unreadable file or link at \(path.debugDescription).")
                 }
@@ -74,9 +82,7 @@ func restore(_ backup: URL, into folder: URL, staging: URL, choose: (Root) throw
             guard let i = files.removeValue(forKey: old) else {
                 // Refresh skips empty files, non-text PDFs and everything beyond its cap.
                 // Never add a new file during recovery, even if it would fit.
-                if budget == 0 {
-                    if st.st_size > 0 && st.st_mode & S_IFMT == S_IFREG { overflow = true }
-                } else if let data = try? readSafely(path),
+                if budget > 0, let data = try? readSafely(path),
                     indexedPassages(path, data, stamp, false) != nil
                 {
                     throw Failure("Unexpected file at \(path.debugDescription). Check names and exclusions.")
@@ -105,9 +111,10 @@ func restore(_ backup: URL, into folder: URL, staging: URL, choose: (Root) throw
         }
         // Keep the path blocked even when the excluded file wasn't copied.
         for old in saved.excluded where old.hasPrefix(root.path + "/") {
-            // A renamed exclusion beyond today's cap could surface on a later refresh.
-            if overflow && !foundExclusions.contains(old) {
-                throw Failure("Check missing exclusion \(old.debugDescription) before restoring overflow files.")
+            if let unlisted, !foundExclusions.contains(old) {
+                throw Failure(
+                    "Missing exclusion \(old.debugDescription). Check unlisted entries such as \(unlisted.debugDescription)."
+                )
             }
             next.excluded.insert(base + old.dropFirst(root.path.count))
             exclusions.remove(old)
