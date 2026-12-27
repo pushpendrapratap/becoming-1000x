@@ -99,9 +99,23 @@ def join_paragraphs(blocks, separate):
         for lines, alone in zip(blocks, separate)
     ]
     page_rows = [row for block in rows for row in block]
+    # Multi-line cells can be separate blocks. Joining a cell to the one above
+    # pulls it ahead of its neighbour, changing which values appear together.
+    cells = set()
+    for i, (left, right) in enumerate(zip(rows, rows[1:])):
+        if (
+            len(left) >= 2 and len(right) >= 2
+            and abs(left[0].top - right[0].top) < 0.5
+            and max(r.right for r in left) < min(r.left for r in right)
+        ):
+            cells.update((i, i + 1))
     joined = []  # [lines, number, last row]
     for number, (lines, block) in enumerate(zip(blocks, rows)):
         for above in reversed(joined[-MOST_COLUMNS:]):
+            if number in cells and above[2]:
+                line_gap = block[1].top - block[0].bottom
+                if block[0].top - above[2].bottom > line_gap + 1:
+                    continue  # Larger break between rows than between lines in the cell.
             if block and above[2] and _continues(above[2], block[0], page_rows):
                 above[0].extend(lines)
                 above[2] = block[-1]

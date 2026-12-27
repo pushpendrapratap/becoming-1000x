@@ -56,19 +56,22 @@ def _place_stops(blocks):
     hidden = set()
     for stop in STOPS:
         crops = []
+        excerpt = []
         for page, first, last in stop.ranges:
             end = len(blocks[page]) if last == LAST else last + 1
             covered = {(page, i) for i in range(first, end)}
             if covered & hidden:
                 raise ValueError(f"Two visual stops cover the same text on page {page}.")
             hidden |= covered
+            excerpt.extend(block.text for block in blocks[page][first:end])
             if not stop.figure_page:
                 _extend_crops(crops, page, blocks[page][first:end])
         page, first, _ = stop.ranges[0]
         if page == FORMULA_AND_PLOT[0]:
             crops = FORMULA_AND_PLOT[1]
         pauses[page, first] = dict(
-            title=stop.title, focus=stop.focus, fig=stop.figure_page, crops=crops
+            title=stop.title, focus=stop.focus, fig=stop.figure_page, crops=crops,
+            excerpt="\n".join(excerpt),
         )
     return pauses, hidden
 

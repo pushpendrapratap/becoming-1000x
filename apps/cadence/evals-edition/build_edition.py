@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE.parent / "pipeline"))  # for paths, edition and voic
 import pymupdf
 
 import paths
-from edition import edition_html, write_script
+from edition import EVALS_SHA256, edition_html, write_script
 from images import save_excerpts, save_figures, save_pages
 from narration import build_book
 from pdf_blocks import extract_blocks
@@ -30,7 +30,7 @@ AUTHOR = "Shreya Shankar & Hamel Husain"
 
 # The visual stops and page numbers fit exactly one file.
 EXPECTED_PAGES = 387
-EXPECTED_SHA256 = "d39c7d20e95cc802811b170e5b6b0333c10f722abca2602aeec8a919e3449c04"
+EXPECTED_SHA256 = EVALS_SHA256
 
 
 def build_edition(pdf, destination):

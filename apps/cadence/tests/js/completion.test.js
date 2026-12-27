@@ -2,6 +2,60 @@
 //   node tests/js/completion.test.js EDITION_FOLDER
 const { loadEdition } = require('./load-edition')
 const { run } = loadEdition(process.argv[2])
+if (!run('book.code')) loadEdition(process.argv[2]).run(`
+  {
+    const i = A.findIndex(x => x.focus)
+    const old = A[i], original = JSON.stringify(A), state = JSON.stringify(S)
+    const track = { i, source: old.id, p: old.p, id: '0123456789abcdef12',
+      t: 'The slope doubles.', excerpt: 'a < b', image: true }
+    const data = { count: A.length, tracks: [track] }
+    assert.throws(() => installListening({ ...data, tracks: [{ ...track, source: 'wrong' }] }))
+    assert.throws(() => installListening({ ...data, tracks: [track, track] }))
+    installListening(data)
+    assert.equal(JSON.stringify(A), original)
+    assert.equal(JSON.stringify(S), state)
+    jump(i)
+    assert.match($('stage').innerHTML, /Read example/)
+    readExample()
+    assert.match($('panel').innerHTML, /a &lt; b/)
+    assert.equal(sent.filter(m => m.op === 'speak').at(-1).t, track.excerpt)
+    closePanel()
+    assert.equal(pageReading(old.p), track.t)
+    book.problems = ['Some text is unreadable on page ' + old.p + '.']
+    showProblems()
+    assert.match($('panel').innerHTML, /spoken description/)
+    closePanel()
+    S.voice = 'system'
+    restart()
+    assert.equal(sent.filter(m => m.op === 'speak').at(-1).t, track.t)
+    spoken(gen)
+    assert.equal(S.wait, true)
+    assert.equal(S.i, i)
+    assert.ok(!S.seen[i])
+    S.voice = 'heart'
+    S.at = 3
+    delete S.recording // saved by the reader before any alternate track existed
+    start()
+    assert.equal(sent.filter(m => m.op === 'warm').at(-1).ids[0], i)
+    restart()
+    const request = sent.filter(m => m.op === 'warm').at(-1)
+    assert.equal(request.ids[0], A.length)
+    assert.equal(request.keys[0], track.id)
+    ready(i)
+    assert.ok(loading)
+    au.play = () => Promise.resolve()
+    ready(A.length)
+    assert.equal(au.src, 'audio/' + track.id + '.wav')
+    au.currentTime = 4
+    pause()
+    start()
+    assert.equal(au.currentTime, 4)
+    assert.equal(au.src, 'audio/' + track.id + '.wav')
+    assert.equal(JSON.stringify(A), original)
+    quiet()
+    sent.length = 0
+  }
+`)
 run(`
   const finished = book.code ? /Guided tour complete/ : /Book complete/
   const spoken = () => sent.filter((message) => message.op === 'speak').map((message) => message.t)

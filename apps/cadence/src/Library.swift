@@ -84,6 +84,7 @@ extension ReaderWindow {
             // While that question was on screen, an import in another window may have opened it.
             if yieldToWindow(showing: id) { return }
             cancelOral()
+            stopCoverage()
             stopSystemVoice()
             stopNarrator()
             view.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")

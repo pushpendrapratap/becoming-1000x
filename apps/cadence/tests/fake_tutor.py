@@ -13,6 +13,7 @@ It also lists made-up models when src/ModelCatalog.swift asks, in the format of 
 FAKE_TUTOR chooses what it does:
 
     (unset)    a good lesson
+    discovery  include an interactive activity when the prompt requests one
     repair     a faulty lesson first, and a good one when asked for corrections
     garbage    an answer that is not a lesson
     signin     fails like a helper that is not signed in
@@ -55,7 +56,41 @@ def quiz(ref):
     }
 
 
-def book_lesson(source):
+def discovery(code):
+    unit = "line" if code else "page"
+    return {
+        "scene": 0,
+        "title": "Can a citation move?",
+        "goal": "Find the same evidence after an edit.",
+        "prerequisite": f"Open the source and note its {unit} number.",
+        "predict": {
+            "question": f"Suppose one blank {unit} is inserted at the start. What happens to the citation?",
+            "options": ["It moves back one", "It moves forward one", "It stays put"],
+            "answer": 1,
+            "why": f"Another {unit} now comes before the same words.",
+            "repair": "Lay three cards in a row. Slip a fourth card in front and count again.",
+        },
+        "visual": {
+            "kind": "trace" if code else "sequence",
+            "steps": [
+                {"label": "Original", "detail": f"Mark the quoted words on {unit} n."},
+                {"label": "After insertion", "detail": f"The words now appear on {unit} n + 1."},
+            ],
+        },
+        "explain": "Text can stay the same even when its position changes.",
+        "apply": {
+            "question": f"Suppose two blank {unit}s are added after the quote. Where is it now?",
+            "options": ["Two earlier", "Two later", "Same position"],
+            "answer": 2,
+            "why": "Only the material after the quote moved.",
+            "repair": "Put the cards after your marked card. Count only the ones before it.",
+        },
+        "teach": "What if the exact words appear twice? Explain how to locate the right copy.",
+        "criteria": ["Explain the ambiguity.", "Check the surrounding text."],
+    }
+
+
+def book_lesson(source, interactive=False):
     # A quote needs a handful of real words. Headings and the list of figures are not the book.
     listing = source.index(FIGURES) if FIGURES in source else len(source)
     passages = [
@@ -107,10 +142,13 @@ def book_lesson(source):
             },
         )
     scenes.append(quiz({"quote": first}))
-    return {"title": "A test lesson", "summary": "Made by the fake tutor.", "scenes": scenes}
+    lesson = {"title": "A test lesson", "summary": "Made by the fake tutor.", "scenes": scenes}
+    if interactive:
+        lesson["discovery"] = discovery(False)
+    return lesson
 
 
-def repository_lesson(source):
+def repository_lesson(source, interactive=False):
     path, lines = None, []
     for line in source:
         heading = re.fullmatch(r"=== (.+) \(\d+ lines\) ===", line)
@@ -163,7 +201,10 @@ def repository_lesson(source):
         },
         quiz(place),
     ]
-    return {"title": "A test lesson", "summary": "Made by the fake tutor.", "scenes": scenes}
+    lesson = {"title": "A test lesson", "summary": "Made by the fake tutor.", "scenes": scenes}
+    if interactive:
+        lesson["discovery"] = discovery(True)
+    return lesson
 
 
 def quotes_of(source):
@@ -308,7 +349,17 @@ def answer_to(prompt, behaviour):
     if walkthrough:
         return "Here it is:\n" + json.dumps(walkthrough)
     is_repository = any(re.fullmatch(r"=== .+ \(\d+ lines\) ===", line) for line in source)
-    lesson = repository_lesson(source) if is_repository else book_lesson(source)
+    instructions = prompt.partition("\n<source>\n")[0]
+    interactive = behaviour == "discovery" and "INTERACTIVE DISCOVERY" in instructions
+    lesson = (repository_lesson if is_repository else book_lesson)(source, interactive)
+    if interactive and "CUSTOM LAB" in instructions:
+        lab = lesson["discovery"]
+        lab["predict"]["feedback"] = ["Count the new positions from the start.",
+                                      "Try deleting an earlier entry.", "The wording stays but the number changes."]
+        lab["visual"]["fork"] = {
+            "change": "Suppose the insertion is after the citation.",
+            "steps": [lab["visual"]["steps"][0]["detail"], "The original number stays the same."],
+        }
     if behaviour == "repair" and REPAIR_MARKER not in prompt:
         lesson["scenes"][0]["ref"] = {
             "quote": "zebras juggle quantum marmalade under seventeen purple telescopes"

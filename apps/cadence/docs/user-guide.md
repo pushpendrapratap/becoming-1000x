@@ -8,7 +8,7 @@
 
 For code, a sheet asks two things. **Branch** is `main` or `master` unless you pick another, and **Files on disk now** includes changes you have not committed, but not a new file that was never added to Git. Your working copy and the branch you are on stay as they are. **Explained by** is who writes a [walkthrough](#a-walkthrough-of-the-whole-project). With **Nobody**, nothing is sent and you get the tour that Cadence makes on this Mac.
 
-After an import, **Check this book** appears if Cadence had trouble reading the PDF. It says what is wrong, so you can decide before you start listening. If it names only a page or two, the rest of the book is fine to listen to.
+After an import, **Check this book** appears if Cadence had trouble reading the PDF. The warning describes the original extraction and identifies any affected pages with added spoken descriptions. Opening it leaves your saved progress alone. New imports show the scanned page while reading recognized text. Other pages may still contain errors. Use **Check coverage** for a closer look.
 
 Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable.
 
@@ -36,11 +36,65 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 
 When Cadence names a page, it stops and waits. Look at the figure, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
 
+Some editions include **listening notes**. You hear the explanation during normal playback. If you jumped directly to a visual stop, choose **Hear explanation** or press **R**. **Read example** opens the extracted source and reads it with a system voice. The original PDF is the best reference for indentation, math symbols and clipped code. On a figure with a spoken description, **P → Read page** reads the description.
+
+Reopen the book after notes are added. An existing mid-passage recording resumes at its saved time. Replay from the beginning to hear the new version. Bookmarks, scores, shared links and the listening plan keep their original passage numbers. Time estimates still use the original script.
+
 The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one. If the neural voice is slow to start, **Use Mac voice now** switches for this session only.
+
+## Interactive lessons
+
+**Interactive lessons** → **Try it** → **Predict** → **Explore** → **Explain**
+
+Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. Open **See scope** for the chapters sampled and gaps.
+
+| What you bring | What to try |
+|---|---|
+| A PDF book | Follow an argument or drag a slider to see what changes. Invented examples state their assumptions. |
+| A PDF paper | Compare reported measurements when Cadence finds a clear pair. Think of another explanation and a way to test it. |
+| A repository | Step through lines in the saved snapshot. Open **View code** to check the surrounding source. This is a static trace. |
+
+1. **Predict.** Choose with keys 1–3 or click. Even a wrong guess helps you see the missing step.
+2. **Explore.** Change one input or step through the evidence. Open **How it works** for the assumption behind it. **Listen** reads the prompt or feedback.
+3. **Recall.** Choose **Test me tomorrow**. When you return, Cadence offers saved exercises before new ones. To work in one day, study another topic, reopen the saved row and choose **Test me now anyway**.
+4. **Explain.** Type or record a reason and edit the transcript. **Self-check** reveals the criteria locally. **Check answer** uses the examiner shown beside the button. [Check who grades your answers](#who-grades-your-answers) before sending excerpts.
+
+Local activities sample one idea per usable chapter, sometimes just passage recall. Some topics unlock an extra experiment. Very short chapters or chapters without readable text may have no activity. A second case appears only where one is available.
+
+For deeper coverage choose **Lesson options** and create [animated lessons](#animated-lessons). New ones with a verified activity offer **Try it** alongside **Watch**. Existing lessons stay available.
+
+**What counts?** Only tutor activities with a new case enter the 90% goal. A pass needs the first choice right and every point of the first graded explanation. Hints and self-checks leave the attempt unscored. Revising an explanation gives practice feedback. New tutor cases change the total. Local practice, listening and chapter tests have separate histories.
+
+### Try a lab
+
+**Five cards. A stamp takes three seconds per card. A press takes twelve seconds to set up, then one second per card. Which finishes first?**
+
+- **Try the print shop** works offline in every edition. Predict, move the slider or play the race, then find where the two times tie. Try the two-color order from memory. The sample is fictional and unsaved.
+- **Choose tutor** connects Claude or ChatGPT through [Tutor Settings](#who-writes-your-lessons). **Build a lab** shows the target chapter and an editable request. Only **Ask** sends the request and source material. This uses your plan. Practice history stays out of the request.
+- Ask a paper to distinguish rival explanations, a book to compare two design choices, or a repository to trace a failed condition. When supported, **What if…** jumps to the first changed step. This is a hypothetical trace. Cadence never executes the imported code.
+- Open **Why this choice?** to see the constraint, alternative, trade-off and use. A history excerpt appears only when the tutor supplies matching source text. Feedback can differ for each choice. A tutor can return just an animation if it cannot make a usable exercise. Find saved work under **Lessons → Your questions**.
+
+### Check coverage
+
+Open **Check coverage** on the practice map or in a lesson. The map checks the edition. The player also compares the selected lesson with the whole imported source, even when the lesson was only about one chapter.
+
+| Check | What to inspect |
+|---|---|
+| PDF or paper | Expand a page. Compare its embedded lines with the extracted page text and narration script. Open the original page to inspect gaps, equations, tables and scans. |
+| Tutor lesson | Compare the cited passage with the scene narration. Check missing numbers, conditions, uncertainty and exceptions. A paraphrase can trigger a warning. Review uncited passages too. |
+| Repository | Expand a file to see lines without primary anchors. Open the snapshot at a cited line to check the reasoning. The report excludes files outside the import. |
+
+**Unmatched** means the check could not confirm a whole line. A word wrapped after a hyphen and common character variants such as `…` and `...` can match. **Check cell order** means all the text is present but two side-by-side cells changed places. Use the original page to read the table. **Watermark omitted** identifies an imprint intentionally skipped in the hand-made Evals course. Neither counts as an unexplained page-text gap. Narration has its own count, including lines skipped for visual stops.
+
+The line count compares the original script. Added explanations and on-demand excerpts are listed separately. An explanation can teach what a diagram shows without quoting any of its labels.
+
+**Already have the book?** Open **Check coverage** in the Mac app. If the edition predates line reports, Cadence compares the saved PDF, page text and narration locally, once per open edition. Reopen the edition to refresh that report. It stays in memory and leaves your progress in place. Older editions lack per-page OCR details. A passage spanning pages or a visual prompt can appear as an extra gap. If the source is missing or unreadable, the panel still offers the saved page images and text.
+
+**A text match cannot prove that a concept was taught correctly.** Check coverage looks at the source and lesson scenes. Tutor exercises are outside that check. Verify assumptions, values, steps and answers against the original. An image or scan may contain information absent from the PDF text layer. Rearranged columns or changed spacing can also cause gaps.
 
 ## Animated lessons
 
-Listening gives you every sentence. A lesson gives you the idea: a picture that builds up step by step while a voice explains each step, with sliders to try and questions that ask you to predict before you are told. A lesson of a book part takes a few minutes instead of half an hour.
+A voice explains a picture as it builds up. Use the sliders and try predicting each outcome. Lessons concentrate on selected ideas and can miss important details.
 
 Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
 
@@ -124,7 +178,7 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
 
 A walkthrough also sends the messages of recent commits, without names or addresses. **Study** keeps your choice of Claude or ChatGPT, and of the model, in Tutor Settings, and **Cancel** changes nothing. While another tutor is still writing lessons, the import goes ahead but the walkthrough may not start. Start it later from **Lessons**.
 

@@ -318,6 +318,7 @@ async function main() {
     createLessons(['c1p1'])
     createEvery()
     askLesson()
+    askLesson(true)
     assert.equal(lessonOffer(), null, 'no card without a tutor')
     assert.equal(sent.filter((m) => /^lesson|^warmLesson/.test(m.op)).length, 0, 'nothing sent without a tutor')
     assert.equal(lessonPartAt(C[1].at).id, 'c1p1')
@@ -448,6 +449,50 @@ async function main() {
   `)
   await settle()
 
+  // ---- A lab is an explicit request from the map. Opening the form sends no excerpt or attempt.
+  ;({ run, sent } = open())
+  await settle()
+  run(`
+    S.i = C[1].at
+    var mapOpens = 0, labStarts = []
+    Discovery.path = () => { mapOpens++ }
+    Discovery.tutor = id => { labStarts.push(id); lessonPanel('discovery', 'Predict', '') }
+    L.view = 'path'
+    updateTutor('Claude')
+    assert.equal(mapOpens, 1)
+    askLesson(true)
+    assert.ok($('panel').innerHTML.includes(esc(C[1].name)))
+    assert.match($('panel').innerHTML, /Discovery.path/)
+    assert.match($('panel').innerHTML, /sent to Claude/)
+    assert.match($('lsQuestion').value, book.code ? /input/ : /assumption/)
+    assert.equal(ops('lessonMake').length, 0)
+    $('lsQuestion').value = 'What if traffic doubles?'
+    S.i = 0
+    sendQuestion()
+    assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', question: 'What if traffic doubles?', ch: 1, i: C[1].at, lab: true }])
+    lessonIndex({ version: 1, plan: planned, ready: { q1: { ...summary(lesson), discovery: true } } })
+    lessonsChanged('q1')
+    lessonDone()
+  `)
+  await settle()
+  run(`
+    assert.deepEqual(labStarts, ['q1'])
+    assert.equal(L.view, 'discovery')
+    assert.equal(L.play, null)
+    askLesson(true)
+    sendQuestion()
+    lessonIndex({ version: 1, plan: planned, ready: { q2: summary(lesson) } })
+    lessonsChanged('q2')
+    lessonDone()
+  `)
+  await settle()
+  run(`
+    assert.match($('panel').innerHTML, /No checked exercise/)
+    assert.ok($('panel').innerHTML.includes("watchLesson('q2')"))
+    assert.equal(L.play, null)
+    assert.deepEqual(labStarts, ['q1'])
+  `)
+
   // ---- A job that was started before this page was opened: it is followed, and nothing is forced open.
   ;({ run, sent } = open())
   await settle()
@@ -474,6 +519,7 @@ async function main() {
   await settle()
   run(`
     updateTutor('Claude')
+    window.SourceAudit = { open() {} }
     lessonIndex({ version: 1, plan: planned, ready: { c1p1: summary(lesson) } })
     lessonData('c1p1', lesson)
     watchLesson('c1p1')
@@ -488,6 +534,7 @@ async function main() {
     assert.deepEqual(drawn[0].applied, [[0, true]])
     assert.equal($('lsCaption').textContent, flat[0].say)
     assert.equal($('lsTitle').textContent, 'The question')
+    assert.match($('lsLinks').innerHTML, /Check coverage/)
     if (!book.code) {
       assert.match($('lsLinks').innerHTML, /p\\. 1 ✓/)
       assert.match($('lsLinks').innerHTML, /Hear the original/)
@@ -607,6 +654,7 @@ async function main() {
     const mine = JSON.parse(ops('save').at(-1).value).lessons.c1p1
     assert.deepEqual([mine.done, mine.scene, mine.step], [true, 0, 0])
     assert.match($('lsStage').innerHTML, /Lesson complete/)
+    assert.match($('lsStage').innerHTML, /Check coverage/)
     assert.match($('lsStage').innerHTML, /Create next: Part two/)
     assert.match($('lsStage').innerHTML, /9 of 9 (scenes found in the book|code references found) · covers 1 of 1 sections/)
     assert.match($('lsStage').innerHTML, /Back to listening/)

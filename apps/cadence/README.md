@@ -1,6 +1,10 @@
 # Cadence
 
-A Mac app that turns a PDF or a code repository into a course you listen to. It reads aloud, stops when there is something to look at, tests you after each chapter and brings back what you missed.
+A Mac app that turns a PDF book, research paper or code repository into a course you can hear and try. It reads aloud, stops at visual examples and brings back missed questions.
+
+**[Interactive lessons](docs/user-guide.md#interactive-lessons)** → **Try it** → predict → experiment → explain. Cadence builds a practice map on this Mac when an edition opens. You can try a new case now or save it for tomorrow.
+
+Try **Interactive lessons → Try the print shop** to compare two tools offline. **Build a lab** asks the tutor you choose for an experiment about the current chapter. **[Check coverage](docs/user-guide.md#check-coverage)** shows where source text may be missing.
 
 Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a part of a book or of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
 
@@ -63,6 +67,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter is split into parts, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
 | Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
 | Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`. Open `tests/lessons/demo.html` to see every kind |
+| Change interactive lessons | `reader/discovery.js` connects the map to the player. `discovery-source.js` selects local activities, `pipeline/discovery.py` checks optional tutor activities. See [Interactive lessons](docs/architecture.md#interactive-lessons) |
 | Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` or `walkthrough_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` or `walk.json` |
 | Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css`. `reader/walkthrough.js` for what only a walkthrough has |
 | Change how the models of a provider are found | `src/ModelCatalog.swift` asks the provider, `src/ModelPicker.swift` is the menu. There is no list of models to keep up to date |
@@ -72,7 +77,11 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 
 Add a test beside the existing ones: `tests/python/` for the pipeline, `tests/js/` for the reader, `tests/swift/` for the app, `tests/ui/` for anything that needs the real window.
 
-After changing Swift, quit Cadence and run `./build.sh`. An existing edition keeps the data it was imported with. Delete its folder and import again to apply importer changes.
+**Default for requested updates.** Carry routine local work through testing and verification without asking again. If activation is requested while Cadence is open, stage the build separately and switch once the owner quits. Never quit it for them. Verify the signature and check that saved progress is unchanged. Report whether the update is staged or active. Keep the repository’s approval rules for external review and private data.
+
+For a manual Swift rebuild, run `./build.sh` once Cadence has quit. Leave the library in place. **Check coverage** works on older PDF editions using the saved original, text and narration. It recognizes wrapped words and common typography, and reports verified cell swaps and excluded watermarks separately. Reopen the edition to refresh a cached check. No reimport is needed. Deleting an edition would also delete its progress.
+
+**Listening notes** can add spoken explanations to an existing PDF without changing passage numbers. Keep the optional private `listening.js` with the edition when moving or backing it up. Reopen the book to pick up additions. Use **Hear explanation** to replay a visual stop and **Read example** to hear its extracted text. [Listening notes](docs/architecture.md#listening-notes) explains how the reader pairs the two recordings.
 
 ## Test it
 
@@ -96,8 +105,8 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 
 - PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken or text is unreadable, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
 - Generated questions and AI grades can be wrong.
-- Lessons can be wrong too. Cadence checks that each quoted sentence and each line of code exists in the source and marks what it could not find. It cannot check that the explanation built on them is right. The source is one press away for that reason.
-- A lesson teaches the ideas of a part in a few minutes. It does not contain every sentence. The audio course and the tests still do.
+- Lessons can be wrong too. Cadence looks for quoted text and code anchors. Some matches are approximate. It cannot check that the explanation built on them is right. The source is one press away for that reason.
+- A lesson teaches the ideas of a part in a few minutes. It does not contain every sentence. The audio course and tests can also omit text. Check coverage and consult the original for details.
 - Lessons need the Claude or ChatGPT desktop app, or their command-line tools, and a subscription. Writing a whole book takes many requests and can reach your plan's usage limit. Finished lessons are kept, and you can continue later.
 - A walkthrough of a very large repository covers a small share of it. Cadence says how much before it starts, and lists every file that was not read. Import a folder of it instead.
 - For the single lessons of a repository, ChatGPT only sees the files Cadence picks, about 200,000 characters. Claude can read the whole snapshot.

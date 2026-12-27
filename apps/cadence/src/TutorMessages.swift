@@ -9,7 +9,7 @@ enum TutorMessages {
     enum Request: Equatable {
         case lessons([String])
         case file(Int)
-        case question(String, chapter: Int, passage: Int?)
+        case question(String, chapter: Int, passage: Int?, lab: Bool = false)
         /// Explain the whole repository. `large` means that less than half of it fits and the
         /// person knows.
         case walk(depth: String, large: Bool)
@@ -58,6 +58,7 @@ enum TutorMessages {
     static func request(_ data: [String: Any]) -> Request? {
         let given = ["ids", "file", "question", "walk"].filter { data[$0] != nil && !(data[$0] is NSNull) }
         guard given.count == 1 else { return nil }
+        if let lab = data["lab"], given[0] != "question" || !isBoolean(lab) { return nil }
         switch given[0] {
         case "ids":
             guard let ids = data["ids"] as? [String], (1...400).contains(ids.count),
@@ -85,7 +86,9 @@ enum TutorMessages {
             let visible = String(spaced).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
             let question = String(String.UnicodeScalarView(visible)).split(separator: " ").joined(separator: " ")
             guard (3...600).contains(question.count) else { return nil }
-            return .question(question, chapter: chapter, passage: hasPassage ? count(passage) : nil)
+            return .question(
+                question, chapter: chapter, passage: hasPassage ? count(passage) : nil,
+                lab: data["lab"] as? Bool == true)
         }
     }
 
@@ -105,10 +108,11 @@ enum TutorMessages {
         switch request {
         case .lessons(let ids): arguments += ids
         case .file(let number): arguments += ["--file", String(number)]
-        case .question(let text, let chapter, let passage):
+        case .question(let text, let chapter, let passage, let lab):
             // Joined with "=", so a question that starts with a dash is not read as an option.
             arguments += ["--ask=" + text, "--chapter", String(chapter)]
             if let passage { arguments += ["--passage", String(passage)] }
+            if lab { arguments.append("--lab") }
         case .walk(let depth, let large): arguments += ["--walk", depth] + (large ? ["--large"] : [])
         }
         return arguments

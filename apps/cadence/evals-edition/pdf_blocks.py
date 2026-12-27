@@ -8,12 +8,16 @@ moves the visual stops to the wrong places.
 
 import sys
 import unicodedata
+from pathlib import Path
 from typing import NamedTuple
 
 import pymupdf
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+from edition import EVALS_WATERMARK as WATERMARK
+
 SUPERSCRIPT = 1  # a flag of PDF text spans
-WATERMARK = "OceanofPDF.com"
 
 
 class Block(NamedTuple):

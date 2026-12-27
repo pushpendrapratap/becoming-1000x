@@ -2,7 +2,7 @@
 
     tutor.py plan EDITION
     tutor.py make EDITION --provider claude|codex --helper PATH [--model NAME]
-                  [ID ...] [--file N] [--ask TEXT --chapter N [--passage I]]
+                  [ID ...] [--file N] [--ask TEXT --chapter N [--passage I] [--lab]]
                   [--walk essentials|thorough [--large]]
 
 A tutor is the command-line helper of a Claude or ChatGPT subscription. "plan" needs none: it
@@ -157,6 +157,14 @@ class Index:
         return f"q{max(taken, default=0) + 1}"
 
 
+def _discovery_id(lesson):
+    """Rewriting a lesson at the same path must not carry scores to a different activity."""
+    activity = lesson["discovery"]
+    ref = lesson["scenes"][activity["scene"]]["ref"]
+    data = json.dumps(dict(discovery=activity, ref=ref), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()[:24]
+
+
 def summarize(lesson):
     """A lesson's line in the index."""
     steps = lesson_format.steps_in_order(lesson)
@@ -171,6 +179,10 @@ def summarize(lesson):
     )
     if "covered" in lesson:
         about["covered"] = lesson["covered"]
+    if "discovery" in lesson:
+        about["discovery"] = True
+        about["discoveryId"] = _discovery_id(lesson)
+        about["discoveryGraded"] = bool(lesson["discovery"]["apply"])
     source = lesson.get("source", {})
     about.update({name: source[name] for name in ("ch", "file", "question") if name in source})
     return about
@@ -239,13 +251,17 @@ def _question(edition, index, arguments, explore):
     about = dict(ch=chapter, question=question)
     if edition.is_code:
         source = tutor_sources.repository_question(edition, question, chapter)
-        prompt = tutor_prompts.repository_question(edition.title, question, source.text, explore)
+        prompt = tutor_prompts.repository_question(
+            edition.title, question, source.text, explore, lab=arguments.lab
+        )
         about = dict(kind="repo", **about)
     else:
         items, passage = edition.book["items"], arguments.passage
         near = items[passage]["t"] if passage is not None and 0 <= passage < len(items) else ""
         source = tutor_sources.book_chapter(edition, chapter, passage if near else None)
-        prompt = tutor_prompts.book_question(edition.title, name, question, near[:600], source.text)
+        prompt = tutor_prompts.book_question(
+            edition.title, name, question, near[:600], source.text, lab=arguments.lab
+        )
         about = dict(kind="book", **about, **(dict(i=passage) if near else {}))
     return Request(index.next_question(), question, prompt, source.context, explore, about)
 
@@ -487,10 +503,12 @@ def _save(request, lesson, tutor_name, model, index):
         made=datetime.date.today().isoformat(),
         **{
             field: lesson[field]
-            for field in ("checked", "covered", "skipped", "lost", "scenes")
+            for field in ("checked", "covered", "skipped", "lost", "scenes", "discovery")
             if field in lesson
         },
     )
+    if "discovery" in lesson:
+        lesson["discoveryId"] = _discovery_id(lesson)
     index.add(lesson)
     return lesson
 
@@ -511,7 +529,8 @@ def _checked(answer, context):
 
 def _worth_correcting(lesson, problems, context):
     if not context.walk or not _usable(lesson, context):
-        return bool(problems)
+        # An optional activity alone never spends another request on the learner's plan.
+        return any(not problem.startswith("Discovery:") for problem in problems)
     found, cited = lesson["checked"]
     lost, kept = lesson["lost"], len(lesson["scenes"])
     return found < SMALLEST_PROOF * cited or lost > MOST_LOST * (lost + kept)
@@ -552,7 +571,10 @@ def write_walkthrough(edition, index, tutor, depth, say):
     # The first chapter needs no tutor: it is the survey itself, so nothing in it can get lost.
     # It is made before the chapters of an earlier walkthrough are removed.
     picture = _walk_context(edition, survey, proofs=8)
-    lesson, _ = lesson_format.check(walkthrough.big_picture(survey, edition.title), picture)
+    opening = walkthrough.big_picture(survey, edition.title)
+    if "discovery" in survey["purpose"]:
+        opening["discovery"] = survey["purpose"]["discovery"]
+    lesson, _ = lesson_format.check(opening, picture)
     index.start_walk(
         dict(
             depth=depth,
@@ -812,6 +834,7 @@ def main(arguments=None, stoppable=False):
     parser.add_argument("--model", default="", help="a model name the helper knows")
     parser.add_argument("--file", type=int, help="explain this file of a repository edition")
     parser.add_argument("--ask", help="answer this question")
+    parser.add_argument("--lab", action="store_true", help="include an interactive exercise for this question")
     parser.add_argument(
         "--chapter", type=int, default=0, help="the chapter the question was asked in"
     )
@@ -824,6 +847,11 @@ def main(arguments=None, stoppable=False):
     )
     # "Intermixed" lets the lesson ids stand before or after the options.
     arguments = parser.parse_intermixed_args(arguments)
+    if arguments.lab and (
+        arguments.command != "make" or not (arguments.ask or "").strip()
+        or arguments.ids or arguments.file is not None or arguments.walk
+    ):
+        parser.error("--lab needs a question and no other lesson requests")
     if arguments.command == "make" and not (arguments.provider and arguments.helper):
         parser.error("make needs --provider and --helper")
     try:

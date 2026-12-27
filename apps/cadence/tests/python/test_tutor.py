@@ -422,6 +422,30 @@ class TutorTests(unittest.TestCase):
         self.assertNotIn("i", self.lesson(self.book, "q2")["source"])
         self.assertEqual(set(self.index(self.book)["ready"]), {"q1", "q2"})
 
+    def test_lab_carries_its_checked_exercise_and_regular_questions_stay_direct(self):
+        for edition, provider in [(self.book, "codex"), (self.repo, "claude")]:
+            with self.subTest(provider=provider):
+                args = ["--ask=What if traffic doubles?", "--chapter", 1, "--passage", 1]
+                status, printed = self.make(edition, *args, "--lab", provider=provider, mode="discovery")
+                self.assertEqual((status, printed[-2:]), (0, ["READY q1", "DONE"]))
+                lesson = self.lesson(edition, "q1")
+                self.assertEqual(lesson["source"]["ch"], 1)
+                self.assertTrue(lesson["scenes"][lesson["discovery"]["scene"]]["ref"]["checked"])
+                self.assertEqual(self.index(edition)["ready"]["q1"]["discoveryId"], lesson["discoveryId"])
+                status, _ = self.make(edition, *args, provider=provider, mode="discovery")
+                self.assertEqual(status, 0)
+                self.assertNotIn("discovery", self.lesson(edition, "q2"))
+        self.assertEqual(len(self.calls()), 4)
+
+    def test_lab_requires_one_question(self):
+        for options in [[], ["--ask=Why?", "c1p1"], ["--ask=Why?", "--file", "0"],
+                        ["--ask=Why?", "--walk", "essentials"]]:
+            with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()) as error:
+                with self.assertRaises(SystemExit):
+                    self.make(self.book, "--lab", *options)
+                self.assertIn("--lab needs a question", error.getvalue())
+        self.assertFalse(self.calls())
+
     def test_codex_gets_no_tools(self):
         self.make(self.book, "c1p1", "--model", "gpt-5", provider="codex")
         (call,) = self.calls()

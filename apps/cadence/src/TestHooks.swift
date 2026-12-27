@@ -55,6 +55,16 @@
             case "report":
                 print(data["value"] ?? "")
                 fflush(stdout)
+            case "checkDamaged":
+                // Complete the comparison before the page is allowed to request a reset.
+                do {
+                    let original = try Data(contentsOf: edition.appendingPathComponent("damaged-original"))
+                    let saved = try Data(contentsOf: stateFile)
+                    js("window.damageChecked(\(saved == original))")
+                } catch {
+                    print("FAIL could not compare damaged progress")
+                    js("window.damageChecked(false)")
+                }
             case "importFixture":
                 // Straight to the importer. `offerFixture` asks about the repository first, as the app does.
                 let isCode = data["repository"] as? Bool == true

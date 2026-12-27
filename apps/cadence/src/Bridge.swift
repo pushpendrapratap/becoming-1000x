@@ -30,6 +30,7 @@ extension ReaderWindow {
             stopImport()
             js("closePanel()")
         case "pdf": NSWorkspace.shared.open(edition.appendingPathComponent("source.pdf"))
+        case "auditPDF": auditPDF()
 
         // Progress
         case "save":

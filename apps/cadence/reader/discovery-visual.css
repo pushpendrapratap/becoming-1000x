@@ -1,0 +1,311 @@
+/* The interactive figure and its live reading share a stage inside the lesson dialog. */
+.dv-stage {
+  container-type: inline-size;
+  color-scheme: dark;
+  --dv-ink: #103c36;
+  --dv-mint: #bfead0;
+  --dv-gold: #ffc688;
+  background:
+    radial-gradient(ellipse at 19% 37%, #256c5b66, transparent 68%),
+    radial-gradient(#d2ffe712 .8px, transparent 1px) 0 0 / 16px 16px,
+    var(--dv-ink);
+  border-radius: 16px;
+  color: #fcfaf2;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  overflow-wrap: anywhere;
+}
+.dv-stage .dv-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(18px, 4cqw, 36px);
+  padding: clamp(16px, 3.3cqw, 27px);
+}
+.dv-stage :is(.dv-notes, .dv-live, .dv-route, .dv-plot, .dv-trace) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.dv-stage .dv-caption {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+  color: var(--dv-mint);
+}
+.dv-stage .dv-readout {
+  color: var(--dv-mint);
+  font-weight: 600;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.dv-stage .dv-title {
+  font: 500 clamp(24px, 4.4cqw, 35px)/1.13 Georgia, serif;
+  color: var(--dv-gold);
+  letter-spacing: -.7px;
+  text-wrap: balance;
+}
+.dv-stage .dv-code {
+  font: 500 15px/1.45 ui-monospace, monospace;
+  white-space: pre-wrap;
+  color: var(--dv-gold);
+}
+.dv-stage .dv-source {
+  font: 14px/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.dv-stage .dv-note {
+  color: #cae4db;
+  font-size: 13px;
+}
+.dv-stage .dv-formula {
+  font: italic 22px/1.25 Georgia, serif;
+  color: var(--dv-mint);
+}
+.dv-stage .dv-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dv-stage .dv-board button {
+  min-height: 42px;
+  padding: 8px 13px;
+  border: 1px solid #699a8d;
+  border-radius: 24px;
+  background: #1d5048;
+  color: #fcfaf2;
+  cursor: pointer;
+  font: 550 13px/1.35 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  justify-self: start;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.dv-stage .dv-board button:hover {
+  background: #2d6559;
+  opacity: 1;
+}
+.dv-stage .dv-board :is(input, button):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.dv-stage .dv-board .dv-action:first-of-type {
+  background: var(--dv-mint);
+  color: var(--dv-ink);
+  border-color: transparent;
+}
+.dv-stage .dv-board .dv-action:first-of-type:hover {
+  background: #dcffeb;
+}
+.dv-stage .dv-board :is(.dv-route, .dv-plot, .dv-trace) {
+  gap: 6px;
+}
+.dv-stage .dv-board .dv-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-self: stretch;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  background: #1d5048;
+  border-color: #caf9e920;
+  text-align: left;
+  padding: 8px 11px;
+  font-size: 14px;
+}
+.dv-stage .dv-board .dv-row:hover {
+  border-color: var(--dv-mint);
+}
+.dv-stage .dv-board .dv-row[aria-pressed='true'] {
+  background: var(--dv-gold);
+  color: var(--dv-ink);
+  border-color: transparent;
+}
+.dv-stage .dv-number {
+  display: grid;
+  place-items: center;
+  color: #dcffeb;
+  font: 12px/1 ui-monospace, monospace;
+}
+.dv-stage .dv-route .dv-number {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid #8bc2ac;
+  transition: background .25s, color .25s;
+}
+.dv-stage .dv-route .dv-row + .dv-row::before {
+  content: '';
+  position: absolute;
+  left: 22.5px;
+  top: -8px;
+  width: 1px;
+  height: 7px;
+  background: #9ad9c0;
+}
+.dv-stage .dv-route [aria-pressed='true'] .dv-number {
+  border-color: var(--dv-ink);
+  background: var(--dv-ink);
+}
+.dv-stage .dv-route .dv-row:has(~ [aria-pressed='true']) .dv-number {
+  background: var(--dv-mint);
+  color: var(--dv-ink);
+}
+.dv-stage .dv-route .dv-row + :is([aria-pressed='true'], :has(~ [aria-pressed='true']))::before {
+  background: var(--dv-gold);
+  width: 2px;
+}
+.dv-stage .dv-board .dv-trace .dv-row {
+  font: 13px/1.45 ui-monospace, monospace;
+  white-space: pre-wrap;
+  border-radius: 5px;
+}
+.dv-stage .dv-trace .dv-number {
+  border-right: 1px solid currentColor;
+  padding-right: 10px;
+}
+.dv-stage .dv-trace [aria-pressed='true'] .dv-number {
+  color: inherit;
+  font-weight: 700;
+}
+.dv-stage .dv-board .dv-plot .dv-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+  padding-bottom: 12px;
+}
+.dv-stage .dv-board .dv-plot .dv-row[aria-pressed='true'] {
+  background: var(--dv-mint);
+}
+.dv-stage .dv-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dv-stage .dv-plot .dv-axis {
+  padding: 0 12px;
+  text-align: center;
+}
+.dv-stage .dv-track {
+  grid-column: 1 / -1;
+  height: 2px;
+  position: relative;
+  margin: 0 4px;
+  background: #8dc8b476;
+}
+.dv-stage .dv-point {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transition: transform .2s;
+}
+.dv-stage .dv-plot [aria-pressed='true'] .dv-point {
+  transform: translate(-50%, -50%) scale(1.45);
+}
+.dv-stage .dv-floor {
+  width: 100%;
+  max-width: 260px;
+  margin: auto;
+}
+.dv-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dv-stage .dv-range {
+  display: block;
+  width: 100%;
+  margin: 0;
+  height: 34px;
+  accent-color: var(--dv-gold);
+  cursor: ew-resize;
+}
+.dv-stage .dv-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #cae4db;
+}
+.dv-duel .dv-controls {
+  margin-top: 14px;
+}
+.dv-duel + .dv-notes {
+  font-variant-numeric: tabular-nums;
+}
+.dv-duel + .dv-notes .dv-live {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dv-duel + .dv-notes :is(.dv-readout, .dv-gap) {
+  grid-column: 1 / -1;
+}
+.dv-stage .dv-series {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 5px;
+  border-top: 2px solid;
+  padding-top: 8px;
+  color: var(--dv-mint);
+  font-size: 13px;
+}
+.dv-stage .dv-series + .dv-series {
+  border-top-style: dashed;
+  color: var(--dv-gold);
+}
+.dv-series .dv-title {
+  color: inherit;
+  font-size: clamp(21px, 3.6cqw, 30px);
+}
+.dv-series .dv-code {
+  color: #fcfaf2;
+  font-size: 13px;
+}
+.dv-stage .dv-gap {
+  border-radius: 8px;
+  background: #c6f9d91a;
+  padding: 8px 10px;
+  font-weight: 550;
+  font-size: 14px;
+}
+@container (max-width: 550px) {
+  .dv-stage .dv-board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+    padding: 14px;
+    font-size: 14px;
+  }
+  .dv-stage .dv-floor {
+    max-width: 190px;
+  }
+  .dv-stage :is(.dv-notes, .dv-live) {
+    gap: 7px;
+  }
+  .dv-stage .dv-board .dv-row {
+    font-size: 13px;
+  }
+  .dv-stage .dv-formula {
+    font-size: 19px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dv-stage .dv-live :is(.dv-detail, .dv-source) {
+    animation: dv-arrive .25s ease-out;
+  }
+  .dv-stage .dv-row[aria-pressed='true'] .dv-number {
+    animation: dv-arrive .2s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dv-stage .dv-board button, .dv-stage .dv-point, .dv-stage .dv-route .dv-number {
+    transition: none;
+  }
+}
+@keyframes dv-arrive {
+  from { opacity: .45; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}

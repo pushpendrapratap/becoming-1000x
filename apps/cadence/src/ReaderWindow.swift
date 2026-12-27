@@ -25,6 +25,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     var key = ""
     var bookTitle = ""
     var importer: Process?
+    var coverageProcess: Process?
     var importSource = ""
     var importStatus = ""
     /// Reads the branches of a repository before its sheet opens (RepositoryOptions.swift).
@@ -126,6 +127,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     /// Stop everything this window started, when it closes or the app quits. A job that writes
     /// lessons belongs to the app and goes on while another window is open.
     func shutDown() {
+        stopCoverage()
         stopImport()
         cancelOral()
         stopSystemVoice()

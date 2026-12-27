@@ -46,8 +46,7 @@ extension ReaderWindow {
         }
     }
 
-    /// Defines five globals before the page's own scripts run: `examinerLabel`, `tutorLabel`,
-    /// `localVoices`, `progressUnreadable` and `savedState` (see the top of reader/app.js).
+    /// Pass capabilities and saved state before the page's own scripts run.
     private func startupScript() -> String {
         let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
         let voices = AVSpeechSynthesisVoice.speechVoices().filter {
@@ -63,6 +62,7 @@ extension ReaderWindow {
             window.examinerLabel = \(encoded(Provider.label));
             window.tutorLabel = \(encoded(Provider.tutorLabel));
             window.localVoices = \(encoded(voices));
+            window.canAuditPDF = true;
             window.progressUnreadable = \(progressUnreadable);
             window.savedState = JSON.parse(new TextDecoder().decode(
               Uint8Array.from(atob('\(saved)'), c => c.charCodeAt(0))));

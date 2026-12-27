@@ -60,6 +60,18 @@ def block(text, size=12, is_code=False):
 
 
 class LayoutTests(unittest.TestCase):
+    def test_multiline_cells_do_not_join_the_row_above(self):
+        page = pymupdf.open().new_page()
+        write(page, 80, "Lake survey", "north", y=120, gap=12, size=8)
+        write(page, 223, "Wide winter survey", "a long shoreline guarded by dunes",
+              y=120, gap=12, size=8)
+        write(page, 80, "South bay", "harbour", y=148, gap=12, size=8)
+        write(page, 223, "Protection for the newly built sea-", "wall", y=148, gap=12, size=8)
+        self.assertEqual(texts(page), [
+            "Lake survey north", "Wide winter survey a long shoreline guarded by dunes",
+            "South bay harbour", "Protection for the newly built sea-wall",
+        ])
+
     def test_one_block_per_printed_line(self):
         page = draw(PARAGRAPH)
         self.assertEqual(len(page.get_text("blocks")), 3, "not the difficult layout")
@@ -268,6 +280,21 @@ class ScanTests(unittest.TestCase):
 
 
 class NarrationTests(unittest.TestCase):
+    def test_ocr_passage_keeps_its_image_visible_without_adding_a_pause(self):
+        items = self.narrate(Page([block("Axis labels and a legend.")], False, True))
+        self.assertTrue(items[1]["scan"])
+        self.assertNotIn("focus", items[1])
+        self.assertEqual(items[1]["t"], "Axis labels and a legend.")
+
+    def test_visual_stop_keeps_unspoken_examples_for_read_aloud(self):
+        items = self.narrate(Page([
+            block("First input goes here.", is_code=True),
+            block("Prose stays in the script."),
+            block("Output.", is_code=True),
+        ], False, False))
+        self.assertEqual(items[1]["excerpt"], "First input goes here.\nOutput.")
+        self.assertEqual(items[2]["t"], "Prose stays in the script.")
+
     def narrate(self, *pages):
         pages = [page if isinstance(page, Page) else page_of(page) for page in pages]
         route = Route([(1, "Coast")], None, len(pages) + 1, {})

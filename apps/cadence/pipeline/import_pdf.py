@@ -27,6 +27,7 @@ import pymupdf
 
 import paths
 from edition import QuestionBanks, edition_html, is_complete, write_script
+from pdf_coverage import audit
 from pdf_pages import clean, read_page, survey
 from pdf_paragraphs import HYPHEN, NEW_ITEM, SENTENCE_END
 from pdf_questions import write_questions
@@ -160,13 +161,14 @@ class Narration:
         self.section = opening
         self.items = []
         self.unfinished = None  # (text size, passage) of a sentence that may run on
+        self._spoken = {}  # source spans, excluding prompts and quizzes
 
     def start_chapter(self, name, page):
         short_name = CHAPTER_NUMBER.sub("", name) or name
         self.chapters.append(dict(name=short_name, page=page, at=len(self.items)))
         self.unfinished = None
 
-    def add(self, page, text, **extra):
+    def add(self, page, text, *, source=False, **extra):
         """Add a passage. extra marks it as a visual pause or the start of a test."""
         self.items.append(
             dict(
@@ -179,18 +181,40 @@ class Narration:
                 **extra,
             )
         )
+        if source:
+            self._spoken.setdefault(page, []).append((self.items[-1], 0, len(text)))
 
-    def finish(self, passage, text):
+    def include_caption(self, page, start, length):
+        # Only the caption in a visual cue comes from the PDF.
+        self._spoken.setdefault(page, []).append((self.items[-1], start, start + length))
+
+    def spoken_on(self, page):
+        """A cross-page passage has one audio id, but each page owns its own words."""
+        return " ".join(
+            item["t"][start:end].strip() for item, start, end in self._spoken.get(page, [])
+        )
+
+    def finish(self, passage, text, page):
         """Continue a passage from the page before. Returns the part of text that is left over.
 
         The passage keeps the number of the page where it began.
         """
         start = passage["t"]
+        offset = len(start)
         if re.search(rf"\w[{HYPHEN}-]$", start):
             word, _, text = text.partition(" ")  # the second half of a broken word
-            start = start.removesuffix(HYPHEN) + word
+            if start.endswith(HYPHEN):
+                # The first new letter replaces the hyphen. Don't count it twice.
+                offset -= 1
+                spans = self._spoken[page - 1]
+                for i, (item, first, _) in enumerate(spans):
+                    if item is passage:
+                        spans[i] = (item, first, offset)
+            start = start[:offset] + word
         if text and len(start) + len(text) < LONGEST_PASSAGE:
             start, text = f"{start} {text}", ""
+        if len(start) > offset:
+            self._spoken.setdefault(page, []).append((passage, offset, len(start)))
         passage.update(t=start, id=audio_id(start), w=len(start.split()))
         return text
 
@@ -232,8 +256,9 @@ def _narrate_page(narration, number, page):
     has_code = any(block.is_code and len(block.text) > 12 for block in blocks)
     equation = find_equation(blocks)
     has_pause = page.has_visual or has_code or caption or equation
+    excerpt = "\n".join(b.text for b in blocks if b.is_code and b is not caption) if has_code else ""
     if has_pause and not caption:
-        _add_visual_pause(narration, number, None, has_code, equation)
+        _add_visual_pause(narration, number, None, has_code, equation, excerpt)
 
     unfinished, narration.unfinished = narration.unfinished, None
     source = []
@@ -241,9 +266,9 @@ def _narrate_page(narration, number, page):
         text = block.text
         if block is caption:
             # Stop where the figure is described, so that nothing is read out of order.
-            _add_visual_pause(narration, number, text, has_code, equation)
+            _add_visual_pause(narration, number, text, has_code, equation, excerpt)
             for passage in _split_caption(text)[1]:
-                narration.add(number, passage)
+                narration.add(number, passage, source=True)
             continue
         if block.is_code and has_code:
             continue  # Shown in the visual pause.
@@ -260,10 +285,13 @@ def _narrate_page(narration, number, page):
             size, last = unfinished
             unfinished = None
             if _carries_on(size, block, page):
-                passages[0] = narration.finish(last, passages[0])
+                passages[0] = narration.finish(last, passages[0], number)
         for passage in filter(None, passages):
-            narration.add(number, passage)
+            narration.add(number, passage, source=True)
             last = narration.items[-1]
+            if page.used_ocr:
+                # OCR flattens charts and diagrams. Keep the source visible as it plays.
+                last["scan"] = True
         if block.is_unfinished and not PAUSE.search(text):
             narration.unfinished = (block.size, last)
     return source
@@ -279,7 +307,7 @@ def _carries_on(size, block, page):
     return block.text[0].islower() or not page.used_ocr
 
 
-def _add_visual_pause(narration, number, caption, has_code, equation):
+def _add_visual_pause(narration, number, caption, has_code, equation, excerpt):
     label = "Worked example" if has_code else "Page detail"
     if equation:
         label = "Try the math"
@@ -291,15 +319,19 @@ def _add_visual_pause(narration, number, caption, has_code, equation):
         focus = "Trace the steps and predict the result before continuing."
     else:
         focus = "What does this show about " + narration.chapters[-1]["name"][:75] + "?"
+    prefix = f"Look at page {number}. "
     narration.add(
         number,
-        f"Look at page {number}. {label}. {focus}",
+        f"{prefix}{label}. {focus}",
         title=textwrap.shorten(label, 115, placeholder="…"),
         focus=focus,
         crops=[[number, 0]],
         fig=None,
         equation=equation,
+        **({"excerpt": excerpt} if excerpt else {}),
     )
+    if caption:
+        narration.include_caption(number, len(prefix), len(label) + 1)
 
 
 def _split_caption(caption):
@@ -454,6 +486,10 @@ def compile_book(pdf, folder, use_ai=True):
     )
     book = dict(**summary, chapters=narration.chapters, items=narration.items, **origin)
     page_text = [""] + [" ".join(block.text for block in page.blocks) for page in pages]
+    book["sourceAudit"] = [
+        audit(document[number - 1], page, page_text[number], narration.spoken_on(number))
+        for number, page in enumerate(pages, 1)
+    ]
     write_script(folder / "book.js", "book", book)
     write_script(folder / "pages.js", "pageText", page_text)
     banks.write(folder)

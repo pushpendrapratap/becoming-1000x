@@ -20,7 +20,7 @@ const L = {
   data: {}, // lessons read so far, by id
   requests: 0,
   planAsked: false,
-  // What the app is writing: {ids, done, open, question, walk, line, started, waiting, own, heard, cancelled}.
+  // What the app is writing: {ids, done, open, question, lab, walk, line, started, waiting, own, heard, cancelled}.
   // `own` is false for a job this page did not start: it was begun before the edition was opened again.
   job: null,
   view: '', // which panel of this file is open: shelf, progress, ask, tutor, confirm, player, part, coverage
@@ -87,6 +87,7 @@ function lessonNeedPlan() {
 }
 function lessonRedraw() {
   if (L.view === 'shelf') openLessons()
+  if (L.view === 'path') window.Discovery?.path()
   lessonStats()
 }
 
@@ -201,7 +202,7 @@ function explainFile(i) {
 // ---- The list of lessons
 
 function lessonPanel(view, title, html, kind = false) {
-  panel(title, html, kind) // closes whatever this file had open, through lessonClosed
+  panel(title, html, kind, view === 'path' || view === 'audit')
   L.view = view
 }
 function lessonFold(ch, open) {
@@ -232,6 +233,7 @@ function lessonRow(id, title, sub = '') {
     '</b>' +
     (info ? lessonHonesty(info) : sub ? '<small>' + esc(sub) + '</small>' : '') +
     '</div>' +
+    (info?.discovery && window.Discovery ? btn('Try it', "Discovery.tutor('" + id + "')") : '') +
     action +
     '</div>'
   )
@@ -245,7 +247,7 @@ function openLessons() {
     ready = L.index?.ready || {},
     tutor = lessonTutor(),
     canWrite = bridge && tutor
-  let body = '<h2>Animated lessons</h2>'
+  let body = (window.Discovery?.offer() || '') + '<h2>Animated lessons</h2>'
   if (L.job)
     body += L.job.cancelled
       ? '<div class="ls-note">Stopping… Finished lessons are kept.</div>'
@@ -433,11 +435,13 @@ function lessonProgressPanel() {
     '<h2>' +
       (job.walk
         ? 'Explaining the whole project'
-        : job.question
-          ? 'Working on your answer'
-          : count > 1
-            ? 'Writing ' + count + ' lessons'
-            : 'Writing your lesson') +
+        : job.lab
+          ? 'Building your lab'
+          : job.question
+            ? 'Working on your answer'
+            : count > 1
+              ? 'Writing ' + count + ' lessons'
+              : 'Writing your lesson') +
       '</h2><p class="summary">' +
       (job.question
         ? '“' + esc(job.question) + '”'
@@ -507,7 +511,18 @@ function lessonArrived(id) {
   if (job) job.heard = true
   if (job && !job.done.includes(id)) job.done.push(id)
   const awaited = job && (job.open === id || (job.question && id[0] === 'q'))
-  if (awaited && job.waiting && L.view === 'progress') return watchLesson(id)
+  if (awaited && job.waiting && L.view === 'progress' && lessonIdOK(id)) {
+    if (!job.lab) return watchLesson(id)
+    // Start with a prediction. Narration could give away the answer.
+    if (info.discovery) return Discovery.tutor(id)
+    return lessonPanel(
+      'labResult',
+      'Your lab',
+      '<h2>No checked exercise this time</h2><p>The animated lesson is ready. It came without a usable exercise linked to the source.</p>' +
+        '<div class="actions">' + btn('Back to map', 'Discovery.path()') +
+        btn('Watch lesson', "watchLesson('" + id + "')", 'solid') + '</div>',
+    )
+  }
   toast((id[0] === 'q' ? 'Answer ready: ' : 'Lesson ready: ') + info.title)
   lessonRedraw()
 }
@@ -559,37 +574,55 @@ function updateTutor(label) {
   // A form that names who gets the text must not stay open when that is someone else now.
   // With the same tutor only the model can have changed.
   if (same && L.view === 'confirm') send('tutorModel')
+  else if (L.view === 'path') window.Discovery?.path()
   else if (['shelf', 'failed', 'confirm'].includes(L.view)) openLessons()
   else lessonStats()
 }
 
 // ---- Asking a question
 
-function askLesson() {
+function generatedOpening(item) {
+  return !book.code && item === A[0] && item?.t?.endsWith('. Listen for the main idea and how you could use it.')
+}
+function labPosition() {
+  if (book.code || !generatedOpening(cur())) return S.i
+  return A.findIndex(item => !generatedOpening(item) && !item.focus && !item.quiz)
+}
+function askLesson(lab = false) {
   if (!lessonCanWrite()) return
   // Asked from a lesson, the question is about what that lesson shows, not about where the audio is.
-  const P = L.play,
+  const P = lab ? null : L.play,
     scene = P && !P.ended && P.lesson.scenes[P.scene]
-  const ch = P?.lesson.source?.ch ?? cur().ch
+  const position = lab ? labPosition() : S.i
+  if (position < 0) return toast('No readable passage for a lab. Try the offline sample.')
+  const ch = P?.lesson.source?.ch ?? A[position].ch
   L.askAt = P
     ? { ch, i: scene?.ref?.i ?? P.lesson.source?.from ?? C[ch]?.at ?? S.i, back: P.id }
-    : { ch: cur().ch, i: S.i, back: '' }
+    : { ch, i: position, back: '' }
   L.askAt.tutor = lessonTutor()
+  L.askAt.lab = lab
   const tutor = esc(L.askAt.tutor)
+  const back = lab ? 'Discovery.path()'
+    : L.askAt.back ? "watchLesson('" + L.askAt.back + "',{paused:true})" : 'openLessons()'
+  const prompt = lab
+    ? '<h2>Build a lab · ' + esc(C[ch].name) + '</h2><p class="summary">Pick one thing to change. Your tutor will try to build an experiment alongside the animation. Your request and '
+    : '<h2>What is unclear?</h2><p class="summary">' + tutor + ' answers with a short animated lesson. Your question and '
   lessonPanel(
     'ask',
     'Ask ' + lessonTutor(),
-    '<h2>What is unclear?</h2><p class="summary">' +
-      tutor +
-      ' answers with a short animated lesson. Your question and ' +
+    prompt +
       (book.code ? 'source files from this snapshot' : 'text from this chapter') +
       ' are sent to ' +
       tutor +
+      (lab ? ' using your plan. This request excludes your practice history' : '') +
       '.</p><textarea id="lsQuestion" maxlength="600" aria-label="Your question" placeholder="For example: why does this step come first?"></textarea><p id="lsAskError" class="summary error" role="alert"></p><div class="actions">' +
-      btn('Back', L.askAt.back ? "watchLesson('" + L.askAt.back + "',{paused:true})" : 'openLessons()') +
+      btn('Back', back) +
       btn('Ask ' + tutor, 'sendQuestion()', 'solid') +
       '</div>',
   )
+  if (lab) $('lsQuestion').value = book.code
+    ? 'Trace one input through this chapter’s code. If I change one condition, what breaks first and why?'
+    : 'What changes if I remove one key assumption? Compare the outcomes and show where the idea stops working.'
   $('lsQuestion').focus?.()
 }
 function sendQuestion() {
@@ -603,7 +636,8 @@ function sendQuestion() {
   }
   if (L.job) return lessonProgressPanel()
   if (!lessonCanWrite()) return
-  lessonStartJob({ question }, { question, ch: L.askAt.ch, i: L.askAt.i })
+  const job = L.askAt.lab ? { question, lab: true } : { question }
+  lessonStartJob(job, { ...job, ch: L.askAt.ch, i: L.askAt.i })
 }
 
 // ---- The player
@@ -721,8 +755,11 @@ function lessonHead() {
   $('lsCount').textContent =
     'Scene ' + (P.scene + 1) + ' of ' + P.lesson.scenes.length + ' · ' + (P.lesson.title || '')
   $('lsTitle').textContent = scene.title || ''
-  $('lsLinks').innerHTML = lessonChip(scene) + (window.walkProofs?.(scene) ?? '')
+  $('lsLinks').innerHTML = lessonChip(scene) + (window.walkProofs?.(scene) ?? '') + lessonCoverage()
   window.walkExact?.(scene)
+}
+function lessonCoverage() {
+  return window.SourceAudit ? btn('Check coverage', 'SourceAudit.open(L.play.lesson)') : ''
 }
 /** The link from a scene to its place in the source, which also says whether that place was found. */
 function lessonChip(scene) {
@@ -766,6 +803,8 @@ function lessonChip(scene) {
       esc(page + (page ? ' · ' : '') + 'not found in the text') +
       '</button>'
     )
+  if (ref.quote && !A[ref.i]?.t?.replace(/\s+/g, ' ').includes(ref.quote.replace(/\s+/g, ' ')))
+    return btn(esc(page) + ' · approximate match', 'lessonSource()', 'ls-chip ls-warn')
   return (
     '<button class="ls-chip" onclick="lessonSource()" title="This scene’s quote was found on this page. Open the page.">' +
     esc(page) +
@@ -1124,6 +1163,8 @@ function lessonEnd() {
     part = parts[at],
     next = at >= 0 ? parts[at + 1] : null
   const actions = []
+  if (lesson.discovery && window.Discovery && lessonIdOK(P.id))
+    actions.push(btn('Try it yourself', "Discovery.tutor('" + P.id + "')", 'solid'))
   if (next && lessonIdOK(next.id)) {
     if (lessonReady(next.id))
       actions.push(btn('Watch next: ' + esc(next.title), "watchLesson('" + next.id + "')", 'solid'))
@@ -1139,6 +1180,7 @@ function lessonEnd() {
     while (i < part.to && S.seen[i]) i++
     actions.push(btn('Back to listening', 'jump(' + clamp(i, 0, A.length - 1) + ',true)'))
   }
+  if (window.SourceAudit) actions.push(lessonCoverage())
   if (bridge && lessonTutor()) actions.push(btn('Ask a question', 'askLesson()'))
   actions.push(btn('Watch again', "watchLesson('" + P.id + "',{restart:true})"))
   const info = lessonReady(P.id) || lesson
@@ -1160,6 +1202,7 @@ function lessonEnd() {
 }
 /** Another panel takes the dialog, or it closes. panel() and closePanel() in extras.js call this. */
 function lessonClosed() {
+  window.Discovery?.closed()
   const P = L.play
   if (P) {
     lessonHush()

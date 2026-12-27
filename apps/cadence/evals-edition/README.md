@@ -21,7 +21,7 @@ generates and keeps your `progress.json` and the recorded `audio/`. If a build f
 previous edition stays. If it was killed, run it again to repair the edition.
 
 The visual stops refer to text by page and block number, so they fit exactly one file: 387 pages, with the
-SHA-256 in `EXPECTED_SHA256`. For any other file the command stops and changes nothing. You can still import
+SHA-256 in `../pipeline/edition.py` (`EVALS_SHA256`). The builder and coverage check share that digest and the imprint skipped by the builder. For any other file the command stops and changes nothing. You can still import
 such a file in the app, as an ordinary book without the hand-made parts.
 
 ## Where things are
@@ -31,7 +31,7 @@ such a file in the app, as an ordinary book without the hand-made parts.
 | `build_edition.py` | The command. Checks the PDF, runs the steps below, moves the result into place. |
 | `pdf_blocks.py` | Extracts the text blocks of each page with position and font. |
 | `stops.py` | Data: the visual stops, what to look for, and which blocks each one shows. |
-| `narration.py` | Joins blocks into paragraphs and passages. Holds the page numbers of the chapters and the special cases of this PDF. |
+| `narration.py` | Joins blocks into paragraphs and passages. Keeps the blocks shown at visual stops for Read example. Holds the page numbers of the chapters and the special cases of this PDF. |
 | `images.py` | Saves page images, figures and excerpts. |
 | `questions/tests.js` | The chapter tests. |
 | `questions/repairs.js` | Follow-up questions after a wrong answer. |
@@ -49,7 +49,7 @@ keep their audio.
   refer to them too.
 - **Add or move a visual stop:** edit `stops.py`. To see the block numbers of page 43, run
   `.venv/bin/python3 evals-edition/pdf_blocks.py /path/to/book.pdf 43`.
-- **Use a different copy or a new release of the PDF:** change `EXPECTED_PAGES` and `EXPECTED_SHA256`, then check
+- **Use a different copy or a new release of the PDF:** change `EXPECTED_PAGES` and `EVALS_SHA256`, then check
   every page number in `stops.py` and `narration.py` and the source pages in `questions/tests.js`. Expect
   this to be an evening of work.
 

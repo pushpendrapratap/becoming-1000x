@@ -78,6 +78,9 @@ function showProblems() {
   // One or two bad pages are no reason to doubt the book. Problems that only name pages end with them.
   const named = book.problems.map((problem) => problem.match(/ pages? (\d+(, \d+)*)\.$/)?.[1].split(', '))
   const count = named.every(Boolean) ? new Set(named.flat()).size : Infinity
+  const described = new Set([...alternatives.values()].map(slot => recordings[slot])
+    .filter(track => track.image).map(track => track.p))
+  const fixed = [...new Set(named.flat().map(Number))].filter(p => described.has(p))
   const [title, intro, advice] =
     count <= 2
       ? [
@@ -92,16 +95,20 @@ function showProblems() {
         ]
   panel(
     'Check this book',
-    '<h2>' +
+    '<h2 id="importProblems">' +
       title +
       '</h2>' +
       intro +
       book.problems.map((problem) => '<p>' + esc(problem) + '</p>').join('') +
+      (fixed.length ? '<p>Playback uses a spoken description in place of the original scan text on PDF ' +
+        fixed.join(', ') + '.</p>' : '') +
       '<p class="summary">' +
       advice +
       '</p><div class="actions">' +
       btn('Continue', 'closePanel()', 'solid') +
       '</div>',
+    false,
+    true,
   )
 }
 
@@ -190,14 +197,35 @@ if (bridge) {
 // which does not name their scripts and styles. Those files are the reader's own data and are never
 // rewritten, so add what is missing here. New editions get everything from pipeline/edition.py.
 if (document.createElement) {
+  // Like lessons, alternate narration is optional and local to this PDF.
+  if (!book.code) {
+    const script = document.createElement('script')
+    script.src = 'listening.js'
+    script.onload = () => {
+      try {
+        installListening(listening)
+        if (dlg.open && $('panel').querySelector('#importProblems')) showProblems()
+      } catch (error) {
+        toast('Listening notes could not be read. Check listening.js for this edition.')
+      }
+    }
+    document.head.appendChild(script)
+  }
   const missing = typeof Scenes === 'undefined' ? ['scenes', 'lesson'] : []
   for (const name of missing)
     document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="../../' + name + '.css" />')
   if (book.code && !window.walkShelf) missing.push('walkthrough')
+  if (!window.SourceAudit) missing.push('discovery-audit')
+  if (!window.Discovery) {
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="../../discovery.css">')
+    missing.push('discovery-source', 'discovery-visual', 'discovery-latency',
+      'discovery-reason', 'discovery-plan', 'discovery')
+  }
   for (const name of missing) {
     const script = document.createElement('script')
     script.src = '../../' + name + '.js'
     script.async = false // run in this order: lesson.js uses Scenes
+    script.onerror = () => toast('Could not load ' + name + '.js. Check the reader folder.')
     document.head.appendChild(script)
   }
 }

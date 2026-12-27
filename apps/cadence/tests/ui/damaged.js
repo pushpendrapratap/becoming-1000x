@@ -1,5 +1,5 @@
 // A progress.json that cannot be read is never overwritten, and starting over keeps it.
-// run.sh damages the file, checks it after "CHECK FILE", then launches a second time.
+// The native test hook checks the file before reset. The shell checks the backup after reset.
 ;(async () => {
   // Without this, a failed step would keep the window open until the time limit.
   window.addEventListener('unhandledrejection', (event) => {
@@ -23,8 +23,12 @@
   await wait(400)
   check(saveIssue && !$('saveWarning').hidden, 'warning that nothing is being saved')
   closePanel()
-  report('CHECK FILE')
-  await wait(400)
+  const untouched = await new Promise(resolve => {
+    window.damageChecked = resolve
+    send('checkDamaged')
+  })
+  check(untouched, 'damaged file untouched')
+  if (!untouched) return send('done')
   $('saveWarning').querySelector('button').click()
   const button = [...$('panel').querySelectorAll('button')].find((b) => b.textContent === 'Start over')
   button.click()
