@@ -2,6 +2,7 @@
 # Tests the search code against made-up notes. Never opens the personal library.
 #
 #   ./test.sh          everyday checks, about a minute, most of it compiling
+#   ./test.sh restore  just the offline move, no models required
 #   ./test.sh full     also every question set and a 1,000-note library
 #   ./test.sh record   like full, but saves the results as the new tests/expected.
 #                      Use it after a deliberate change to search, then read the git diff.
@@ -10,20 +11,30 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mode="${1:-quick}"
-case "$mode" in quick | full | record) ;; *) echo "Usage: ./test.sh [full|record]" >&2; exit 2 ;; esac
-source ./toolchain.sh
+case "$mode" in quick | full | record | restore) ;; *) echo "Usage: ./test.sh [full|record|restore]" >&2; exit 2 ;; esac
+
+if [ "$mode" != restore ]; then source ./toolchain.sh; fi
 
 # Tests index copies in a temporary folder. The app refuses paths with a folder called
 # "build", "dev" or "library" in them, and this repository may well be cloned into one.
 # "pwd -P" because it also refuses paths that go through a symbolic link.
 scratch="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$scratch"' EXIT
+mkdir -p build/modules
+core=(-target arm64-apple-macos26.0 -module-cache-path build/modules src/core/*.swift ../../shared/*.swift)
+echo "Offline restore"
+swiftc "${core[@]}" restore/*.swift -o build/restore
+swiftc "${core[@]}" tests/Support.swift tests/restore/main.swift -o build/restore-tests
+build/restore-tests "$scratch" "$PWD/build/restore"
+if [ "$mode" = restore ]; then
+    echo "PASS memory-engine (restore)"
+    exit 0
+fi
+
 cp -R resources/demo "$scratch/demo"
 cp -R tests/notes "$scratch/notes"
 
 echo "Compiling"
-# Search must keep working without the window and the models: other apps' tests rely on it.
-swiftc -typecheck -module-cache-path build/modules src/core/*.swift ../../shared/*.swift
 swiftc "${swift_flags[@]}" "$runtime/lib" -DTESTING \
     src/core/*.swift src/models/*.swift ../../shared/*.swift tests/*.swift -o build/memory-tests
 

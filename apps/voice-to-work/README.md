@@ -141,11 +141,11 @@ Nothing private is stored in this folder.
 | Audio and unsaved drafts | Memory only. Lost when the app quits. |
 
 To move to another Mac, build the app there, quit it on both Macs, copy `Inbox.json` to the same place, and move the
-preferences:
+preferences. Transfer the export privately between home folders. Import only into a fresh profile because it replaces existing preferences.
 
 ```sh
-defaults export local.pushpendra.VoiceToWork voice-to-work.plist   # old Mac
-defaults import local.pushpendra.VoiceToWork voice-to-work.plist   # new Mac
+defaults export local.pushpendra.VoiceToWork "$HOME/voice-to-work.plist"   # old Mac
+defaults import local.pushpendra.VoiceToWork "$HOME/voice-to-work.plist"   # new Mac
 ```
 
 Keep both files out of Git. They contain your notes.

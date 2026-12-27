@@ -1,16 +1,16 @@
 # Becoming 1000x
 
-Four small Mac apps and a command line tool for learning, remembering, planning and experimenting. They run on your own Mac and keep their data there.
+Four Mac apps and one command line tool. Each works on its own. **Moving Macs?** [Back up and restore your data](docs/new-mac.md#bring-your-data) before opening the new apps. Memory refreshes at launch.
 
-| App | What it does |
-|---|---|
-| [Cadence](apps/cadence/README.md) | Turns a PDF or a code repository into a course you listen to, with tests on what you heard. With your Claude or ChatGPT subscription it also writes animated lessons |
-| [Voice to Work](apps/voice-to-work/README.md) | Turns speech into tidy text you can paste or send to the other apps |
-| [Personal Memory Engine](apps/memory-engine/README.md) | Searches your own notes and files and shows the source of every answer |
-| [Chief of Staff](apps/chief-of-staff/README.md) | Plans a realistic day from your tasks and calendar |
-| [Overnight Engineering](apps/overnight/README.md) | Command line tool. Tries to speed up a Python function and proves whether the result is still right and really faster |
+| Guide | What it does | Set up just this tool |
+|---|---|---|
+| [Cadence](apps/cadence/README.md) | Turn a PDF or repository into a course with audio, questions and optional animated lessons | `make cadence` |
+| [Voice to Work](apps/voice-to-work/README.md) | Dictate a draft to copy or share | `make voice-to-work` |
+| [Personal Memory Engine](apps/memory-engine/README.md) | Find a quote in your notes and open the source | `make memory-engine` |
+| [Chief of Staff](apps/chief-of-staff/README.md) | Fit tasks around your calendar | `make chief-of-staff` |
+| [Overnight Engineering](apps/overnight/README.md) | Check a Python speedup against known answers | `apps/overnight/oe --help` (no build) |
 
-Each one works alone. They can also pass short messages to each other when you press Send:
+They can also pass short messages to each other when you press Send:
 
 ```
 Cadence, Voice to Work ──► Chief of Staff ──► Overnight ──► Chief of Staff, Memory
@@ -30,7 +30,7 @@ make doctor      # says what is missing, changes nothing
 make setup       # downloads 1 GB of models and builds every app
 ```
 
-To install only one app, run `make cadence` instead of `make setup`. [docs/new-mac.md](docs/new-mac.md) covers a second Mac, an office laptop and bringing your data along.
+For one tool, use its command above in place of `make setup`. [docs/new-mac.md](docs/new-mac.md) covers a second Mac, an office laptop and bringing your data along.
 
 Then open an app from its folder, for example `open apps/cadence/Cadence.app`, and keep it in the Dock. Leave the app itself where it was built, because it uses the files around it.
 
@@ -58,13 +58,15 @@ There is no framework, package manager or build system behind this. The apps are
 1. Read the README of the app. Its "Change it" table says which file to open.
 2. Make the change, then run `apps/<name>/build.sh` and `apps/<name>/test.sh`. Overnight is Python and needs no build.
 3. If you touched `shared/`, run `make build` and `make test`, because several apps use it. If you have not set up every app, `make -k test` skips past the missing ones.
-4. Commit and push.
+4. Review the diff and run `git diff --cached` before committing. Check the [sharing checklist](#before-sharing) before publishing.
 
 [docs/maintenance.md](docs/maintenance.md) covers the jobs that come up over the years: updating packages and models, macOS upgrades, and what to do when something breaks.
 
-## What is private
+## Before sharing
 
-Your books, notes, recordings, plans and run history stay on the Mac that made them. Git ignores them, so a clone starts empty. API keys are in the macOS Keychain. [docs/new-mac.md](docs/new-mac.md#bring-your-data) lists every location.
+- Share reviewed source from a clean checkout. Check `git ls-files` and the actual diff, including fixtures, screenshots and sample reports. Review history too if sharing Git history. Ignore rules cannot protect files already tracked.
+- Store [private backups](docs/new-mac.md#bring-your-data) and preference exports outside the checkout. Exclude copied projects, books, messages, recordings and keys from anything you share. Never zip a working folder that has been used for study or planning.
+- Leave out built apps, Python environments and downloaded models. Keep licence notices with the code, including the vendored speech library. See [Licence](#licence).
 
 ## Licence
 
