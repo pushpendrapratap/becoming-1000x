@@ -21,6 +21,13 @@ Read [README.md](README.md) first for what the five apps are, then the README of
 - **Files over 1 MB are downloaded, not committed.** Add them to `scripts/models.tsv` with their SHA-256.
 - **Some names are stored in people's data** and cannot be renamed freely. [docs/maintenance.md](docs/maintenance.md#names-you-cannot-change) lists them.
 
+## Reviewing and reporting
+
+- **A review finding names the line and the failure.** Give the file and line, the input or state that triggers it, and what goes wrong. Read the callers and tests first, because many apparent problems are handled one step up. If you cannot name the trigger, leave the finding out. A review with no findings is a valid review.
+- **A check passed only if it ran.** Say which commands you ran, such as `apps/<name>/test.sh` or `make test`, and what they printed. Report anything you could not run as "not run" with the reason, never as passed. `make -k test` carries on past apps that are not set up, so name the ones it did not test.
+- **Errors must not disappear.** Look for an empty `catch`, a Swift `try?` whose failure is ignored, a Python `except: pass`, and a default value that hides a failed read. The dangerous case here is a file that fails to load and is then treated as empty, because the next save overwrites the owner's data. Stop and show the error instead.
+- **Instructions must work in both Claude Code and Codex.** Keep them in this file, and write commands as plain shell run from the repository root. Avoid placeholders that only one assistant fills in, such as `${CLAUDE_PROJECT_DIR}`.
+
 ## Working preference
 
 [docs/working-principles.md](docs/working-principles.md) describes how the owner likes work done.
