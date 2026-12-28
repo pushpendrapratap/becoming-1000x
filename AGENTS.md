@@ -30,6 +30,8 @@ Read [README.md](README.md) first for what the five apps are, then the README of
 
 ## Working preference
 
+For work the owner requests in this repository, review the diff and run the relevant checks. Once they pass, commit your changes and push to `origin/main` without asking again. Verify the remote commit. Keep private data and others’ changes out of the push. Stop if the push requires rewriting history or the owner asks to keep the work local.
+
 [docs/working-principles.md](docs/working-principles.md) describes how the owner likes work done.
 
 When the user says “ambitious,” apply [Felix Rieseberg’s framework](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/). Choose the dimensions that best serve the goal.
