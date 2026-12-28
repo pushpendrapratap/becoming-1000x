@@ -103,27 +103,30 @@ class Index:
         self.lock = threading.Lock()
 
     def _read_ready(self):
+        ready = {}
         try:
             text = self.file.read_text(encoding="utf-8")
             saved = json.loads(text[text.index("(") + 1 : text.rindex(")")])
             if self.walk and isinstance(saved.get("walk"), dict):
                 self.walk = {**saved["walk"], **self.walk}
-            ready = saved["ready"]
-            if isinstance(ready, dict):
+            if isinstance(saved.get("ready"), dict):
                 # A lesson that was deleted by hand must not stay on offer.
-                saved = {name: about for name, about in ready.items() if self._file(name).exists()}
-                return saved
-        except (OSError, ValueError, KeyError):
-            pass
-        # Without a readable index, the lesson files themselves say what exists.
-        ready = {}
+                ready = {
+                    name: about for name, about in saved["ready"].items() if self._file(name).exists()
+                }
+                if self.walk:
+                    return ready
+        except (FileNotFoundError, ValueError):
+            # The index is derived. Reconstruct it from complete lessons below.
+            ready = {}
+        # An interruption can leave a valid but stale index after a lesson was published.
         for file in sorted(self.folder.glob("*.js")):
-            if LESSON_FILE.fullmatch(file.name):
+            if file.stem not in ready and LESSON_FILE.fullmatch(file.name):
                 try:
                     lesson = lesson_format.from_script(file.read_text(encoding="utf-8"))
                     ready[file.stem] = summarize(lesson)
-                except (OSError, ValueError, KeyError, TypeError):
-                    continue
+                except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+                    raise Failure(f"Saved lesson {file.stem} could not be read. Check its file.") from error
         return ready
 
     def _file(self, name):
@@ -140,7 +143,9 @@ class Index:
 
     def add(self, lesson):
         with self.lock:
-            write_whole(self._file(lesson["id"]), lesson_format.to_script(lesson["id"], lesson))
+            replace = lesson["source"]["kind"] != "book"
+            with paths.preparing(self._file(lesson["id"]), replace=replace) as unfinished:
+                unfinished.write_text(lesson_format.to_script(lesson["id"], lesson), encoding="utf-8")
             self.ready[lesson["id"]] = summarize(lesson)
             self.save()
 
@@ -205,8 +210,12 @@ def requests_for(edition, index, arguments):
     """The lessons this run was asked for. One that cannot be prepared is returned as a Failure."""
     explore = edition.is_code and arguments.provider == "claude"
     wanted = []
-    for name in arguments.ids:
-        entry = next((entry for entry in index.plan if entry["id"] == name), None)
+    entries = {entry["id"]: entry for entry in index.plan}
+    if not edition.is_code:
+        for chapter in tutor_sources.chapter_entries(index.plan, edition.book["chapters"]):
+            entries[chapter["id"]] = chapter
+    for name in dict.fromkeys(arguments.ids):
+        entry = entries.get(name)
         missing = Failure(f"There is no lesson {name} in this edition.")
         wanted.append(_planned(edition, entry, explore) if entry else missing)
     if arguments.file is not None:
@@ -466,6 +475,51 @@ def read_answer(text):
 # ---- Writing one lesson
 
 
+def _chapter_evidence(context, tutor, say):
+    """Read every range of an oversized chapter. Only verbatim excerpts enter the final lesson."""
+    limit = tutor_sources.PACKED_CHARACTERS
+    ranges = []
+    lines, size = [], 0
+    for _, text, _, _ in context.passages:
+        for start in range(0, len(text), limit):
+            line = text[start:start + limit]
+            if lines and size + len(line) > limit:
+                ranges.append("\n".join(lines))
+                lines, size = [], 0
+            lines.append(line)
+            size += len(line) + 1
+    if lines:
+        ranges.append("\n".join(lines))
+    # A heading left on its own cannot yield even one six-word quote. Share the
+    # previous range with it, keeping both requests within the same size bound.
+    if len(ranges) > 1 and len(ranges[-1].split()) < 6:
+        tail = "\n".join(ranges[-2:])
+        middle = len(tail) // 2
+        split = tail.rfind(" ", max(0, len(tail) - limit), middle + 1)
+        if split <= 0:
+            split = middle
+        ranges[-2:] = [tail[:split], tail[split:]]
+    evidence = []
+    for number, group in enumerate(ranges, 1):
+        say(f"Reading chapter range {number} of {len(ranges)}…")
+        answer, _ = tutor.ask(tutor_prompts.chapter_evidence(group), False)
+        quotes = (read_answer(answer) or {}).get("quotes")
+        source = " ".join(group.split())
+        extracts = []
+        for quote in quotes if isinstance(quotes, list) else []:
+            if isinstance(quote, str) and 6 <= len(quote.split()) <= 60:
+                exact = " ".join(quote.split())
+                if exact in source:
+                    extracts.append(exact)
+        if not extracts:
+            raise Failure(f"No verifiable evidence for chapter range {number}. Try again.")
+        evidence.append(f"## Extracts from range {number}\n" + "\n".join(extracts))
+    material = "\n\n".join(evidence)
+    if not material or len(material) > limit:
+        raise Failure("The chapter evidence does not fit in one lesson. Try a deep dive.")
+    return material
+
+
 def write_lesson(request, tutor, index, say):
     """Ask, check, ask once more if needed, and save. Raises Failure when nothing usable came back."""
     tutor_name = TUTORS[tutor.provider]
@@ -489,6 +543,8 @@ def write_lesson(request, tutor, index, say):
             ):
                 lesson, problems, model = improved, remaining, second_model or model
     if not _usable(lesson, request.context):
+        if lesson and request.context.kind == "book" and not request.context.spans_chapter(lesson):
+            raise Failure("The lesson could not be verified against both ends of the chapter. Try again.")
         raise Failure(f"{tutor_name}'s answer could not be used as a lesson. Try again.")
     return _save(request, lesson, tutor_name, model, index)
 
@@ -523,7 +579,10 @@ def _checked(answer, context):
     lesson, problems = lesson_format.check(raw, context)
     if lesson and context.kind == "book":
         covered, sections = lesson["covered"]
-        if covered < SMALLEST_COVERAGE * sections:
+        if not context.spans_chapter(lesson):
+            problems.append("Cite the opening and closing passages in separate scenes. "
+                            "For a figure-only end, show one of its figures.")
+        elif not context.chapter_edges and covered < SMALLEST_COVERAGE * sections:
             skipped = "; ".join(lesson_format.uncovered_sections(lesson, context)[:12])
             problems.append(f"No scene rests on these sections of the source: {skipped}.")
     return lesson, problems
@@ -539,7 +598,10 @@ def _worth_correcting(lesson, problems, context):
 
 
 def _usable(lesson, context):
-    return lesson is not None and len(lesson["scenes"]) >= context.minimum
+    return (
+        lesson is not None and len(lesson["scenes"]) >= context.minimum
+        and (context.kind != "book" or context.spans_chapter(lesson))
+    )
 
 
 def _score(lesson, problems, context):
@@ -762,6 +824,20 @@ def make(edition, arguments, stoppable=False):
 
     def work(request):
         try:
+            if not edition.is_code and request.id in index.ready:
+                say(f"READY {request.id}")
+                return None
+            if "part" in request.source and len(request.prompt) > tutor_sources.PACKED_CHARACTERS:
+                evidence = _chapter_evidence(request.context, tutor, say)
+                # Figure numbers belong to the full chapter, not the extracted passages.
+                for label, i in request.context.stops.items():
+                    item = edition.book["items"][i]
+                    evidence += f"\n{label}: page {item['p']}, {item.get('title') or 'page detail'}"
+                chapter = edition.book["chapters"][request.source["ch"]]["name"]
+                prompt = tutor_prompts.book_part(edition.title, chapter, request.source, evidence)
+                if len(prompt) > tutor_sources.PACKED_CHARACTERS:
+                    raise Failure("The chapter evidence and figures do not fit. Try a deep dive.")
+                request = request._replace(prompt=prompt)
             write_lesson(request, tutor, index, say)
             say(f"READY {request.id}")
         except Cancelled:

@@ -302,6 +302,153 @@ class TutorTests(unittest.TestCase):
 
     # ---- a book
 
+    def chapter_fixture(self, words=3000):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        edition = Path(folder.name)
+        book = long_book([[words], [words]], [[10]])
+        for item, marker in zip(book["items"], ["opening", "closing"]):
+            item["t"] = f"The {marker} example explains how many workers drain queues. " + item["t"]
+        write_script(edition / "book.js", "book", book)
+        return edition
+
+    def test_chapter_and_deep_dives_survive_a_stale_index_and_repeated_batch(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        folder = edition / "lessons"
+        original = (folder / "c0p1.js").read_bytes()
+        old_index = (folder / "index.js").read_bytes()
+        status, lines = self.make(edition, "c0p0", "c1p1", mode="discovery")
+        self.assertEqual(status, 0, lines)
+        chapter = self.lesson(edition, "c0p0")
+        self.assertEqual(chapter["source"], dict(kind="book", ch=0, part=0, parts=2,
+                         pages=[1, 1], **{"from": 0, "to": 3}))
+        self.assertEqual(chapter["covered"], [2, 2])
+        self.assertIn("discoveryId", chapter)
+        self.assertIn("READY c0p0", lines)
+        self.assertIn("READY c1p1", lines)
+        prompts = [call["prompt"] for call in self.calls()]
+        self.assertEqual(len(prompts), 3)
+        self.assertIn("part 1 of 2", prompts[0])
+        self.assertNotIn("closing example", prompts[0])
+        self.assertTrue(all("Teach the whole chapter" in prompt for prompt in prompts[1:]))
+        overview = (folder / "c0p0.js").read_bytes()
+        (folder / "index.js").write_bytes(old_index)  # interrupted after publishing the lessons
+        status, lines = self.make(edition, "c0p0", "c0p1", "c0p2", "c0p2", "c1p1")
+        self.assertEqual(status, 0, lines)
+        self.assertEqual(len(self.calls()), 4)
+        self.assertEqual((folder / "c0p1.js").read_bytes(), original)
+        self.assertEqual((folder / "c0p0.js").read_bytes(), overview)
+        self.assertEqual(set(self.index(edition)["ready"]), {"c0p1", "c0p2", "c0p0", "c1p1"})
+        self.assertEqual(self.make(edition, "c1p0")[0], 1)
+        self.assertEqual(self.make(self.repo, "c1p0")[0], 1)
+
+    def test_damaged_lesson_is_never_replaced(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.run_tutor("plan", edition)[0], 0)
+        damaged = edition / "lessons/c0p1.js"
+        damaged.write_text("incomplete")
+        status, lines = self.make(edition, "c0p1")
+        self.assertEqual(status, 1, lines)
+        self.assertIn("c0p1", lines[-1])
+        self.assertEqual(damaged.read_text(), "incomplete")
+        self.assertEqual(self.calls(), [])
+
+    def test_another_writer_cannot_replace_a_lesson_after_it_was_published(self):
+        edition = self.chapter_fixture()
+        concurrent = tutor.Index(tutor_sources.Edition(edition))
+        self.assertEqual(self.make(edition, "c0p0")[0], 0)
+        saved = self.lesson(edition, "c0p0")
+        with self.assertRaises(FileExistsError):
+            concurrent.add(dict(saved, title="A late answer"))
+        self.assertEqual(self.lesson(edition, "c0p0"), saved)
+
+    def test_chapter_missing_its_ending_is_repaired_or_rejected(self):
+        edition = self.chapter_fixture()
+        ask = tutor.Tutor.ask
+
+        def omit_ending(helper, prompt, explore):
+            answer, model = ask(helper, prompt, explore)
+            return answer.replace("closing example", "opening example"), model
+
+        with patch.object(tutor.Tutor, "ask", omit_ending):
+            status, lines = self.make(edition, "c0p0")
+        self.assertEqual(status, 1, lines)
+        self.assertIn("Asking for corrections…", lines)
+        self.assertIn("closing", self.calls()[-1]["prompt"].split("<corrections>")[-1])
+        self.assertEqual(self.index(edition)["ready"], {})
+
+        # Extra citations of the opening must never outrank a shorter, complete correction.
+        def repair(helper, prompt, explore):
+            if "<corrections>" in prompt:
+                return ask(helper, prompt, explore)
+            answer, model = omit_ending(helper, prompt, explore)
+            raw = tutor.read_answer(answer)
+            raw["scenes"] *= 2
+            return json.dumps(raw), model
+
+        with patch.object(tutor.Tutor, "ask", repair):
+            status, lines = self.make(edition, "c0p0")
+        self.assertEqual(status, 0, lines)
+        self.assertEqual(self.lesson(edition, "c0p0")["covered"], [2, 2])
+
+    def test_oversized_chapter_evidence_from_every_range_then_one_animation(self):
+        edition = self.chapter_fixture(words=23000)
+        ask = tutor.Tutor.ask
+        reads = []
+
+        def select(helper, prompt, explore):
+            if "Select evidence" in prompt:
+                reads.append(prompt)
+                quote = "The opening example" if "opening example" in prompt else "The closing example"
+                return json.dumps({"quotes": [quote + " explains how many workers drain queues."]}), ""
+            return ask(helper, prompt, explore)
+
+        with patch.object(tutor.Tutor, "ask", select):
+            status, lines = self.make(edition, "c0p0")
+        self.assertEqual(status, 0, lines)
+        self.assertEqual(len(reads), 2)
+        self.assertIn("opening example", reads[0])
+        self.assertIn("closing example", reads[1])
+        (synthesis,) = self.calls()
+        self.assertLess(len(synthesis["prompt"]), tutor_sources.PACKED_CHARACTERS)
+        self.assertEqual(self.lesson(edition, "c0p0")["covered"], [2, 2])
+
+    def test_missing_evidence_stops_oversized_chapter(self):
+        edition = self.chapter_fixture(words=23000)
+        with patch.object(tutor.Tutor, "ask", return_value=('{"quotes":["made up"]}', "")):
+            status, lines = self.make(edition, "c0p0")
+        self.assertEqual(status, 1, lines)
+        self.assertIn("evidence", lines[-1])
+        self.assertEqual(self.index(edition)["ready"], {})
+
+    def test_short_final_heading_has_enough_context_to_extract_evidence(self):
+        first = "A worker can take one request at a time. " * 40
+        context = lesson_format.BookContext([(0, first, 1, "A"), (1, "Further reading", 2, "B")])
+        calls = []
+
+        def extract(prompt, explore):
+            group = prompt.split("<source>\n")[1].split("\n</source>")[0]
+            calls.append(group)
+            return json.dumps({"quotes": [" ".join(group.split()[:8])]}), ""
+
+        with patch.object(tutor_sources, "PACKED_CHARACTERS", len(first)), patch.object(
+            tutor.Tutor, "ask", side_effect=extract
+        ):
+            tutor._chapter_evidence(context, tutor.Tutor("claude", FAKE, ""), lambda text: None)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("Further reading", calls[-1])
+        self.assertTrue(all(len(group) <= len(first) for group in calls))
+
+    def test_figure_only_closing_part_uses_the_actual_figure(self):
+        edition = self.chapter_fixture()
+        book = read_script(edition / "book.js")
+        book["items"][1].update(focus="Trace the diagram", title="Queue")
+        write_script(edition / "book.js", "book", book)
+        status, lines = self.make(edition, "c0p0")
+        self.assertEqual(status, 0, lines)
+        self.assertIn(1, [s.get("item") for s in self.lesson(edition, "c0p0")["scenes"]])
+
     def test_book_lesson(self):
         status, printed = self.make(self.book, "c2p1", "--model", "sonnet")
         self.assertEqual(status, 0)

@@ -99,8 +99,14 @@ A voice explains a picture as it builds up. Use the sliders and try predicting e
 Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
 
 1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If the note says you are not signed in, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
-2. Press **Lessons** at the top of the window. A book is offered in parts of about ten pages. Press **Create** on one, on a chapter, or on the whole book. Each lesson takes a few minutes to write, and you can keep studying meanwhile.
-3. Press a finished lesson to watch it.
+2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
+3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
+
+**Prepare the book ahead of time.** In **Lessons**, choose **Create all chapters** or **Create remaining chapters**. Review the number of chapters and the tutor, then confirm. **Keep studying** leaves the job running. Cancel whenever you like. Finished chapters stay saved and the next batch skips them. For more than 400 chapters, keep the book open while Cadence starts successive batches.
+
+**Go deeper.** Expand **Deep dives** beneath a long chapter or press **Go deeper** in the player. Watch existing lessons or create just the part you want. Short chapters already fit in one lesson, so **Go deeper** offers an editable question about the scene. Press **Ask** to send it.
+
+**Your old lessons stay available.** A lesson that covered a whole chapter is already its chapter animation. Each older part keeps its own place and quiz answers. Any other earlier book lessons appear under **Saved lessons**. No reimport is needed.
 
 | Key | Action |
 |---|---|
@@ -178,7 +184,9 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the text of that part of the book, or files of the repository, to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+
+Whole-book creation requests only unfinished chapter animations. It skips optional deep dives and any automatically generated opening cue. Long chapters may need several requests to gather excerpts and then build the animation.
 
 A walkthrough also sends the messages of recent commits, without names or addresses. **Study** keeps your choice of Claude or ChatGPT, and of the model, in Tutor Settings, and **Cancel** changes nothing. While another tutor is still writing lessons, the import goes ahead but the walkthrough may not start. Start it later from **Lessons**.
 

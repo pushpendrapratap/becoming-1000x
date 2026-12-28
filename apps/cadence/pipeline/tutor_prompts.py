@@ -3,7 +3,7 @@
 A tutor is an online model that writes an animated lesson as JSON. There is one function per
 kind of request, and each returns the whole prompt:
 
-    book_part            a lesson about one part of a book chapter
+    book_part            one whole chapter or a deep dive into one part
     book_question        an answer to a question about a book
     repository_map       the lesson about a repository as a whole
     repository_chapter   a lesson about one area of a repository
@@ -288,9 +288,39 @@ decisive line. Change one assumption and ask for the FIRST failure and its effec
 caller. Separate what the source shows from a hypothetical change. Never claim to have run it."""
 
 
+def chapter_evidence(source):
+    return _prompt(
+        """Select evidence for one animated lesson about an entire chapter. Here is one range.
+Read the range from beginning to end. Identify the main mechanism, turning points, important
+examples and exceptions. Select 4 to 12 verbatim passages that explain them in source order.
+Include a passage near each end. Each extract must contain 6 to 60 consecutive words. Copy
+punctuation exactly. Use fewer extracts for sparse text. Return only one JSON object:
+{"quotes": ["first exact extract", "next exact extract"]}""",
+        source=source,
+    )
+
+
 def book_part(title, chapter, entry, source):
-    """A lesson about one part of a chapter. entry is the part's line of the plan."""
-    part = f", part {entry['part']} of {entry['parts']}" if entry["parts"] > 1 else ""
+    """A short chapter and an overview of a long one have the same teaching goal."""
+    if entry["parts"] == 1 or entry["part"] == 0:
+        task = f"""\
+YOUR TASK
+
+Teach the whole chapter "{chapter}" of "{title}", pages {entry['pages'][0]} to {entry['pages'][1]}.
+
+Build one continuous visual story around the chapter's central question. Choose the ideas
+the learner needs to understand the conclusion. Carry the same example and visual vocabulary
+through the scenes, changing one thing at a time. Use descriptive scene titles as jump points.
+Cover the opening, the important turns in the middle and the closing argument. Include an exact
+quote from near the beginning and another from near the end in separate scene references.
+If an end consists only of figures, show a figure from that end instead of quoting it.
+Write 7 to 12 scenes, most with three to six steps. Use the closing scene to resolve the
+opening question and show where the explanation stops applying. Leave details for deep dives."""
+        return _prompt(
+            ROLE, TEACHING, BOOK_FIDELITY, FORMAT + "\n" + BOOK_FORMAT, BOOK_DISCOVERY, task,
+            source=source,
+        )
+    part = f", part {entry['part']} of {entry['parts']}"
     task = f"""\
 YOUR TASK
 

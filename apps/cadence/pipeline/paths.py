@@ -33,7 +33,7 @@ def model(name):
 
 
 @contextmanager
-def preparing(file):
+def preparing(file, *, replace=True):
     """Publish a completed output in one move and discard only this writer's scratch."""
     # Walkthrough answers live one folder deeper than lessons.
     if file.parent.is_symlink() or file.parent.parent.is_symlink():
@@ -43,4 +43,8 @@ def preparing(file):
     with tempfile.TemporaryDirectory(dir=file.parent, prefix=".writing-") as folder:
         unfinished = Path(folder) / file.name
         yield unfinished
-        os.replace(unfinished, file)
+        if replace:
+            os.replace(unfinished, file)
+        else:
+            # Publish a completed lesson only if nobody else has saved it in the meantime.
+            os.link(unfinished, file)

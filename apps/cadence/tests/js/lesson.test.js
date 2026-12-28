@@ -388,11 +388,22 @@ async function main() {
     assert.equal(L.job, null)
     closePanel()
 
-    // Every missing lesson of a chapter, and of the book.
-    lessonIndex({ version: 1, plan: [...planned, { ...planned[1], id: 'c1p2', part: 2, parts: 2 }], ready: {} })
-    createChapter(1)
-    assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p1', 'c1p2'])
-    assert.equal(L.job.open, '', 'several lessons: none opens by itself')
+    // Both parts still exist in an old book index. The reading card is for the entire chapter.
+    var split = [planned[0], { ...planned[1], parts: 2, to: C[1].at + 1 },
+      { ...planned[1], id: 'c1p2', from: C[1].at + 1, part: 2, parts: 2 }, ...planned.slice(2)]
+    lessonIndex({ version: 1, plan: book.code ? planned : split, ready: {} })
+    if (book.code) {
+      createEvery()
+      assert.deepEqual(ops('lessonMake').at(-1).ids, planned.map(p => p.id))
+      assert.equal(L.job.open, '', 'several lessons: none opens by itself')
+    } else {
+      assert.equal(lessonOffer()[1], "createLessons(['c1p0'])")
+      S.i++
+      assert.equal(lessonOffer()[1], "createLessons(['c1p0'])")
+      createLessons(['c1p0'])
+      assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p0'])
+      assert.equal(L.job.open, 'c1p0')
+    }
     // Cancelling: the app is busy until it confirms, so nothing new starts before that.
     lessonCancel()
     assert.equal(ops('lessonCancel').length, 1)
@@ -413,7 +424,13 @@ async function main() {
     assert.equal(L.job, null, 'no word from the app: nothing is being written')
     assert.equal(L.view, 'shelf')
     createEvery()
-    assert.equal(ops('lessonMake').at(-1).ids.length, planned.length + 1)
+    if (!book.code) {
+      assert.equal(L.view, 'confirm')
+      assert.match($('panel').innerHTML, /2 chapter lessons/)
+      assert.equal(ops('lessonMake').length, 3)
+      createLessons(L.pending)
+      assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p0', 'c2p1'])
+    } else assert.equal(ops('lessonMake').at(-1).ids.length, planned.length)
     lessonProgress('Asking Claude…')
     fire()
     assert.ok(L.job, 'a job the app has answered goes on')
@@ -513,6 +530,80 @@ async function main() {
     assert.equal(L.error, 'The connection was lost.')
     assert.equal(ops('lessonPlan').length + ops('lessonMake').length, 0)
   `)
+
+  // A pre-update deep dive and a new overview have independent places and quiz answers.
+  if (!run('book.code')) {
+    const { run: check } = open({ lessons: { c1p1: { scene: 1, step: 2, done: false, picks: { 4: 1 } } } })
+    await settle()
+    check(`
+      const savedPart = JSON.stringify(S.lessons.c1p1)
+      const planWithDives = [planned[0], { ...planned[1], parts: 2, to: 2 },
+        { ...planned[1], id: 'c1p2', from: 2, part: 2, parts: 2 }, planned[2]]
+      const ready = { c0p1: summary(lesson), c1p1: summary(lesson), c2p1: summary(lesson) }
+      lessonIndex({ version: 1, plan: planWithDives, ready })
+      updateTutor('Claude')
+      openLessons()
+      assert.match($('panel').innerHTML, /Create remaining chapters · 1/)
+      assert.match($('panel').innerHTML, /Saved lessons/)
+      assert.match($('panel').innerHTML, /1 of 2 saved/)
+      createEvery()
+      assert.deepEqual(L.pending, ['c1p0'])
+      updateTutor('ChatGPT')
+      assert.equal(L.view, 'shelf', 'a different tutor invalidates confirmation')
+      assert.equal(ops('lessonMake').length, 0)
+      lessonIndex({ version: 1, plan: planWithDives, ready: { ...ready, c1p0: summary(lesson) } })
+      updateTutor('')
+      openLessons()
+      assert.doesNotMatch($('panel').innerHTML, /createEvery|createLessons/)
+      S.i = 2
+      assert.equal(lessonOffer()[1], "watchLesson('c1p0')")
+      lessonData('c1p0', { ...lesson, id: 'c1p0' })
+      lessonData('c1p1', lesson)
+      watchLesson('c1p0', { paused: true })
+      assert.match($('panel').innerHTML, /Go deeper/)
+      assert.match($('lsCount').innerHTML, /Where the queue sits/)
+      assert.match($('lsCount').innerHTML, /Near your audio/)
+      lessonScene(2)
+      lessonDeeper()
+      assert.ok($('panel').innerHTML.includes("watchLesson('c1p1')"))
+      assert.doesNotMatch($('panel').innerHTML, /createLessons/)
+      assert.equal(JSON.stringify(S.lessons.c1p1), savedPart)
+      watchLesson('c1p1', { paused: true })
+      assert.deepEqual([L.play.scene, L.play.mine.step], [1, 2])
+      watchLesson('c1p0', { paused: true })
+      assert.equal(L.play.scene, 2)
+      lessonEnd()
+      assert.ok($('lsStage').innerHTML.includes("watchLesson('c2p1')"))
+      assert.doesNotMatch($('lsStage').innerHTML, /c1p2/)
+      assert.equal(S.i, 2, 'chapter animations leave the listening position unchanged')
+      assert.equal(JSON.stringify(S.lessons.c1p1), savedPart)
+      updateTutor('Claude')
+      lessonData('c2p1', { ...lesson, id: 'c2p1', source: { ch: 2, from: C[2].at } })
+      watchLesson('c2p1', { paused: true })
+      lessonDeeper()
+      assert.equal(L.askAt.ch, 2)
+      assert.match($('lsQuestion').value, /The question/)
+      assert.equal(ops('lessonMake').length, 0, 'a suggested question is editable before sending')
+      const many = Array.from({ length: 401 }, (_, i) =>
+        ({ ...planned[1], ch: i + 1, id: 'c' + (i + 1) + 'p1' }))
+      lessonIndex({ version: 1, plan: many, ready: {} })
+      createEvery()
+      assert.equal(L.pending.length, 401)
+      createLessons(L.pending)
+      assert.equal(ops('lessonMake')[0].ids.length, 400)
+      L.job.done = many.slice(0, 400).map(chapter => chapter.id)
+      lessonFinished('')
+      assert.deepEqual(ops('lessonMake')[1].ids, ['c401p1'])
+      assert.equal(L.job.done.length, 400)
+      lessonFinished('')
+      assert.equal(ops('lessonMake').length, 2)
+      createEvery()
+      createLessons(L.pending)
+      lessonCancel()
+      lessonFinished('')
+      assert.equal(ops('lessonMake').length, 3, 'a cancelled book never submits its next batch')
+    `)
+  }
 
   // ---- The player.
   ;({ run, sent } = open())
@@ -647,7 +738,8 @@ async function main() {
     assert.deepEqual([L.play.n, L.play.playing], [flat.findIndex((x) => x.scene === 1 && x.step === 2), false])
     assert.deepEqual(drawn.at(-1).applied, [[2, true]])
     // The end: marked done, the next visit starts over, and the next lesson is offered.
-    lessonIndex({ version: 1, plan: [...planned.slice(0, 2), { ...planned[1], id: 'c1p2', title: 'Part two' }], ready: L.index.ready })
+    var next = book.code ? { ...planned[1], id: 'c1p2', title: 'Part two' } : planned[2]
+    lessonIndex({ version: 1, plan: [...planned.slice(0, 2), next], ready: L.index.ready })
     lessonGo(flat.length - 1)
     lessonStep(1)
     assert.equal(L.play.ended, true)
@@ -655,7 +747,7 @@ async function main() {
     assert.deepEqual([mine.done, mine.scene, mine.step], [true, 0, 0])
     assert.match($('lsStage').innerHTML, /Lesson complete/)
     assert.match($('lsStage').innerHTML, /Check coverage/)
-    assert.match($('lsStage').innerHTML, /Create next: Part two/)
+    assert.ok($('lsStage').innerHTML.includes("createLessons(['" + next.id + "'])"))
     assert.match($('lsStage').innerHTML, /9 of 9 (scenes found in the book|code references found) · covers 1 of 1 sections/)
     assert.match($('lsStage').innerHTML, /Back to listening/)
     lessonStep(-1)

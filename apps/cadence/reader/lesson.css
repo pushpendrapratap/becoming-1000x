@@ -103,14 +103,32 @@
 .ls-start .ls-row {
   border: 0;
 }
-.ls-chapter {
+.ls-book {
+  padding: 5px 14px;
   border-bottom: 1px solid #dce4dc;
+}
+.ls-book.ls-current {
+  background: #e2f2e7;
+  border-radius: 14px;
+  border-color: transparent;
+}
+.ls-book > .ls-row {
+  border: none;
+}
+.ls-book .ls-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ls-book .ls-row > div {
+  flex: 1 1 200px;
 }
 .ls-chapter summary {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 3px;
+  padding: 0 3px 10px;
+  color: var(--accent);
+  font-size: 13px;
   cursor: pointer;
   font-weight: 600;
   list-style: none;
@@ -139,9 +157,6 @@
 }
 .ls-chapter .ls-row:last-child {
   border: 0;
-}
-.ls-chapter .actions {
-  margin: 4px 0 14px;
 }
 .ls-status {
   min-height: 3em;
@@ -203,6 +218,15 @@ dialog.theater {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ls-jump {
+  max-width: 100%;
+  font: inherit;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-overflow: ellipsis;
 }
 #panel .ls-head h2 {
   margin: 2px 0 0;
@@ -374,6 +398,7 @@ dialog.theater {
 }
 .ls-transport .end {
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 .ls-transport button {
   height: 38px;

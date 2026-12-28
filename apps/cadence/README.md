@@ -6,7 +6,9 @@ A Mac app that turns a PDF book, research paper or code repository into a course
 
 Try **Interactive lessons → Try the print shop** to compare two tools offline. **Build a lab** asks the tutor you choose for an experiment about the current chapter. **[Check coverage](docs/user-guide.md#check-coverage)** shows where source text may be missing.
 
-Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a part of a book or of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
+Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a book chapter or part of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
+
+**Books → Lessons** gives each chapter one animation. Choose **Create all chapters** to prepare the book in advance. Older part lessons are still available under **Deep dives**, with their own playback positions. If a saved lesson already covers a whole chapter, Cadence reuses it.
 
 ## Run it
 
@@ -64,7 +66,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Support another programming language | `DECLARATION` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
 | Change how lessons teach | The instructions in `pipeline/tutor_prompts.py`, or `walkthrough_prompts.py` for a walkthrough. Lessons made from then on follow them |
-| Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter is split into parts, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
+| Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter and its optional deep dives are selected, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
 | Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
 | Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`. Open `tests/lessons/demo.html` to see every kind |
 | Change interactive lessons | `reader/discovery.js` connects the map to the player. `discovery-source.js` selects local activities, `pipeline/discovery.py` checks optional tutor activities. See [Interactive lessons](docs/architecture.md#interactive-lessons) |
@@ -88,6 +90,7 @@ For a manual Swift rebuild, run `./build.sh` once Cadence has quit. Leave the li
 ```sh
 ./test.sh                          # a few seconds: Python, JavaScript and Swift logic
 tests/ui/run.sh                    # opens windows: import, study, save and reopen, two windows at once
+tests/ui/run.sh chapter              # synthetic book, existing lesson and whole-book generation
 tests/ui/run.sh course offline     # same, for the Evals edition
 tests/swift/grading.sh             # grades known answers with Apple Intelligence
 ```
@@ -108,7 +111,7 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 - PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken or text is unreadable, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
 - Generated questions and AI grades can be wrong.
 - Lessons can be wrong too. Cadence looks for quoted text and code anchors. Some matches are approximate. It cannot check that the explanation built on them is right. The source is one press away for that reason.
-- A lesson teaches the ideas of a part in a few minutes. It does not contain every sentence. The audio course and tests can also omit text. Check coverage and consult the original for details.
+- A chapter animation focuses on the main ideas. It does not contain every sentence. The audio course and tests can also omit text. Check coverage and consult the original for details.
 - Lessons need the Claude or ChatGPT desktop app, or their command-line tools, and a subscription. Writing a whole book takes many requests and can reach your plan's usage limit. Finished lessons are kept, and you can continue later.
 - A walkthrough of a very large repository covers a small share of it. Cadence says how much before it starts, and lists every file that was not read. Import a folder of it instead.
 - For the single lessons of a repository, ChatGPT only sees the files Cadence picks, about 200,000 characters. Claude can read the whole snapshot.

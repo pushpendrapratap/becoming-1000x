@@ -122,9 +122,20 @@ A lesson is a short animated explanation: scenes that build up step by step whil
 
 Both are scripts for the same reason as the other data files. The page loads them when needed, with a changing `?…` after the name so that a rewritten file is read again.
 
-**Ids.** `c<chapter>p<part>` is a lesson the plan offers. A long book chapter is split into several parts at section headings, so that no section is skipped. A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `w<n>` is a chapter of a [walkthrough](#a-walkthrough). `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
+**Book ids.** Both the reader and tutor derive one chapter lesson from each group of planned parts. The version 1 index and previously saved lessons need no migration.
 
-**`plan`** lists every `c…p…` lesson: `id`, `ch`, `part`, `parts`, `title`, `from` and `to` (the first passage, and the one after the last), `words` and, for a book, `pages` as `[first, last]`. It is computed from `book.js` alone, without a tutor.
+| Chapter | Chapter animation | Optional deep dives |
+|---|---|---|
+| Already one part | `c3p1` | Ask about the scene |
+| Two or more parts | `c3p0` | Original `c3p1`, `c3p2`, … |
+
+The reader skips a generated opening cue and includes real prefaces. A confirmation lists the unfinished chapter count and tutor. The bridge accepts at most 400 ids per job. Larger requests continue in the open reader after each successful batch while the tutor stays the same. The writer recovers unindexed book lessons from disk, skips saved ids and publishes each new book lesson without replacing an existing file. Progress remains keyed by lesson id.
+
+**Chapter sources.** The tutor receives the full chapter in reading order, including figure references. For prompts over 200,000 characters, it first reads ranges and selects verbatim excerpts. Cadence checks these against each range before requesting one animation. Multipart animations require checked references from the opening and closing parts. A part containing only visual stops requires a resolved figure instead. Missing evidence prompts correction or an error. The section count records which sections have checked references. It cannot measure conceptual completeness.
+
+**Other ids.** A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `w<n>` is a chapter of a [walkthrough](#a-walkthrough). `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
+
+**`plan`** lists the original numbered parts: `id`, `ch`, `part`, `parts`, `title`, `from` and `to` (the first passage, and the one after the last), `words` and, for a book, `pages` as `[first, last]`. It is computed from `book.js` alone, without a tutor.
 
 **`ready`** maps the id of each saved lesson to a summary: `title`, `scenes`, `steps`, `minutes`, `by`, `checked` and, where they apply, `covered`, `ch`, `file` and `question`.
 

@@ -187,6 +187,7 @@ class BookContext:
     kind = "book"
     walk = False
     most = MOST_SCENES
+    chapter_edges = None  # opening end and closing start of a chapter with optional deep dives
 
     def __init__(self, passages, stops=None, minimum=3):
         self.passages = list(passages)
@@ -202,6 +203,20 @@ class BookContext:
         self.positions = {}
         for position, (word, _) in enumerate(self.words):
             self.positions.setdefault(word, []).append(position)
+
+    def spans_chapter(self, lesson):
+        if not self.chapter_edges:
+            return True
+        opening_end, closing_start = self.chapter_edges
+        anchors = [
+            scene["ref"]["i"] for scene in lesson["scenes"] if scene.get("ref", {}).get("checked")
+        ]
+        # A visual stop has no quotable text. Only use a resolved figure when that
+        # end of the chapter consists entirely of visual stops.
+        figures = [scene["item"] for scene in lesson["scenes"] if scene["kind"] == "figure"]
+        opening = anchors if any(i < opening_end for i, *_ in self.passages) else figures
+        closing = anchors if any(i >= closing_start for i, *_ in self.passages) else figures
+        return any(i < opening_end for i in opening) and any(i >= closing_start for i in closing)
 
     def find_quote(self, quote):
         """The place (an index into passages) where the quote stands, or None."""

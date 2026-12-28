@@ -2,7 +2,7 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, legacy, repository, save, damaged, lesson, windows,
+#   tests/ui/run.sh                       library, legacy, repository, save, damaged, lesson, chapter, windows,
 #                                         import-options and settings (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
@@ -14,7 +14,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library legacy repository save damaged lesson windows import-options settings)
+(( ${#names} )) || names=(library legacy repository save damaged lesson chapter windows import-options settings)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -51,6 +51,39 @@ run_test() {
     (
         cd "$box"
         case $name in
+            chapter)
+                edition=$(echo | .venv/bin/python3 pipeline/import_pdf.py fixture.pdf --interactive | sed -n 's/^OPEN //p')
+                folder="reader/library/$edition"
+                # A two-part chapter with an existing lesson and a saved place in its first scene.
+                .venv/bin/python3 - "$folder" <<'PY' || exit 1
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "pipeline")
+from edition import read_script, write_script
+from voice import audio_id
+
+folder = Path(sys.argv[1])
+book = read_script(folder / "book.js")
+at = book["chapters"][1]["at"]
+first = book["items"][at]
+passages = []
+for section, sentence in [
+    ("Arrival", "A request waits in line when the workers are busy."),
+    ("Departure", "The next worker takes the oldest request from the queue."),
+]:
+    text = " ".join([sentence] * 300)
+    passages.append(dict(first, t=text, id=audio_id(text), sec=section, w=len(text.split())))
+book["items"][at:at + 1] = passages
+for chapter in book["chapters"][2:]:
+    chapter["at"] += 1
+write_script(folder / "book.js", "book", book)
+progress = dict(i=at, lessons=dict(c1p1=dict(scene=0, step=1, done=False, picks={})))
+(folder / "progress.json").write_text(json.dumps(progress))
+PY
+                .venv/bin/python3 pipeline/tutor.py make "$folder" --provider claude --helper "$box/tests/fake_tutor.py" c1p1 || exit 1
+                cp "$folder/lessons/c1p1.js" build/original || exit 1
+                CADENCE_TUTOR=claude launch chapter
+                cmp build/original "$folder/lessons/c1p1.js" && echo "PASS saved lesson unchanged" || echo "FAIL saved lesson changed" ;;
             legacy)
                 edition=$(echo | .venv/bin/python3 pipeline/import_pdf.py fixture.pdf --interactive | sed -n 's/^OPEN //p')
                 folder="reader/library/$edition"

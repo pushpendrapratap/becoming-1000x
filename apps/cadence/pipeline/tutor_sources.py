@@ -24,8 +24,7 @@ from typing import NamedTuple
 from edition import read_script
 from lesson_format import BookContext, RepoContext
 
-# A long chapter becomes several lessons, so that no section has to be skipped. A part of
-# about this many words makes a lesson of seven to twelve scenes.
+# Keep the original boundaries and ids for optional deep dives and existing lessons.
 TARGET_WORDS = 3000
 FEWEST_WORDS = 1500
 MOST_WORDS = 4500
@@ -139,6 +138,22 @@ def plan(book):
     return entries
 
 
+def chapter_entries(parts, chapters):
+    """p0 is the whole chapter when p1 already means just the first deep dive."""
+    for start, first in enumerate(parts):
+        if first["part"] != 1 or first["parts"] == 1:
+            continue
+        ch = first["ch"]
+        group = parts[start : start + first["parts"]]
+        last = group[-1]
+        yield {
+            **first, "id": f"c{ch}p0", "title": chapters[ch]["name"], "part": 0,
+            "to": last["to"], "pages": [first["pages"][0], last["pages"][1]],
+            "words": sum(part["words"] for part in group),
+            "edges": (first["to"], last["from"]),
+        }
+
+
 def _split_chapter(items, start, end):
     """Cut a chapter into parts of about TARGET_WORDS, as (first passage, one after the last, words).
 
@@ -153,7 +168,7 @@ def _split_chapter(items, start, end):
         pieces.append([first, 0])
         begun, done = 1, 0
         for offset, passage_words in enumerate(words):
-            if begun < count and done >= total / count * begun:
+            if passage_words and begun < count and done >= total / count * begun:
                 pieces.append([first + offset, 0])
                 begun += 1
             pieces[-1][1] += passage_words
@@ -216,8 +231,11 @@ def _short(title, limit):
 
 
 def book_part(edition, entry):
-    """One part of a chapter: the lesson's whole material."""
-    return _book_text(edition, entry["from"], entry["to"], minimum=3)
+    """A chapter or deep dive. Never apply the question's near-passage limit here."""
+    source = _book_text(edition, entry["from"], entry["to"], minimum=3)
+    if "edges" in entry:
+        source.context.chapter_edges = entry["edges"]
+    return source
 
 
 def book_chapter(edition, chapter, passage=None):
