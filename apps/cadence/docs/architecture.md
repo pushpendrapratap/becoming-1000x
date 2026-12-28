@@ -129,7 +129,9 @@ Both are scripts for the same reason as the other data files. The page loads the
 | Already one part | `c3p1` | Ask about the scene |
 | Two or more parts | `c3p0` | Original `c3p1`, `c3p2`, … |
 
-The reader skips a generated opening cue and includes real prefaces. A confirmation lists the unfinished chapter count and tutor. The bridge accepts at most 400 ids per job. Larger requests continue in the open reader after each successful batch while the tutor stays the same. The writer recovers unindexed book lessons from disk, skips saved ids and publishes each new book lesson without replacing an existing file. Progress remains keyed by lesson id.
+Only a newly installed PDF sets `window.newPDF` for the opening reader. After any import warning, the reader offers a single confirmation naming the tutor and counting missing chapter lessons and deep dives. Choosing a tutor alone never starts writing. The combined request lists each overview followed by its numbered parts. It includes real prefaces and skips generated opening cues.
+
+The bridge accepts at most 400 ids per job. Larger requests continue in the open reader after each successful batch while the tutor stays the same. The writer recovers unindexed book lessons from disk, skips saved ids and publishes each new book lesson without replacing an existing file. Progress remains keyed by lesson id. The player updates the topic buttons as lessons arrive. A checked passage or a resolved figure identifies the part for the current scene independently of the listening position.
 
 **Chapter sources.** The tutor receives the full chapter in reading order, including figure references. For prompts over 200,000 characters, it first reads ranges and selects verbatim excerpts. Cadence checks these against each range before requesting one animation. Multipart animations require checked references from the opening and closing parts. A part containing only visual stops requires a resolved figure instead. Missing evidence prompts correction or an error. The section count records which sections have checked references. It cannot measure conceptual completeness.
 
@@ -276,8 +278,8 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `pdf` | | Open the source PDF in Preview |
 | `auditPDF` | | Compare the current PDF with the saved edition locally |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
-| `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` |
-| `lessonMake` | `ids`, or `file`, or `question` with `ch`, `i` and optional boolean `lab`, or `walk` (`essentials` or `thorough`) with `large` | Write lessons with the chosen tutor. One request at a time |
+| `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` or `lessonPlanFailed()` |
+| `lessonMake` | `ids` with `tutor` for book batches, or `file`, or `question` with `ch`, `i` and optional boolean `lab`, or `walk` (`essentials` or `thorough`) with `large` | Write lessons with the chosen tutor. Reject a different tutor before starting. One request at a time |
 | `lessonCancel` | | Stop writing lessons. Finished ones are kept |
 | `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
 | `tutorSettings` | | Open Tutor Settings |
@@ -299,6 +301,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
 | `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs. `updateExaminer` and `updateTutor` go to every window, because the settings are shared |
 | `lessonProgress(text)` | A status line while lessons are written |
+| `lessonPlanFailed()` | The local plan could not be built. A new import offers a retry |
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
 | `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
@@ -314,7 +317,7 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 
 | Script | Input | Output |
 |---|---|---|
-| `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, then `OPEN <id>` or `ERROR <reason>` |
+| `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, `NEW PDF` only after publishing a new edition, then `OPEN <id>` or `ERROR <reason>` |
 | `pdf_coverage.py EDITION` | None | JSON report in page order. Never writes to the edition |
 | `import_repo.py FOLDER_OR_URL [--branch NAME]` | | Same. Without a branch it reads the files on disk, or the default branch on GitHub |
 | `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk, reach}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
@@ -333,7 +336,7 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
 - **No list of models in the code.** `ModelCatalog` asks the provider whenever a model menu is shown or a walkthrough names its model. Claude Code answers the `initialize` message of its stream-json mode, Codex answers `model/list` of `codex app-server`, Gemini prints `agy models`, and an API has an address for it. None of these is a prompt, and nothing of yours is sent. An id that could be read as a command-line option is never offered. If a helper changes its format, the menu says that the list could not be loaded, and **Other…** still works.
-- **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create. For an import, that button is **Study** in a sheet that says what is sent and to whom.
+- **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create. For imports, **Create** for a PDF or **Study** for a repository confirms what is sent and to whom.
 - **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt. For a walkthrough neither gets a tool, because only then is it known exactly which files were read.
 - **A lesson is data, never code.** The page draws it from a fixed set of scene kinds, writes its text with `textContent` or `esc()`, and computes a lab's formula with `Scenes.evaluate`, a small parser. Nothing in a lesson reaches `eval` or `innerHTML` unescaped.
 - **A lesson says what it could not confirm.** Quotes and line numbers are looked up in the edition by `lesson_format.py`. A scene whose source was not found is kept and marked, so the page can say so.

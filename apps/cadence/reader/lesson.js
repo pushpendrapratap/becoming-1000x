@@ -33,6 +33,7 @@ const L = {
   errorSeen: false, // the reader has been shown it
   unfolded: {}, // chapters opened or closed by hand in the list
   pending: [], // ids waiting for "Create N lessons?" to be confirmed
+  divePanel: null, // chapter and verified part when the full list replaces the player
   askAt: null,
   queuedWalk: null, // a walkthrough that waits for the plan, which says how much of it fits
   cardKey: '',
@@ -88,8 +89,21 @@ function lessonNeedPlan() {
     send('lessonPlan')
   }
 }
+function lessonPlanFailed() {
+  L.planAsked = false
+  L.queuedWalk = null
+  const reason = 'Cadence couldn’t prepare the list of lessons.'
+  if (L.view !== 'prepare') return toast(reason)
+  lessonPanel('failed', 'Animated lessons',
+    '<h2>' + reason + '</h2><p>Your PDF is available. No lesson text was sent.</p>' +
+    '<div class="actions">' + btn('Read without lessons', 'closePanel()') +
+    btn('Try again', "prepareBook('import')", 'solid') + '</div>')
+}
 function lessonRedraw() {
   if (L.view === 'shelf') openLessons()
+  if (L.view === 'prepare') prepareBook('import')
+  if (L.view === 'dives') showDives()
+  if (L.view === 'player') lessonPartsBar()
   if (L.view === 'path') window.Discovery?.path()
   lessonStats()
 }
@@ -191,15 +205,19 @@ function lessonOffer() {
 function lessonCard() {
   const stage = $('stage'),
     offer = lessonOffer()
+  const part = !book.code && lessonPartAt(S.i)
+  const dive = part?.parts > 1 && lessonReady(part.id) && lessonIdOK(part.id)
   const old = stage.querySelector?.('#lessonCard')
-  const key = offer ? offer.join('\n') : ''
+  const key = (offer ? offer.join('\n') : '') + (dive ? part.id : '')
   // stats() also runs on a timer. Leaving an unchanged card alone keeps its focus and hover.
   if (old && key === L.cardKey) return
   old?.remove()
   L.cardKey = key
-  if (!offer) return
-  const html =
-    '<button id="lessonCard" class="ls-card" onclick="' + offer[1] + '">' + esc(offer[0]) + '</button>'
+  if (!offer && !dive) return
+  const html = '<div id="lessonCard" class="ls-cards">' +
+    (offer ? btn(esc(offer[0]), offer[1], 'ls-card') : '') +
+    (dive ? btn('▶ Deep dive · ' + esc(chapterPages(part) || 'Part ' + part.part),
+      "watchLesson('" + part.id + "')", 'ls-card ls-dive') : '') + '</div>'
   // A visual stop has no room: its picture fills the stage. The lesson stays one click away in the header.
   const reading = stage.querySelector?.('.reading'),
     title = stage.querySelector?.('.codeTitle')
@@ -259,7 +277,7 @@ function lessonRow(id, title, sub = '') {
   )
 }
 function chapterPages(chapter) {
-  const start = A[chapter.from]?.p, last = A[chapter.to - 1]?.p
+  const [start, last] = chapter.pages || [A[chapter.from]?.p, A[chapter.to - 1]?.p]
   return start && last ? (start === last ? 'p. ' + start : 'pp. ' + start + '–' + last) : ''
 }
 function deepDiveRows(dives, current) {
@@ -301,20 +319,25 @@ function openLessons() {
       '</div>'
   else {
     const missing = lessonMissing(parts)
+    const dives = lessonMissing(L.chapters.flatMap(chapter => chapter.dives))
+    const chapters = btn((missing.length === parts.length ? 'Create all chapters' : 'Create remaining chapters') +
+      ' · ' + missing.length, 'createEvery()', dives.length ? 'ghost' : 'solid')
+    let batch = ''
+    if (!L.job && dives.length)
+      batch = btn((missing.length ? 'Chapters + deep dives' : 'Create remaining deep dives') +
+        ' · ' + (missing.length + dives.length), 'prepareBook()', 'solid')
+    else if (!L.job && !book.code && missing.length) batch = chapters
+    else if (!L.job && missing.length > 1) batch = btn('Create every lesson · ' + missing.length, 'createEvery()')
     body +=
       '<p class="summary">' +
       (book.code ? 'Written by ' + esc(tutor) + ' and checked against the source.' :
         'One animation per chapter. Create sends the chapter text to ' + esc(tutor) +
-        ' and uses your plan. Deep dives are optional.') +
+        ' and uses your plan. Deep dives cover individual sections.') +
       ' Check each scene against its source.</p><div class="actions">' +
-      btn('Ask a question', 'askLesson()') +
-      (missing.length && !L.job && !book.code
-        ? btn((missing.length === parts.length ? 'Create all chapters' : 'Create remaining chapters') +
-            ' · ' + missing.length, 'createEvery()', 'solid')
-        : missing.length > 1 && !L.job
-          ? btn('Create every lesson · ' + missing.length, 'createEvery()')
-          : '<span></span>') +
-      '</div>'
+      btn('Ask a question', 'askLesson()') + batch + '</div>'
+    if (missing.length && dives.length && !L.job)
+      body += '<div class="actions">' + chapters +
+        btn('Create only deep dives · ' + dives.length, "prepareBook('dives')") + '</div>'
     if (!lessonParts().length) body += '<p class="summary">Preparing the list of lessons…</p>'
   }
   if (book.code) {
@@ -333,7 +356,7 @@ function openLessons() {
         lessonRow(id, label, chapterPages(chapter))
       if (dives.length) {
         const count = dives.filter((part) => ready[part.id]).length
-        body += '<details class="ls-chapter" ' + (L.unfolded[ch] ? 'open' : '') +
+        body += '<details class="ls-chapter" ' + ((L.unfolded[ch] ?? ch === cur().ch) ? 'open' : '') +
           ' ontoggle="lessonFold(' + Number(ch) + ',this.open)"><summary><span>Deep dives</span><span>' +
           count + ' of ' + dives.length + ' saved</span></summary>' + deepDiveRows(dives) + '</details>'
       }
@@ -393,6 +416,8 @@ function lessonStartJob(job, message) {
 }
 function lessonSubmit(started, message) {
   started.heard = false
+  // Settings can change in another window between confirmation and the native request.
+  if (started.tutor && !book.code) message.tutor = started.tutor
   send('lessonMake', message)
   // The app answers at once when it starts a job. Silence means it is still writing another book's
   // lessons and only showed a notice, so nothing is being written for this page.
@@ -400,7 +425,7 @@ function lessonSubmit(started, message) {
     if (L.job !== started || started.heard) return
     L.job = null
     if (L.view === 'progress') openLessons()
-    else lessonStats()
+    else lessonRedraw()
   }, 5000)
 }
 function createLessons(ids) {
@@ -426,22 +451,47 @@ function createLessons(ids) {
   lessonStartJob({ ids, open: ids.length === 1 ? ids[0] : '', tutor: lessonTutor(), submitted: first.length },
     { ids: first })
 }
+// The import offers one decision for the whole PDF. The plan is local. Choosing a tutor
+// or receiving a late plan must never submit a request or replace an unrelated panel.
+function prepareBook(scope = 'all') {
+  if (book.code || !bridge) return
+  if (!lessonTutor() || !lessonParts().length) {
+    lessonPanel('prepare', 'Animated lessons',
+      '<h2>Prepare lessons for this book?</h2>' +
+      '<p>Watch a chapter overview, then jump straight to a deep dive on any part of a long chapter.</p>' +
+      '<div class="actions">' + btn('Read without lessons', 'closePanel()') +
+      (lessonTutor() ? '<span role="status">Finding chapters and deep dives…</span>' :
+        btn('Choose your tutor', "send('tutorSettings')", 'solid')) +
+      '</div><p class="summary">Nothing is sent until you confirm. You can also do this later in Lessons.</p>')
+    lessonNeedPlan()
+    return
+  }
+  if (!lessonCanWrite()) return
+  // Submit in reading order so the opening chapter and its parts can be watched first.
+  const chapters = scope === 'dives' ? 0 : lessonMissing(L.chapters).length
+  const entries = L.chapters.flatMap(ch => {
+    if (scope === 'chapters') return [ch]
+    if (scope === 'dives') return ch.dives
+    return [ch, ...ch.dives]
+  })
+  L.pending = lessonMissing(entries)
+  const count = L.pending.length, dives = count - chapters
+  if (!count) return openLessons()
+  const totals = [chapters && (chapters + ' chapter lesson' + (chapters === 1 ? '' : 's')),
+    dives && (dives + ' deep dive' + (dives === 1 ? '' : 's'))].filter(Boolean).join(' + ')
+  lessonPanel('confirm', 'Animated lessons',
+    '<h2>' + (chapters ? 'Prepare this book?' : 'Prepare the deep dives?') + '</h2>' +
+    '<div class="ls-note"><b>' + totals + '</b></div>' +
+    '<p>Cadence sends the text for these lessons to ' + lessonWriter() +
+    '. This uses your plan and may take many requests.</p>' +
+    '<p class="summary">Keep reading while lessons are written. Each one is available as soon as it’s ready. Saved lessons are skipped.</p>' +
+    (count > LESSON_BATCH ? '<p>Keep this book open to start each batch of 400 lessons.</p>' : '') +
+    '<div class="actions">' + (scope === 'import' ? btn('Read without lessons', 'closePanel()') : btn('Back', 'openLessons()')) +
+    btn('Create ' + count + (count === 1 ? ' lesson' : ' lessons'), 'createLessons(L.pending)', 'solid') + '</div>')
+}
 function createEvery() {
   if (book.code) return createLessons(lessonMissing(lessonParts()))
-  const missing = lessonMissing(L.chapters)
-  if (!missing.length || !lessonCanWrite()) return
-  L.pending = missing
-  const count = L.pending.length
-  lessonPanel(
-    'confirm', 'Animated lessons',
-    '<h2>Create ' + count + (count === 1 ? ' chapter lesson?' : ' chapter lessons?') + '</h2>' +
-      '<p>Cadence will send the text of each unfinished chapter to ' + lessonWriter() +
-      '. This uses your plan. Long chapters can take several requests.</p>' +
-      (count > LESSON_BATCH ? '<p>Keep this book open so Cadence can start each batch of 400 chapters.</p>' : '') +
-      '<p class="summary">Saved lessons stay in place. Deep dives are separate. Stop at any time and keep finished chapters.</p>' +
-      '<div class="actions">' + btn('Back', 'openLessons()') +
-      btn('Create ' + count + (count === 1 ? ' lesson' : ' lessons'), 'createLessons(L.pending)', 'solid') + '</div>',
-  )
+  prepareBook('chapters')
 }
 /** Who writes, for example "Claude (Opus 5.6)". The app asks the tutor for the name of the model,
     so that part is filled in by tutorModelNamed a moment later. */
@@ -522,7 +572,12 @@ function lessonProgress(text) {
 // Handling the app's messages in order keeps "ready" from being overtaken by "done".
 // Without an id it is the plan that is ready.
 function lessonsChanged(id = '') {
-  return lessonNext(() => lessonRefresh().then(() => (id ? lessonArrived(String(id)) : window.walkResume?.())))
+  return lessonNext(async () => {
+    await lessonRefresh()
+    if (id) return lessonArrived(String(id))
+    if (L.view === 'prepare' && !lessonParts().length) return lessonPlanFailed()
+    window.walkResume?.()
+  })
 }
 function lessonDone(error = '') {
   return lessonNext(() => lessonFinished(String(error)))
@@ -573,6 +628,8 @@ function lessonFinished(error) {
     error = ''
   }
   const made = job?.done.length || 0
+  if (L.view === 'player') lessonPartsBar()
+  if (L.view === 'dives') showDives()
   if (error) {
     L.error = error
     L.errorSeen = false
@@ -611,8 +668,10 @@ function updateTutor(label) {
   lessonNeedPlan()
   // A form that names who gets the text must not stay open when that is someone else now.
   // With the same tutor only the model can have changed.
-  if (same && L.view === 'confirm') send('tutorModel')
+  if (L.view === 'prepare') prepareBook('import')
+  else if (same && L.view === 'confirm') send('tutorModel')
   else if (L.view === 'path') window.Discovery?.path()
+  else if (L.view === 'player') lessonPartsBar()
   else if (['shelf', 'failed', 'confirm', 'dives'].includes(L.view)) openLessons()
   else lessonStats()
 }
@@ -693,11 +752,13 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
   mine.picks ??= {}
   if (restart) Object.assign(mine, { scene: 0, step: 0, picks: {} })
   const chapter = L.chapters.find((entry) => entry.id === id)
+  const group = chapter || L.chapters.find(entry => entry.dives.some(part => part.id === id))
   const at = flat.findIndex((entry) => entry.scene === mine.scene && entry.step === mine.step)
   lessonPanel(
     'player',
     'Lesson · ' + lesson.title,
     '<div class="ls-player"><div class="ls-head"><div><div class="label" id="lsCount"></div><h2 id="lsTitle"></h2></div><div class="ls-links" id="lsLinks"></div></div>' +
+      (group?.dives.length ? '<div id="lsParts" class="ls-parts" role="group" aria-label="Chapter and deep dives"></div>' : '') +
       '<div class="ls-frame"><div id="lsStage" class="ls-stage"></div></div>' +
       '<div id="lsCaption" class="ls-caption" aria-live="polite" onclick="lessonTap()"></div><div id="lsExact" class="ls-exact" hidden></div><div id="lsOffer" class="ls-offer" hidden></div>' +
       '<div id="lsBar" class="ls-bar" role="group" aria-label="Scenes"></div>' +
@@ -719,6 +780,7 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
     id,
     lesson,
     chapter,
+    group,
     flat,
     mine, // your place. A new walkthrough may remove it from S while this lesson is open
     n: 0,
@@ -749,6 +811,49 @@ function scenePassage(scene) {
   if (scene?.kind === 'figure') return scene.item
   if (scene?.ref?.checked) return scene.ref.i
 }
+// A chapter and its parts share navigation, but keep separate scenes, answers and audio.
+function sceneDive(P) {
+  if (!P.chapter || P.ended) return
+  const here = scenePassage(P.lesson.scenes[P.scene])
+  return P.chapter.dives.find(part => part.from <= here && here < part.to)
+}
+function lessonPartsBar() {
+  const P = L.play
+  if (!P?.group?.dives.length) return
+  const bar = $('lsParts'), current = sceneDive(P)
+  const html = [P.group, ...P.group.dives].map((part, i) => {
+    const id = part.id
+    if (!lessonIdOK(id)) return ''
+    const active = id === P.id, ready = lessonReady(id)
+    const name = i ? 'Deep dive ' + i : 'Overview'
+    const pages = i ? chapterPages(part) : ''
+    const label = name + (pages ? ' · ' + pages : '')
+    let action = '', state = ''
+    if (active) state = 'Current'
+    else if (ready) {
+      action = "watchLesson('" + id + "')"
+      const mine = S.lessons[id]
+      state = mine?.done ? 'Watch again' : mine?.scene || mine?.step ? 'Continue' : 'Watch'
+    } else if (lessonWriting(id)) state = 'Queued'
+    else if (bridge && lessonTutor() && !L.job) {
+      action = "createLessons(['" + id + "'])"
+      state = 'Create'
+    } else state = 'Not saved'
+    const hint = (part === current ? 'This scene · ' : '') + state
+    const title = esc(hint + ' · ' + label + ' · ' + part.title)
+    return '<button data-part="' + id + '" title="' + title + '" aria-label="' + title + '"' +
+      (active ? ' aria-current="true"' : '') + (part === current ? ' class="ls-here"' : '') +
+      (action ? ' onclick="' + action + '"' : ' disabled') + '>' +
+      '<small>' + (part === current ? 'This scene · ' : '') + esc(label) + '</small>' +
+      '<span>' + (active ? '' : ready ? '▶ ' : state + ' · ') + esc(part.title) + '</span></button>'
+  }).join('')
+  if (html === P.partsHTML) return
+  P.partsHTML = html
+  const focused = document.activeElement?.dataset?.part
+  bar.innerHTML = html
+  if (focused && lessonIdOK(focused)) bar.querySelector('[data-part="' + focused + '"]')?.focus()
+  else bar.querySelector('.ls-here, [aria-current]:not(:first-child)')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
 function lessonDeeper() {
   const P = L.play
   if (!P?.chapter) return
@@ -760,15 +865,23 @@ function lessonDeeper() {
         '” with a concrete example and show where it breaks down?'
     return
   }
-  const here = scenePassage(scene)
-  const current = P.chapter.dives.find((part) => part.from <= here && here < part.to)
+  L.divePanel = { chapter: P.chapter, current: sceneDive(P) }
+  showDives()
+}
+function showDives() {
+  const { chapter, current } = L.divePanel
+  const missing = lessonMissing(chapter.dives)
   lessonPanel(
     'dives', 'Deep dives',
-    '<h2>' + esc(P.chapter.title) + '</h2>' +
+    '<h2>' + esc(chapter.title) + '</h2>' +
       '<p class="summary">Each deep dive explores one part of the chapter. Your place in the chapter lesson is saved.</p>' +
-      deepDiveRows(P.chapter.dives, current) +
+      (missing.length > 1 && bridge && lessonTutor() && !L.job
+        ? '<div class="ls-note">' + esc(lessonTutor()) + ' · Uses your plan' +
+          btn('Create ' + missing.length + ' deep dives', 'createLessons(lessonMissing(L.divePanel.chapter.dives))') + '</div>'
+        : '') +
+      deepDiveRows(chapter.dives, current) +
       '<div class="actions">' + btn('All lessons', 'openLessons()') +
-      btn('Back to chapter', "watchLesson('" + P.id + "',{paused:true})", 'solid') + '</div>',
+      btn('Back to chapter', "watchLesson('" + chapter.id + "',{paused:true})", 'solid') + '</div>',
   )
 }
 function lessonImages(i) {
@@ -820,6 +933,7 @@ function lessonGo(n, { instant = false } = {}) {
 function lessonHead() {
   const P = L.play,
     scene = P.lesson.scenes[P.scene]
+  lessonPartsBar()
   const count = 'Scene ' + (P.scene + 1) + ' of ' + P.lesson.scenes.length
   if (P.chapter) {
     let reading = -1, distance = Infinity
@@ -1239,6 +1353,7 @@ function lessonEnd() {
   P.drawing = null
   P.scene = -1
   P.ended = true
+  lessonPartsBar()
   P.playing = false
   P.n = P.flat.length
   // Done, and the next visit starts at the beginning again.

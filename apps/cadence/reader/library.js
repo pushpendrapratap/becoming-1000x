@@ -105,7 +105,7 @@ function showProblems() {
       '<p class="summary">' +
       advice +
       '</p><div class="actions">' +
-      btn('Continue', 'closePanel()', 'solid') +
+      btn('Continue', window.newPDF ? "prepareBook('import')" : 'closePanel()', 'solid') +
       '</div>',
     false,
     true,
@@ -133,6 +133,7 @@ function progressReset(name) {
 }
 if (window.progressUnreadable) showUnreadable()
 else if (book.problems?.length && !Object.keys(S.seen).length) showProblems()
+else if (window.newPDF) prepareBook('import')
 
 function shareMoment() {
   const q = cur()

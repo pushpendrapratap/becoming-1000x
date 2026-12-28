@@ -13,13 +13,13 @@ extension ReaderWindow {
 
     var page: URL { key.isEmpty ? Locations.welcomePage : edition.appendingPathComponent("index.html") }
 
-    func loadReader() {
+    func loadReader(newPDF: Bool = false) {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "cadence")
         config.userContentController.addUserScript(
             WKUserScript(
-                source: startupScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                source: startupScript(newPDF: newPDF), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #if UITEST
             addTestScript(to: config)
         #endif
@@ -47,7 +47,7 @@ extension ReaderWindow {
     }
 
     /// Pass capabilities and saved state before the page's own scripts run.
-    private func startupScript() -> String {
+    private func startupScript(newPDF: Bool) -> String {
         let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
         let voices = AVSpeechSynthesisVoice.speechVoices().filter {
             preferred.contains($0.name)
@@ -59,6 +59,7 @@ extension ReaderWindow {
         // Base64 keeps notes and transcripts from being read as JavaScript.
         let saved = (progress ?? Data("null".utf8)).base64EncodedString()
         return """
+            window.newPDF = \(newPDF);
             window.examinerLabel = \(encoded(Provider.label));
             window.tutorLabel = \(encoded(Provider.tutorLabel));
             window.localVoices = \(encoded(voices));

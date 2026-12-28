@@ -15,6 +15,13 @@ try {
   loadEdition(copy).run(`assert.ok(!$('modal').open)`)
 
   fs.appendFileSync(path.join(copy, 'book.js'), '\nbook.problems = ["Page <3> is unreadable."]\n')
+  fs.appendFileSync(path.join(copy, 'book.js'), 'window.newPDF = true\n')
+  loadEdition(copy).run(`
+    assert.match($('panel').innerHTML, /Page &lt;3&gt; is unreadable/)
+    assert.ok($('panel').innerHTML.includes("prepareBook('import')"))
+    assert.notEqual(L.view, 'prepare', 'the warning comes first')
+  `)
+  fs.appendFileSync(path.join(copy, 'book.js'), 'window.newPDF = false\n')
   const { run, sent } = loadEdition(copy)
   assert.ok(!sent.some(m => m.op === 'save'), 'Opening a scan warning must preserve saved progress')
   run(`

@@ -522,6 +522,8 @@ def install(pdf):
             edition.mkdir()
             compile_book(copy, edition)
             edition.rename(destination)
+            # Only this import should offer the whole book. Reopening never repeats the prompt.
+            print("NEW PDF", flush=True)
     return key
 
 

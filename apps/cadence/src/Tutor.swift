@@ -26,7 +26,7 @@ extension ReaderWindow {
                 self.tutorPlan = nil
                 if self.key == planned {
                     self.planAgain = false
-                    self.js("lessonsChanged('')")
+                    self.js(finished.terminationStatus == 0 ? "lessonsChanged('')" : "lessonPlanFailed()")
                 } else if self.planAgain {
                     self.planAgain = false
                     self.lessonPlan()
@@ -37,7 +37,7 @@ extension ReaderWindow {
             try process.run()
             tutorPlan = process
         } catch {
-            js("toast('Could not look for lessons. Run setup.sh in apps/cadence.')")
+            js("lessonPlanFailed()")
         }
     }
 
@@ -65,6 +65,10 @@ extension ReaderWindow {
         guard let tutor = Provider.tutor else {
             js("lessonDone('Choose a tutor first.')")
             tutorSettings()
+            return
+        }
+        if let expected = data["tutor"], expected as? String != tutor.tutorTitle {
+            js("lessonDone('Tutor changed. Confirm the remaining lessons again.')")
             return
         }
         guard let helper = tutor.helper else {

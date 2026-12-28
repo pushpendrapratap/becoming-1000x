@@ -21,6 +21,7 @@
       throw Error('import timed out')
     }
     if (S.marks[1]) {
+      assert(!window.newPDF && !dlg.open, 'reopening does not ask for lessons again')
       assert(S.i === 1, 'progress restored after reopening')
       assert(Object.values(S.discovery.records).some(r => r.prediction === 1), 'practice survives reopening')
       openLibrary()
@@ -30,6 +31,9 @@
       return tell('done')
     }
     assert(pageCount === 2 && C.length === 3 && tests.length === 4, 'chapters and tests')
+    assert(window.newPDF && L.view === 'prepare' && !L.job, 'first import offers lessons with no automatic send')
+    document.querySelector('#panel .actions .ghost').click()
+    assert(!dlg.open && !L.job, 'read without a tutor')
     assert(document.querySelector('.cover img').naturalWidth, 'cover image')
     document.querySelector('aside .dc-offer').click()
     assert($('panel').innerText.includes('Connect Claude or ChatGPT'), 'offline and tutor options are distinct')

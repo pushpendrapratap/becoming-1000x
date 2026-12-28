@@ -78,9 +78,13 @@ class ImportPDFTests(TemporaryLibrary):
         self.assertEqual(list(self.library.iterdir()), [edition])
 
     def test_known_pdf_is_not_built_again(self):
-        key = self.install()
+        with contextlib.redirect_stdout(io.StringIO()) as first:
+            key = self.install()
+        self.assertIn("NEW PDF", first.getvalue().splitlines())
         (self.library / key / "progress.json").write_text("{}")
-        self.assertEqual(self.install(compile_book=None), key)
+        with contextlib.redirect_stdout(io.StringIO()) as reopened:
+            self.assertEqual(self.install(compile_book=None), key)
+        self.assertNotIn("NEW PDF", reopened.getvalue().splitlines())
         self.assertEqual(list(self.library.iterdir()), [self.library / key])
 
     def test_hand_made_edition_is_used_only_when_it_can_open(self):

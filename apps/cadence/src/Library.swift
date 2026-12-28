@@ -71,7 +71,7 @@ extension ReaderWindow {
         }
     }
 
-    func select(_ id: String) {
+    func select(_ id: String, newPDF: Bool = false) {
         guard let book = books().first(where: { $0.key == id }) else { return }
         if yieldToWindow(showing: id) { return }
         if view != nil {
@@ -97,7 +97,7 @@ extension ReaderWindow {
         rememberEdition()
         bookTitle = book.title
         window.title = "Cadence  —  " + bookTitle
-        loadReader()
+        loadReader(newPDF: newPDF)
     }
 
     /// One window per edition: two pages would overwrite each other's progress.json. If another
@@ -182,8 +182,13 @@ extension ReaderWindow {
         importSource = source
         Task {
             var result: String?
+            var newPDF = false
             for await line in output.lines {
                 guard importer === process else { return }
+                if !code && line == "NEW PDF" {
+                    newPDF = true
+                    continue
+                }
                 if line.hasPrefix("OPEN ") {
                     result = String(line.dropFirst(5))
                     continue
@@ -194,7 +199,11 @@ extension ReaderWindow {
             guard importer === process else { return }
             importer = nil
             if let result {
-                openImported(result == "curated" ? Self.handMadeEdition : result, walk: walk)
+                if newPDF {
+                    select(result, newPDF: true)
+                } else {
+                    openImported(result == "curated" ? Self.handMadeEdition : result, walk: walk)
+                }
             } else {
                 showImportFailure(importStatus)
             }
