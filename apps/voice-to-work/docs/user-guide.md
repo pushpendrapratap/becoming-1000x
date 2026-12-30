@@ -17,7 +17,7 @@
 | ⌃⌥⇧Space | Record, and include the text selected in the current app |
 | ⌘↩ | Copy the draft and close. On the home page: make a draft from the text box. |
 | ⇧⌘↩ | Copy a Codex draft and open the Codex app |
-| Esc | Close the panel, or cancel a rewrite |
+| Esc | Close the panel, or cancel a rewrite and keep your draft |
 
 If another app owns a shortcut, the home page says so. Use the menu-bar icon instead.
 
@@ -58,6 +58,7 @@ Selected text is added below Codex, bug, design and brainstorm drafts. For a mes
 
 - Microphone audio is never written to disk. An imported file stays where it is.
 - Drafts are saved only as quick notes or when you press Save. The Inbox is a plain text file. Delete items there.
+  If it cannot be read, save and delete stop to protect your earlier notes.
 - Copied text is visible to clipboard managers and to Universal Clipboard.
 - The share button shows the text first and then puts a local copy in the inbox of Chief of Staff or Memory Engine.
 - Nothing is sent over the network by this app.

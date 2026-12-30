@@ -25,9 +25,16 @@ enum Page { case home, listen, review, inbox, settings }
 
     // The current capture. `busy` lasts from pressing the shortcut until the draft is ready.
     // `listening` is the part of it when the microphone is on.
-    @Published var busy = false
-    @Published var listening = false
-    @Published var rewriting = false
+    @Published private var activity = Activity.idle
+    var busy: Bool { activity.captureID != nil }
+    var listening: Bool {
+        if case .listening = activity { return true }
+        return false
+    }
+    var rewriting: Bool {
+        if case .rewriting = activity { return true }
+        return false
+    }
     /// A quick note goes to the Inbox without the review page.
     @Published var quickNote = false
     /// The heading in the small recorder, such as "Listening".
@@ -67,8 +74,7 @@ enum Page { case home, listen, review, inbox, settings }
 
     private var microphone: Microphone?
     private var job: Task<Void, Never>?
-    /// Changes with every capture and cancel. Work that finishes late compares it and gives up.
-    private var token = UUID()
+    private var pendingOpen: UUID?
     private var stopTime = 0.0
     private let inbox = Inbox()
 
@@ -88,6 +94,7 @@ enum Page { case home, listen, review, inbox, settings }
             present(page == .listen)
             return
         }
+        pendingOpen = nil
         page = next
         if next == .inbox {
             do { entries = try inbox.load() } catch { info = error.localizedDescription }
@@ -100,31 +107,29 @@ enum Page { case home, listen, review, inbox, settings }
             cancel()
             return
         }
+        pendingOpen = nil
         dismiss()
         if NSApp.isActive { origin?.activate() }
     }
 
     /// Cancels a rewrite and keeps the draft, or throws the whole capture away.
     func cancel() {
-        token = UUID()
+        let keepDraft = rewriting
+        guard activity.apply(.cancel) else { return }
         job?.cancel()
         job = nil
-        microphone?.stop()
-        microphone = nil
-        showRecording(false)
-        if rewriting {
-            rewriting = false
+        endInput()
+        if keepDraft {
             info = "Rewrite cancelled"
             return
         }
-        busy = false
-        listening = false
         reset()
         page = .home
         dismiss()
     }
 
     private func reset() {
+        pendingOpen = nil
         transcript = ""
         output = ""
         info = ""
@@ -155,7 +160,8 @@ enum Page { case home, listen, review, inbox, settings }
     /// Starts a capture from the microphone, or from `file` if there is one.
     /// `target` is the app to read the selection from, if it is not the frontmost one.
     func begin(_ shortcut: Shortcut, file: URL? = nil, from target: NSRunningApplication? = nil) {
-        guard !busy && !rewriting else { return }
+        let id = UUID()
+        guard activity.apply(file == nil ? .record(id) : .file(id)) else { return }
         if draftPending && !output.isEmpty { lastDraft = output }
         reset()
         let front = target ?? NSWorkspace.shared.frontmostApplication
@@ -172,9 +178,6 @@ enum Page { case home, listen, review, inbox, settings }
             }
         }
         quickNote = shortcut == .quickNote
-        busy = true
-        token = UUID()
-        let id = token
         // Read once, so that changing Preferences during a recording cannot mix two settings.
         let language = self.language
         let vocabulary = self.vocabulary
@@ -185,11 +188,14 @@ enum Page { case home, listen, review, inbox, settings }
         stopTime = now()
         job = Task { [self] in
             do {
+                // Cancel can arrive before this task gets its first turn on the main actor.
+                try Task.checkCancellation()
                 let channel: Microphone.Channel?
                 if let testAudio, file == nil {
+                    guard activity.apply(.listen(id)) else { return }
                     channel = try playTestAudio(testAudio)
                 } else if file == nil {
-                    channel = try await openMicrophone(language: language)
+                    channel = try await openMicrophone(id: id, language: language)
                 } else {
                     channel = nil
                 }
@@ -197,15 +203,12 @@ enum Page { case home, listen, review, inbox, settings }
                     channel: channel, file: file, id: id, language: language, vocabulary: vocabulary)
                 let value = try await withTaskCancellationHandler(
                     operation: { try await worker.value }, onCancel: { worker.cancel() })
-                guard id == token else { return }
                 guard !value.isEmpty else {
                     throw Failure("No clear speech detected. Try again or check the input device.")
                 }
+                guard activity.apply(.finish(id)) else { return }
+                endInput()
                 transcript = value
-                busy = false
-                microphone = nil
-                showRecording(false)
-                listening = false
                 render(quickNote ? .note : preferredMode)
                 info = String(format: "%.2f s · on device", now() - stopTime)
                 if draftMode == .writing && selection != nil { info += " · Refine to use selection" }
@@ -218,12 +221,8 @@ enum Page { case home, listen, review, inbox, settings }
                     go(.review)
                 }
             } catch {
-                guard id == token else { return }
-                microphone?.stop()
-                microphone = nil
-                showRecording(false)
-                listening = false
-                busy = false
+                guard activity.apply(.finish(id)) else { return }
+                endInput()
                 // Keep whatever was understood before the problem.
                 if !transcript.isEmpty { render(preferredMode) }
                 info = error.localizedDescription
@@ -232,7 +231,7 @@ enum Page { case home, listen, review, inbox, settings }
         }
     }
 
-    private func openMicrophone(language: String) async throws -> Microphone.Channel {
+    private func openMicrophone(id: UUID, language: String) async throws -> Microphone.Channel {
         guard await AVAudioApplication.requestRecordPermission() else {
             throw Failure(
                 "Allow the microphone in System Settings → Privacy & Security → Microphone. You can also import audio or paste text."
@@ -241,8 +240,8 @@ enum Page { case home, listen, review, inbox, settings }
         try Task.checkCancellation()
         let input = Microphone()
         try input.start()
+        guard activity.apply(.listen(id)) else { throw CancellationError() }
         microphone = input
-        listening = true
         showRecording(true)
         started = Date()
         state = quickNote ? "Quick note" : "Listening"
@@ -255,7 +254,6 @@ enum Page { case home, listen, review, inbox, settings }
         let file = try AVAudioFile(forReading: url)
         let pair = Microphone.Channel.makeStream()
         testStream = pair.continuation
-        listening = true
         started = Date()
         state = "Simulated input"
         while file.framePosition < file.length {
@@ -276,7 +274,7 @@ enum Page { case home, listen, review, inbox, settings }
                 language: language, terms: vocabulary.hint,
                 partial: { [weak self] partial in
                     DispatchQueue.main.async { [weak self] in
-                        if let self, self.token == id, self.busy { self.transcript = partial }
+                        if let self, self.activity.captureID == id { self.transcript = partial }
                     }
                 })
             if let file { return try await stream.file(file) }
@@ -289,7 +287,7 @@ enum Page { case home, listen, review, inbox, settings }
                 let samples = try converter.samples(block)
                 let peak = Double(samples.reduce(Float.zero) { max($0, abs($1)) })
                 DispatchQueue.main.async { [weak self] in
-                    if let self, self.token == id, self.listening {
+                    if let self, self.activity == .listening(id) {
                         self.level.removeFirst()
                         // The square root makes quiet speech visible on the meter.
                         self.level.append(min(1, sqrt(peak) * 1.7))
@@ -303,13 +301,18 @@ enum Page { case home, listen, review, inbox, settings }
     }
 
     func stop() {
+        guard activity.apply(.stop) else { return }
         stopTime = now()
+        endInput()
+        state = "Making draft…"
+    }
+
+    private func endInput() {
         testStream?.finish()
         testStream = nil
         microphone?.stop()
-        listening = false
+        microphone = nil
         showRecording(false)
-        state = "Making draft…"
     }
 
     func chooseFile() {
@@ -333,6 +336,7 @@ enum Page { case home, listen, review, inbox, settings }
 
     /// Opens the review page for typed text, or for a finished draft from the Inbox (`asDraft`).
     func review(_ body: String, _ mode: Mode = .auto, asDraft: Bool = false) {
+        guard activity == .idle else { return }
         if draftPending && !output.isEmpty { lastDraft = output }
         reset()
         transcript = body
@@ -347,24 +351,25 @@ enum Page { case home, listen, review, inbox, settings }
 
     /// The Refine button. On any failure the current draft stays.
     func rewrite() {
-        guard !rewriting else { return }
+        let id = UUID()
+        guard activity.apply(.rewrite(id)) else { return }
+        pendingOpen = nil
         let source = Draft(vocabulary.apply(transcript), draftMode, context)
         let initial = output
-        rewriting = true
         info = "Rewriting on this Mac…"
         job = Task { [self] in
             do {
-                let value = try await source.polished()
                 try Task.checkCancellation()
+                let value = try await source.polished()
+                guard activity.apply(.finish(id)) else { return }
                 previous = initial
                 output = value
                 draftPending = true
                 info = "Apple Intelligence · check names and dates"
             } catch {
-                if Task.isCancelled { return }
+                guard activity.apply(.finish(id)) else { return }
                 info = error.localizedDescription
             }
-            rewriting = false
         }
     }
 
@@ -408,10 +413,15 @@ enum Page { case home, listen, review, inbox, settings }
                     info = "Copied. Open Codex to paste."
                     return
                 }
+                let request = UUID()
+                pendingOpen = request
                 dismiss()
                 NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
                     if error != nil {
                         DispatchQueue.main.async {
+                            guard self.pendingOpen == request,
+                                value == (self.showRaw ? self.transcript : self.output)
+                            else { return }
                             self.info = "Copied. Open Codex to paste."
                             self.go(.review)
                         }

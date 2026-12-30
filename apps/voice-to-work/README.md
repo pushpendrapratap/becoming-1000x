@@ -41,7 +41,8 @@ tccutil reset Accessibility local.pushpendra.VoiceToWork
 | `build.sh`, `test.sh` | Build and check the app. Each starts with its instructions. |
 | `src/Main.swift` | Entry point: the app, or one command-line check |
 | `src/AppDelegate.swift` | Menu-bar icon, menu and floating window |
-| `src/AppModel.swift` | All state and actions: record, stop, draft, rewrite, save, copy |
+| `src/AppModel.swift` | Record, stop, draft, rewrite, save and copy |
+| `src/Activity.swift` | Allowed capture and rewrite transitions |
 | `src/PanelView.swift` | Everything visible, one property per page |
 | `src/HotKeys.swift` | Global shortcuts |
 | `src/Selection.swift` | Reads and replaces selected text in another app |
@@ -86,7 +87,8 @@ those two files, so change them with care.
   an actor, so only one decode runs at a time. `AppModel` lives on the main thread.
 - **Two models.** "English · Fast" uses the small `base.en` model on the CPU. Automatic and Hindi use
   `large-v3-turbo` on the GPU. A model is unloaded after 90 seconds without use.
-- **Late results.** Each capture has a `token`. After a cancel the token changes, and late work is ignored.
+- **Late results.** Stop keeps the capture ID while queued audio drains. Cancel retires the ID immediately.
+  A cancelled rewrite leaves the draft intact. A late callback cannot finish a new operation.
 - **`import-objc-header`.** `build.sh` passes `whisper.h` to the Swift compiler. That is why the `whisper_...` functions
   can be called without an import.
 
@@ -112,10 +114,13 @@ Builds keep their compiler cache and remove temporary packaging files on exit. S
 
 | Command | Checks | Time |
 | --- | --- | --- |
-| `./test.sh` | Signature, draft rules, vocabulary, Inbox file | 1 second |
+| `./test.sh` | Signature, operation transitions, draft rules, vocabulary, Inbox file | 1 second |
 | `./test.sh speech` | The above, and both models on five short clips | about 1 minute |
 | `./test.sh long` | The above, and a 160-second import | 2 to 3 minutes |
 | `./test.sh screen` | The real panel, from audio queue to draft. Covers part of the screen. Quit the app first. | 10 seconds |
+
+The transition check tries all 108 combinations of nine states and twelve events using two IDs
+(current and stale). It checks the operation rules independently of microphone timing.
 
 No test opens the microphone or changes your Inbox. All clips are computer voices, made by `tests/make-fixtures.sh`.
 Never commit a recording of a person.
@@ -141,6 +146,8 @@ Nothing private is stored in this folder.
 | Language, vocabulary, last project name | macOS preferences, `local.pushpendra.VoiceToWork` |
 | Messages sent with the share button | `~/Library/Application Support/Cadence Handoffs/` until the other app takes them |
 | Audio and unsaved drafts | Memory only. Lost when the app quits. |
+
+If the Inbox file is unreadable or a broken link, saving stops. Repair it or restore your private backup first.
 
 To move to another Mac, build the app there, quit it on both Macs, copy `Inbox.json` to the same place, and move the
 preferences. Transfer the export privately between home folders. Import only into a fresh profile because it replaces existing preferences.
