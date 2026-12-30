@@ -7,6 +7,12 @@ try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
 // A launched app and a restore must exclude each other, in either order.
 do {
     let held = try Library.holdAppLock(scratch)
+    do {
+        _ = try Library.holdAppLock(scratch)
+        check(false, "two apps could save competing copies")
+    } catch let error as Failure {
+        check(error.localizedDescription.contains("Cannot lock"), "second app blocked")
+    }
     let contender = Process()
     contender.executableURL = URL(fileURLWithPath: "/usr/bin/lockf")
     contender.arguments = ["-k", "-s", "-t", "0", scratch.path, "/usr/bin/true"]
@@ -23,6 +29,23 @@ do {
     } catch let error as Failure {
         check(error.localizedDescription.contains("Cannot lock"), "restore blocks a concurrent app load")
     }
+}
+
+do {
+    let reopened = try Library.holdAppLock(scratch)
+    let file = scratch.appendingPathComponent("Library.plist")
+    let empty = try Library.load(file)
+    check(empty.docs.isEmpty && empty.roots.isEmpty, "a missing file allows first use after reopening")
+    try fm.createSymbolicLink(atPath: file.path, withDestinationPath: "missing")
+    for invalid in [file, scratch] {
+        do {
+            _ = try Library.load(invalid)
+            check(false, "invalid library must not open as empty")
+        } catch let error as Failure {
+            check(error.localizedDescription.contains("Cannot"), "reopened app refuses an invalid library")
+        }
+    }
+    try reopened.close()
 }
 
 let backup = scratch.appendingPathComponent("Backup.plist")

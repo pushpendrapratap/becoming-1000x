@@ -47,6 +47,9 @@ Speed on the development Mac (Apple silicon, macOS 27, small libraries): a quest
 
 ## Rerun it, or add questions
 
+Use a checkout with Memory closed. The test and the app need exclusive access to that folder.
+`./test.sh restore` checks conflicting writers and recovery without loading search models.
+
 `./test.sh full` asks all 949 questions in all four modes and compares each answer with `tests/expected`. The columns in those files are Keywords, Classic, Semantic 2.0, Checked, the question, and Checked's reason if it withdrew an answer.
 
 The question files have two formats:

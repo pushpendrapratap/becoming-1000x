@@ -1,5 +1,5 @@
 # Run from this app's directory before compiling, with or without search models.
-# The current app holds a shared lock on this folder. Check older builds too.
+# The current app holds an exclusive lock on this folder. Check older builds too.
 if [[ "$1" != test && -d "Personal Memory Engine.app" ]]; then
     folder=$(pwd -P | sed 's/[][\\.^$*+?(){}|]/\\&/g')
     if pgrep -qf "^$folder/Personal Memory Engine\\.app/Contents/MacOS/"; then

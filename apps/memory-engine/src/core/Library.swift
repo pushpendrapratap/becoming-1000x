@@ -153,21 +153,29 @@ struct Library: Codable {
         try e.encode(self).write(to: url, options: .atomic)
     }
 
-    /// Hold the same directory lock as restore.sh before reading an empty library.
+    /// Only one app can safely edit its in-memory copy. Share the lock location with restore.sh.
     /// Otherwise a first save from an already open window could replace the restore.
     static func holdAppLock(_ folder: URL) throws -> FileHandle {
         let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
         guard fd >= 0 else { throw Failure("Cannot open the app folder.") }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        guard flock(fd, LOCK_SH | LOCK_NB) == 0 else {
-            throw Failure("Cannot lock the app folder. Reopen after any restore, test or build finishes.")
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw Failure("Cannot lock the app folder. Reopen when the other app, restore, test or build has finished.")
         }
         return handle
     }
 
     /// An empty library if nothing was saved yet.
     static func load(_ url: URL) throws -> Library {
-        guard fm.fileExists(atPath: url.path) else { return Library() }
-        return try PropertyListDecoder().decode(Self.self, from: Data(contentsOf: url))
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT { return Library() }
+            throw Failure("Cannot open the saved library. Check its location and permissions.")
+        }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG, let data = try file.readToEnd()
+        else { throw Failure("Cannot read the saved library.") }
+        return try PropertyListDecoder().decode(Self.self, from: data)
     }
 }

@@ -125,6 +125,10 @@ The tests use invented notes in a temporary folder and never open your library. 
 
 Everything personal is in one file: **`apps/memory-engine/.Memory.noindex/Library.plist`**. The app creates it when you first save something. Git ignores it, and so does Spotlight. In Finder, ⌘⇧. shows hidden folders. The file contains the text of everything you indexed and is not encrypted, so keep the repository out of shared and synced folders.
 
+Only one process can edit the library in this checkout. It keeps the lock even in Demo. If another copy,
+restore, test or build holds it, reopen Memory after that finishes. A missing library starts empty. A broken
+link or an unreadable library stops loading so a save cannot replace it.
+
 Messages waiting in the shared inbox are in `~/Library/Application Support/Cadence Handoffs/memory/`.
 
 ### Restore on another Mac
