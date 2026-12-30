@@ -68,6 +68,57 @@ class Messages(DisposableTool):
         self.oe("share", job, "memory")
         self.assertEqual(self.received("memory"), [first])
 
+    def test_pending_verdict_recovery(self):
+        folder = self.add_sample_run()
+        for destination in ("chief", "memory"):
+            self.oe("share", SAMPLE_ID, destination)
+            (original,) = self.received(destination)
+            path = self.inboxes / destination / (original["id"] + ".json")
+            receipt = folder / ("sent-" + destination)
+            conflicts = {
+                "truncated": {"id": original["id"]},
+                "version": dict(original, version=True),
+                "date": dict(original, date="2026-02-30T00:00:00Z"),
+                "text": dict(original, text="different verdict"),
+                "links": dict(original, moments=[LINK]),
+                "run": dict(original, runID="0123456789"),
+                "parent": dict(original, parent=str(uuid.uuid4())),
+            }
+            for label, conflict in conflicts.items():
+                with self.subTest(destination=destination, conflict=label):
+                    receipt.unlink(missing_ok=True)
+                    payload = json.dumps(conflict)
+                    path.write_text(payload)
+                    output = self.oe("share", SAMPLE_ID, destination, ok=False)
+                    self.assertIn("delivery conflict", output)
+                    self.assertFalse(receipt.exists())
+                    self.assertEqual(path.read_text(), payload)
+
+            # Chief's Undo re-encodes with Swift Codable, dropping nil fields. Keep the old timestamp.
+            restored = {k: v for k, v in original.items() if v is not None}
+            if destination == "memory":
+                del restored["moments"]  # Older messages can omit an empty list of links.
+            restored.update(date="2024-02-29T00:00:00Z", futureField="ignored")
+            path.write_text(json.dumps(restored))
+            self.oe("share", SAMPLE_ID, destination)
+            self.assertTrue(receipt.is_file())
+            self.assertIn("Already sent", self.oe("share", SAMPLE_ID, destination))
+            self.assertEqual(self.received(destination), [restored])
+            path.unlink()  # Collected with a receipt: retry cannot create a second copy.
+            self.assertIn("Already sent", self.oe("share", SAMPLE_ID, destination))
+            self.assertEqual(self.received(destination), [])
+
+    def test_oversize_verdict_envelope_is_not_sent(self):
+        folder = self.add_sample_run()
+        state = self.state(SAMPLE_ID)
+        # Under 16 KB of text but over 64 KB when JSON-escaped.
+        state["reason"] = "\x01" * 11000
+        (folder / "state.json").write_text(json.dumps(state))
+        output = self.oe("share", SAMPLE_ID, "memory", ok=False)
+        self.assertIn("verdict is too long", output)
+        self.assertFalse((folder / "sent-memory").exists())
+        self.assertEqual(self.received("memory"), [])
+
     def test_failed_second_job_does_not_strand_the_first_verdict(self):
         job = self.queue_draft("--return-to", "memory")
         self.add_sample_run()

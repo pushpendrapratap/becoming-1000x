@@ -154,13 +154,28 @@ def verdict_text(job):
     return text + f"Evidence · ./oe review {job.folder.name}"
 
 
+def same_verdict(existing, message):
+    """A retry may have a later timestamp. Swift Undo omits nil optionals and keeps known fields."""
+    if not isinstance(existing, dict) or isinstance(existing.get("version"), bool):
+        return False
+    date = existing.get("date")
+    if not isinstance(date, str) or len(date) != 20 or not date.endswith("Z"):
+        return False
+    try:
+        datetime.datetime.strptime(date, "%Y-%m-%dT%H:%M:%SZ")
+        existing = dict(existing, **references(existing))
+    except (ValueError, Failure):
+        return False
+    return all(existing.get(key) == value for key, value in message.items() if key != "date")
+
+
 def share_verdict(job, destination, again=False):
     require(job.state["status"] in VERDICTS, "No final verdict. Nothing shared.")
     job_id = job.folder.name
     routing = read_routing(job.folder)
     text = verdict_text(job)
-    # The same job always gets the same delivery ID, so a retry cannot create a second message,
-    # even after the first one was collected. --again asks for a separate copy.
+    # A pending message or a durable receipt makes retries idempotent. After collection without
+    # a receipt, the sender cannot know it was collected. --again asks for a separate copy.
     seed = f"overnight:{job_id}:{routing.get('id', job_id)}:{destination}"
     delivery_id = str(uuid.uuid4() if again else uuid.uuid5(uuid.NAMESPACE_URL, seed))
     require(
@@ -185,14 +200,16 @@ def share_verdict(job, destination, again=False):
     path = inbox(destination) / (delivery_id + ".json")
     temp = path.with_name("." + str(uuid.uuid4()))
     try:
-        with temp.open("x") as file:
-            json.dump(message, file)
+        payload = json.dumps(message).encode()
+        require(len(payload) <= MAX_MESSAGE_BYTES, "verdict is too long")
+        with temp.open("xb") as file:
+            file.write(payload)
         if not os.path.lexists(path):
             os.rename(temp, path)
         else:
             # Sent earlier, but the receipt was not written. Accept our own message only.
             existing = json.loads(read_regular_file(path, MAX_MESSAGE_BYTES))
-            require(existing["id"] == delivery_id, "delivery conflict")
+            require(same_verdict(existing, message), "delivery conflict")
         if not again:
             receipt.touch(exist_ok=False)
     finally:

@@ -104,6 +104,9 @@ test contract ──copy──> runs/ID/cases.json
 - **One job runs at a time**, with these limits unless you change them: 300 seconds for the job, 5 seconds and 256 MiB per worker call.
 
 Messages to and from the other apps are described in [docs/handoff.md](../../docs/handoff.md).
+If delivery stops before saving its receipt, retry `./oe share` with the same job and destination.
+A matching pending verdict restores the receipt. A conflicting message stays untouched. If the receiver
+already collected the message and the receipt is missing, retrying can send another copy.
 
 ## Change it
 
