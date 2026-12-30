@@ -103,4 +103,13 @@ pair(
   'Move the relevant paragraph to the top and leave everything else alone.',
   'Change the document order and rewrite the question as well.',
 )
+pair(
+  'basket',
+  [
+    'How do you test whether a cart keeps an earlier quantity edit after checkout?',
+    'Apply a quantity change to an item, then check that checkout reflects that change.',
+  ],
+  'Change the number of apples to three and check that three appear on the checkout page.',
+  'Skip editing the item and only open checkout to see if the quantity change was retained.',
+)
 console.log(JSON.stringify(rows))
