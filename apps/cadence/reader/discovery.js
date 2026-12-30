@@ -7,7 +7,7 @@ window.Discovery = (() => {
     pageText: typeof pageText === 'undefined' ? [] : pageText,
   }
   const local = [], missing = []
-  let spotlight, dispose, generation = 0
+  let spotlight, dispose
   // Keys distinguish changed questions and option order without copying source text into progress.
   function localRow(key, activity) {
     let fingerprint = 0
@@ -48,7 +48,6 @@ window.Discovery = (() => {
     return false
   }
   function closed() {
-    generation++
     if (L.view === 'discovery') stopSpeech()
     dispose?.()
     dispose = null
@@ -132,14 +131,14 @@ window.Discovery = (() => {
     open(row, row.activity)
   }
   async function tutor(id) {
+    const token = ++L.navigation
     if (!readable()) return
     const info = lessonReady(id)
     const entry = rows().find(item => item.key === 'g' + info?.discoveryId)
     if (!entry || !lessonIdOK(id)) return toast('This exercise is unavailable. Open Lessons to check its source.')
     const row = { ...entry, id }
-    const token = ++generation
     if ('g' + L.data[id]?.discoveryId !== row.key) await lessonScript(id)
-    if (generation !== token) return
+    if (token !== L.navigation) return
     const lesson = L.data[id], d = lesson?.discovery, ref = lesson?.scenes?.[d?.scene]?.ref
     if (!d || !ref?.checked || 'g' + lesson.discoveryId !== row.key)
       return toast('Could not load this exercise and its source. Try reopening the edition.')

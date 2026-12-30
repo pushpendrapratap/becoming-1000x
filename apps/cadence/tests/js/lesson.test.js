@@ -304,9 +304,186 @@ async function walkthrough() {
     assert.deepEqual([L.play.exact, L.play.playing, ops('stop').length], [false, true, stops + 1])
     closePanel()
   `)
+
+  // A replacement walkthrough reuses w0. Complete the superseded script last.
+  const page = open()
+  await settle()
+  await page.run(`(async () => {
+    const current = JSON.parse(${JSON.stringify(sample('walk'))})
+    const old = { ...current, scenes: current.scenes.slice(0, -1) }
+    const scripts = []
+    document.createElement = () => ({ remove() {} })
+    document.head = { appendChild: script => scripts.push(script) }
+    function deliver(script, data) {
+      document.currentScript = script
+      lessonData('w0', data)
+      document.currentScript = null
+      script.onload()
+    }
+    const load = () => watchLesson('w0', { paused: true })
+    lessonIndex({ version: 1, plan: planned, ready: { w0: summary(old) } })
+    const retired = load()
+    lessonIndex({ version: 1, plan: planned, ready: { w0: summary(current) } })
+    lessonArrived('w0')
+    deliver(scripts.shift(), old)
+    await retired
+    assert.equal(L.data.w0, undefined, 'arrival retires a read even before a new selection')
+    const before = load()
+    lessonArrived('w0')
+    const after = load()
+    assert.equal(scripts.length, 2)
+    deliver(scripts[1], current)
+    await after
+    const last = current.scenes.length - 1
+    lessonScene(last)
+    closePanel()
+    deliver(scripts[0], old)
+    await before
+    const reopened = load()
+    assert.equal(scripts.length, 2, 'the replacement stays cached')
+    await reopened
+    assert.equal(JSON.parse(ops('save').at(-1).value).lessons.w0.scene, last)
+    assert.equal(L.play.lesson, current)
+  })()`)
+}
+
+// Bound the race to two outstanding file reads. Explore both orders, checking after
+// every completion so even a briefly reopened player (and its save) fails the test.
+async function navigation() {
+  const { run } = open()
+  await settle()
+  await run(`(async () => {
+    const digest = 'a'.repeat(24)
+    const lab = { discoveryId: digest, discovery: { ...DiscoverySource.sample(), scene: 0 },
+      scenes: [{ ref: { checked: true, p: 1 } }] }
+    lessonIndex({ version: 1, plan: planned, ready: {
+      c1p1: summary(lesson), c2p1: summary(lesson),
+      q1: { title: 'Example', discovery: true, discoveryId: digest }
+    } })
+    const second = { ...lab, discoveryId: 'b'.repeat(24),
+      discovery: { ...lab.discovery, title: 'Second exercise' } }
+    const labs = { q1: lab, q2: second }
+    const reads = []
+    lessonScript = id => new Promise(resolve => reads.push((ok = true) => {
+      if (ok) lessonData(id, labs[id] || { ...lesson, id })
+      resolve(ok)
+    }))
+    const select = id => labs[id] ? Discovery.tutor(id) : watchLesson(id, { paused: true })
+    const view = () => L.play?.id || L.view
+    // Action before the reads finish, expected panel, whether the last request may open.
+    const cases = [
+      ['stay', () => {}, 'shelf', true],
+      ['refresh', lessonRedraw, 'shelf', true],
+      ['close', closePanel, '', false],
+      ['replace', () => panel('Test', 'Keep me'), '', false],
+      ['missing', () => {}, 'shelf', false],
+    ]
+    for (const [first, last] of [['c1p1', 'c2p1'], ['q1', 'c2p1'], ['c1p1', 'q1']]) {
+      for (const order of [[0, 1], [1, 0]]) {
+        for (const [name, act, initial, opens] of cases) {
+          openLessons()
+          reads.length = 0
+          L.data = {}
+          S.lessons = {}
+          const requests = [select(first), select(last)]
+          act()
+          const destination = last === 'q1' ? 'discovery' : last
+          let expected = initial
+          for (const i of order) {
+            reads[i](i === 0 || name !== 'missing')
+            await requests[i]
+            if (i === 1 && opens) expected = destination
+            const trace = [first, last, name, order, 'completed ' + i].join(' / ')
+            assert.equal(view(), expected, trace)
+            assert.equal(S.lessons[first], undefined, trace)
+            assert.equal(dlg.open, name !== 'close', trace)
+          }
+          const retry = select(last)
+          if (name === 'missing') reads[2]()
+          else assert.equal(view(), destination, 'cached selection opens immediately')
+          await retry
+          assert.equal(view(), destination, 'a fresh selection can still open')
+        }
+      }
+    }
+
+    // The practice map refreshes while both exercises load into the same view.
+    L.index.ready.q2 = { title: 'Second exercise', discovery: true, discoveryId: second.discoveryId }
+    for (const order of [[0, 1], [1, 0]]) {
+      Discovery.path()
+      L.data = {}
+      reads.length = 0
+      const attempts = [select('q1'), select('q2')]
+      lessonRedraw()
+      for (const i of order) {
+        reads[i]()
+        await attempts[i]
+        if (i === 1 || order[0] === 1) {
+          assert.equal(view(), 'discovery')
+          assert.match($('panel').innerHTML, /Second exercise/)
+        } else assert.equal(view(), 'path')
+      }
+    }
+
+    // A stale Try it button can outlive its index entry during a walkthrough update.
+    openLessons()
+    delete L.data.q1
+    const pending = select('q1')
+    delete L.index.ready.q2
+    await Discovery.tutor('q2')
+    assert.match($('toast').textContent, /unavailable/)
+    reads.at(-1)()
+    await pending
+    assert.equal(view(), 'shelf', 'a rejected choice still supersedes the earlier request')
+
+    if (!book.code) {
+      const split = [planned[0], { ...planned[1], parts: 2, to: 2 },
+        { ...planned[1], id: 'c1p2', from: 2, part: 2, parts: 2 }, planned[2]]
+      lessonIndex({ version: 1, plan: split, ready: {
+        c1p0: summary(lesson), c1p1: summary(lesson), c1p2: summary(lesson)
+      } })
+      lessonData('c1p0', lesson)
+      await select('c1p0')
+      lessonScene(2)
+      const overview = L.play
+      const firstDive = select('c1p1')
+      const secondDive = select('c1p2')
+      reads.at(-2)()
+      await firstDive
+      assert.equal(L.play, overview, 'keep the active player until the selected dive is ready')
+      reads.at(-1)()
+      await secondDive
+      assert.equal(view(), 'c1p2')
+      await select('c1p0')
+      assert.equal(L.play.scene, 2)
+
+      lessonDeeper()
+      delete L.data.c1p1
+      const fromList = select('c1p1')
+      lessonRedraw()
+      reads.at(-1)()
+      await fromList
+      assert.equal(view(), 'c1p1', 'refreshing the dive list preserves the selection')
+    }
+
+    // A stale restart must not erase an earlier attempt, even when the next choice is cached.
+    openLessons()
+    const saved = { scene: 1, step: 2, done: false, picks: { 4: 1 } }
+    S.lessons.c1p1 = JSON.parse(JSON.stringify(saved))
+    L.index.ready.q1 = { title: 'Example', discovery: true, discoveryId: digest }
+    lessonData('q1', lab)
+    delete L.data.c1p1
+    const restart = watchLesson('c1p1', { restart: true })
+    await select('q1')
+    reads.at(-1)()
+    await restart
+    assert.deepEqual(S.lessons.c1p1, saved)
+    assert.equal(view(), 'discovery')
+  })()`)
 }
 
 async function main() {
+  await navigation()
   // ---- No tutor chosen: nothing is asked of the app, and nothing is offered.
   let { run, sent } = open()
   await settle()
@@ -568,6 +745,15 @@ async function main() {
       watchLesson('c1p0', { paused: true })
       const player = L.play
       assert.match($('lsParts').innerHTML, /Queued/)
+      const scene = lesson.scenes[player.scene]
+      const original = scene.ref
+      scene.ref = { checked: true, i: 2 }
+      lessonPartsBar()
+      assert.match($('lsParts').innerHTML, /data-part="c1p2"[^>]*class="ls-here"/)
+      scene.ref.checked = false
+      lessonPartsBar()
+      assert.doesNotMatch($('lsParts').innerHTML, /ls-here/)
+      scene.ref = original
       ready.c1p2 = summary(lesson)
       lessonArrived('c1p2')
       assert.ok($('lsParts').innerHTML.includes("watchLesson('c1p2')"))

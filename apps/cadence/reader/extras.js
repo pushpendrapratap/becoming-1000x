@@ -1,8 +1,8 @@
 // Everything inside the dialog: page viewer, contents, listening plan, settings, multiple-choice
 // tests, spaced review and the math labs. Spoken answers continue in oral.js.
 // `wide` is true for the wide dialog, or 'theater' for the lesson player, which fills the window.
-function panel(title, html, wide = false, readOnly = false) {
-  window.lessonClosed?.() // lesson.js: a lesson that this panel replaces must stop speaking
+function panel(title, html, wide = false, readOnly = false, lessonView) {
+  window.lessonClosed?.(lessonView) // lesson.js: a lesson that this panel replaces must stop speaking
   // Browsing coverage should not write new defaults into an older progress file.
   if (readOnly && !playing && !loading) quiet()
   else pause()

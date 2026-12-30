@@ -21,6 +21,8 @@ const L = {
   chapters: [], // book chapter lessons, derived even for editions with the original part-only index
   data: {}, // lessons read so far, by id
   requests: 0,
+  reading: new Map(), // the script allowed to fill each lesson's cache entry
+  navigation: 0, // only the latest selection may open a player or exercise after a file read
   planAsked: false,
   // What the app is writing: {ids, done, open, question, lab, walk, line, started, waiting, own, heard, cancelled}.
   // `own` is false for a job this page did not start: it was begun before the edition was opened again.
@@ -57,7 +59,9 @@ function lessonScript(name) {
     const script = document.createElement('script')
     // A file that was rewritten must be read again, so the address changes with every request.
     script.src = 'lessons/' + name + '.js?' + Date.now() + '-' + ++L.requests
+    if (name !== 'index') L.reading.set(name, script)
     const done = (found) => {
+      if (L.reading.get(name) === script) L.reading.delete(name)
       script.remove()
       resolve(found)
     }
@@ -71,6 +75,8 @@ function lessonIndex(data) {
   L.chapters = book.code ? [] : bookChapters()
 }
 function lessonData(id, lesson) {
+  // A replacement walkthrough can reuse this id while an old script is in flight.
+  if (document.currentScript && document.currentScript !== L.reading.get(id)) return
   L.data[id] = lesson
 }
 /** Read the index again. A missing one is normal: the plan is made the first time it is needed. */
@@ -240,7 +246,7 @@ function explainFile(i) {
 // ---- The list of lessons
 
 function lessonPanel(view, title, html, kind = false) {
-  panel(title, html, kind, view === 'path' || view === 'audit')
+  panel(title, html, kind, view === 'path' || view === 'audit', view)
   L.view = view
 }
 function lessonFold(ch, open) {
@@ -589,6 +595,7 @@ function lessonNext(work) {
 function lessonArrived(id) {
   const info = id && lessonReady(id)
   if (!info) return
+  L.reading.delete(id)
   delete L.data[id] // an older copy of this lesson may have been read
   const job = L.job
   if (job) job.heard = true
@@ -742,7 +749,9 @@ function sendQuestion() {
 /** Open a lesson where you left it. `restart` begins again, `paused` shows it without speaking. */
 async function watchLesson(id, { restart = false, paused = false } = {}) {
   if (!lessonIdOK(id)) return
+  const token = ++L.navigation
   if (!L.data[id]) await lessonScript(id)
+  if (token !== L.navigation) return
   const lesson = L.data[id]
   if (!lesson?.scenes?.length || typeof Scenes === 'undefined')
     return toast('This lesson can’t be opened. Create it again from the list of lessons.')
@@ -1409,7 +1418,10 @@ function lessonEnd() {
   lessonControls()
 }
 /** Another panel takes the dialog, or it closes. panel() and closePanel() in extras.js call this. */
-function lessonClosed() {
+function lessonClosed(nextView) {
+  // Background arrivals redraw these lists without changing the reader's selection.
+  const refresh = nextView === L.view && ['shelf', 'dives', 'path'].includes(nextView)
+  if (!refresh) L.navigation++
   window.Discovery?.closed()
   const P = L.play
   if (P) {
