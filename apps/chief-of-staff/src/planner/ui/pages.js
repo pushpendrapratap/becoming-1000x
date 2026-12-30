@@ -258,7 +258,7 @@ function itemsPage(review) {
 
 // Recomputes the plan and redraws the whole page. Focus and the open section are put back afterwards, because
 // replacing innerHTML loses them.
-function render() {
+function render(stamp = nowAt(s), schedule = plan(s, stamp)) {
   const focused = document.activeElement
   const inside = focused && app.contains(focused)
   const elements = () => Array.from(app.querySelectorAll?.('button,summary') || [])
@@ -268,8 +268,8 @@ function render() {
     b.dataset.id === focused.dataset.id
   const index = inside ? elements().filter(same).indexOf(focused) : -1
   const expanded = app.querySelector('details')?.open
-  now = nowAt(s)
-  p = plan(s, now)
+  now = stamp
+  p = schedule
   const demoMode = mode === 'demo'
   const hour = Number(now.slice(11, 13))
   if (page === 'focus' && !s.focus) page = 'brief'

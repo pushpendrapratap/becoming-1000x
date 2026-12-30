@@ -25,7 +25,7 @@ const parent = fs.mkdtempSync(path.join(build, 'storage-'))
 // A failed assertion must not leave a new workspace behind on every run.
 process.once('exit', () => fs.rmSync(parent, { recursive: true }))
 const folder = path.join(parent, '.chief-data')
-const ask = (op, input = '') => execFileSync(tool, [folder, op], { input, encoding: 'utf8' })
+const ask = (op, input = '') => execFileSync(tool, [folder, op], { input, encoding: 'utf8', stdio: 'pipe' })
 
 const state = loadRules().demoWorkspace(fixtures)
 state.items[0].locked = true
@@ -44,5 +44,14 @@ assert.equal(ask('load-personal'), '')
 assert.equal(ask('load-demo'), demo)
 assert.equal(ask('select', 'demo'), 'OK')
 assert.equal(ask('workspace'), 'demo')
+
+const damaged = path.join(folder, 'personal.json')
+fs.writeFileSync(damaged, '')
+assert.throws(() => ask('load-personal'), { status: 1 })
+assert.equal(fs.statSync(damaged).size, 0)
+fs.unlinkSync(damaged)
+fs.symlinkSync('missing', damaged)
+assert.throws(() => ask('load-personal'), { status: 1 })
+assert(fs.lstatSync(damaged).isSymbolicLink())
 
 console.log('PASS storage across separate processes')

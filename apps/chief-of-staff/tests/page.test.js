@@ -18,7 +18,7 @@ let selection = 'demo'
 let selectedFile
 
 // Starts the planner in a fresh JavaScript context, like opening the app. `store` survives, like the disk.
-function boot() {
+function boot(fault = {}) {
   const views = new Map()
   function view(key) {
     if (!views.has(key))
@@ -39,6 +39,11 @@ function boot() {
   }
   // Stands in for src/Bridge.swift.
   const bridge = (op, v) => {
+    if (op === fault.op) return '!operation failed'
+    if (op === 'inboxCount' || op === 'inbox') {
+      assert.equal(selection, 'personal')
+      return op === 'inboxCount' ? '1' : '[]'
+    }
     const [verb, mode] = op.split('-')
     if (verb === 'load') return store.get(mode) || ''
     if (verb === 'save') store.set(mode, v)
@@ -153,5 +158,44 @@ assert(reopened.view('#draft').value.includes('Prepare the pilot handoff'))
 reopened.view('#format').value = 'reply'
 reopened.view('#format').onchange()
 assert(reopened.view('#draft').value.startsWith('Hi,'))
+
+// Both directions and the personal inbox shortcut must switch the visible and saved workspace together.
+for (const target of ['demo', 'personal', 'switchInbox']) {
+  const to = target === 'demo' ? 'demo' : 'personal'
+  const from = to === 'demo' ? 'personal' : 'demo'
+  for (const failure of ['load-' + to, 'parse', 'plan', 'history', 'select']) {
+    selection = from
+    store.clear()
+    const fault = {}
+    const probe = boot(fault)
+    probe.act('listen')
+    probe.act('workspace')
+    const snapshot = 'JSON.stringify([mode,s,p,now,page,changes,historyStack,app.innerHTML,modal.open,speaking])'
+    const before = probe.run(snapshot)
+    if (failure === 'parse') store.set(to, '{')
+    else if (failure === 'plan') store.set(to, JSON.stringify({ state: { items: [], events: null } }))
+    else if (failure === 'history') store.set(to, probe.run('JSON.stringify({state:s, changes:{}})'))
+    else fault.op = failure
+    assert.throws(() => probe.act(target))
+    assert.equal(selection, from)
+    assert.equal(probe.run(snapshot), before, target + ' after ' + failure)
+
+    store.delete(to)
+    delete fault.op
+    probe.act(target)
+    assert.equal(probe.run('mode'), to)
+    assert.equal(probe.run('speaking'), false)
+    assert.equal(selection, to)
+    if (to === 'personal') assert(probe.run('app.innerHTML.includes("Shared inbox · 1")'))
+    assert.equal(boot({ op: 'select' }).run('mode'), to, 'reopen without writing selection')
+  }
+}
+
+selection = 'demo'
+store.clear()
+const blocked = boot({ op: 'clear-demo' })
+blocked.run("captureDrafts.set(mode, 'unfinished note')")
+assert.throws(() => blocked.act('confirmClear'), /operation failed/)
+assert.equal(blocked.run('captureDrafts.get(mode)'), 'unfinished note')
 
 console.log(`PASS page actions (${builtPage ? 'built page' : 'source files'})`)

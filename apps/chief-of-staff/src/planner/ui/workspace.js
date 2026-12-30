@@ -60,16 +60,26 @@ function native(op, arg = '') {
   return response
 }
 
-function openWorkspace(which) {
+function openWorkspace(which, select = false) {
   const raw = native(`load-${which}`)
   const data = raw ? JSON.parse(raw) : { state: which === 'demo' ? demoWorkspace(files) : emptyWorkspace() }
+  // Plan before advancing the saved selection. Rendering the Personal inbox requires that selection.
+  const stamp = nowAt(data.state)
+  const schedule = plan(data.state, stamp)
+  if (!Array.isArray(data.undo ?? []) || (data.changes && !Array.isArray(data.changes.lines)))
+    throw Error('Cannot read workspace history')
+  if (select) native('select', which)
   mode = which
   s = data.state
   historyStack = data.undo || []
   changes = data.changes
   page = 'brief'
   modal.close()
-  render()
+  if (speaking) {
+    native('speak')
+    speaking = false
+  }
+  render(stamp, schedule)
 }
 
 function save(state, undo, change) {

@@ -17,8 +17,19 @@ struct WorkspaceStore {
         let file = folder.appendingPathComponent(op.hasSuffix("personal") ? "personal.json" : "demo.json")
         switch op {
         case "load-personal", "load-demo":
-            guard FileManager.default.fileExists(atPath: file.path) else { return "" }
-            return try String(contentsOf: file, encoding: .utf8)
+            // An empty response tells the page to start from scratch. Only absence means that.
+            let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else {
+                if errno == ENOENT { return "" }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            var st = stat()
+            guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG,
+                let data = try handle.readToEnd(), let value = String(data: data, encoding: .utf8),
+                !value.isEmpty
+            else { throw CocoaError(.fileReadCorruptFile) }
+            return value
         case "save-personal", "save-demo":
             try createFolder()
             try Data(value.utf8).write(to: file, options: .atomic)

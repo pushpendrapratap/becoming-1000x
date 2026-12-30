@@ -10,6 +10,7 @@ These cases were written before the planner. `tests/rules.test.js` and `tests/pa
 | Too much work | Show the missed deadlines. Blocked work cannot start. Repeats count once, and cancelling removes an item. An old report alone cannot justify a recommendation. |
 | Interruption | Add a last-minute meeting. Keep finished work, locks and protected time. Move the rest and say why. |
 | Empty or hostile input | Invent nothing. Pasted text and markup stay plain text. Report unsupported calendar data. Personal starts empty and is stored separately. |
+| Switching workspaces | If loading, planning or saving the selection fails, keep the previous plan, Undo and open dialog. A retry must show the same workspace that reopens on launch. |
 
 ## Measured results
 

@@ -46,10 +46,7 @@ function action(act, id) {
       break
     case 'demo':
     case 'personal':
-      native('speak')
-      speaking = false
-      openWorkspace(act)
-      native('select', act)
+      openWorkspace(act, true)
       break
     case 'settings':
       openSettings()
@@ -63,10 +60,8 @@ function action(act, id) {
       )
       break
     case 'confirmClear':
-      captureDrafts.delete(mode)
-      native('speak')
-      speaking = false
       native(`clear-${mode}`)
+      captureDrafts.delete(mode)
       openWorkspace(mode)
       break
     case 'clearEvents':

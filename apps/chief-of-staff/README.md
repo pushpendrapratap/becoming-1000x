@@ -17,6 +17,10 @@ network.
 There are two workspaces. **Demo** is a made-up Tuesday with a fixed clock, for trying things out. **Personal** starts
 empty and uses the real time. Shared inbox works only in Personal.
 
+Switching first loads and plans the target, then saves the selection before showing it. If either step fails,
+the old workspace stays open. A missing workspace starts fresh. An empty or unreadable file needs repair
+or a private backup before you can open it.
+
 ## Run it
 
 ```sh
