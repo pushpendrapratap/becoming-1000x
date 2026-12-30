@@ -52,18 +52,21 @@ const lessonMinutes = (info) => Math.max(1, Math.round((info.minutes || 0) / S.r
 
 // ---- Reading the files in lessons/
 
-/** Load lessons/<name>.js, which calls lessonIndex or lessonData. Resolves to whether it exists. */
+/** Load lessons/<name>.js, which calls lessonIndex or lessonData. A replaced read is distinct from a missing file. */
 function lessonScript(name) {
   return new Promise((resolve) => {
-    if (!document.createElement) return resolve(false) // the page of the Node tests
+    if (!document.createElement) return resolve('missing') // the page of the Node tests
     const script = document.createElement('script')
     // A file that was rewritten must be read again, so the address changes with every request.
     script.src = 'lessons/' + name + '.js?' + Date.now() + '-' + ++L.requests
     if (name !== 'index') L.reading.set(name, script)
     const done = (found) => {
-      if (L.reading.get(name) === script) L.reading.delete(name)
       script.remove()
-      resolve(found)
+      if (name !== 'index') {
+        if (L.reading.get(name) !== script) return resolve('replaced')
+        L.reading.delete(name)
+      }
+      resolve(found ? 'loaded' : 'missing')
     }
     script.onload = () => done(true)
     script.onerror = () => done(false)
@@ -750,8 +753,9 @@ function sendQuestion() {
 async function watchLesson(id, { restart = false, paused = false } = {}) {
   if (!lessonIdOK(id)) return
   const token = ++L.navigation
-  if (!L.data[id]) await lessonScript(id)
+  const result = L.data[id] ? 'cached' : await lessonScript(id)
   if (token !== L.navigation) return
+  if (result === 'replaced') return toast('This lesson was updated. Select it again in Lessons.')
   const lesson = L.data[id]
   if (!lesson?.scenes?.length || typeof Scenes === 'undefined')
     return toast('This lesson can’t be opened. Create it again from the list of lessons.')

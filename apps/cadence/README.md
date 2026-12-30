@@ -8,7 +8,7 @@ Try **Interactive lessons → Try the print shop** to compare two tools offline.
 
 Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a book chapter or part of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
 
-**New PDFs** offer chapter animations and deep dives together. Review the tutor and lesson count once, then keep reading as they finish. For an existing book, open **Lessons** to create missing lessons in one batch. In the player, click a topic above the animation to open a deep dive or **Overview** to return. Each keeps its own place. If you switch lessons while one is loading, only your latest choice opens. Closing the dialog cancels the pending selection.
+**New PDFs** offer chapter animations and deep dives together. Review the tutor and lesson count once, then keep reading as they finish. For an existing book, open **Lessons** to create missing lessons in one batch. In the player, click a topic above the animation to open a deep dive or **Overview** to return. Each keeps its own place. If you switch lessons while one is loading, only your latest choice opens. Closing the dialog cancels the pending selection. If a lesson changes while loading, select it again in **Lessons**.
 
 ## Run it
 

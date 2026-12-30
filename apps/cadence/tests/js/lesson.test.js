@@ -322,23 +322,35 @@ async function walkthrough() {
     }
     const load = () => watchLesson('w0', { paused: true })
     lessonIndex({ version: 1, plan: planned, ready: { w0: summary(old) } })
+    const last = current.scenes.length - 1
+    const saved = { scene: last, step: 0, done: false, picks: { 4: 1 } }
+    S.lessons.w0 = JSON.parse(JSON.stringify(saved))
+    const missing = load()
+    scripts.shift().onerror()
+    await missing
+    assert.match($('toast').textContent, /can’t be opened/)
     const retired = load()
     lessonIndex({ version: 1, plan: planned, ready: { w0: summary(current) } })
     lessonArrived('w0')
     deliver(scripts.shift(), old)
     await retired
     assert.equal(L.data.w0, undefined, 'arrival retires a read even before a new selection')
+    assert.match($('toast').textContent, /updated.*select it again/i)
+    assert.deepEqual(S.lessons.w0, saved)
     const before = load()
     lessonArrived('w0')
     const after = load()
     assert.equal(scripts.length, 2)
     deliver(scripts[1], current)
     await after
-    const last = current.scenes.length - 1
-    lessonScene(last)
+    assert.equal(L.play.scene, last)
+    assert.deepEqual(L.play.mine.picks, saved.picks)
+    assert.equal(ops('lessonMake').length, 0)
     closePanel()
+    const previousNote = $('toast').textContent
     deliver(scripts[0], old)
     await before
+    assert.equal($('toast').textContent, previousNote, 'an abandoned read stays silent')
     const reopened = load()
     assert.equal(scripts.length, 2, 'the replacement stays cached')
     await reopened

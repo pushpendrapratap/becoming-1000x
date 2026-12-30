@@ -104,6 +104,8 @@ Lessons are written by your own Claude or ChatGPT subscription, so they are off 
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
 3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
 
+If Cadence says a lesson was updated while loading, select it again in **Lessons**. This opens the saved replacement without asking the tutor to write it again.
+
 **Prepare an existing book.** In **Lessons**, choose **Chapters + deep dives** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches.
 
 **Jump to a topic.** Above a long chapter’s animation, pick a deep dive by title or page range. **This scene** marks the part linked to the scene’s source. Switch between parts or select **Overview** to resume the chapter. Scroll sideways for more topics. During listening, a saved deep dive appears beside the chapter button.
