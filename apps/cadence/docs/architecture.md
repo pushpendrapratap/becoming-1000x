@@ -151,7 +151,7 @@ A walkthrough explains a whole repository: the big picture, two to four journeys
 2. **Parts.** One question for each part with its files in full, and the lines elsewhere that use what they declare. With depth `thorough`, up to six. Files that do not fit are named to the tutor and listed for the reader.
 3. **Journeys.** Each gets what the chapters about its parts established and the files they quote.
 
-A part that cannot be explained keeps its place in the list and does not stop the others. Every usable answer is kept in `lessons/answers/`, named by the SHA-256 of provider, effort and question. So trying again asks only what is missing, also with another model. The survey and its correction are kept even when one of them could not be read, because other parts would replace the chapters that are already written. Another depth or tutor replaces the chapters, but only once it has a survey, and the form says so before it starts.
+A part that cannot be explained keeps its place in the list and does not stop the others. Every usable answer is kept in `lessons/answers/`, named by the SHA-256 of provider, effort and question. So trying again asks only what is missing, also with another model. The survey that was accepted is also saved under a name of its own instead of its question, because the chapters already written belong to its parts. Another depth or tutor replaces the chapters, but only once it has a survey, and the form says so before it starts. With the same depth and tutor `start_walk` refuses to replace them.
 
 `walk` in the index says what there is:
 

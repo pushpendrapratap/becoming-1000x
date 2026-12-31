@@ -171,7 +171,7 @@ Hearing code read aloud only goes so far. A walkthrough shows how everything fit
 - **Essentials** covers the core of every part. A small project takes five to ten minutes to write.
 - **Thorough** sends every file that fits, with several chapters for a large part. A large project can take half an hour or more. A very large one does not fit. Cadence says how much of it does before anything is sent. Import one of its folders to cover all of that folder.
 
-You can watch each chapter as soon as it is ready. If your plan's limit is reached, press **Try the missing chapters again** later: what was finished is not asked again. Another tutor or depth starts from the beginning and replaces the chapters. Cadence says so first.
+You can watch each chapter as soon as it is ready. If your plan's limit is reached, press **Try the missing chapters again** later: what was finished is not asked again. If the project comes out divided differently, Cadence keeps the chapters you have and says how to start over. Another tutor or depth starts from the beginning and replaces the chapters. Cadence says so first.
 
 **The map stays the same.** Every part keeps its place in every chapter, and only what is being explained lights up. Click a part to see what it calls, what calls it, its files and its chapter.
 

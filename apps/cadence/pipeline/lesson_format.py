@@ -1148,9 +1148,16 @@ def _whole_sentences(text, limit):
 
 def _number(value):
     """A finite number, or None. Whole numbers stay whole, so that 4 is not saved as 4.0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return _plain(value)
+    return _plain(value) if _is_finite(value) else None
+
+
+def _is_finite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number with more than 308 digits
+        return False
 
 
 def _plain(value):
@@ -1158,5 +1165,4 @@ def _plain(value):
 
 
 def _whole(value, default):
-    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    return int(value) if is_number and math.isfinite(value) else default
+    return int(value) if _is_finite(value) else default

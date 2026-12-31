@@ -438,6 +438,31 @@ class WholeRunTests(Fixture):
                 self.assertEqual(self.index()["walk"]["parts"], parts)
                 self.assertEqual(len(self.calls()), 2, "the missing part, and the journey that builds on it")
 
+    def test_a_history_that_arrives_later_keeps_the_parts(self):
+        """import_repo.py adds it to an edition that has none. The question then reads differently."""
+        history = self.repo / "history.json"
+        saved = history.read_text()
+        history.unlink()
+        self.assertEqual(self.walk()[0], 0)
+        history.write_text(saved)
+        self.assertEqual(self.walk()[0], 0)
+        surveys = [call for call in self.calls() if call["prompt"].startswith("You are surveying")]
+        self.assertEqual(surveys, [])
+
+    def test_finished_chapters_are_not_replaced_unasked(self):
+        """The page warns before another depth or tutor. It cannot know that the survey was lost."""
+        self.walk(mode="onepart")
+        ready = self.index()["ready"]
+        shutil.rmtree(self.repo / "lessons/answers")
+        with self.changed(lambda prompt, answer: answer.replace('"name": "worker"', '"name": "Workers"')):
+            status, printed = self.walk()
+        self.assertEqual(status, 1)
+        self.assertIn("They were kept.", printed[-1])
+        self.assertEqual(self.index()["ready"], ready)
+        for name in ready:
+            self.lesson(name)
+        self.assertEqual(self.walk("thorough")[0], 0, "another depth starts again")
+
     def test_no_survey_no_walkthrough(self):
         for mode in ("nosurvey", "garbage", "signin", "limit"):
             status, printed = self.walk(mode=mode)

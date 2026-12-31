@@ -58,6 +58,7 @@ MOST_LOST = 0.25  # the share of scenes that could not be drawn
 SMALLEST_REACH = 50
 
 TUTORS = dict(claude="Claude", codex="ChatGPT")
+ACCEPTED_SURVEY = "the survey that the chapters were written for"  # in place of a question
 LESSON_FILE = re.compile(r"(c\d+p\d+|f\d+|q\d+|w\d+)\.js")
 
 SIGN_IN = "Sign in first: open Tutor Settings and choose Sign in via Terminal."
@@ -150,10 +151,23 @@ class Index:
             self.save()
 
     def start_walk(self, about):
-        """Note the chapters of a walkthrough. Those of an earlier, different one are removed."""
+        """Note the chapters of a walkthrough. Those of an earlier, different one are removed.
+
+        The page warns before it asks for another depth or tutor. With the same two it only wants
+        what is missing, so different chapters are refused then, whatever they came from.
+        """
         with self.lock:
-            same = all(self.walk.get(name) == about[name] for name in ("depth", "by", "chapters"))
-            for name in [] if same else [name for name in self.ready if name[0] == "w"]:
+            again = all(self.walk.get(name) == about[name] for name in ("depth", "by"))
+            same = again and self.walk.get("chapters") == about["chapters"]
+            old = [] if same else [name for name in self.ready if name[0] == "w"]
+            # w0 costs nothing to make again.
+            if again and any(name != "w0" for name in old):
+                raise Failure(
+                    "This time the project was divided into other parts, which would replace the "
+                    "chapters you have. They were kept. To start over, change the tutor in Tutor "
+                    "Settings or import the project again with another depth."
+                )
+            for name in old:
                 del self.ready[name]
                 self._file(name).unlink(missing_ok=True)
             self.walk = dict(about, reach=self.walk["reach"])
@@ -391,15 +405,20 @@ class RememberingTutor(Tutor):
         self.effort = effort
 
     def ask(self, prompt, explore):
-        file = self._file(prompt)
-        try:
-            answer, model = json.loads(file.read_text(encoding="utf-8"))
-            return answer, model
-        except (OSError, ValueError):
-            pass
+        saved = self.recall(prompt)
+        if saved:
+            return saved
         answer, model = super().ask(prompt, explore, self.effort)
         if read_answer(answer) is not None:
             self.remember(prompt, answer, model)
+        return answer, model
+
+    def recall(self, prompt):
+        """The saved (answer, model), or None. One that cannot be read only has to be asked again."""
+        try:
+            answer, model = json.loads(self._file(prompt).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
         return answer, model
 
     def remember(self, prompt, answer, model):
@@ -623,7 +642,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
     """
     name = TUTORS[tutor.provider]
     say(f"Step 1 of 3 · {name} is reading the whole repository. This takes a few minutes.")
-    survey = _survey(edition, tutor, depth)
+    survey, accepted = _survey(edition, tutor, depth)
     parts = {part["k"]: part for part in survey["parts"]}
     inside = [part for part in survey["parts"] if part["inside"]]
     most = min(
@@ -648,6 +667,8 @@ def write_walkthrough(edition, index, tutor, depth, say):
             unlinked=survey["unlinked"],
         )
     )
+    if accepted:
+        tutor.remember(ACCEPTED_SURVEY, *accepted)
     context = _walk_context(edition, survey)
     system = walkthrough.describe(survey)
     written, failures = {}, []  # chapter id: (lesson, {file: lines shown})
@@ -743,6 +764,18 @@ def _walk_context(edition, survey=None, proofs=3):
 
 
 def _survey(edition, tutor, depth):
+    """Returns the survey, and the (answer, model) it came from if it is a new one.
+
+    Trying again must come to the same parts, because the chapters already written belong to them.
+    So the answer that was accepted is saved under a name of its own. The question can read
+    differently next time, and an answer to it may have needed a correction.
+    """
+    context = _walk_context(edition)
+    saved = tutor.recall(ACCEPTED_SURVEY)
+    if saved:
+        survey, _ = walkthrough.settle(read_answer(saved[0]), context, depth)
+        if survey:
+            return survey, None
     source, is_whole = walkthrough_sources.survey_source(edition)
     files = len(edition.files)
     prompt = walkthrough_prompts.survey(
@@ -753,32 +786,27 @@ def _survey(edition, tutor, depth):
         is_whole,
         walkthrough_sources.commits(edition),
     )
-    context = _walk_context(edition)
-    answer, model = tutor.ask(prompt, False)
-    survey, problems = walkthrough.settle(read_answer(answer), context, depth)
+    accepted = tutor.ask(prompt, False)
+    survey, problems = walkthrough.settle(read_answer(accepted[0]), context, depth)
     if problems:
-        correction = prompt + tutor_prompts.repair(answer, problems)
+        correction = prompt + tutor_prompts.repair(accepted[0], problems)
         try:
-            second, _ = tutor.ask(correction, False)
+            second = tutor.ask(correction, False)
         except Failure:
             if survey is None:
                 tutor.forget(prompt)
                 raise
-            second = answer  # Go on with what there is.
-        better, remaining = walkthrough.settle(read_answer(second), context, depth)
+            return survey, accepted  # Go on with what there is.
+        better, remaining = walkthrough.settle(read_answer(second[0]), context, depth)
         if better and (survey is None or len(remaining) < len(problems)):
-            survey = better
+            survey, accepted = better, second
         if survey is None:
             tutor.forget(prompt)
             tutor.forget(correction)
             raise Failure(
                 f"{TUTORS[tutor.provider]} could not make out the parts of this repository. Try again."
             )
-        # Both answers are kept, also one that could not be read: the next attempt then comes to
-        # the same parts. Other parts would replace the chapters that are written now.
-        tutor.remember(prompt, answer, model)
-        tutor.remember(correction, second, model)
-    return survey
+    return survey, accepted
 
 
 # ---- The two commands

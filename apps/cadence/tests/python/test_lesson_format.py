@@ -477,6 +477,7 @@ class ProblemTests(unittest.TestCase):
         self.left_out({**quiz, "options": ["A", "A", "B"]}, "three different answers")
         self.left_out({**quiz, "answer": 3}, "0, 1 or 2")
         self.left_out({**quiz, "answer": "B"}, "0, 1 or 2")
+        self.left_out({**quiz, "answer": 10**400}, "0, 1 or 2")  # too long for a float
         self.left_out({**quiz, "why": ""}, "“question” and a “why”")
 
     def test_code_from_a_book(self):
