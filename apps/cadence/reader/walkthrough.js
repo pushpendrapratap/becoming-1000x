@@ -23,6 +23,10 @@ function walkChapters() {
     those that an index made again from the files does not list as chapters. */
 const walkSaved = () => Object.keys(L.index?.ready || {}).filter((id) => id[0] === 'w').length
 
+/** The journeys that were told while a chapter they build on was missing. They can be told again. */
+const walkOutdated = () =>
+  walkChapters().filter((chapter) => (walk().outdated || []).includes(chapter.id)).length
+
 // ---- In the list of lessons
 
 /** The walkthrough's place at the top of the list. lesson.js calls this for a repository. */
@@ -43,6 +47,7 @@ function walkShelf() {
       )
       .join('')
   const missing = chapters.filter((chapter) => !lessonReady(chapter.id)).length,
+    outdated = walkOutdated(),
     journeys = group('journey')
   return (
     '<div class="ls-start"><div class="label">Walkthrough · start here</div>' +
@@ -55,10 +60,14 @@ function walkShelf() {
     btn(walkSummary() + ' · what was left out', 'walkCoverage()') +
     (!canStart
       ? '<span></span>'
-      : missing
+      : missing || outdated
         ? '</div><div class="actions">' +
           btn('Change depth', 'walkForm()') +
-          btn('Try the missing ' + walkCount(missing, 'chapter') + ' again', 'walkAgain()', 'solid')
+          btn(
+            'Try ' + (missing ? 'the missing ' : '') + walkCount(missing || outdated, 'chapter') + ' again',
+            'walkAgain()',
+            'solid',
+          )
         : walk().depth === 'essentials'
           ? btn('Go deeper', 'walkForm()')
           : '<span></span>') +
@@ -160,7 +169,8 @@ async function startWalkthrough(depth, large = false, replace = false) {
     L.planAsked = true
     return send('lessonPlan')
   }
-  if (same && walkChapters().every((chapter) => lessonReady(chapter.id))) return openLessons()
+  if (same && !walkOutdated() && walkChapters().every((chapter) => lessonReady(chapter.id)))
+    return openLessons()
   if ((reach[depth] < WALK_SMALL_REACH && !large) || (!same && walkSaved() && !replace)) return walkForm()
   lessonStartJob({ walk: depth, open: same ? '' : 'w0', tutor }, { walk: depth, large: !!large })
 }

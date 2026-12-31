@@ -367,10 +367,12 @@ class WholeRunTests(Fixture):
         with self.changed(limit):
             self.assertEqual(self.walk()[0], 1)
         self.assertIn("w3", self.index()["ready"])
+        self.assertEqual(self.index()["walk"]["outdated"], ["w1"], "the page offers to try again")
         # A copied library can have any file dates.
         os.utime(self.repo / "lessons/w1.js")
         self.assertEqual(self.walk()[0], 0)
         self.assertEqual(len(self.calls()), 1, "the journey")
+        self.assertEqual(self.index()["walk"]["outdated"], [])
         self.assertEqual((self.walk()[0], self.calls()), (0, []))
 
     def changed(self, change):

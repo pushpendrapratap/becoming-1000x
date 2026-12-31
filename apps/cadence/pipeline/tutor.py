@@ -690,30 +690,34 @@ def write_walkthrough(edition, index, tutor, depth, say):
     written, failures = {}, []  # chapter id: (lesson, {file: lines shown})
     lock = threading.Lock()
 
+    def on_the_way(chapter):
+        """The ids of the written chapters about the parts that a journey passes."""
+        journey = survey["journeys"][int(chapter["id"][1:]) - 1]
+        about_parts = [other for k in journey["parts"] for other in chapters if other.get("part") == k]
+        return [other["id"] for other in about_parts if other["id"] in written]
+
+    journeys = [chapter for chapter in chapters if chapter["kind"] == "journey"]
+    earlier = {each["id"]: index.lesson(each["id"]) for each in chapters if each["id"] in finished}
+    told_from = {name: lesson["source"].get("chapters", []) for name, lesson in earlier.items() if lesson}
+
+    def is_outdated(journey):
+        """Whether it was told while a chapter that it builds on was missing."""
+        told = told_from.get(journey["id"])
+        return told is not None and not set(on_the_way(journey)) <= set(told)
+
     def keep(chapter, lesson, shown):
         with lock:
             written[chapter["id"]] = (lesson, shown)
+            told_from[chapter["id"]] = lesson["source"].get("chapters", [])
             index.walk.update(walkthrough.coverage(edition.files, written.values()))
+            # Saved with every chapter, because the limit can come before the journey is told anew.
+            index.walk["outdated"] = [journey["id"] for journey in journeys if is_outdated(journey)]
             index.save()
         say(f"READY {chapter['id']}")
 
     about = dict(kind="repo", walk="picture")
     request = Request("w0", chapters[0]["title"], "", picture, False, about)
     keep(chapters[0], _save(request, lesson, name, tutor.model or "", index), {})
-
-    def from_before(chapter, about):
-        """The lesson of an earlier attempt, which is not asked for again: another answer could be
-        worse. Only a journey is told anew when a chapter that it builds on was missing then."""
-        lesson = index.lesson(chapter["id"]) if chapter["id"] in finished else None
-        if lesson and set(about.get("chapters", [])) <= set(lesson["source"].get("chapters", [])):
-            return lesson
-        return None
-
-    def on_the_way(chapter):
-        """The written chapters about the parts that a journey passes."""
-        journey = survey["journeys"][int(chapter["id"][1:]) - 1]
-        about_parts = [other for k in journey["parts"] for other in chapters if other.get("part") == k]
-        return [other for other in about_parts if other["id"] in written]
 
     def write_all(step, doing, wanted, prepare):
         def report():
@@ -724,9 +728,11 @@ def write_walkthrough(edition, index, tutor, depth, say):
             try:
                 prompt, shown = prepare(chapter)
                 about = dict(kind="repo", walk=chapter["kind"])
-                if chapter["kind"] == "journey":
-                    about["chapters"] = [other["id"] for other in on_the_way(chapter)]
-                lesson = from_before(chapter, about)
+                # What is finished is not asked for again: another answer could be worse.
+                lesson = earlier.get(chapter["id"])
+                if chapter in journeys:
+                    about["chapters"] = on_the_way(chapter)
+                    lesson = None if is_outdated(chapter) else lesson
                 if not lesson:
                     request = Request(chapter["id"], chapter["title"], prompt, context, False, about)
                     lesson = write_lesson(request, tutor, index, lambda text: None)
@@ -764,7 +770,8 @@ def write_walkthrough(edition, index, tutor, depth, say):
 
     def prepare_journey(chapter):
         journey = survey["journeys"][int(chapter["id"][1:]) - 1]
-        lessons = [(other["part"], written[other["id"]][0]) for other in on_the_way(chapter)]
+        part_of = {other["id"]: other.get("part") for other in chapters}
+        lessons = [(part_of[name], written[name][0]) for name in on_the_way(chapter)]
         if not lessons:
             raise Failure(f"“{journey['name']}” needs the chapters about its parts first.")
         established, source, shown = walkthrough_sources.journey_source(edition, lessons)

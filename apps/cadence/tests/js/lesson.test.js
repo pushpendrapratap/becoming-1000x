@@ -191,6 +191,18 @@ async function walkthrough() {
     startWalkthrough('essentials')
     assert.equal(ops('lessonMake').length, asked)
     assert.match($('panel').innerHTML, /Go deeper/)
+
+    // Every chapter is there, but a journey was told before a part on its way: that can be tried again.
+    lessonIndex({ version: 1, plan: planned, ready: all, walk: { ...walkIndex, outdated: ['w1'] } })
+    openLessons()
+    assert.match($('panel').innerHTML, /walkAgain\\(\\)[^>]*>Try 1 chapter again/)
+    walkAgain()
+    assert.equal(ops('lessonMake').length, asked + 1)
+    lessonDone('')
+  `)
+  await settle()
+  run(`
+    lessonIndex({ version: 1, plan: planned, ready: all, walk: walkIndex })
     watchLesson('w1', { paused: true })
   `)
   await settle()

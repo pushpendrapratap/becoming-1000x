@@ -165,6 +165,7 @@ A part that cannot be explained keeps its place in the list and does not stop th
 | `lines` | `[shown to the tutor, all]`. The page rounds the share down |
 | `skipped` | `[[file, reason]]`: files the tutor read and chose not to explain |
 | `dropped`, `unproven` | Quoted lines that are not in the source, and scenes left without any proof |
+| `outdated` | The ids of journeys told while a chapter they build on was missing. The page offers to tell them again |
 | `lost`, `unlinked` | Scenes that could not be drawn, and links of the survey that are not on the map. It shows 30 at most |
 
 `read` counts only what was shown for a chapter that was then saved. A file that was cut to fit, or has a line of more than 400 characters, which is cut too, is never counted as read. The page asks for the plan first when `reach` is missing, so nothing is sent before it is known how much fits.
