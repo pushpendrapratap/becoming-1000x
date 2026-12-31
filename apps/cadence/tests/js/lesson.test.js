@@ -57,6 +57,7 @@ async function walkthrough() {
     assert.match($('panel').innerHTML, /Create walkthrough/)
     walkForm()
     assert.match($('panel').innerHTML, /messages of recent commits if Cadence has them, are sent to Claude/)
+    assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'a walkthrough says what it costs')
     assert.match($('panel').innerHTML, /At most about 7% of this project fits/)
     assert.equal(ops('lessonMake').length, 0, 'looking at the form sends nothing')
     // The app is asked which model writes, and changing it keeps the form open.
@@ -551,6 +552,12 @@ async function main() {
     S.i = C[1].at
     assert.match(lessonOffer()[0], /Create an animated lesson of this chapter with Claude/)
     assert.equal(lessonOffer()[1], "createLessons(['c1p1'])")
+    const before = ops('lessonMake').length
+    createLessons([1, 2, 3, 4, 5, 6, 7].map((n) => 'c' + n + 'p9'))
+    assert.match($('panel').innerHTML, /Create 7 lessons/)
+    assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'several lessons say what they cost')
+    assert.equal(ops('lessonMake').length, before, 'several lessons are confirmed first')
+    closePanel()
     openLessons()
     assert.match($('panel').innerHTML, />Create</)
     createLessons(['c1p1'])

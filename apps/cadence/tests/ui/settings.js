@@ -24,6 +24,15 @@
     }
     throw Error('no ' + title + ' in ' + JSON.stringify(menu))
   }
+  // The note under the menus. The app cannot promise a plan: the helper may be signed in with a key.
+  const namesBothWaysToPay = async (sheet) => {
+    const { texts } = await reply('sheetRead', 'readSheet')
+    assert(
+      texts.some((text) => text.includes('uses your plan, or is billed separately if you signed in with an API key')) &&
+        !texts.some((text) => text.includes('allowance')),
+      sheet + ' names both ways to pay',
+    )
+  }
   const closed = async () => {
     for (let i = 0; i < 50 && (await reply('sheetRead', 'readSheet')); i++) await wait(100)
   }
@@ -37,6 +46,7 @@
       menu.titles.join() === 'Default · Opus 9,,Opus 9,Sonnet 9,Earlier versions,Opus 8,,Other…',
       'new models come first, then the earlier ones',
     )
+    await namesBothWaysToPay('Tutor Settings')
     tell('snapSheet', { name: 'tutor-sheet' })
     tell('chooseSegment', { title: 'Off' })
     assert(!(await showing('—')).enabled, 'without a tutor there is no model')
@@ -59,6 +69,7 @@
       menu = await showing(model)
       assert(menu.enabled && menu.chosen.startsWith('Default'), title + ' offers its own models for grading')
     }
+    await namesBothWaysToPay('Examiner Settings')
     tell('snapSheet', { name: 'examiner-sheet' })
     tell('pressInSheet', { button: 'Cancel' })
     await closed()

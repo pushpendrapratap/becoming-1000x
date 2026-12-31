@@ -125,7 +125,7 @@ function walkForm() {
         : '') +
       '<p class="summary">The text of the source files, and the messages of recent commits if Cadence has them, are sent to ' +
       tutor +
-      ' through your own subscription. The work counts against its allowance. You can stop at any time and go on later.</p><div class="actions">' +
+      '. ' + LESSON_COST + ' You can stop at any time and go on later.</p><div class="actions">' +
       btn('Back', 'openLessons()') +
       btn('Change model', "send('tutorSettings')") +
       '</div>',

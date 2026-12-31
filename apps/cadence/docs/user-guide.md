@@ -115,7 +115,7 @@ A voice explains a picture as it builds up. Use the sliders and try predicting e
 
 Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
 
-1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If you are not signed in yet, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
+1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. This uses your plan, or is billed separately if you signed in with an API key. Cadence itself needs no key. If you are not signed in yet, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
 3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
 

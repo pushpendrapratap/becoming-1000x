@@ -30,9 +30,7 @@ import AppKit
             return
         }
         if let binary = p.helper {
-            note.stringValue =
-                "Found " + binary.lastPathComponent
-                + ". Uses the helper’s own sign-in and usage allowance. No API key needed. The provider may save session history."
+            note.stringValue = HelperSignIn.note(for: binary)
         } else {
             note.stringValue = p.tutorInstallHint
         }
@@ -47,7 +45,7 @@ import AppKit
         let alert = NSAlert()
         alert.messageText = "Who writes your lessons?"
         alert.informativeText =
-            "Lessons are written by your own Claude or ChatGPT subscription, through its command-line helper and with that helper’s sign-in and usage allowance.\n\n"
+            "Lessons are written by your own Claude or ChatGPT account, through its command-line helper and with that helper’s sign-in.\n\n"
             + "To write a lesson, Cadence sends the text of that part of the book, or files and commit messages of the repository, to the provider. Its terms and data policies apply. Your notes, answers, audio and the PDF file are never sent.\n\n"
             + "A tutor can only read. For a repository, Claude may read a temporary copy of the snapshot, and ChatGPT gets the files Cadence picks.\n\n"
             + "Lessons can be wrong. Each scene shows whether its source was found."

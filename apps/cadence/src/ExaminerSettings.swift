@@ -40,9 +40,7 @@ import Security
                 "Uses your " + p.rawValue
                 + " API account. API charges may apply. Leave the key blank to reuse a saved key."
         } else if let binary = p.helper {
-            note.stringValue =
-                "Found " + binary.lastPathComponent
-                + ". Uses the helper’s own sign-in and usage allowance. No API key needed. The provider may save session history."
+            note.stringValue = HelperSignIn.note(for: binary)
         } else {
             note.stringValue = GradeFailure.missingCLI.message
         }
@@ -175,6 +173,11 @@ import Security
 /// Opens Terminal with a provider's own sign-in command. Used by Setup, Examiner and Tutor Settings.
 /// Cadence never sees the account: the helper keeps its sign-in itself.
 @MainActor enum HelperSignIn {
+    /// What both settings sheets say about a helper that was found. They do not ask how it is signed
+    /// in, as Setup does, so both ways to pay are named.
+    static func note(for helper: URL) -> String {
+        "Found \(helper.lastPathComponent). This uses your plan, or is billed separately if you signed in with an API key. Cadence itself needs no key. The provider may save session history."
+    }
     static func open(_ provider: Provider, report: @escaping @MainActor (String) -> Void) {
         guard let binary = provider.helper else { return }
         let suffix = provider == .claude ? " auth login --claudeai" : provider == .codex ? " login" : ""

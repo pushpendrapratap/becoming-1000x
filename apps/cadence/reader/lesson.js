@@ -442,7 +442,7 @@ function lessonSubmit(started, message) {
 function createLessons(ids) {
   ids = ids.filter((id) => lessonIdOK(id) && !lessonReady(id))
   if (!ids.length || !lessonCanWrite()) return
-  // Many lessons take a while and count against the plan's allowance, so say so before starting.
+  // Many lessons take a while and use up a plan or cost money, so say so before starting.
   if (ids.length > 6 && L.view !== 'confirm') {
     L.pending = ids
     return lessonPanel(
@@ -450,9 +450,10 @@ function createLessons(ids) {
       'Lessons',
       '<h2>Create ' +
         ids.length +
-        ' lessons?</h2><p>Each one takes a few minutes and uses the allowance of your ' +
+        ' lessons?</h2><p>' +
         esc(lessonTutor()) +
-        ' plan. You can keep studying while they are written, and stop at any time. Finished lessons are kept.</p><div class="actions">' +
+        ' takes a few minutes for each one. ' + LESSON_COST +
+        ' You can keep studying while they are written, and stop at any time. Finished lessons are kept.</p><div class="actions">' +
         btn('Back', 'openLessons()') +
         btn('Create ' + ids.length + ' lessons', 'createLessons(L.pending)', 'solid') +
         '</div>',
