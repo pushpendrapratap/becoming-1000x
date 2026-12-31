@@ -87,7 +87,7 @@ For deeper coverage choose **Lesson options** and create [animated lessons](#ani
 **Five cards. A stamp takes three seconds per card. A press takes twelve seconds to set up, then one second per card. Which finishes first?**
 
 - **Try the print shop** works offline in every edition. Predict, move the slider or play the race, then find where the two times tie. Try the two-color order from memory. The sample is fictional and unsaved.
-- **Choose tutor** connects Claude or ChatGPT through [Tutor Settings](#who-writes-your-lessons). **Build a lab** shows the target chapter and an editable request. Only **Ask** sends the request and source material. This uses your plan. Practice history stays out of the request.
+- **Choose tutor** connects Claude or ChatGPT through [Tutor Settings](#who-writes-your-lessons). **Build a lab** shows the target chapter and an editable request. Only **Ask** sends the request and source material. This uses your plan, or is billed separately if you signed in with an API key. Practice history stays out of the request.
 - Ask a paper to distinguish rival explanations, a book to compare two design choices, or a repository to trace a failed condition. When supported, **What if…** jumps to the first changed step. This is a hypothetical trace. Cadence never executes the imported code.
 - Open **Why this choice?** to see the constraint, alternative, trade-off and use. A history excerpt appears only when the tutor supplies matching source text. Feedback can differ for each choice. A tutor can return just an animation if it cannot make a usable exercise. Find saved work under **Lessons → Your questions**.
 

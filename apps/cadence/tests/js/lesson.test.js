@@ -667,6 +667,7 @@ async function main() {
     updateTutor('Claude')
     assert.equal(mapOpens, 1)
     askLesson(true)
+    assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'a lab says what it costs')
     assert.ok($('panel').innerHTML.includes(esc(C[1].name)))
     assert.match($('panel').innerHTML, /Discovery.path/)
     assert.match($('panel').innerHTML, /sent to Claude/)
@@ -779,6 +780,7 @@ async function main() {
       ready.c2p1 = summary(lesson)
       openLessons()
       assert.match($('panel').innerHTML, /Create .*deep dive/)
+      assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'the chapter list says what it costs')
       prepareBook()
       assert.deepEqual(L.pending, ['c1p2'], 'can finish dives even after all overviews are saved')
       delete ready.c1p1
@@ -788,6 +790,7 @@ async function main() {
       watchLesson('c1p0', { paused: true })
       lessonDeeper()
       assert.match($('panel').innerHTML, /Create 2 deep dives/)
+      assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'the deep dives say what they cost')
       createLessons(lessonMissing(L.divePanel.chapter.dives))
       assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p1', 'c1p2'])
     `)

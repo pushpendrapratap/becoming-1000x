@@ -100,6 +100,9 @@
   font-size: 14px;
   line-height: 1.45;
 }
+.ls-note button {
+  flex: none; /* a long text beside it wraps, not the button */
+}
 .ls-note.ls-warn {
   background: #f8e7ce;
   color: #603810;

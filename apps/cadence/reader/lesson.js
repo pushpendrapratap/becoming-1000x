@@ -15,6 +15,8 @@
 S.lessons ??= {}
 const LESSON_INDEX = 1 // the version of lessons/index.js this file understands
 const LESSON_BATCH = 400 // TutorMessages.request limits the number of ids per job
+// How the helper is signed in is not known here, so both ways to pay are named.
+const LESSON_COST = 'This uses your plan, or is billed separately if you signed in with an API key.'
 const LESSON_RATES = [0.8, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2]
 const L = {
   index: null,
@@ -341,7 +343,7 @@ function openLessons() {
       '<p class="summary">' +
       (book.code ? 'Written by ' + esc(tutor) + ' and checked against the source.' :
         'One animation per chapter. Create sends the chapter text to ' + esc(tutor) +
-        ' and uses your plan. Deep dives cover individual sections.') +
+        '. ' + LESSON_COST + ' Deep dives cover individual sections.') +
       ' Check each scene against its source.</p><div class="actions">' +
       btn('Ask a question', 'askLesson()') + batch + '</div>'
     if (missing.length && dives.length && !L.job)
@@ -721,7 +723,7 @@ function askLesson(lab = false) {
       (book.code ? 'source files from this snapshot' : 'text from this chapter') +
       ' are sent to ' +
       tutor +
-      (lab ? ' using your plan. This request excludes your practice history' : '') +
+      (lab ? '. ' + LESSON_COST + ' This request excludes your practice history' : '') +
       '.</p><textarea id="lsQuestion" maxlength="600" aria-label="Your question" placeholder="For example: why does this step come first?"></textarea><p id="lsAskError" class="summary error" role="alert"></p><div class="actions">' +
       btn('Back', back) +
       btn('Ask ' + tutor, 'sendQuestion()', 'solid') +
@@ -889,7 +891,7 @@ function showDives() {
     '<h2>' + esc(chapter.title) + '</h2>' +
       '<p class="summary">Each deep dive explores one part of the chapter. Your place in the chapter lesson is saved.</p>' +
       (missing.length > 1 && bridge && lessonTutor() && !L.job
-        ? '<div class="ls-note">' + esc(lessonTutor()) + ' · Uses your plan' +
+        ? '<div class="ls-note">' + esc(lessonTutor()) + ' writes these. ' + LESSON_COST +
           btn('Create ' + missing.length + ' deep dives', 'createLessons(lessonMissing(L.divePanel.chapter.dives))') + '</div>'
         : '') +
       deepDiveRows(chapter.dives, current) +
