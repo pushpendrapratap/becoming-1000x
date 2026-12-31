@@ -764,18 +764,20 @@ def _survey(edition, tutor, depth):
             if survey is None:
                 tutor.forget(prompt)
                 raise
-            # Go on with what there is, also next time: other parts would replace the chapters
-            # that are written now.
-            tutor.remember(correction, answer, model)
-        else:
-            better, remaining = walkthrough.settle(read_answer(second), context, depth)
-            if better and (survey is None or len(remaining) < len(problems)):
-                survey = better
-            elif survey is None:
-                tutor.forget(correction)
-    if survey is None:
-        tutor.forget(prompt)
-        raise Failure(f"{TUTORS[tutor.provider]} could not make out the parts of this repository. Try again.")
+            second = answer  # Go on with what there is.
+        better, remaining = walkthrough.settle(read_answer(second), context, depth)
+        if better and (survey is None or len(remaining) < len(problems)):
+            survey = better
+        if survey is None:
+            tutor.forget(prompt)
+            tutor.forget(correction)
+            raise Failure(
+                f"{TUTORS[tutor.provider]} could not make out the parts of this repository. Try again."
+            )
+        # Both answers are kept, also one that could not be read: the next attempt then comes to
+        # the same parts. Other parts would replace the chapters that are written now.
+        tutor.remember(prompt, answer, model)
+        tutor.remember(correction, second, model)
     return survey
 
 

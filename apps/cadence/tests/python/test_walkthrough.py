@@ -411,21 +411,32 @@ class WholeRunTests(Fixture):
         self.assertEqual(self.index()["walk"]["lost"], 6)
 
     def test_trying_again_keeps_the_parts_that_chapters_were_written_for(self):
-        """The first survey has a problem, and the limit is reached before it is corrected."""
+        """However the first survey came about, other parts would replace the chapters."""
 
-        def change(prompt, answer):
-            if not prompt.startswith("You are surveying"):
-                return answer
-            if tutor_prompts.REPAIR_MARKER in prompt:
-                raise tutor.Failure(tutor.LIMIT)
-            return answer.replace('"paths": ["worker/"]', '"paths": ["worker/run.py"]')
+        def limit(answer):
+            raise tutor.Failure(tutor.LIMIT)
 
-        with self.changed(change):
-            self.assertEqual(self.walk(mode="onepart")[0], 1)
-        parts = self.index()["walk"]["parts"]
-        self.assertEqual(self.walk()[0], 0)
-        self.assertEqual(self.index()["walk"]["parts"], parts)
-        self.assertEqual(len(self.calls()), 2, "the missing part, and the journey that builds on it")
+        fewer_files = lambda answer: answer.replace('"paths": ["worker/"]', '"paths": ["worker/run.py"]')  # noqa: E731
+        unreadable = lambda answer: "Here it is: {"  # noqa: E731
+        for name, first, correction in (
+            ("the limit came before the correction", fewer_files, limit),
+            ("the correction is unreadable", fewer_files, unreadable),
+            ("only the correction is readable", unreadable, fewer_files),
+        ):
+            with self.subTest(name):
+                shutil.rmtree(self.repo / "lessons", ignore_errors=True)
+
+                def change(prompt, answer):
+                    if not prompt.startswith("You are surveying"):
+                        return answer
+                    return (correction if tutor_prompts.REPAIR_MARKER in prompt else first)(answer)
+
+                with self.changed(change):
+                    self.assertEqual(self.walk(mode="onepart")[0], 1)
+                parts = self.index()["walk"]["parts"]
+                self.assertEqual(self.walk()[0], 0)
+                self.assertEqual(self.index()["walk"]["parts"], parts)
+                self.assertEqual(len(self.calls()), 2, "the missing part, and the journey that builds on it")
 
     def test_no_survey_no_walkthrough(self):
         for mode in ("nosurvey", "garbage", "signin", "limit"):
