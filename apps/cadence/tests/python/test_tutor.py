@@ -803,7 +803,7 @@ class TutorTests(unittest.TestCase):
             status, printed = self.make(self.book, "c1p1", provider=provider, mode="limit")
             self.assertEqual(
                 (status, printed[-1]),
-                (1, "ERROR Your plan's usage limit was reached. Try again later."),
+                (1, "ERROR The provider's usage limit was reached. Try again later."),
             )
 
     def test_helper_that_is_missing(self):

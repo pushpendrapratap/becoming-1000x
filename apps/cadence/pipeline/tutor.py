@@ -61,7 +61,7 @@ TUTORS = dict(claude="Claude", codex="ChatGPT")
 LESSON_FILE = re.compile(r"(c\d+p\d+|f\d+|q\d+|w\d+)\.js")
 
 SIGN_IN = "Sign in first: open Tutor Settings and choose Sign in via Terminal."
-LIMIT = "Your plan's usage limit was reached. Try again later."
+LIMIT = "The provider's usage limit was reached. Try again later."
 # What the helpers print in those two cases, in lower case.
 SIGNS_OF_NO_SIGN_IN = ("not logged in", "authentication", "/login", "unauthorized", "please log in")
 SIGNS_OF_A_LIMIT = (

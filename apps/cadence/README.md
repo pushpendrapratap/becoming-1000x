@@ -78,7 +78,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Add a message between page and app | `src/Bridge.swift` and `send(...)` in `reader/` (`library.js` for the Library dialog), then the table in `docs/architecture.md` |
 | Change what windows share or keep apart | `src/ReaderWindow.swift` holds what belongs to one window, `src/AppController.swift` what there is only one of. [Windows](docs/architecture.md#windows) has the rules |
 
-Add a test beside the existing ones: `tests/python/` for the pipeline, `tests/js/` for the reader, `tests/swift/` for the app, `tests/ui/` for anything that needs the real window.
+Add a test beside the existing ones: `tests/python/` for the pipeline, `tests/js/` for the reader, `tests/swift/` for the app, `tests/ui/` for anything that needs the real window. `tests/python/test_wording.py` reads every text in the app and fails if one says that your plan pays without naming API keys, which are billed separately.
 
 **Default for requested updates.** Carry routine local work through testing and verification without asking again. If activation is requested while Cadence is open, stage the build separately and switch once the owner quits. Never quit it for them. Verify the signature and check that saved progress is unchanged. Report whether the update is staged or active. Keep the repository’s approval rules for external review and private data.
 
