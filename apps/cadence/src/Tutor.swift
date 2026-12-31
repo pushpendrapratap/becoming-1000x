@@ -1,6 +1,6 @@
 import AppKit
 
-/// Runs pipeline/tutor.py, which has the chosen Claude or ChatGPT subscription write lessons
+/// Runs pipeline/tutor.py, which has the chosen Claude or ChatGPT account write lessons
 /// into the open edition's lessons/ folder, and tells the page how it is going.
 ///
 /// The app decides only who writes and when. What the tutor is given and how its answer is
@@ -49,7 +49,7 @@ extension ReaderWindow {
     }
 
     /// Start writing what a `lessonMake` message asks for. One job at a time, because each
-    /// already runs several requests on one subscription.
+    /// already runs several requests on one account.
     func makeLessons(_ data: [String: Any]) {
         guard !key.isEmpty, let request = TutorMessages.request(data) else { return }
         guard app.tutorJob == nil else {

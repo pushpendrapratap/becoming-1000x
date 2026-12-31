@@ -9,7 +9,7 @@ Before your first import, **Set up Cadence** asks two things:
 | **Who writes your animated lessons?** | No lessons. Listening, questions and practice still work | Lessons are written when you ask for them. See [what is sent](#who-writes-your-lessons) |
 | **Who grades an answer that Apple Intelligence declines?** | The answer stays ungraded | Only a declined answer goes to that provider. See [what is sent](#who-grades-your-answers) |
 
-The line under each question says whether that subscription is ready. If it says **not with your plan**, the helper uses an API key, which is billed separately. **Use my plan** signs in with your subscription instead. **Sign in** opens Terminal with the provider's own sign-in. Finish there and return to Cadence, which checks again. If the desktop app is missing, **Get** opens its download page. You can also continue and sign in later.
+The line under each question says whether that account is ready. If it says **not with your plan**, the helper uses an API key, which is billed separately. **Use my plan** signs in with your subscription instead. **Sign in** opens Terminal with the provider's own sign-in. Finish there and return to Cadence, which checks again. If the desktop app is missing, **Get** opens its download page. You can also continue and sign in later.
 
 **Cancel** saves nothing and stops that import, so Cadence asks again next time. After **Continue** it does not ask again. Change either choice in **Cadence → Tutor Settings** and **Examiner Settings**. If you already saved a choice there, setup does not appear.
 
@@ -113,7 +113,7 @@ The line count compares the original script. Added explanations and on-demand ex
 
 A voice explains a picture as it builds up. Use the sliders and try predicting each outcome. Lessons concentrate on selected ideas and can miss important details.
 
-Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
+Lessons are written by your own Claude or ChatGPT account, so they are off until you choose one.
 
 1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. This uses your plan, or is billed separately if you signed in with an API key. Cadence itself needs no key. If you are not signed in yet, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.

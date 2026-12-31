@@ -504,6 +504,7 @@ async function main() {
     openLessons()
     assert.equal(L.view, 'shelf')
     assert.match($('panel').innerHTML, /Choose your tutor/)
+    assert.match($('panel').innerHTML, /your own Claude or ChatGPT account/, 'no plan is required: an API key works too')
     lessonIndex({ version: 1, plan: planned, ready: {} })
     createLessons(['c1p1'])
     createEvery()

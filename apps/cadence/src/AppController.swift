@@ -15,9 +15,9 @@ import MediaPlayer
 ///   Narration.swift          neural voice worker and Mac system voices
 ///   OralAssessment.swift     record, transcribe and grade spoken answers
 ///   SharedMoments.swift      links that other apps use to return to a passage
-///   Tutor.swift              have a Claude or ChatGPT subscription write animated lessons
+///   Tutor.swift              have a Claude or ChatGPT account write animated lessons
 ///   TutorMessages.swift      check the lesson messages of the page and the scripts
-///   TutorSettings.swift      choose that subscription and its model
+///   TutorSettings.swift      choose that account and its model
 ///   ModelCatalog.swift       ask a provider which models it offers
 @main struct Cadence {
     static func main() {
@@ -36,7 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     weak var current: ReaderWindow?
 
     // Lessons. One job for the whole app, because each already runs several requests on one
-    // subscription. `tutorJob` may outlive the page and the window that asked: `tutorEdition` is
+    // account. `tutorJob` may outlive the page and the window that asked: `tutorEdition` is
     // the folder it writes into, and only a window that shows that edition hears from it.
     var tutorJob: Process?
     var tutorEdition = ""

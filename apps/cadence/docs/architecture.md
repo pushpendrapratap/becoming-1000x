@@ -112,7 +112,7 @@ The map prioritizes next-day recall, unfinished work and then unseen activities.
 
 ## Lessons
 
-A lesson is a short animated explanation: scenes that build up step by step while a voice explains each step. Lessons are optional. They are written by a *tutor*, which is the Claude or ChatGPT subscription you chose in Tutor Settings, through the same command-line helpers that grade answers.
+A lesson is a short animated explanation: scenes that build up step by step while a voice explains each step. Lessons are optional. They are written by a *tutor*, which is the Claude or ChatGPT account you chose in Tutor Settings, through the same command-line helpers that grade answers.
 
 ```
  lessons/index.js     lessonIndex({version, plan, ready, walk?})

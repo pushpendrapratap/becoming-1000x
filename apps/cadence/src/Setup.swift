@@ -12,7 +12,7 @@ import AppKit
 /// sends nothing of yours.
 @MainActor final class Setup: NSObject {
     private let alert = NSAlert()
-    private let lessons = SubscriptionQuestion(
+    private let lessons = AccountQuestion(
         "Who writes your animated lessons?", choices: ["Nobody", "Claude", "ChatGPT"]
     ) { writer in
         guard let writer else {
@@ -21,7 +21,7 @@ import AppKit
         return
             "When you ask for a lesson, Cadence sends that part of the book, or files and commit messages of the repository, to \(writer). It counts as your usage of \(writer), whose terms and data policies apply. Your notes, answers, audio and the PDF file are never sent."
     }
-    private let grading = SubscriptionQuestion(
+    private let grading = AccountQuestion(
         "Who grades an answer that Apple Intelligence declines?",
         choices: ["Nobody else", "Ask Claude", "Ask ChatGPT"]
     ) { grader in
@@ -36,13 +36,13 @@ import AppKit
     func present(on parent: NSWindow, finish: @escaping (_ writer: Provider?, _ grader: Provider?) -> Void) {
         alert.messageText = "Set up Cadence"
         alert.informativeText =
-            "Cadence works on this Mac by itself. Your own Claude or ChatGPT subscription can add two things. You can change both later in the Cadence menu, under Tutor Settings and Examiner Settings."
+            "Cadence works on this Mac by itself. Your own Claude or ChatGPT account can add two things. You can change both later in the Cadence menu, under Tutor Settings and Examiner Settings."
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
         let questions = [lessons, grading]
         let gap: CGFloat = 14
         let height = questions.map(\.frame.height).reduce(gap, +)
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: SubscriptionQuestion.width, height: height))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: AccountQuestion.width, height: height))
         grading.setFrameOrigin(.zero)
         lessons.setFrameOrigin(NSPoint(x: 0, y: grading.frame.height + gap))
         for question in questions {
@@ -67,7 +67,7 @@ import AppKit
         grading.check()
     }
 
-    /// A subscription whose helper is missing cannot be used. One that is not signed in can be
+    /// An account whose helper is missing cannot be used. One that is not signed in can be
     /// chosen, because you can sign in later too.
     private func updateContinue() {
         alert.buttons[0].isEnabled = [lessons, grading].allSatisfy { $0.provider == nil || $0.provider?.helper != nil }
@@ -75,7 +75,7 @@ import AppKit
 }
 
 /// One question: nobody, Claude or ChatGPT, with whether that one is ready and what choosing it means.
-@MainActor private final class SubscriptionQuestion: NSView {
+@MainActor private final class AccountQuestion: NSView {
     static let width: CGFloat = 466
     private static let providers: [Provider?] = [nil, .claude, .codex]
 
@@ -86,7 +86,7 @@ import AppKit
     private let action = NSButton(title: "", target: nil, action: nil)
     private let state = NSTextField(labelWithString: "")
     private let note = NSTextField(wrappingLabelWithString: "")
-    /// What a choice means. It gets the name of the subscription, or nil for nobody.
+    /// What a choice means. It gets the name of the account, or nil for nobody.
     private let explain: (String?) -> String
     private var asking: Task<Void, Never>?
 
@@ -129,7 +129,7 @@ import AppKit
         check()
     }
 
-    /// Show whether the chosen subscription can be used now. What was shown stays until the answer
+    /// Show whether the chosen account can be used now. What was shown stays until the answer
     /// is there.
     func check() {
         asking?.cancel()

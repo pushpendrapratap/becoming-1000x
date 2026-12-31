@@ -325,7 +325,7 @@ function openLessons() {
   else if (!tutor)
     body +=
       (book.code ? '<p>A lesson explains a part of this project' : '<p>Each lesson explains one chapter') +
-      ' with pictures that build up step by step while a voice explains them. They are written by your own Claude or ChatGPT subscription.</p><div class="actions"><span class="summary">Nothing is sent until you ask for a lesson.</span>' +
+      ' with pictures that build up step by step while a voice explains them. They are written by your own Claude or ChatGPT account.</p><div class="actions"><span class="summary">Nothing is sent until you ask for a lesson.</span>' +
       btn('Choose your tutor', "send('tutorSettings')", 'solid') +
       '</div>'
   else {

@@ -139,8 +139,8 @@ enum Provider: String, CaseIterable {
     }
 }
 
-/// The tutor: the subscription that writes lessons. Only Claude and Codex can, because their
-/// helpers run on a subscription's own sign-in. Chosen in Setup, TutorSettings or RepositoryOptions,
+/// The tutor: the account that writes lessons. Only Claude and Codex can, because their
+/// helpers run on an account's own sign-in. Chosen in Setup, TutorSettings or RepositoryOptions,
 /// used by Tutor.swift.
 extension Provider {
     /// Nil until a tutor is chosen, which is the default. Nothing is sent anywhere before that.

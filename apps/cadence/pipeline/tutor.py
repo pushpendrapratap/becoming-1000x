@@ -5,7 +5,7 @@
                   [ID ...] [--file N] [--ask TEXT --chapter N [--passage I] [--lab]]
                   [--walk essentials|thorough [--large]]
 
-A tutor is the command-line helper of a Claude or ChatGPT subscription. "plan" needs none: it
+A tutor is the command-line helper of a Claude or ChatGPT account. "plan" needs none: it
 writes lessons/index.js with every lesson the edition offers. "make" writes the named lessons
 (c3p1 …), a walk through one repository file, the answer to a question, or the walkthrough of
 a whole repository (w0, w1 …). It prints progress lines, "READY <id>" after each saved lesson,
@@ -44,7 +44,7 @@ import walkthrough_prompts
 import walkthrough_sources
 
 INDEX_VERSION = 1
-AT_A_TIME = 3  # lessons written at once; more would only run into the subscription's limits
+AT_A_TIME = 3  # lessons written at once; more would only run into the account's limits
 MINUTES_WITHOUT_TOOLS = 15
 MINUTES_EXPLORING = 30
 WORDS_A_MINUTE = 150
@@ -281,7 +281,7 @@ def _question(edition, index, arguments, explore):
 
 
 class Tutor:
-    """Runs the helper of one subscription, and can stop every helper that is still running."""
+    """Runs the helper of one account, and can stop every helper that is still running."""
 
     def __init__(self, provider, helper, model):
         self.provider = provider
@@ -908,7 +908,7 @@ def main(arguments=None, stoppable=False):
     parser.add_argument("edition", type=Path)
     parser.add_argument("ids", nargs="*", help="lessons of the plan, such as c3p1")
     parser.add_argument("--provider", choices=list(TUTORS))
-    parser.add_argument("--helper", help="path of the subscription's command-line helper")
+    parser.add_argument("--helper", help="path of the account's command-line helper")
     parser.add_argument("--model", default="", help="a model name the helper knows")
     parser.add_argument("--file", type=int, help="explain this file of a repository edition")
     parser.add_argument("--ask", help="answer this question")

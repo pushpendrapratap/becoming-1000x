@@ -6,7 +6,7 @@ A Mac app that turns a PDF book, research paper or code repository into a course
 
 Try **Interactive lessons → Try the print shop** to compare two tools offline. **Build a lab** asks the tutor you choose for an experiment about the current chapter. **[Check coverage](docs/user-guide.md#check-coverage)** shows where source text may be missing.
 
-Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT subscription. A lesson explains a book chapter or part of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
+Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT account. A lesson explains a book chapter or part of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
 
 **New PDFs** offer chapter animations and deep dives together. Review the tutor and lesson count once, then keep reading as they finish. For an existing book, open **Lessons** to create missing lessons in one batch. In the player, click a topic above the animation to open a deep dive or **Overview** to return. Each keeps its own place. If you switch lessons while one is loading, only your latest choice opens. Closing the dialog cancels the pending selection. If a lesson changes while loading, select it again in **Lessons**.
 
@@ -113,7 +113,7 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 - Generated questions and AI grades can be wrong.
 - Lessons can be wrong too. Cadence looks for quoted text and code anchors. Some matches are approximate. It cannot check that the explanation built on them is right. The source is one press away for that reason.
 - A chapter animation focuses on the main ideas. It does not contain every sentence. The audio course and tests can also omit text. Check coverage and consult the original for details.
-- Lessons need the Claude or ChatGPT desktop app, or their command-line tools, and a subscription. Writing a whole book takes many requests and can reach your plan's usage limit. Finished lessons are kept, and you can continue later.
+- Lessons need the Claude or ChatGPT desktop app, or their command-line tools, and an account signed in there. This uses your plan, or is billed separately if you signed in with an API key. Writing a whole book takes many requests and can reach your plan's usage limit. Finished lessons are kept, and you can continue later.
 - A walkthrough of a very large repository covers a small share of it. Cadence says how much before it starts, and lists every file that was not read. Import a folder of it instead.
 - For the single lessons of a repository, ChatGPT only sees the files Cadence picks, about 200,000 characters. Claude can read the whole snapshot.
 - The neural voice and the exercises work best in English.

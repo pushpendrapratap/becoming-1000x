@@ -58,6 +58,10 @@
       let sheet = await sheetWhen((s) => says(s, 'Not signed in yet'), 'the tutor is signed out')
       assert(count(sheet, 'Sign in…') === 1, 'signing in is offered beside the question')
       assert(
+        says(sheet, 'Your own Claude or ChatGPT account') && !says(sheet, 'subscription'),
+        'no plan is required: an API key works too',
+      )
+      assert(
         ['sends that part of the book', 'to Claude', 'never sent'].every((text) => says(sheet, text)),
         'choosing a tutor says what is sent and to whom',
       )
@@ -79,7 +83,7 @@
       choose('Nobody')
       choose('Nobody else')
       sheet = await sheetWhen((s) => count(s, 'Continue'), 'nobody can always be chosen')
-      assert(!says(sheet, 'Not installed'), 'without a subscription nothing has to be installed')
+      assert(!says(sheet, 'Not installed'), 'with nobody chosen nothing has to be installed')
       choose('Claude')
       choose('Ask ChatGPT')
       tell('renameFixture', { from: 'away.py', to: 'fake_tutor.py' })
