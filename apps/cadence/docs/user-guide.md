@@ -205,7 +205,7 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan's usage. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
 
 Whole-book creation includes unfinished chapter animations and deep dives. Choosing chapters alone skips the deep dives. Both skip the automatically generated opening cue. Long chapters may need several requests to gather excerpts and then build the animation.
 

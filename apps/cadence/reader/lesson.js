@@ -492,7 +492,7 @@ function prepareBook(scope = 'all') {
     '<h2>' + (chapters ? 'Prepare this book?' : 'Prepare the deep dives?') + '</h2>' +
     '<div class="ls-note"><b>' + totals + '</b></div>' +
     '<p>Cadence sends the text for these lessons to ' + lessonWriter() +
-    '. This uses your plan and may take many requests.</p>' +
+    '. This may take many requests. They use your plan, or are billed separately if you signed in with an API key.</p>' +
     '<p class="summary">Keep reading while lessons are written. Each one is available as soon as it’s ready. Saved lessons are skipped.</p>' +
     (count > LESSON_BATCH ? '<p>Keep this book open to start each batch of 400 lessons.</p>' : '') +
     '<div class="actions">' + (scope === 'import' ? btn('Read without lessons', 'closePanel()') : btn('Back', 'openLessons()')) +

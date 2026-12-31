@@ -740,6 +740,7 @@ async function main() {
       lessonRedraw()
       assert.match($('panel').innerHTML, /2 chapter lessons/)
       assert.match($('panel').innerHTML, /2 deep dives/)
+      assert.match($('panel').innerHTML, /use your plan, or are billed separately if you signed in with an API key/)
       assert.deepEqual(L.pending, ['c1p0', 'c1p1', 'c1p2', 'c2p1'])
       assert.equal(ops('lessonMake').length, 0, 'import and tutor selection alone send no text')
       closePanel()

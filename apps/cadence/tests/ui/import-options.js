@@ -98,7 +98,7 @@
       assert(
         sheet.menus.Depth.enabled &&
           says(sheet, 'sends the text of this repository and its recent commit messages to Claude') &&
-          says(sheet, 'usage'),
+          says(sheet, 'plan’s usage, or is billed separately if you signed in with an API key'),
         'with a guide the sheet says what is sent, to whom and what it costs',
       )
       tell('snapSheet', { name: 'import-sheet' })
