@@ -4,16 +4,18 @@
 
     /// Compiled only into the UI test program built by tests/ui/run.sh.
     ///
-    /// CADENCE_TEST names a script in tests/ui/. It is injected into every page and drives the
+    /// CADENCE_TEST names a script in tests/ui/. It is injected into every page after sheets.js and drives the
     /// real interface. It prints with `report` and ends the program with `done`.
     extension ReaderWindow {
         func addTestScript(to config: WKWebViewConfiguration) {
             let name = ProcessInfo.processInfo.environment["CADENCE_TEST"]!
-            let file = Locations.home.appendingPathComponent("tests/ui/" + name + ".js")
-            config.userContentController.addUserScript(
-                WKUserScript(
-                    source: try! String(contentsOf: file, encoding: .utf8), injectionTime: .atDocumentEnd,
-                    forMainFrameOnly: true))
+            for script in ["sheets", name] {
+                let file = Locations.home.appendingPathComponent("tests/ui/" + script + ".js")
+                config.userContentController.addUserScript(
+                    WKUserScript(
+                        source: try! String(contentsOf: file, encoding: .utf8), injectionTime: .atDocumentEnd,
+                        forMainFrameOnly: true))
+            }
             // A stuck test must not leave a window open.
             DispatchQueue.main.asyncAfter(deadline: .now() + 150) { [weak self] in self?.endTest() }
         }

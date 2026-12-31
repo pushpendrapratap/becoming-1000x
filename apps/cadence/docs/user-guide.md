@@ -11,7 +11,7 @@ Before your first import, **Set up Cadence** asks two things:
 
 The line under each question says whether that account is ready. If it says **not with your plan**, the helper uses an API key, which is billed separately. **Use my plan** signs in with your subscription instead. **Sign in** opens Terminal with the provider's own sign-in. Finish there and return to Cadence, which checks again. If the desktop app is missing, **Get** opens its download page. You can also continue and sign in later.
 
-**Cancel** saves nothing and stops that import, so Cadence asks again next time. After **Continue** it does not ask again. Change either choice in **Cadence → Tutor Settings** and **Examiner Settings**. If you already saved a choice there, setup does not appear.
+**Cancel** saves nothing and stops that import, so Cadence asks again next time. After **Continue** it does not ask again. Change either choice in **Cadence → Tutor Settings** and **Examiner Settings**. A question you already answered there is left out.
 
 The voice that reads books aloud is not part of this. It always runs on this Mac.
 

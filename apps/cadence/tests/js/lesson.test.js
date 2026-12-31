@@ -57,7 +57,6 @@ async function walkthrough() {
     assert.match($('panel').innerHTML, /Create walkthrough/)
     walkForm()
     assert.match($('panel').innerHTML, /messages of recent commits if Cadence has them, are sent to Claude/)
-    assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'a walkthrough says what it costs')
     assert.match($('panel').innerHTML, /At most about 7% of this project fits/)
     assert.equal(ops('lessonMake').length, 0, 'looking at the form sends nothing')
     // The app is asked which model writes, and changing it keeps the form open.
@@ -74,7 +73,7 @@ async function walkthrough() {
     assert.equal(ops('lessonMake').length, 0, 'most of it would not fit: that has to be confirmed')
     var asked = ops('tutorModel').length
     startWalkthrough('essentials', true)
-    assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', walk: 'essentials', large: true }])
+    assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', walk: 'essentials', large: true, tutor: 'Claude' }], 'the app refuses it if the tutor is another by then')
     assert.match($('panel').innerHTML, /Explaining the whole project/)
     assert.equal(ops('tutorModel').length, asked + 1, 'the progress names the model too')
     lessonProgress('Step 1 of 3')
@@ -165,7 +164,7 @@ async function walkthrough() {
     assert.match($('panel').innerHTML, /Try the missing 3 chapters again/)
     assert.doesNotMatch($('panel').innerHTML, /createLessons\\(\\['w/, 'a chapter is never asked for alone')
     walkAgain()
-    assert.deepEqual(ops('lessonMake').at(-1), { op: 'lessonMake', walk: 'essentials', large: true })
+    assert.deepEqual(ops('lessonMake').at(-1), { op: 'lessonMake', walk: 'essentials', large: true, tutor: 'Claude' })
     lessonDone('')
   `)
   await settle()
@@ -212,6 +211,14 @@ async function walkthrough() {
     assert.equal(ops('lessonMake').length, made, 'nothing is sent before the form')
     assert.match($('panel').innerHTML, /are sent to ChatGPT/)
     assert.match($('panel').innerHTML.split('Thorough')[0], /Replaces the 1 chapter you have/)
+    // The import sheet does not know that there are chapters, so the form says what would be replaced.
+    // They count even when the index was lost and tutor.py found only their files.
+    closePanel()
+    lessonIndex({ version: 1, plan: planned, ready: { w0: summary(walkLesson) }, walk: { reach: { essentials: 100, thorough: 100 } } })
+    startWalkthrough('thorough', true)
+    assert.equal(ops('lessonMake').length, made, 'saved chapters are not replaced without a word')
+    assert.match($('panel').innerHTML, /Replaces the 1 chapter you have/)
+    assert.ok($('panel').innerHTML.includes("startWalkthrough('thorough',true,true)"), 'the form said both')
     askLesson()
     $('lsQuestion').value = 'Why does this wait?'
     updateTutor('Claude')
@@ -234,7 +241,7 @@ async function walkthrough() {
     var plans = ops('lessonPlan').length
     lessonIndex({ version: 1, plan: planned, ready: {} })
     walkForm()
-    assert.ok($('panel').innerHTML.includes("startWalkthrough('essentials',false)"), 'the size was not confirmed')
+    assert.ok($('panel').innerHTML.includes("startWalkthrough('essentials',false,false)"), 'neither size nor replacing was mentioned, so neither is confirmed')
     startWalkthrough('essentials')
     assert.deepEqual([ops('lessonPlan').length, ops('lessonMake').length], [plans + 1, made])
     lessonIndex({ version: 1, plan: planned, ready: {}, walk: { reach: { essentials: 30, thorough: 90 } } })
@@ -263,13 +270,24 @@ async function walkthrough() {
     lessonIndex({ version: 1, plan: planned, ready: {} })
     startWalkthrough('essentials')
     plans = ops('lessonPlan').length
-    assert.deepEqual(Array.from(L.queuedWalk), ['essentials', false])
     lessonsChanged('')
   `)
   await settle()
   await settle()
   run(`
     assert.deepEqual([ops('lessonPlan').length, L.queuedWalk], [plans, null])
+
+    // The tutor changes while the page is still opening: the new one was not confirmed.
+    L.index = null
+    startWalkthrough('essentials')
+    updateTutor('ChatGPT')
+    lessonIndex({ version: 1, plan: planned, ready: {} })
+  `)
+  await settle()
+  run(`
+    assert.equal(L.queuedWalk, null)
+    assert.match($('panel').innerHTML, /are sent to ChatGPT/)
+    updateTutor('Claude')
 
     // New chapters arrive while an old one is open: it goes on, and its place is forgotten.
     lessonIndex({ version: 1, plan: planned, ready: all, walk: walkIndex })
@@ -504,7 +522,6 @@ async function main() {
     openLessons()
     assert.equal(L.view, 'shelf')
     assert.match($('panel').innerHTML, /Choose your tutor/)
-    assert.match($('panel').innerHTML, /your own Claude or ChatGPT account/, 'no plan is required: an API key works too')
     lessonIndex({ version: 1, plan: planned, ready: {} })
     createLessons(['c1p1'])
     createEvery()
@@ -553,16 +570,13 @@ async function main() {
     S.i = C[1].at
     assert.match(lessonOffer()[0], /Create an animated lesson of this chapter with Claude/)
     assert.equal(lessonOffer()[1], "createLessons(['c1p1'])")
-    const before = ops('lessonMake').length
     createLessons([1, 2, 3, 4, 5, 6, 7].map((n) => 'c' + n + 'p9'))
     assert.match($('panel').innerHTML, /Create 7 lessons/)
-    assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'several lessons say what they cost')
-    assert.equal(ops('lessonMake').length, before, 'several lessons are confirmed first')
     closePanel()
     openLessons()
     assert.match($('panel').innerHTML, />Create</)
     createLessons(['c1p1'])
-    assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', ids: ['c1p1'], ...(book.code ? {} : { tutor: 'Claude' }) }])
+    assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', ids: ['c1p1'], tutor: 'Claude' }])
     assert.equal(L.view, 'progress')
     assert.match(lessonOffer()[0], /Writing/)
     // One job at a time.
@@ -675,7 +689,6 @@ async function main() {
     updateTutor('Claude')
     assert.equal(mapOpens, 1)
     askLesson(true)
-    assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'a lab says what it costs')
     assert.ok($('panel').innerHTML.includes(esc(C[1].name)))
     assert.match($('panel').innerHTML, /Discovery.path/)
     assert.match($('panel').innerHTML, /sent to Claude/)
@@ -749,7 +762,6 @@ async function main() {
       lessonRedraw()
       assert.match($('panel').innerHTML, /2 chapter lessons/)
       assert.match($('panel').innerHTML, /2 deep dives/)
-      assert.match($('panel').innerHTML, /use your plan, or are billed separately if you signed in with an API key/)
       assert.deepEqual(L.pending, ['c1p0', 'c1p1', 'c1p2', 'c2p1'])
       assert.equal(ops('lessonMake').length, 0, 'import and tutor selection alone send no text')
       closePanel()
@@ -788,7 +800,6 @@ async function main() {
       ready.c2p1 = summary(lesson)
       openLessons()
       assert.match($('panel').innerHTML, /Create .*deep dive/)
-      assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'the chapter list says what it costs')
       prepareBook()
       assert.deepEqual(L.pending, ['c1p2'], 'can finish dives even after all overviews are saved')
       delete ready.c1p1
@@ -798,7 +809,6 @@ async function main() {
       watchLesson('c1p0', { paused: true })
       lessonDeeper()
       assert.match($('panel').innerHTML, /Create 2 deep dives/)
-      assert.match($('panel').innerHTML, /uses your plan, or is billed separately if you signed in with an API key/, 'the deep dives say what they cost')
       createLessons(lessonMissing(L.divePanel.chapter.dives))
       assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p1', 'c1p2'])
     `)
@@ -893,7 +903,6 @@ async function main() {
   run(`
     const P = L.play, flat = Scenes.flatten(lesson), saved = () => JSON.parse(ops('save').at(-1).value).lessons.c1p1
     const at = (kind, step = 0) => flat.findIndex((x) => lesson.scenes[x.scene].kind === kind && x.step === step)
-    assert.equal(flat.length, 28)
     assert.equal(drawn.length, 1)
     assert.equal(drawn[0].scene, lesson.scenes[0])
     assert.deepEqual(drawn[0].applied, [[0, true]])

@@ -19,6 +19,9 @@ const walkCount = (n, noun) => number(+n || 0) + ' ' + noun + (n === 1 ? '' : 's
 function walkChapters() {
   return (walk().chapters || []).filter((chapter) => lessonIdOK(chapter.id))
 }
+/** How many chapters are saved. A different walkthrough deletes them all (start_walk in tutor.py), also
+    those that an index made again from the files does not list as chapters. */
+const walkSaved = () => Object.keys(L.index?.ready || {}).filter((id) => id[0] === 'w').length
 
 // ---- In the list of lessons
 
@@ -86,9 +89,10 @@ function walkForm() {
   if (!lessonCanWrite()) return
   const tutor = esc(lessonTutor()),
     reach = walk().reach || {},
-    written = walkChapters().filter((chapter) => lessonReady(chapter.id)).length
+    written = walkSaved()
   const choice = (depth, about) => {
-    const share = reach[depth] ?? 100
+    const share = reach[depth] ?? 100,
+      replaces = written > 0 && !walkIsThis(depth)
     return (
       '<div class="ls-row"><div><b>' +
       WALK_DEPTHS[depth] +
@@ -100,11 +104,12 @@ function walkForm() {
           Number(share) +
           '% of this project fits. The rest is listed as not read.</small>'
         : '') +
-      (written && !walkIsThis(depth)
+      (replaces
         ? '<small>Replaces the ' + walkCount(written, 'chapter') + ' you have.</small>'
         : '') +
       '</div>' +
-      btn('Start', "startWalkthrough('" + depth + "'," + (depth in reach) + ')', 'solid') +
+      // Only what this form said counts as confirmed. The rest is asked when it is known.
+      btn('Start', "startWalkthrough('" + depth + "'," + (depth in reach) + ',' + replaces + ')', 'solid') +
       '</div>'
     )
   }
@@ -136,23 +141,26 @@ function walkIsThis(depth) {
   return walk().depth === depth && walk().by === lessonTutor()
 }
 /** Ask the app for a walkthrough. The app calls this too, after an import where a guide was chosen.
-    `large` means that the reader was told how little of a very large project fits, and went on. */
-async function startWalkthrough(depth, large = false) {
+    `large` means that the reader was told how little of a very large project fits, and went on.
+    `replace` means the same for the chapters that this one would replace. */
+async function startWalkthrough(depth, large = false, replace = false) {
   if (!Object.hasOwn(WALK_DEPTHS, depth)) return
+  const tutor = lessonTutor()
   if (!L.index) await lessonScript('index') // called while the page is still opening
   if (!lessonCanWrite()) return
+  if (tutor !== lessonTutor()) return walkForm() // changed meanwhile, and the new one was not confirmed
   const { reach } = walk(),
     same = walkIsThis(depth)
   if (!reach) {
     // Just imported, or by an older Cadence: how much of it fits is not known yet.
     toast('Looking at how much of the project fits…')
-    L.queuedWalk = [depth, large]
+    L.queuedWalk = [depth, large, replace]
     L.planAsked = true
     return send('lessonPlan')
   }
   if (same && walkChapters().every((chapter) => lessonReady(chapter.id))) return openLessons()
-  if (reach[depth] < WALK_SMALL_REACH && !large) return walkForm()
-  lessonStartJob({ walk: depth, open: same ? '' : 'w0' }, { walk: depth, large: !!large })
+  if ((reach[depth] < WALK_SMALL_REACH && !large) || (!same && walkSaved() && !replace)) return walkForm()
+  lessonStartJob({ walk: depth, open: same ? '' : 'w0', tutor }, { walk: depth, large: !!large })
 }
 /** The plan is ready. Go on with the walkthrough that waited for it. */
 function walkResume() {

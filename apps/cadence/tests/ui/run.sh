@@ -131,7 +131,7 @@ PY
             settings) CADENCE_TUTOR=claude launch $name ;;
             setup)
                 touch tests/signed-out
-                CADENCE_SETUP=1 launch $name ;;
+                launch $name ;;
             import-options)
                 # Two branches that differ, and a file that is in neither. Nothing of your Git setup is used.
                 in_fixture() { GIT_CONFIG_GLOBAL=/dev/null git -C fixture-repo -c user.name=Test -c user.email=test@example.invalid "$@" }

@@ -170,45 +170,6 @@ import Security
         }
     }
 }
-/// Opens Terminal with a provider's own sign-in command. Used by Setup, Examiner and Tutor Settings.
-/// Cadence never sees the account: the helper keeps its sign-in itself.
-@MainActor enum HelperSignIn {
-    /// What both settings sheets say about a helper that was found. They do not ask how it is signed
-    /// in, as Setup does, so both ways to pay are named.
-    static func note(for helper: URL) -> String {
-        "Found \(helper.lastPathComponent). This uses your plan, or is billed separately if you signed in with an API key. Cadence itself needs no key. The provider may save session history."
-    }
-    static func open(_ provider: Provider, report: @escaping @MainActor (String) -> Void) {
-        guard let binary = provider.helper else { return }
-        let suffix = provider == .claude ? " auth login --claudeai" : provider == .codex ? " login" : ""
-        let path = "'" + binary.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let url = dir.appendingPathComponent(provider.rawValue + " sign in.command")
-        do {
-            try fm.createDirectory(
-                at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            let script = "#!/bin/zsh\ncd \"$HOME\" || exit 1\nexec " + path + suffix + "\n"
-            try script.write(to: url, atomically: true, encoding: .utf8)
-            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-            guard
-                let terminal = NSWorkspace.shared.urlForApplication(
-                    withBundleIdentifier: "com.apple.Terminal")
-            else { throw GradeFailure.missingCLI }
-            NSWorkspace.shared.open(
-                [url], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()
-            ) { _, error in
-                DispatchQueue.main.async {
-                    report(
-                        error == nil
-                            ? "Complete sign-in in Terminal. Return here and save your selection."
-                            : "Terminal could not open the sign-in helper.")
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { try? fm.removeItem(at: dir) }
-        } catch { report("Could not launch sign-in. Open the provider CLI in Terminal.") }
-    }
-}
 
 extension ReaderWindow {
     @objc func examSettings() {

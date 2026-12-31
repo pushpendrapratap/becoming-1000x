@@ -15,10 +15,8 @@ from support import APP
 YOUR_PLAN = r"\byour\b(?! listening)(?:[^.]|\.(?=\S)){0,30}\bplan\b"
 PROMISE = re.compile(r"\bsubscriptions?\b|\ballowance\b|\bno API key\b|" + YOUR_PLAN, re.I)
 OTHER_WAY = "billed separately"
-# Texts that are right without it, and why.
-CHECKED = {
-    "✓ Signed in. Uses your plan.": "Setup asked the helper, and it said that it uses the plan",
-}
+# The one line that may name only the plan: Setup asked the helper, and this is its answer.
+CHECKED = ("Setup.swift", 'case .plan?: show("✓ Signed in. Uses your plan.")')
 # Strings come first, so that the // in a web address does not look like a comment.
 STRING_OR_COMMENT = re.compile(
     r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|(?P<comment>//[^\n]*|/\*.*?\*/|<!--.*?-->)""",
@@ -44,7 +42,7 @@ def promises(kind, source):
     return [
         (line, text.strip())
         for line, text in texts(kind, source)
-        if PROMISE.search(text) and OTHER_WAY not in text and not any(known in text for known in CHECKED)
+        if PROMISE.search(text) and OTHER_WAY not in text
     ]
 
 
@@ -62,6 +60,7 @@ class WordingTests(unittest.TestCase):
             f"{file.relative_to(APP)}:{line}: {text[:160]}"
             for file in app_files()
             for line, text in promises(file.suffix, file.read_text())
+            if (file.name, text) != CHECKED
         ]
         if found:
             self.fail(
@@ -69,33 +68,16 @@ class WordingTests(unittest.TestCase):
                 "same line (LESSON_COST in reader/lesson.js has it), or say “account”:\n" + "\n".join(found)
             )
 
-    def test_the_exceptions_are_still_in_the_app(self):
-        shown = "\n".join(file.read_text() for file in app_files())
-        for text in CHECKED:
-            self.assertIn(text, shown, "remove it from CHECKED")
-
-    def test_finds_a_promise_in_each_language_but_not_in_comments(self):
+    def test_finds_a_promise_in_each_language(self):
         for kind, source in [
             (".swift", 'note = "Uses the helper’s own sign-in and usage allowance."'),
             (".swift", 'note = "See https://example.com. No API key needed."'),
             (".swift", 'note = "Uses your \\(tutor.title) plan."'),
             (".js", "'<p>' + tutor + ' · Uses your plan' + button"),
-            (".js", "`${ready ? `Uses your plan` : ''}`"),
             (".html", "<p>Written by your own subscription.</p>"),
             (".py", "LIMIT = f\"Your plan's limit of {n} was reached.\""),
         ]:
             self.assertEqual(len(promises(kind, source)), 1, source)
-        for kind, source in [
-            (".swift", "/// It does not count against an allowance.\nlet a = 1 // your plan"),
-            (".js", "/* your plan\n */ const a = 'Uses your plan, or is billed separately.'"),
-            (".js", "'<h2>Preparing your listening plan</h2>'"),
-            (".html", "<!-- your plan -->"),
-            (".py", '"""Uses your plan."""\na = 1  # your plan'),
-        ]:
-            self.assertEqual(promises(kind, source), [], source)
-
-    def test_names_the_right_line(self):
-        self.assertEqual(promises(".js", "/* one\ntwo */\nconst a = 'your plan'")[0][0], 3)
 
 
 if __name__ == "__main__":

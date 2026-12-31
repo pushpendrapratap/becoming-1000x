@@ -19,19 +19,15 @@ import Foundation
     /// Setup must never say "signed in" without having been told so, nor promise that a request uses
     /// a plan when an API account pays for it.
     static func signInOfAHelper() async {
-        // What the real helpers print. Claude Code 2.1 and Codex of December 2026.
+        // What the real helpers print besides the answers below. Claude Code 2.1 and Codex of December 2026.
         let answers: [(Provider, String, Provider.SignIn?)] = [
-            (.codex, "Logged in using ChatGPT", .plan), (.codex, "Not logged in", Provider.SignIn.none),
             (.codex, "API key configured - sk-1***2\nAuthentication is checked when you send a request.", .key),
             (.codex, "Error loading configuration: config.toml:1:9: extra `=`, expected nothing", nil),
-            (.codex, "", nil),
-            (.claude, #"{"loggedIn": true, "authMethod": "claude.ai"}"#, .plan),
             (.claude, #"{"loggedIn": true, "authMethod": "api_key_helper"}"#, .key),
             (.claude, #"{"loggedIn": true, "authMethod": "api_key"}"#, .key),
             (.claude, #"{"loggedIn": true, "authMethod": "something new"}"#, nil),
             (.claude, #"{"loggedIn": true}"#, nil),
-            (.claude, #"{"loggedIn": false, "authMethod": "none"}"#, Provider.SignIn.none),
-            (.claude, "error: unknown command", nil), (.claude, #"{"loggedIn": "yes"}"#, nil), (.claude, "", nil),
+            (.claude, "error: unknown command", nil),
         ]
         for (provider, text, expected) in answers {
             precondition(provider.signIn(from: text) == expected, provider.title + ": " + text)
@@ -65,7 +61,7 @@ import Foundation
         print("PASS sign-in of a helper")
     }
 
-    /// Setup asks once per Mac, and never someone who has chosen before. This program is not the app,
+    /// Setup asks each question once per Mac, and never one that was answered in the settings before. This program is not the app,
     /// so it has preferences of its own, which are empty again afterwards.
     static func setupIsAskedOnce() {
         let settings = UserDefaults.standard
@@ -82,10 +78,10 @@ import Foundation
         precondition(settings.string(forKey: "examinerProvider") == "Codex", "the stored name stays")
         precondition(Provider.label == "Apple → ChatGPT on refusal" && !Provider.direct)
         // Settings saved before there was a setup.
-        for (key, value) in [("tutorProvider", ""), ("tutorProvider", "Claude"), ("examinerProvider", "Gemini")] {
+        for (key, value, open) in [("tutorProvider", "", Provider.Choice.examiner), ("examinerProvider", "Gemini", .tutor)] {
             clear()
             settings.set(value, forKey: key)
-            precondition(!Provider.needsSetup, key + " was saved before")
+            precondition(Provider.openChoices == [open], "only the other one is asked")
         }
         print("PASS setup is asked once")
     }

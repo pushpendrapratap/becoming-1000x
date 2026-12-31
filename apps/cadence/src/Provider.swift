@@ -77,22 +77,26 @@ enum Provider: String, CaseIterable {
         ] { environment.removeValue(forKey: key) }
         return environment
     }
+    /// What Setup asks, by the name of the setting. `openChoices` are those never made on this Mac.
+    /// Nobody is a choice too.
+    enum Choice: String, CaseIterable { case tutor = "tutorProvider", examiner = "examinerProvider" }
+    static var needsSetup: Bool { !openChoices.isEmpty }
     #if UITEST
         // UI tests never read or change your settings.
         private static var testExaminer: Provider?
         static var selected: Provider { testExaminer ?? .local }
-        /// tests/ui/run.sh sets CADENCE_SETUP for the test of the setup sheet. The others start after it.
-        static var needsSetup: Bool {
-            testExaminer == nil && tutor == nil && ProcessInfo.processInfo.environment["CADENCE_SETUP"] != nil
+        /// Only the test of the setup sheet starts before it. The others start after it.
+        static var openChoices = ProcessInfo.processInfo.environment["CADENCE_TEST"] == "setup" ? Choice.allCases : []
+        static func gradeOnThisMac(whenDeclined other: Provider?) {
+            testExaminer = other ?? .local
+            openChoices.removeAll { $0 == .examiner }
         }
-        static func gradeOnThisMac(whenDeclined other: Provider?) { testExaminer = other ?? .local }
     #else
         static var selected: Provider {
             Provider(rawValue: UserDefaults.standard.string(forKey: "examinerProvider") ?? "") ?? .local
         }
-        /// True until a tutor or an examiner was saved on this Mac, even if the choice was nobody.
-        static var needsSetup: Bool {
-            ["tutorProvider", "examinerProvider"].allSatisfy { UserDefaults.standard.object(forKey: $0) == nil }
+        static var openChoices: [Choice] {
+            Choice.allCases.filter { UserDefaults.standard.object(forKey: $0.rawValue) == nil }
         }
         /// Apple Intelligence grades, and `other` only what it declines. Nil for nobody. Used by Setup,
         /// before Examiner Settings has saved anything, so there is no API key or model to replace.
@@ -143,11 +147,15 @@ enum Provider: String, CaseIterable {
 /// helpers run on an account's own sign-in. Chosen in Setup, TutorSettings or RepositoryOptions,
 /// used by Tutor.swift.
 extension Provider {
+    static let tutors: [Provider] = [.claude, .codex]
     /// Nil until a tutor is chosen, which is the default. Nothing is sent anywhere before that.
     #if UITEST
         // UI tests never read or change your settings. tests/ui/run.sh names a provider here instead.
-        static var tutor: Provider? = [Provider.claude, .codex].first {
+        static var tutor: Provider? = tutors.first {
             $0.tutorName == ProcessInfo.processInfo.environment["CADENCE_TUTOR"]
+        }
+        {
+            didSet { openChoices.removeAll { $0 == .tutor } }
         }
         private static var testModels: [Provider: String] = [:]
         var tutorModel: String {
@@ -158,7 +166,7 @@ extension Provider {
         static var tutor: Provider? {
             get {
                 let stored = Provider(rawValue: UserDefaults.standard.string(forKey: "tutorProvider") ?? "")
-                return stored == .claude || stored == .codex ? stored : nil
+                return tutors.first { $0 == stored }
             }
             set { UserDefaults.standard.set(newValue?.rawValue ?? "", forKey: "tutorProvider") }
         }
@@ -176,60 +184,6 @@ extension Provider {
         self == .codex
             ? "Install the ChatGPT desktop app, then choose Sign in via Terminal in Tutor Settings."
             : "Install the Claude desktop app or Claude Code, then choose Sign in via Terminal in Tutor Settings."
-    }
-    var downloadPage: URL {
-        URL(string: self == .codex ? "https://openai.com/chatgpt/download/" : "https://claude.ai/download")!
-    }
-
-    /// How a helper is signed in. With `key` it works too, but each request is billed to an API
-    /// account, so nobody may be told that it uses their plan.
-    enum SignIn { case plan, key, none }
-
-    /// How the helper says it is signed in, or nil when it does not say. This is not a prompt:
-    /// nothing of yours is sent. What it prints can name the account, so it is read here and dropped.
-    func signIn(helper: URL, limit: Duration = .seconds(15)) async -> SignIn? {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = helper
-        process.arguments = self == .codex ? ["login", "status"] : ["auth", "status", "--json"]
-        process.environment = Self.helperEnvironment
-        process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
-        // Codex answers there. From Claude it could only be a warning in the middle of the JSON.
-        process.standardError = self == .codex ? output : FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let reading = Task {
-            var text = ""
-            for await line in output.lines { text += line + "\n" }
-            return text
-        }
-        let timer = Task {
-            try await Task.sleep(for: limit)
-            // It has nothing to save, so it is not asked to stop. A program that it started could
-            // keep the output open, so the reading ends too.
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            reading.cancel()
-        }
-        let text = await reading.value
-        timer.cancel()
-        return signIn(from: text)
-    }
-
-    /// An answer that is not understood is nil, never a guess: a helper with a broken configuration
-    /// also fails, and signing in again would not repair that.
-    func signIn(from text: String) -> SignIn? {
-        if self == .codex {
-            if text.contains("Logged in using ChatGPT") { return .plan }
-            if text.contains("API key") { return .key }
-            return text.contains("Not logged in") ? SignIn.none : nil
-        }
-        guard let answer = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-            let isSignedIn = answer["loggedIn"] as? Bool
-        else { return nil }
-        guard isSignedIn else { return SignIn.none }
-        let method = answer["authMethod"] as? String ?? ""
-        return method == "claude.ai" ? .plan : method.hasPrefix("api_key") ? .key : nil
     }
 }
 

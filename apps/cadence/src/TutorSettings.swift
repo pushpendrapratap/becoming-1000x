@@ -8,9 +8,9 @@ import AppKit
 /// The text of this sheet is the consent to send data, so it must stay complete: what is sent,
 /// what never is, and what a tutor is allowed to do.
 @MainActor final class TutorSettings: NSObject {
-    static let choices: [Provider?] = [nil, .claude, .codex]
+    static let choices: [Provider?] = [nil] + Provider.tutors
     let picker = NSSegmentedControl(
-        labels: ["Off", "Claude", "ChatGPT"], trackingMode: .selectOne, target: nil, action: nil)
+        labels: choices.map { $0?.title ?? "Off" }, trackingMode: .selectOne, target: nil, action: nil)
     let model = ModelPicker()
     let login = NSButton(title: "Sign in via Terminal…", target: nil, action: nil)
     let note = NSTextField(wrappingLabelWithString: "")

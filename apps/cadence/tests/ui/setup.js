@@ -5,32 +5,9 @@
 //   welcome page   every way to import asks first, Cancel saves nothing, then answer and import
 //   edition        both answers arrived, and the next import does not ask again
 ;(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const tell = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
-  const assert = (ok, what) => {
-    if (!ok) throw Error(what)
-    tell('report', { value: 'PASS ' + what })
-  }
-  const readSheet = () =>
-    new Promise((resolve, reject) => {
-      window.sheetRead = resolve
-      tell('readSheet')
-      setTimeout(() => reject(Error('no answer to readSheet')), 5000)
-    })
-  /** The open sheet, or null for none, once `ready` accepts it. */
-  const sheetWhen = async (ready, what) => {
-    let sheet
-    for (let i = 0; i < 100; i++) {
-      sheet = await readSheet()
-      if (ready(sheet)) return sheet
-      await wait(100)
-    }
-    throw Error(what + ': ' + JSON.stringify(sheet))
-  }
-  const says = (sheet, text) => !!sheet?.texts.some((line) => line.includes(text))
+  const { wait, tell, assert, readSheet, sheetWhen, closed, says } = window.sheetTest
   const isSetup = (sheet) => says(sheet, 'Set up Cadence')
   const count = (sheet, title) => sheet.buttons.filter((button) => button === title).length
-  const closed = () => sheetWhen((sheet) => !sheet, 'the sheet stayed open')
   const press = (button) => tell('pressInSheet', { button })
   const choose = (title) => tell('chooseSegment', { title })
 
@@ -42,25 +19,21 @@
         ['Import PDF', () => tell('import')],
         ['Open repository', () => tell('repo')],
         ['a GitHub address', () => tell('github', { url: 'https://github.com/example/example' })],
-        ['a dropped folder', () => tell('offerFixture')],
       ]
       for (const [name, start] of ways) {
         start()
-        const sheet = await sheetWhen(isSetup, name + ' did not ask')
-        assert(says(sheet, 'Nothing is sent') && !count(sheet, 'Sign in…'), name + ' asks first, with nobody chosen')
+        await sheetWhen(isSetup, name + ' did not ask')
         press('Cancel')
         await closed()
       }
 
+      // A dropped folder.
       tell('offerFixture')
-      await sheetWhen(isSetup, 'asked again after Cancel')
+      let sheet = await sheetWhen(isSetup, 'not asked, or not again after Cancel')
+      assert(says(sheet, 'Nothing is sent') && !count(sheet, 'Sign in…'), 'every import asks first, with nobody chosen')
       choose('Claude')
-      let sheet = await sheetWhen((s) => says(s, 'Not signed in yet'), 'the tutor is signed out')
+      sheet = await sheetWhen((s) => says(s, 'Not signed in yet'), 'the tutor is signed out')
       assert(count(sheet, 'Sign in…') === 1, 'signing in is offered beside the question')
-      assert(
-        says(sheet, 'Your own Claude or ChatGPT account') && !says(sheet, 'subscription'),
-        'no plan is required: an API key works too',
-      )
       assert(
         ['sends that part of the book', 'to Claude', 'never sent'].every((text) => says(sheet, text)),
         'choosing a tutor says what is sent and to whom',

@@ -281,7 +281,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `auditPDF` | | Compare the current PDF with the saved edition locally |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
 | `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` or `lessonPlanFailed()` |
-| `lessonMake` | `ids` with `tutor` for book batches, or `file`, or `question` with `ch`, `i` and optional boolean `lab`, or `walk` (`essentials` or `thorough`) with `large` | Write lessons with the chosen tutor. Reject a different tutor before starting. One request at a time |
+| `lessonMake` | `ids`, or `walk` (`essentials` or `thorough`) with `large`, both with the `tutor` that was confirmed. Or `file`, or `question` with `ch`, `i` and optional boolean `lab` | Write lessons with the chosen tutor. Reject a different tutor before starting. One request at a time |
 | `lessonCancel` | | Stop writing lessons. Finished ones are kept |
 | `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
 | `tutorSettings` | | Open Tutor Settings |
@@ -309,7 +309,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
 | `updateTutor(label)` | The tutor or its model was changed in Tutor Settings, or chosen in setup or for an import |
 | `tutorModelNamed(name)` | The answer to `tutorModel`, such as `Opus 5.6`. `''` when it is not known |
-| `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake` |
+| `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake`, or first shows its form if saved chapters would be replaced |
 
 Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`).
 
@@ -338,7 +338,7 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
 - **No list of models in the code.** `ModelCatalog` asks the provider whenever a model menu is shown or a walkthrough names its model. Claude Code answers the `initialize` message of its stream-json mode, Codex answers `model/list` of `codex app-server`, Gemini prints `agy models`, and an API has an address for it. None of these is a prompt, and nothing of yours is sent. An id that could be read as a command-line option is never offered. If a helper changes its format, the menu says that the list could not be loaded, and **Other…** still works.
-- **Setup has no flag of its own.** It appears while neither `tutorProvider` nor `examinerProvider` is in the preferences. Both are written on **Continue**, also for nobody, so an absent value means "never asked". Every way to import checks `Provider.needsSetup` first.
+- **Setup has no flag of its own.** It asks for the tutor while `tutorProvider` is not in the preferences, and for the grader while `examinerProvider` is not. Both are written on **Continue**, also for nobody, so an absent value means "never asked". Every way to import checks `Provider.needsSetup` first.
 - **Signed in is asked, never assumed.** Setup runs `claude auth status --json` or `codex login status`. It tells a plan from an API key, which is billed separately, and shows an answer it does not understand as "could not check". The output can name the account, so it is not kept or logged.
 - **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create. For imports, **Create** for a PDF or **Study** for a repository confirms what is sent and to whom.
 - **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt. For a walkthrough neither gets a tool, because only then is it known exactly which files were read.

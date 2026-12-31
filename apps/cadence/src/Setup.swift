@@ -4,8 +4,8 @@ import AppKit
 /// that would otherwise wait unseen in the menu: who writes lessons (Tutor Settings), and who grades
 /// an answer that Apple Intelligence declines (Examiner Settings). You can also sign in from here.
 ///
-/// It is shown until something is chosen, here or in those settings. The saved choice is the only
-/// mark of that, so nothing else has to be kept in step: see `Provider.needsSetup`.
+/// Each question is asked until it is answered, here or in those settings. The saved choice is the
+/// only mark of that, so nothing else has to be kept in step: see `Provider.openChoices`.
 ///
 /// The text of this sheet is the consent to send data, so it must stay complete: what is sent, when,
 /// to whom and what never is. Nothing is chosen in advance. Asking a helper whether it is signed in
@@ -13,7 +13,7 @@ import AppKit
 @MainActor final class Setup: NSObject {
     private let alert = NSAlert()
     private let lessons = AccountQuestion(
-        "Who writes your animated lessons?", choices: ["Nobody", "Claude", "ChatGPT"]
+        "Who writes your animated lessons?", choices: ["Nobody"] + Provider.tutors.map(\.title)
     ) { writer in
         guard let writer else {
             return "Nothing is sent. Listening, questions and practice work without lessons."
@@ -23,7 +23,7 @@ import AppKit
     }
     private let grading = AccountQuestion(
         "Who grades an answer that Apple Intelligence declines?",
-        choices: ["Nobody else", "Ask Claude", "Ask ChatGPT"]
+        choices: ["Nobody else"] + Provider.tutors.map { "Ask " + $0.title }
     ) { grader in
         guard let grader else {
             return "Nothing is sent. Apple Intelligence grades your spoken or typed answer on this Mac. One it declines stays ungraded."
@@ -32,20 +32,21 @@ import AppKit
             "Apple Intelligence grades your spoken or typed answer on this Mac first. Only if it declines, Cadence sends the text of the answer, the question and the criteria to \(grader). These can include short passages of the book or code. It counts as your usage of \(grader), whose terms and data policies apply. Audio stays on this Mac."
     }
 
-    /// `finish` gets the two choices, nil for nobody. It is not called after Cancel.
-    func present(on parent: NSWindow, finish: @escaping (_ writer: Provider?, _ grader: Provider?) -> Void) {
+    private var questions: [AccountQuestion] = []
+
+    /// `finish` gets the two choices, nil for nobody or not asked. It is not called after Cancel.
+    func present(_ open: [Provider.Choice], on parent: NSWindow, finish: @escaping (_ writer: Provider?, _ grader: Provider?) -> Void) {
         alert.messageText = "Set up Cadence"
         alert.informativeText =
-            "Cadence works on this Mac by itself. Your own Claude or ChatGPT account can add two things. You can change both later in the Cadence menu, under Tutor Settings and Examiner Settings."
+            "Cadence works on this Mac by itself. Your own Claude or ChatGPT account can add to that. You can change this later in the Cadence menu, under Tutor Settings and Examiner Settings."
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
-        let questions = [lessons, grading]
+        questions = open.map { $0 == .tutor ? lessons : grading }
         let gap: CGFloat = 14
-        let height = questions.map(\.frame.height).reduce(gap, +)
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: AccountQuestion.width, height: height))
-        grading.setFrameOrigin(.zero)
-        lessons.setFrameOrigin(NSPoint(x: 0, y: grading.frame.height + gap))
-        for question in questions {
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: AccountQuestion.width, height: 0))
+        for question in questions.reversed() {  // from the bottom up
+            question.setFrameOrigin(NSPoint(x: 0, y: box.frame.height == 0 ? 0 : box.frame.height + gap))
+            box.setFrameSize(NSSize(width: AccountQuestion.width, height: question.frame.maxY))
             question.changed = { [weak self] in self?.updateContinue() }
             box.addSubview(question)
         }
@@ -63,21 +64,20 @@ import AppKit
     }
 
     @objc private func lookAgain() {
-        lessons.check()
-        grading.check()
+        for question in questions { question.check() }
     }
 
     /// An account whose helper is missing cannot be used. One that is not signed in can be
     /// chosen, because you can sign in later too.
     private func updateContinue() {
-        alert.buttons[0].isEnabled = [lessons, grading].allSatisfy { $0.provider == nil || $0.provider?.helper != nil }
+        alert.buttons[0].isEnabled = questions.allSatisfy { $0.provider == nil || $0.provider?.helper != nil }
     }
 }
 
 /// One question: nobody, Claude or ChatGPT, with whether that one is ready and what choosing it means.
 @MainActor private final class AccountQuestion: NSView {
     static let width: CGFloat = 466
-    private static let providers: [Provider?] = [nil, .claude, .codex]
+    private static let providers: [Provider?] = [nil] + Provider.tutors
 
     var changed: () -> Void = {}
     var provider: Provider? { Self.providers[picker.selectedSegment] }
@@ -125,12 +125,12 @@ import AppKit
 
     @objc private func choose() {
         note.stringValue = explain(provider?.title)
-        show(provider == nil ? "" : "Checking…")
+        show("")
         check()
     }
 
-    /// Show whether the chosen account can be used now. What was shown stays until the answer
-    /// is there.
+    /// Show whether the chosen account can be used now, and who pays. Until the answer is there it
+    /// says neither, because the sign-in may have changed in the other app.
     func check() {
         asking?.cancel()
         defer { changed() }
@@ -139,6 +139,7 @@ import AppKit
             show("Not installed. Get the \(provider.title) app, then come back here.", button: "Get \(provider.title)…")
             return
         }
+        state.stringValue = "Checking…"
         asking = Task { [weak self] in
             let signIn = await provider.signIn(helper: helper)
             // Another choice may have been made meanwhile.
@@ -177,17 +178,21 @@ extension ReaderWindow {
             js("toast('Close the open sheet, then try again.')")
             return
         }
-        Setup().present(on: window) { [weak self, app] writer, grader in
+        let asked = Provider.openChoices
+        Setup().present(asked, on: window) { [weak self, app] writer, grader in
             // Another window may have answered while this sheet was open. A job could already be
             // running with that answer, so it stays.
-            if Provider.needsSetup {
+            let open = Provider.openChoices
+            // Only what was saved is announced: `updateTutor` drops a walkthrough that waits in another window.
+            if open.contains(.tutor) {
                 Provider.tutor = writer
-                Provider.gradeOnThisMac(whenDeclined: grader)
-                app.tellEditions(
-                    "updateTutor(\(encoded(Provider.tutorLabel)));updateExaminer(\(encoded(Provider.label)))")
-            } else {
-                self?.js("toast('Kept the choices you saved in another window.')")
+                app.tellEditions("updateTutor(\(encoded(Provider.tutorLabel)))")
             }
+            if open.contains(.examiner) {
+                Provider.gradeOnThisMac(whenDeclined: grader)
+                app.tellEditions("updateExaminer(\(encoded(Provider.label)))")
+            }
+            if open != asked { self?.js("toast('Kept what you saved in another window.')") }
             // The next step may open a sheet, which has to wait until this one has let go.
             DispatchQueue.main.async { if let self { next(self) } }
         }

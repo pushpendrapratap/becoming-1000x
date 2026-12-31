@@ -61,7 +61,7 @@ import AppKit
             sources.append(("Files on disk now, with uncommitted changes", nil))
         }
         self.sources = sources
-        guides = [nil] + [Provider.claude, .codex].filter { $0.helper != nil }
+        guides = [nil] + Provider.tutors.filter { $0.helper != nil }
     }
 
     private var chosenGuide: Provider? { guides[guide.indexOfSelectedItem] }
@@ -74,7 +74,7 @@ import AppKit
                 : "Nothing is sent. To get a walkthrough, install the Claude or ChatGPT desktop app and sign in."
         }
         var text =
-            "Study sends \(material) to \(guide.title), through its own helper and sign-in. Its terms and data policies apply. The work counts against your plan’s usage, or is billed separately if you signed in with an API key. Your notes, answers and audio are never sent.\n\n"
+            "Study sends \(material) to \(guide.title), through its own helper and sign-in. Its terms and data policies apply. \(HelperSignIn.cost) Your notes, answers and audio are never sent.\n\n"
             + "A small repository takes 5 to 10 minutes, a large one half an hour or more. \(guide.title) and the model are kept as your choice in Tutor Settings."
         if let share = reach[depth], share < 100 {
             text +=
