@@ -162,6 +162,7 @@ async function walkthrough() {
     assert.match($('panel').innerHTML, /Not explained yet/)
     assert.match($('panel').innerHTML, /99% of the lines read/, 'rounded down')
     assert.match($('panel').innerHTML, /Try the missing 3 chapters again/)
+    assert.match($('panel').innerHTML, /walkForm\\(\\)[^>]*>Change depth/, 'starting over needs no second tutor')
     assert.doesNotMatch($('panel').innerHTML, /createLessons\\(\\['w/, 'a chapter is never asked for alone')
     walkAgain()
     assert.deepEqual(ops('lessonMake').at(-1), { op: 'lessonMake', walk: 'essentials', large: true, tutor: 'Claude' })

@@ -358,9 +358,20 @@ class WholeRunTests(Fixture):
         self.assertEqual(set(index["ready"]), {"w0", "w1", "w2", "w4"})
         self.assertEqual(index["walk"]["read"], "33000", "files of the missing chapter are not read")
         # Only what is missing is asked again, and the journey that builds on it.
-        self.assertEqual(self.walk()[0], 0)
-        self.assertEqual(len(self.calls()), 2)
+        # Here the limit comes between the two.
+        def limit(prompt, answer):
+            if "about one part" not in prompt:
+                raise tutor.Failure(tutor.LIMIT)
+            return answer
+
+        with self.changed(limit):
+            self.assertEqual(self.walk()[0], 1)
         self.assertIn("w3", self.index()["ready"])
+        # A copied library can have any file dates.
+        os.utime(self.repo / "lessons/w1.js")
+        self.assertEqual(self.walk()[0], 0)
+        self.assertEqual(len(self.calls()), 1, "the journey")
+        self.assertEqual((self.walk()[0], self.calls()), (0, []))
 
     def changed(self, change):
         """Answers of the fake tutor, each passed through change(prompt, answer)."""
@@ -438,29 +449,40 @@ class WholeRunTests(Fixture):
                 self.assertEqual(self.index()["walk"]["parts"], parts)
                 self.assertEqual(len(self.calls()), 2, "the missing part, and the journey that builds on it")
 
-    def test_a_history_that_arrives_later_keeps_the_parts(self):
-        """import_repo.py adds it to an edition that has none. The question then reads differently."""
+    def test_a_history_that_arrives_later_changes_no_finished_chapter(self):
+        """import_repo.py adds it to an edition that has none. Every question then reads differently."""
         history = self.repo / "history.json"
         saved = history.read_text()
         history.unlink()
-        self.assertEqual(self.walk()[0], 0)
+        self.assertEqual(self.walk(mode="onepart")[0], 1)
+        finished = {name: (self.repo / f"lessons/{name}.js").read_bytes() for name in ("w2", "w4")}
         history.write_text(saved)
-        self.assertEqual(self.walk()[0], 0)
-        surveys = [call for call in self.calls() if call["prompt"].startswith("You are surveying")]
-        self.assertEqual(surveys, [])
+        with self.changed(lambda prompt, answer: answer.replace("This is the part.", "This is it.")):
+            self.assertEqual(self.walk()[0], 0)
+        self.assertEqual(len(self.calls()), 2, "the missing part, and the journey that builds on it")
+        for name, before in finished.items():
+            self.assertEqual((self.repo / f"lessons/{name}.js").read_bytes(), before)
+        self.assertEqual(self.index()["walk"]["read"], "33323", "kept chapters count as read")
 
     def test_finished_chapters_are_not_replaced_unasked(self):
         """The page warns before another depth or tutor. It cannot know that the survey was lost."""
-        self.walk(mode="onepart")
-        ready = self.index()["ready"]
-        shutil.rmtree(self.repo / "lessons/answers")
-        with self.changed(lambda prompt, answer: answer.replace('"name": "worker"', '"name": "Workers"')):
-            status, printed = self.walk()
-        self.assertEqual(status, 1)
-        self.assertIn("They were kept.", printed[-1])
-        self.assertEqual(self.index()["ready"], ready)
-        for name in ready:
-            self.lesson(name)
+        for name, old, new in (
+            ("another name", '"name": "worker"', '"name": "Workers"'),
+            ("the same names for other files", '"paths": ["main.py"]', '"paths": ["main.py", "worker/empty.py"]'),
+            ("another name for somebody outside", '"name": "Person"', '"name": "Customer"'),
+        ):
+            with self.subTest(name):
+                shutil.rmtree(self.repo / "lessons", ignore_errors=True)
+                self.walk(mode="onepart")
+                ready = self.index()["ready"]
+                shutil.rmtree(self.repo / "lessons/answers")
+                with self.changed(lambda prompt, answer: answer.replace(old, new)):
+                    status, printed = self.walk()
+                self.assertEqual(status, 1)
+                self.assertIn("They were kept.", printed[-1])
+                self.assertEqual(self.index()["ready"], ready)
+                for chapter in ready:
+                    self.lesson(chapter)
         self.assertEqual(self.walk("thorough")[0], 0, "another depth starts again")
 
     def test_no_survey_no_walkthrough(self):

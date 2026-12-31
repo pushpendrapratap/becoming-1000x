@@ -56,7 +56,9 @@ function walkShelf() {
     (!canStart
       ? '<span></span>'
       : missing
-        ? btn('Try the missing ' + walkCount(missing, 'chapter') + ' again', 'walkAgain()', 'solid')
+        ? '</div><div class="actions">' +
+          btn('Change depth', 'walkForm()') +
+          btn('Try the missing ' + walkCount(missing, 'chapter') + ' again', 'walkAgain()', 'solid')
         : walk().depth === 'essentials'
           ? btn('Go deeper', 'walkForm()')
           : '<span></span>') +

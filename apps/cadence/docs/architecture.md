@@ -151,7 +151,7 @@ A walkthrough explains a whole repository: the big picture, two to four journeys
 2. **Parts.** One question for each part with its files in full, and the lines elsewhere that use what they declare. With depth `thorough`, up to six. Files that do not fit are named to the tutor and listed for the reader.
 3. **Journeys.** Each gets what the chapters about its parts established and the files they quote.
 
-A part that cannot be explained keeps its place in the list and does not stop the others. Every usable answer is kept in `lessons/answers/`, named by the SHA-256 of provider, effort and question. So trying again asks only what is missing, also with another model. The survey that was accepted is also saved under a name of its own instead of its question, because the chapters already written belong to its parts. Another depth or tutor replaces the chapters, but only once it has a survey, and the form says so before it starts. With the same depth and tutor `start_walk` refuses to replace them.
+A part that cannot be explained keeps its place in the list and does not stop the others. Every usable answer is kept in `lessons/answers/`, named by the SHA-256 of provider, effort and question. Trying again leaves finished chapters as they are and asks only what is missing, also with another model. A journey is told anew when a chapter that it builds on was missing then. The survey that was accepted is also saved under a name of its own instead of its question, because the chapters already written belong to its parts. Another depth or tutor replaces the chapters, but only once it has a survey, and the form says so before it starts. With the same depth and tutor `start_walk` refuses to replace them by those of another map.
 
 `walk` in the index says what there is:
 
@@ -174,7 +174,7 @@ A part that cannot be explained keeps its place in the list and does not stop th
 | Field | Meaning |
 |---|---|
 | `id`, `title`, `summary` | |
-| `source` | `{kind: "book", ch, part, parts, from, to, pages}`, `{kind: "repo", ch}`, `{kind: "repo", file}` or `{kind: "repo", walk}` with the kind of chapter. An answer also has `question`, and for a book `i`, the passage it was asked at |
+| `source` | `{kind: "book", ch, part, parts, from, to, pages}`, `{kind: "repo", ch}`, `{kind: "repo", file}` or `{kind: "repo", walk}` with the kind of chapter. A journey also has `chapters`, the ids of those it was told from. An answer also has `question`, and for a book `i`, the passage it was asked at |
 | `by`, `model`, `made` | The tutor, its model if known, and the date |
 | `checked` | `[found, cited]`: scenes whose source was found, of those that cite one |
 | `skipped`, `lost` | Walkthroughs only. `[[file, reason]]`, and how many scenes could not be drawn |

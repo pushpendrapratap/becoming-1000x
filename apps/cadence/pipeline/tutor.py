@@ -155,23 +155,39 @@ class Index:
 
         The page warns before it asks for another depth or tutor. With the same two it only wants
         what is missing, so different chapters are refused then, whatever they came from.
+        Returns the names of the lessons that are finished.
         """
+
+        def drawn(walk):
+            """The map, which every chapter holds a copy of: its parts, their files and links."""
+            names = ("k", "name", "kind", "files", "calls", "called")
+            return [[part[name] for name in names] for part in walk["parts"]]
+
         with self.lock:
             again = all(self.walk.get(name) == about[name] for name in ("depth", "by"))
             same = again and self.walk.get("chapters") == about["chapters"]
+            same = same and drawn(self.walk) == drawn(about)
             old = [] if same else [name for name in self.ready if name[0] == "w"]
             # w0 costs nothing to make again.
             if again and any(name != "w0" for name in old):
                 raise Failure(
                     "This time the project was divided into other parts, which would replace the "
-                    "chapters you have. They were kept. To start over, change the tutor in Tutor "
-                    "Settings or import the project again with another depth."
+                    "chapters you have. They were kept. To start over, choose Change depth in the "
+                    "list of lessons, or another tutor in Tutor Settings."
                 )
             for name in old:
                 del self.ready[name]
                 self._file(name).unlink(missing_ok=True)
             self.walk = dict(about, reach=self.walk["reach"])
             self.save()
+            return set(self.ready)
+
+    def lesson(self, name):
+        """A saved lesson, or None when it cannot be read."""
+        try:
+            return lesson_format.from_script(self._file(name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
 
     def next_question(self):
         # Also the files: an answer whose line in the index was lost must not be overwritten.
@@ -658,7 +674,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
     if "discovery" in survey["purpose"]:
         opening["discovery"] = survey["purpose"]["discovery"]
     lesson, _ = lesson_format.check(opening, picture)
-    index.start_walk(
+    finished = index.start_walk(
         dict(
             depth=depth,
             by=name,
@@ -685,6 +701,20 @@ def write_walkthrough(edition, index, tutor, depth, say):
     request = Request("w0", chapters[0]["title"], "", picture, False, about)
     keep(chapters[0], _save(request, lesson, name, tutor.model or "", index), {})
 
+    def from_before(chapter, about):
+        """The lesson of an earlier attempt, which is not asked for again: another answer could be
+        worse. Only a journey is told anew when a chapter that it builds on was missing then."""
+        lesson = index.lesson(chapter["id"]) if chapter["id"] in finished else None
+        if lesson and set(about.get("chapters", [])) <= set(lesson["source"].get("chapters", [])):
+            return lesson
+        return None
+
+    def on_the_way(chapter):
+        """The written chapters about the parts that a journey passes."""
+        journey = survey["journeys"][int(chapter["id"][1:]) - 1]
+        about_parts = [other for k in journey["parts"] for other in chapters if other.get("part") == k]
+        return [other for other in about_parts if other["id"] in written]
+
     def write_all(step, doing, wanted, prepare):
         def report():
             say(f"Step {step} of 3 · {name} is {doing} · {len(done)} of {len(wanted)} done")
@@ -694,8 +724,13 @@ def write_walkthrough(edition, index, tutor, depth, say):
             try:
                 prompt, shown = prepare(chapter)
                 about = dict(kind="repo", walk=chapter["kind"])
-                request = Request(chapter["id"], chapter["title"], prompt, context, False, about)
-                keep(chapter, write_lesson(request, tutor, index, lambda text: None), shown)
+                if chapter["kind"] == "journey":
+                    about["chapters"] = [other["id"] for other in on_the_way(chapter)]
+                lesson = from_before(chapter, about)
+                if not lesson:
+                    request = Request(chapter["id"], chapter["title"], prompt, context, False, about)
+                    lesson = write_lesson(request, tutor, index, lambda text: None)
+                keep(chapter, lesson, shown)
             except Cancelled:
                 raise
             except Exception as error:  # one chapter's trouble must not cost the others
@@ -729,12 +764,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
 
     def prepare_journey(chapter):
         journey = survey["journeys"][int(chapter["id"][1:]) - 1]
-        lessons = [
-            (k, written[other["id"]][0])
-            for k in journey["parts"]
-            for other in chapters
-            if other.get("part") == k and other["id"] in written
-        ]
+        lessons = [(other["part"], written[other["id"]][0]) for other in on_the_way(chapter)]
         if not lessons:
             raise Failure(f"“{journey['name']}” needs the chapters about its parts first.")
         established, source, shown = walkthrough_sources.journey_source(edition, lessons)
