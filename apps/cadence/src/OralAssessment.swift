@@ -128,7 +128,7 @@ extension ReaderWindow: AVAudioRecorderDelegate {
             defer { if self.oralToken == token { self.grading = nil } }
             @MainActor func online() async {
                 guard !Task.isCancelled, self.oralToken == token else { return }
-                self.oralReply(token, "online", provider.rawValue)
+                self.oralReply(token, "online", provider.title)
                 do {
                     let results = try await CloudExaminer.evaluate(provider, question, criteria, response)
                     if !Task.isCancelled { self.oralReply(token, "graded", results) }
@@ -136,7 +136,7 @@ extension ReaderWindow: AVAudioRecorderDelegate {
                     if !Task.isCancelled {
                         self.oralReply(
                             token, "unscored",
-                            provider.rawValue + " couldn’t grade the answer. "
+                            provider.title + " couldn’t grade the answer. "
                                 + (error as? GradeFailure ?? .connection).message
                                 + " Your draft is saved and unscored.")
                     }

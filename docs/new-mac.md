@@ -11,7 +11,7 @@
 | Python 3.12 | Cadence only | [python.org](https://www.python.org/downloads/macos/) or `brew install python@3.12` |
 | node | Only to run the tests | [nodejs.org](https://nodejs.org) |
 | Apple Intelligence switched on | Question writing and grading in Cadence | System Settings, Apple Intelligence & Siri |
-| The Claude or ChatGPT desktop app, signed in to a subscription | Optional: animated lessons in Cadence | [claude.ai/download](https://claude.ai/download) or [openai.com/chatgpt/download](https://openai.com/chatgpt/download/), then Cadence, Tutor Settings |
+| The Claude or ChatGPT desktop app, signed in to a subscription | Optional: animated lessons in Cadence, and grading of answers that Apple Intelligence declines | [claude.ai/download](https://claude.ai/download) or [openai.com/chatgpt/download](https://openai.com/chatgpt/download/). Cadence asks about it before your first import |
 | About 5 GB of free disk space | Models, packages and builds | |
 
 The repository is public, so installing needs no GitHub account.

@@ -115,6 +115,7 @@ extension ReaderWindow {
     // MARK: Importing
 
     @objc func choosePDF() {
+        guard !Provider.needsSetup else { return setUp { $0.choosePDF() } }
         if importer != nil {
             js("importing(\(encoded(importStatus)))")
             return
@@ -127,6 +128,7 @@ extension ReaderWindow {
     }
 
     @objc func chooseRepo() {
+        guard !Provider.needsSetup else { return setUp { $0.chooseRepo() } }
         guard window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -142,6 +144,7 @@ extension ReaderWindow {
 
     /// A PDF is imported at once. A folder is a repository, which has a few choices first.
     func importSource(_ url: URL) {
+        guard !Provider.needsSetup else { return setUp { $0.importSource(url) } }
         if url.hasDirectoryPath { offerRepository(url.path) } else { runImporter(url.path, code: false) }
     }
 

@@ -56,7 +56,7 @@ enum CloudExaminer {
                 throw GradeFailure.invalid
             }
             return [
-                "met": r.met, "decision": r.met ? "supported" : "missing", "source": provider.rawValue,
+                "met": r.met, "decision": r.met ? "supported" : "missing", "source": provider.title,
                 "evidence": r.met ? answer : "", "reason": message, "followUp": r.met ? "" : follow,
             ]
         }

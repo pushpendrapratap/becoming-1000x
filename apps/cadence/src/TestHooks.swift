@@ -34,7 +34,7 @@
 
         private struct Sheet: Encodable {
             struct Menu: Encodable { let titles: [String], chosen: String, enabled: Bool }
-            let texts: [String], menus: [String: Menu]
+            let texts: [String], buttons: [String], menus: [String: Menu]
         }
 
         /// What the open sheet says and offers. Nil while there is none.
@@ -46,6 +46,7 @@
             }
             return Sheet(
                 texts: sheetViews(NSTextField.self).map(\.stringValue),
+                buttons: sheetViews(NSButton.self).filter { !$0.isHidden && $0.isEnabled }.map(\.title),
                 menus: Dictionary(menus, uniquingKeysWith: { first, _ in first }))
         }
 
@@ -93,6 +94,15 @@
                 }
             case "pressInSheet":
                 sheetViews(NSButton.self).first { $0.title == data["button"] as? String }?.performClick(nil)
+            case "renameFixture":
+                // {from, to}: in tests/ of the disposable copy. Then as if you came back from another app.
+                let tests = Locations.home.appendingPathComponent("tests")
+                guard let from = data["from"] as? String, let to = data["to"] as? String else { return true }
+                do {
+                    try FileManager.default.moveItem(
+                        at: tests.appendingPathComponent(from), to: tests.appendingPathComponent(to))
+                } catch { print("FAIL could not rename \(from): \(error)") }
+                NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
             case "transcribeFixture":
                 // Stands in for the microphone.
                 cancelOral()

@@ -1,5 +1,20 @@
 # Using Cadence
 
+## The first time
+
+Before your first import, **Set up Cadence** asks two things:
+
+| Question | If you choose nobody | If you choose Claude or ChatGPT |
+|---|---|---|
+| **Who writes your animated lessons?** | No lessons. Listening, questions and practice still work | Lessons are written when you ask for them. See [what is sent](#who-writes-your-lessons) |
+| **Who grades an answer that Apple Intelligence declines?** | The answer stays ungraded | Only a declined answer goes to that provider. See [what is sent](#who-grades-your-answers) |
+
+The line under each question says whether that subscription is ready. If it says **not with your plan**, the helper uses an API key, which is billed separately. **Use my plan** signs in with your subscription instead. **Sign in** opens Terminal with the provider's own sign-in. Finish there and return to Cadence, which checks again. If the desktop app is missing, **Get** opens its download page. You can also continue and sign in later.
+
+**Cancel** saves nothing and stops that import, so Cadence asks again next time. After **Continue** it does not ask again. Change either choice in **Cadence → Tutor Settings** and **Examiner Settings**. If you already saved a choice there, setup does not appear.
+
+The voice that reads books aloud is not part of this. It always runs on this Mac.
+
 ## Add something to study
 
 - **PDF:** drop it on the window, or press ⌘O. It needs readable text or clear scans, and must not be password-protected.
@@ -100,7 +115,7 @@ A voice explains a picture as it builds up. Use the sliders and try predicting e
 
 Lessons are written by your own Claude or ChatGPT subscription, so they are off until you choose one.
 
-1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If the note says you are not signed in, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
+1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. No API key is needed. If you are not signed in yet, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
 3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
 
@@ -181,7 +196,7 @@ Every box, arrow and highlighted line links to the place in the source it descri
 Open **Cadence → Examiner Settings** (⌘,).
 
 - **Apple** (default) grades on this Mac.
-- **Codex, Claude, Gemini, Grok** are online. Pick **After Apple declines** or **Every answer**. Claude and Gemini use an installed command-line helper or an API key. Codex uses its helper. Grok needs a key.
+- **ChatGPT, Claude, Gemini, Grok** are online. Pick **After Apple declines** or **Every answer**. Claude and Gemini use an installed command-line helper or an API key. ChatGPT uses the Codex helper inside its desktop app. Grok needs a key.
 - **Model** lists what the provider offers (see [Which model](#which-model)). With an API key, enter the key first and then choose a model.
 
 Online grading sends the question, the criteria and your answer. For a PDF these can include short passages of the book, and for a repository they can include code. Audio, the PDF file and your history are never sent.

@@ -275,7 +275,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `assess` | `token`, `question`, `criteria`, `answer` | Grade an answer |
 | `examSettings` | | Open Examiner Settings |
 | `library`, `select` | `key` | List or open editions. An edition that is open in another window is not opened again: that window comes forward |
-| `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
+| `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository. The first time on a Mac, `src/Setup.swift` asks who writes lessons and who grades declined answers. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
 | `quick`, `cancelImport` | | Skip generated questions, or stop importing |
 | `pdf` | | Open the source PDF in Preview |
 | `auditPDF` | | Compare the current PDF with the saved edition locally |
@@ -307,7 +307,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
 | `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
-| `updateTutor(label)` | The tutor or its model was changed in Tutor Settings, or chosen for an import |
+| `updateTutor(label)` | The tutor or its model was changed in Tutor Settings, or chosen in setup or for an import |
 | `tutorModelNamed(name)` | The answer to `tutorModel`, such as `Opus 5.6`. `''` when it is not known |
 | `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake` |
 
@@ -338,6 +338,8 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.
 - **No list of models in the code.** `ModelCatalog` asks the provider whenever a model menu is shown or a walkthrough names its model. Claude Code answers the `initialize` message of its stream-json mode, Codex answers `model/list` of `codex app-server`, Gemini prints `agy models`, and an API has an address for it. None of these is a prompt, and nothing of yours is sent. An id that could be read as a command-line option is never offered. If a helper changes its format, the menu says that the list could not be loaded, and **Other…** still works.
+- **Setup has no flag of its own.** It appears while neither `tutorProvider` nor `examinerProvider` is in the preferences. Both are written on **Continue**, also for nobody, so an absent value means "never asked". Every way to import checks `Provider.needsSetup` first.
+- **Signed in is asked, never assumed.** Setup runs `claude auth status --json` or `codex login status`. It tells a plan from an API key, which is billed separately, and shows an answer it does not understand as "could not check". The output can name the account, so it is not kept or logged.
 - **No silent online calls.** `CloudExaminer` is used only when a provider is selected. A failure keeps the draft unscored and never tries another provider. `tutor.py make` runs only after you chose a tutor and pressed a button that says what it will create. For imports, **Create** for a PDF or **Study** for a repository confirms what is sent and to whom.
 - **A tutor can read, and nothing else.** It never gets a tool that writes, runs a command or goes online. For a book it gets no tools at all. For a repository, Claude may read a temporary copy of the edition's `source/` and no other folder, and ChatGPT gets the files that `tutor_sources.py` picked, inside the prompt. For a walkthrough neither gets a tool, because only then is it known exactly which files were read.
 - **A lesson is data, never code.** The page draws it from a fixed set of scene kinds, writes its text with `textContent` or `esc()`, and computes a lab's formula with `Scenes.evaluate`, a small parser. Nothing in a lesson reaches `eval` or `innerHTML` unescaped.

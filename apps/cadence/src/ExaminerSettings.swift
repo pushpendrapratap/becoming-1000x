@@ -5,7 +5,7 @@ import Security
 /// The models come from the provider, see ModelCatalog.
 @MainActor final class ExaminerSettings: NSObject, NSTextFieldDelegate {
     let picker = NSSegmentedControl(
-        labels: ["Apple", "Codex", "Claude", "Gemini", "Grok"], trackingMode: .selectOne, target: nil,
+        labels: ["Apple", "ChatGPT", "Claude", "Gemini", "Grok"], trackingMode: .selectOne, target: nil,
         action: nil)
     let mode = NSSegmentedControl(
         labels: ["After Apple declines", "Every answer"], trackingMode: .selectOne, target: nil, action: nil)
@@ -172,7 +172,7 @@ import Security
         }
     }
 }
-/// Opens Terminal with a provider's own sign-in command. Used by Examiner and Tutor Settings.
+/// Opens Terminal with a provider's own sign-in command. Used by Setup, Examiner and Tutor Settings.
 /// Cadence never sees the account: the helper keeps its sign-in itself.
 @MainActor enum HelperSignIn {
     static func open(_ provider: Provider, report: @escaping @MainActor (String) -> Void) {

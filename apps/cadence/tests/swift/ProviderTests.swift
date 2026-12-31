@@ -12,6 +12,82 @@ import Foundation
         lessonAudio()
         try modelsOfAnAPI()
         try await modelsOfAHelper()
+        await signInOfAHelper()
+        setupIsAskedOnce()
+    }
+
+    /// Setup must never say "signed in" without having been told so, nor promise that a request uses
+    /// a plan when an API account pays for it.
+    static func signInOfAHelper() async {
+        // What the real helpers print. Claude Code 2.1 and Codex of December 2026.
+        let answers: [(Provider, String, Provider.SignIn?)] = [
+            (.codex, "Logged in using ChatGPT", .plan), (.codex, "Not logged in", Provider.SignIn.none),
+            (.codex, "API key configured - sk-1***2\nAuthentication is checked when you send a request.", .key),
+            (.codex, "Error loading configuration: config.toml:1:9: extra `=`, expected nothing", nil),
+            (.codex, "", nil),
+            (.claude, #"{"loggedIn": true, "authMethod": "claude.ai"}"#, .plan),
+            (.claude, #"{"loggedIn": true, "authMethod": "api_key_helper"}"#, .key),
+            (.claude, #"{"loggedIn": true, "authMethod": "api_key"}"#, .key),
+            (.claude, #"{"loggedIn": true, "authMethod": "something new"}"#, nil),
+            (.claude, #"{"loggedIn": true}"#, nil),
+            (.claude, #"{"loggedIn": false, "authMethod": "none"}"#, Provider.SignIn.none),
+            (.claude, "error: unknown command", nil), (.claude, #"{"loggedIn": "yes"}"#, nil), (.claude, "", nil),
+        ]
+        for (provider, text, expected) in answers {
+            precondition(provider.signIn(from: text) == expected, provider.title + ": " + text)
+        }
+
+        let fake = URL(fileURLWithPath: "tests/fake_tutor.py")
+        for provider in [Provider.claude, .codex] {
+            let signedIn = await provider.signIn(helper: fake)
+            precondition(signedIn == .plan, provider.title)
+            setenv("FAKE_TUTOR", "signin", 1)
+            let signedOut = await provider.signIn(helper: fake)
+            unsetenv("FAKE_TUTOR")
+            precondition(signedOut == Provider.SignIn.none, provider.title)
+        }
+        // One that is not there, one that ignores being asked to stop, and one whose own child
+        // keeps the output open after it was stopped.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (name, script) in [("stubborn", "trap '' TERM; while :; do :; done"), ("parent", "sleep 6; true")] {
+            let program = folder.appendingPathComponent(name)
+            try! "#!/bin/sh\n\(script)\n".write(to: program, atomically: true, encoding: .utf8)
+            try! FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+        }
+        for name in ["missing", "stubborn", "parent"] {
+            let start = ContinuousClock.now
+            let answer = await Provider.claude.signIn(
+                helper: folder.appendingPathComponent(name), limit: .seconds(1))
+            precondition(answer == nil && ContinuousClock.now - start < .seconds(4), name)
+        }
+        print("PASS sign-in of a helper")
+    }
+
+    /// Setup asks once per Mac, and never someone who has chosen before. This program is not the app,
+    /// so it has preferences of its own, which are empty again afterwards.
+    static func setupIsAskedOnce() {
+        let settings = UserDefaults.standard
+        let keys = ["tutorProvider", "examinerProvider", "directGrading"]
+        func clear() { for key in keys { settings.removeObject(forKey: key) } }
+        precondition(Bundle.main.bundleIdentifier == nil)
+        clear()
+        defer { clear() }
+        precondition(Provider.needsSetup, "a new Mac")
+        Provider.tutor = nil
+        Provider.gradeOnThisMac(whenDeclined: nil)
+        precondition(!Provider.needsSetup && Provider.selected == .local, "nobody is an answer too")
+        Provider.gradeOnThisMac(whenDeclined: .codex)
+        precondition(settings.string(forKey: "examinerProvider") == "Codex", "the stored name stays")
+        precondition(Provider.label == "Apple → ChatGPT on refusal" && !Provider.direct)
+        // Settings saved before there was a setup.
+        for (key, value) in [("tutorProvider", ""), ("tutorProvider", "Claude"), ("examinerProvider", "Gemini")] {
+            clear()
+            settings.set(value, forKey: key)
+            precondition(!Provider.needsSetup, key + " was saved before")
+        }
+        print("PASS setup is asked once")
     }
 
     /// What each API answers when it is asked for its models. Only those that can grade are offered.

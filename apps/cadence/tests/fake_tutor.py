@@ -8,7 +8,9 @@ of the prompt's own source, so that the pipeline's checks against the source pas
     Claude style (default)   prints the JSON object that `claude --output-format json` prints
     Codex style (-o FILE)    writes the answer to FILE
 
-It also lists made-up models when src/ModelCatalog.swift asks, in the format of each helper.
+It also lists made-up models when src/ModelCatalog.swift asks, in the format of each helper, and
+says how it is signed in when src/Provider.swift asks. A file called "signed-out" or "api-key" beside
+this program changes that answer, which a test can do while the app is running.
 
 FAKE_TUTOR chooses what it does:
 
@@ -406,13 +408,30 @@ def list_models(arguments):
             print(json.dumps({"type": "control_response", "response": answer}), flush=True)
 
 
+def sign_in_status(is_claude, behaviour):
+    """Answer like `claude auth status --json` or `codex login status`, which uses standard error."""
+    beside = os.path.dirname(os.path.abspath(__file__))
+    signed_out = behaviour == "signin" or os.path.exists(os.path.join(beside, "signed-out"))
+    with_key = os.path.exists(os.path.join(beside, "api-key"))
+    if is_claude:
+        print("a warning", file=sys.stderr)
+        method = "none" if signed_out else "api_key_helper" if with_key else "claude.ai"
+        print(json.dumps({"loggedIn": not signed_out, "authMethod": method}, indent=2))
+    else:
+        answer = "API key configured - sk-***" if with_key else "Logged in using ChatGPT"
+        print("Not logged in" if signed_out else answer, file=sys.stderr)
+    return 1 if signed_out else 0
+
+
 def main():
     arguments = sys.argv[1:]
     if "--input-format" in arguments or arguments in (["app-server"], ["models"]):
         list_models(arguments)
         return 0
-    prompt = sys.stdin.read()
     behaviour = os.environ.get("FAKE_TUTOR", "")
+    if arguments in (["auth", "status", "--json"], ["login", "status"]):
+        return sign_in_status(arguments[0] == "auth", behaviour)
+    prompt = sys.stdin.read()
     if os.environ.get("FAKE_TUTOR_LOG"):
         keys = [
             key for key in os.environ if key.endswith("_API_KEY") or key == "ANTHROPIC_AUTH_TOKEN"

@@ -74,8 +74,8 @@ import AppKit
                 : "Nothing is sent. To get a walkthrough, install the Claude or ChatGPT desktop app and sign in."
         }
         var text =
-            "Study sends \(material) to \(guide.tutorTitle), through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan’s usage. Your notes, answers and audio are never sent.\n\n"
-            + "A small repository takes 5 to 10 minutes, a large one half an hour or more. \(guide.tutorTitle) and the model are kept as your choice in Tutor Settings."
+            "Study sends \(material) to \(guide.title), through its own helper and sign-in. Its terms and data policies apply, and the work counts against your plan’s usage. Your notes, answers and audio are never sent.\n\n"
+            + "A small repository takes 5 to 10 minutes, a large one half an hour or more. \(guide.title) and the model are kept as your choice in Tutor Settings."
         if let share = reach[depth], share < 100 {
             text +=
                 "\n\nAbout \(max(share, 1))% of this repository fits. Import one folder for a complete walkthrough."
@@ -110,7 +110,7 @@ import AppKit
         alert.addButton(withTitle: "Study")
         alert.addButton(withTitle: "Cancel")
         branch.addItems(withTitles: sources.map(\.title))
-        guide.addItems(withTitles: guides.map { $0?.tutorTitle ?? "Nobody" })
+        guide.addItems(withTitles: guides.map { $0?.title ?? "Nobody" })
         guide.selectItem(at: guides.firstIndex(of: Provider.tutor) ?? 0)
         depth.addItems(withTitles: Self.depthTitles)
 
@@ -154,6 +154,7 @@ import AppKit
 extension ReaderWindow {
     /// Look at a repository, ask how to study it, then import it. `source` is a folder or a GitHub URL.
     func offerRepository(_ source: String) {
+        guard !Provider.needsSetup else { return setUp { $0.offerRepository(source) } }
         // One look at a time: a second would end in a second sheet.
         guard inspector == nil, mayImport(source) else { return }
         let process = Locations.pythonProcess("import_repo.py", [source, "--inspect"])
@@ -227,7 +228,7 @@ extension ReaderWindow {
         queuedWalk = nil
         // The sheet named who gets the text. Never send it to anyone else.
         guard Provider.tutor == walk.tutor else {
-            js("toast('Walkthrough not started, because your tutor is not \(walk.tutor.tutorTitle). See Lessons.')")
+            js("toast('Walkthrough not started, because your tutor is not \(walk.tutor.title). See Lessons.')")
             return
         }
         js(

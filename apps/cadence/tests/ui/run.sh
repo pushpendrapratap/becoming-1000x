@@ -2,8 +2,8 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       library, legacy, repository, save, damaged, lesson, chapter, windows,
-#                                         import-options and settings (under a minute)
+#   tests/ui/run.sh                       setup, library, legacy, repository, save, damaged, lesson, chapter,
+#                                         windows, import-options and settings (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -14,7 +14,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(library legacy repository save damaged lesson chapter windows import-options settings)
+(( ${#names} )) || names=(setup library legacy repository save damaged lesson chapter windows import-options settings)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -129,6 +129,9 @@ PY
             course) launch course; launch course ;;
             lesson) FAKE_TUTOR=discovery CADENCE_TUTOR=claude launch $name ;;
             settings) CADENCE_TUTOR=claude launch $name ;;
+            setup)
+                touch tests/signed-out
+                CADENCE_SETUP=1 launch $name ;;
             import-options)
                 # Two branches that differ, and a file that is in neither. Nothing of your Git setup is used.
                 in_fixture() { GIT_CONFIG_GLOBAL=/dev/null git -C fixture-repo -c user.name=Test -c user.email=test@example.invalid "$@" }

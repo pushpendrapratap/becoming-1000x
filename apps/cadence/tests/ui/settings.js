@@ -54,7 +54,7 @@
 
     tell('examSettings')
     assert(!(await showing('—')).enabled, 'Apple Intelligence has no choice of model')
-    for (const [title, model] of [['Codex', 'GPT-9'], ['Gemini', 'Gemini 9 (Low)'], ['Claude', 'Opus 9']]) {
+    for (const [title, model] of [['ChatGPT', 'GPT-9'], ['Gemini', 'Gemini 9 (Low)'], ['Claude', 'Opus 9']]) {
       tell('chooseSegment', { title })
       menu = await showing(model)
       assert(menu.enabled && menu.chosen.startsWith('Default'), title + ' offers its own models for grading')

@@ -10,6 +10,7 @@ import MediaPlayer
 ///   ReaderPage.swift         load an edition into the web view, call its JavaScript
 ///   Bridge.swift             handle messages sent by that JavaScript
 ///   Library.swift            list, open and import editions
+///   Setup.swift              before the first import, ask who writes lessons and who grades
 ///   RepositoryOptions.swift  ask which branch to import and who explains it
 ///   Narration.swift          neural voice worker and Mac system voices
 ///   OralAssessment.swift     record, transcribe and grade spoken answers

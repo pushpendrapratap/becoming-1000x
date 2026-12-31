@@ -67,12 +67,12 @@ extension ReaderWindow {
             tutorSettings()
             return
         }
-        if let expected = data["tutor"], expected as? String != tutor.tutorTitle {
+        if let expected = data["tutor"], expected as? String != tutor.title {
             js("lessonDone('Tutor changed. Confirm the remaining lessons again.')")
             return
         }
         guard let helper = tutor.helper else {
-            let reason = tutor.tutorTitle + "’s command-line helper was not found. " + tutor.tutorInstallHint
+            let reason = tutor.title + "’s command-line helper was not found. " + tutor.tutorInstallHint
             js("lessonDone(\(encoded(reason)))")
             return
         }
@@ -92,7 +92,7 @@ extension ReaderWindow {
         app.tutorEdition = key
         app.tutorModel = tutor.tutorModel
         app.tutorCancelled = false
-        app.tellLessonPage("lessonProgress(\(encoded("Asking " + tutor.tutorTitle + "…")))")
+        app.tellLessonPage("lessonProgress(\(encoded("Asking " + tutor.title + "…")))")
         // The job reports through `app` and never through this window, which may close first.
         Task { [app] in
             var result: String?
