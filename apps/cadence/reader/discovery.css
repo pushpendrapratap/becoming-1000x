@@ -52,6 +52,23 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
   right: -9%;
   background: repeating-radial-gradient(circle, transparent 0 13px, #ffc68888 14px 15px);
 }
+.sa-jump {
+  width: 6em;
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--light);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.dc-chapter {
+  margin: 14px 2px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .dc-hero small, .dc-bar small {
   font-size: 11px;
   font-weight: 700;
