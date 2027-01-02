@@ -315,6 +315,10 @@ console.log('PASS ' + layouts + ' tracks fit on the stage with one to four rows,
   assert.deepEqual([shade([-4, 2], -4), shade([-4, 2], 2)], [[true, 100], [false, 50]]) // prettier-ignore
   assert.deepEqual(shade(['10 %', '20 %'], 10), [false, 50])
   assert.equal(Scenes.gridLayout({ rows: ['r'], columns: ['a', 'b'], cells: [['x', 5]], shade: true }).shade, false)
+  // A comma before three digits separates thousands, and the largest number has the strongest colour.
+  assert.deepEqual(shade([800, '1,200', 300, '12,500'], 12500), [false, 100])
+  assert.deepEqual(shade(['1,000,000', 500000], 500000), [false, 50])
+  assert.equal(Scenes.gridLayout({ rows: ['r'], columns: ['a', 'b'], cells: [['1,5', '0,500']], shade: true }).shade, false)
 }
 console.log('PASS a table holds what its steps wrote, and a step lights up rows, columns and where they meet')
 
@@ -353,6 +357,15 @@ console.log('PASS a table holds what its steps wrote, and a step lights up rows,
     { headW, head, w } = Scenes.gridLayout(high)
   assert.ok(headW >= 1.12 * 28 * Scenes.kit.widthOf('n = 39') + 14, 'a name such as n = 39 is not divided')
   assert.ok(w >= 1.12 * head * Scenes.kit.widthOf(high.columns[0]) + 20, 'two headings do not touch')
+  // A Chinese or Japanese sign is about as wide as two Latin letters, and a long name can break between two.
+  const table = (name) => Scenes.gridLayout({ rows: ['a', 'b'], columns: [name, ...'cdefgh'], cells: [[1]] })
+  const chinese = '消息队列的长度和时间', // invented: “length and time of a queue”
+    wide = table(chinese)
+  assert.ok(wide.headH > table('c').headH, 'there is room for two lines above the column')
+  assert.ok(wide.head * chinese.length <= 2 * wide.w, 'and the name fits into them')
+  // Beside eight low rows a name stands on one line, and a sign is about as wide as its letters are high.
+  const eight = Array.from({ length: 8 }, () => '消息队列长度')
+  assert.ok(Scenes.gridLayout({ rows: eight, columns: ['a'], cells: [[1]] }).headW >= 28 * 6)
   console.log('PASS ' + count + ' tables from 1 × 1 to 8 × 8 fit on the stage')
 }
 

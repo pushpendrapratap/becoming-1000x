@@ -148,8 +148,12 @@ SMALLEST = 24  # no text on the stage is smaller
 STAGE = 1104  # between the margins
 
 
+# Chinese, Japanese and Korean signs. reader/scenes-data.js measures and breaks them in the same way.
+_WIDE = re.compile("[\u1100-\u115f\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60\U00020000-\U0003fffd]")
+
+
 def _width(text):
-    """About how wide a bold text is, in multiples of its size."""
+    """About how wide a bold text is, in multiples of its size. A wide sign is as wide as two letters."""
 
     def letter(sign):
         for signs, width in (("ijl.,:;'|! ", 0.27), ("frt()-", 0.38), ("mwMW", 0.86)):
@@ -157,12 +161,19 @@ def _width(text):
                 return width
         return 0.68 if "A" <= sign <= "Z" else 0.58
 
-    return 1.12 * sum(map(letter, text))
+    return 1.12 * (sum(map(letter, text)) + 0.58 * len(_WIDE.findall(text)))
+
+
+def _breaks(text):
+    """Where a text may go on in a second line: at a space, and in a long name also between two wide signs."""
+    spaces = [found.start() for found in re.finditer(" ", text)]
+    wide = [found.start() for found in _WIDE.finditer(text)]
+    return spaces + ([at for before, at in zip(wide, wide[1:]) if before == at - 1] if len(wide) >= 4 else [])
 
 
 def _narrowest(text):
-    """The same when the text may be broken into two lines at a space."""
-    breaks = [0, *(found.start() for found in re.finditer(" ", text))]
+    """The same when the text may be broken into two lines."""
+    breaks = [0, *_breaks(text)]
     return min(max(_width(text[:at]), _width(text[at:].strip())) for at in breaks)
 
 
@@ -613,7 +624,7 @@ def _grid_room(rows, columns, corner, shade, key=0):
     """(width, height) a text may use at most, as gridLayout in reader/scenes-data.js works them out. `key`
     is the height of the key below the table."""
     larger = 1.35 if len(rows) < 4 and len(columns) < 5 else 1
-    above = (70 if any(" " in name for name in [corner, *columns]) else 42) * larger
+    above = (70 if any(map(_breaks, [corner, *columns])) else 42) * larger
     height = min(170, (620 - 80 - above - 64 * shade - key) / len(rows))
     names = max(map(_width if height < 66 else _narrowest, rows)) * 28
     beside = (min(max(names, _narrowest(corner) * SMALLEST), SIDE) + 22) * larger
@@ -622,7 +633,11 @@ def _grid_room(rows, columns, corner, shade, key=0):
 
 def _holds_number(value):
     """Whether a cell gets a colour when a grid is shaded: a number, also as “70 %”."""
-    return re.fullmatch(r"[-+\u2212]?\d*\.?\d+(e[-+]?\d+)?\s*%?", clean_text(value, 40), re.I) is not None
+    text = clean_text(value, 40)
+    # A comma separates thousands only before exactly three digits, as in the page.
+    thousands = r"^[-+\u2212]?[1-9]\d{0,2}(,\d{3})+(?!\d)"
+    text = re.sub(thousands, lambda found: found[0].replace(",", ""), text)
+    return re.fullmatch(r"[-+\u2212]?\d*\.?\d+(e[-+]?\d+)?\s*%?", text, re.I) is not None
 
 
 class _Places:

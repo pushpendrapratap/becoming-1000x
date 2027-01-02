@@ -102,11 +102,21 @@
 
   // ---- Texts and places
 
-  // Bold letters, and above all bold digits, are wider than those that kit.widthOf measures.
-  const bold = (line) => widthOf(line) * 1.12
-  /** How wide a text is, in multiples of its size, when it may be broken into two lines at a space. */
+  // Chinese, Japanese and Korean signs. pipeline/scene_data.py measures and breaks them in the same way.
+  const WIDE = /[\u1100-\u115f\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]|[\u{20000}-\u{3fffd}]/gu
+  /** Where a text may go on in a second line: at a space, and in a long name also between two wide signs. */
+  function breaksIn(words) {
+    const spaces = Array.from(words.matchAll(/ /g), (space) => space.index),
+      wide = Array.from(words.matchAll(WIDE), (sign) => sign.index),
+      between = wide.length < 4 ? [] : wide.filter((at, i) => wide[i - 1] === at - 1)
+    return [...spaces, ...between]
+  }
+  // Bold letters, and above all bold digits, are wider than those that kit.widthOf measures. A wide sign is
+  // as wide as two letters.
+  const bold = (line) => (widthOf(line) + 0.58 * (line.match(WIDE)?.length || 0)) * 1.12
+  /** How wide a text is, in multiples of its size, when it may be broken into two lines. */
   function narrowest(words) {
-    const breaks = [0, ...Array.from(words.matchAll(/ /g), (space) => space.index)]
+    const breaks = [0, ...breaksIn(words)]
     return Math.min(...breaks.map((at) => Math.max(bold(words.slice(0, at)), bold(words.slice(at).trim()))))
   }
   /**
@@ -839,9 +849,11 @@
   const MOST_LINES = 8, // rows, and also columns
     PLACE = /^(?:r(\d+))?(?:c(\d+))?$/ // what a step names: "r2", "c3" or "r2c3"
 
-  /** The number in a cell, also in "70 %", or null. */
+  /** The number in a cell, also in "70 %" or "12,500", or null. */
   function numberIn(words) {
-    const found = /^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*%?$/i.exec(words.replace('\u2212', '-').trim())
+    // A comma separates thousands only before exactly three digits, as in scene_data.py.
+    const plain = words.replace(/^\s*[-+\u2212]?[1-9]\d{0,2}(,\d{3})+(?!\d)/, (number) => number.replaceAll(',', '')),
+      found = /^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*%?$/i.exec(plain.replace('\u2212', '-').trim())
     return found ? Number(found[1]) : null
   }
 
@@ -918,7 +930,7 @@
 
     // A small table is drawn larger.
     const u = rows.length < 4 && columns.length < 5 ? 1.35 : 1,
-      twoLines = [corner, ...columns].some((name) => name.includes(' ')),
+      twoLines = [corner, ...columns].some((name) => breaksIn(name).length),
       headH = (twoLines ? 70 : 42) * u,
       legend = shade ? 64 : 0,
       key = keyLayout(states.map((state) => keyWords(gridWays(state)))),

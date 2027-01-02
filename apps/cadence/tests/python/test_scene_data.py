@@ -490,6 +490,21 @@ class GridTests(unittest.TestCase):
         scene, problems = checked(grid(dict(do=[{"write": [2, 3], "value": "6 %"}]), **words))
         self.assertEqual((scene["shade"], problems), (True, []))
 
+    def test_thousands_have_commas(self):
+        scene, problems = checked(grid(cells=[[800, "1,200", 3], [300, "12,500", None]], shade=True))
+        self.assertEqual((scene["shade"], problems), (True, []))
+        for value, number in (("1,200", True), ("-1,000,000.5 %", True), ("1,5", False), ("0,500", False)):
+            self.assertIs(scene_data._holds_number(value), number, value)
+
+    def test_chinese_and_japanese_signs_are_wide(self):
+        self.assertAlmostEqual(scene_data._width("消息"), scene_data._width("abcd"))
+        name = "消息队列的长度和时间"  # invented: “length and time of a queue”
+        self.assertLess(scene_data._narrowest(name), scene_data._width(name) * 0.6)
+        self.assertEqual(scene_data._narrowest("长度"), scene_data._width("长度"))
+        scene, problems = checked(grid(columns=[name, "b", "c", "d", "e", "f", "g", "h"], cells=[[1] * 8] * 2))
+        self.assertTrue(scene["columns"][0].endswith("…"), scene["columns"][0])
+        self.assertIn("above a column", problems[0])
+
     def test_the_room_is_the_same_as_on_the_page(self):
         """tests/js/scenes-data.test.js expects the same numbers of gridLayout."""
         words = SAMPLES["Which word does “it” look at?"]
