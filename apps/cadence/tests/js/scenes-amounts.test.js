@@ -78,7 +78,7 @@ function same(picture, wanted, where) {
 // ---- The largest scenes that the checker lets through: the longest names, and as many things as it takes
 
 const steps = (...all) => all.map((step) => ({ say: 'Look.', ...step }))
-const LONG = ['Messages waiting in line', 'Workers that are awake…', 'Money in a bank account'],
+const LONG = ['Messages waiting in the line', 'Workers who are still awake…', 'Money in all of the accounts'],
   SLIDER = [
     'Requests that arrive each minute',
     'Price that every customer pays…',

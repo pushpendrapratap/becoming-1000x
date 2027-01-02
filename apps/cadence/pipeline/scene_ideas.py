@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 
 import stated
 from scene_tools import (
-    Unusable, clean_key, clean_text, elements, finite_number, not_in_the_source, tidy_number,
+    Unusable, clean_key, clean_text, elements, finite_number, not_in_the_source, short_text, tidy_number,
 )
 
 WHEN = """\
@@ -87,16 +87,6 @@ PASSAGE_WORDS, PASSAGE_LENGTH = 90, 620
 def _entries(raw):
     """A list of things. A tutor with only one of them may leave out the brackets."""
     return raw if isinstance(raw, list) else [raw] if isinstance(raw, (dict, str)) else []
-
-
-def _text(value, limit, notes, what):
-    """Text that fits its place. A cut is noted, because a sentence without its end can say something else."""
-    text = clean_text(value, 10_000)
-    if len(text) <= limit:
-        return text
-    notes.add(f"{what} “{clean_text(text, 40)}” has {len(text)} characters. Use at most {limit}.")
-    short = text[: limit - 1]
-    return (short[: short.rfind(" ")] if " " in short[limit // 2 :] else short).rstrip(" ,;:–-") + "…"
 
 
 def _key_finder(things, root=None):
@@ -205,7 +195,7 @@ def _timeline(raw, scene, context, notes):
     def event(entry, position):
         if not isinstance(entry, dict):
             return None
-        label = _text(entry.get("label"), EVENT, notes, "The label")
+        label = short_text(entry.get("label"), EVENT, notes, "The label")
         at = _moment(entry.get("at", entry.get("from")), in_years)
         if label and at is None:
             notes.add(f"The event “{label}” has no time. Give “at” as a number in the unit “{unit}”.")
@@ -216,7 +206,7 @@ def _timeline(raw, scene, context, notes):
         made = dict(k=clean_key(entry.get("k")), at=start, label=label, lane=lane_of(entry, label))
         if end > start:
             made["until"] = end
-        note = _text(entry.get("note"), EVENT_NOTE, notes, "The note")
+        note = short_text(entry.get("note"), EVENT_NOTE, notes, "The note")
         if note:
             made["note"] = note
         return made
@@ -302,7 +292,7 @@ def _keep_lanes(scene, lanes, notes):
         for made in scene["events"]:
             del made["lane"]
         return
-    scene["lanes"] = [_text(lanes[i], LANE, notes, "The lane") for i in used]
+    scene["lanes"] = [short_text(lanes[i], LANE, notes, "The lane") for i in used]
     for made in scene["events"]:
         made["lane"] = used.index(made["lane"])
 
@@ -353,7 +343,7 @@ def _links(raw, events, notes):
         if times[cause][0] > times[effect][1]:
             notes.add(f"The link {key} goes back in time. A link leads from a cause to its later effect.")
         links.append({"k": key, "from": cause, "to": effect})
-        label = _text(entry.get("label"), LINK, notes, "The name of a link")
+        label = short_text(entry.get("label"), LINK, notes, "The name of a link")
         if label:
             links[-1]["label"] = label
     if len(links) > 6:
@@ -386,7 +376,7 @@ def _meant(words, value):
 def _argument(raw, scene, context, notes):
     """A claim and the parts that hold it up or strike it: a tree that grows from the claim."""
     claim = raw.get("claim") if isinstance(raw.get("claim"), dict) else dict(text=raw.get("claim"))
-    words = _text(claim.get("text") or claim.get("label"), CLAIM, notes, "The claim")
+    words = short_text(claim.get("text") or claim.get("label"), CLAIM, notes, "The claim")
     if not words:
         raise Unusable("It needs a “claim” with a “k” and a “text”.")
     root = clean_key(claim.get("k")) or "claim"
@@ -395,7 +385,7 @@ def _argument(raw, scene, context, notes):
     longest = PART.get(min(len(entries), 7), 110)
 
     def part(entry, position):
-        words = _text(entry.get("text") or entry.get("label"), longest, notes, f"With {len(entries)} parts, the text")
+        words = short_text(entry.get("text") or entry.get("label"), longest, notes, f"With {len(entries)} parts, the text")
         if not words:
             return None
         role = _meant(ROLES, entry.get("role"))
@@ -403,7 +393,7 @@ def _argument(raw, scene, context, notes):
             notes.add(f"“{clean_text(words, 40)}” needs a role: reason, evidence, assumption, objection or reply.")
         key = clean_key(entry.get("k"))
         made = dict(k="" if key == root else key, role=role or "reason", of=entry.get("of"), text=words)
-        by = _text(entry.get("by"), BY, notes, "The name")
+        by = short_text(entry.get("by"), BY, notes, "The name")
         if by:
             made["by"] = by
         return made
@@ -565,7 +555,7 @@ def _passage(raw, scene, context, notes):
         while end < len(scene["quote"]) and not asked[-1].isalnum() and scene["quote"][end] in ".,;:!?…":
             end += 1
         made = dict(k=clean_key(entry.get("k")), words=scene["quote"][start:end], at=start)
-        note = _text(entry.get("note"), MARK_NOTE, notes, "The note")
+        note = short_text(entry.get("note"), MARK_NOTE, notes, "The note")
         if note:
             made["note"] = note
         return made
@@ -624,11 +614,11 @@ def _nest(raw, scene, context, notes):
 
     def level(entry, position):
         entry = dict(label=entry) if isinstance(entry, str) else entry
-        label = _text(entry.get("label"), LEVEL, notes, "The label") if isinstance(entry, dict) else ""
+        label = short_text(entry.get("label"), LEVEL, notes, "The label") if isinstance(entry, dict) else ""
         if not label:
             return None
         made = dict(k=clean_key(entry.get("k")), label=label)
-        note = _text(entry.get("note"), LEVEL_NOTE, notes, "The note")
+        note = short_text(entry.get("note"), LEVEL_NOTE, notes, "The note")
         if note:
             made["note"] = note
         also = entry.get("also")

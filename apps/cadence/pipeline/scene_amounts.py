@@ -16,8 +16,8 @@ import re
 
 import stated
 from scene_tools import (
-    MOST_STEPS, Unusable, clean_key, clean_text, elements, evaluate, finite_number, labelled, slider,
-    slider_step, tidy_number, whole_number,
+    MOST_STEPS, Unusable, clean_key, clean_text, elements, evaluate, finite_number, labelled, short_text,
+    slider, slider_step, tidy_number, whole_number,
 )
 
 WHEN = """\
@@ -30,12 +30,12 @@ WHEN = """\
 """
 
 FORMAT = """\
-sim: one to three "stocks", amounts that change over time. "change" is what is added in one unit of
-time: a formula as in lab, of the keys of stocks and sliders, and t, the time. "start" is a number or
-a formula of sliders. A level stays between "min" (0 if left out) and "max". "unit" stands behind the
-number; the same unit means one scale. At most 400 time steps. Up to three "vars" are sliders. Steps
-have no "show". They "set" sliders and play with "run": true, or up to a time with "run": 10. The run
-before stays, dotted.
+sim: one to three "stocks", amounts that change. "change" is what is added in one unit of time: a
+formula as in lab, of the keys of stocks and sliders, and t, the time. "start" is a number or a formula
+of sliders. A level stays between "min" (0 if left out) and "max". "unit" follows the number; the same
+unit means one scale. Labels: up to 24 characters. At most 400 time steps. Up to three "vars" are
+sliders. Steps have no "show". They "set" sliders and play: "run": true, or up to a time: "run": 10.
+The run before stays, dotted.
   {"kind": "sim", "time": {"label": "minutes", "until": 30, "step": 0.5},
    "stocks": [{"k": "waiting", "label": "Messages waiting", "start": 0, "max": 1000, "change": "come - 100"}],
    "vars": [{"k": "come", "label": "Arriving per minute", "min": 0, "max": 200, "value": 120, "step": 10}],
@@ -44,18 +44,19 @@ before stays, dotted.
 
 scale: two to eight sizes above zero, all in one "unit": s, m, g, B, W, Hz, $, % or a word such as
 people. Cadence writes 1e-7 s as 100 ns, and works out how many times larger each size is than the
-one before. Take sizes from the source. "text" says in up to seven words what a size means. Each step
-shows one.
+one before. Take sizes from the source. Labels: up to 24 characters. "text" says in up to seven words
+what a size means. Each step shows one.
   {"kind": "scale", "unit": "s", "items": [{"k": "ram", "label": "Reading memory", "value": 1e-7},
     {"k": "disk", "label": "Reading a disk", "value": 1e-4, "text": "a thousand reads from memory"}],
    "steps": [{"say": "…", "show": ["ram"]}, {"say": "…", "show": ["disk"]}]}
 
-dist: 20 to 400 dots in one to four groups. "each" says what one dot is, and "count" how many dots a
-group has. Steps show groups and "arrange" the dots: "crowd" (at first), "groups" or "histogram". A
-histogram needs an "axis", and for each group where its dots lie: "at": [centre, spread] for a bell
-curve, or "bins": a count for each part of the axis. There "mark" shows the "mean" or "median", and
-"cut" draws a line and counts the dots on its right. If the line should find one of two groups, on
-either side, name it in "catch": dots then count as found, missed or false alarms.
+dist: 20 to 400 dots in one to four groups. "each" says in up to 40 characters what one dot is, and
+"count" how many dots a group has. Labels: up to 24 characters. Steps show groups and "arrange" the
+dots: "crowd" (at first), "groups" or "histogram". A histogram needs an "axis", and for each group
+where its dots lie: "at": [centre, spread] for a bell curve, or "bins": a count for each part of the
+axis. There "mark" shows the "mean" or "median", and "cut" draws a line and counts the dots on its
+right. If the line should find one of two groups, on either side, name it in "catch": dots then count
+as found, missed or false alarms.
   {"kind": "dist", "each": "one of 200 people tested", "catch": "sick",
    "groups": [{"k": "sick", "label": "Sick", "count": 4, "at": [72, 8]},
     {"k": "well", "label": "Healthy", "count": 196, "at": [40, 13]}],
@@ -64,14 +65,21 @@ either side, name it in "catch": dots then count as found, missed or false alarm
     {"say": "…", "arrange": "histogram"}, {"say": "…", "cut": 60}]}
 """
 
-# Longer words would cover other words in these pictures.
-STOCK, SLIDER, GROUP, ITEM = 24, 32, 28, 24
-UNIT, TIME_UNIT, ASK, EACH, AXIS, MEANS = 14, 16, 140, 40, 32, 44
+# Longer words would cover other words in these pictures. Where a few letters more still fit, the tutor is
+# asked for less than these.
+STOCK, SLIDER, GROUP, ITEM = 28, 32, 28, 24
+UNIT, TIME_UNIT, ASK, EACH, AXIS, MEANS = 14, 16, 140, 48, 32, 44
 
 
 def _entries(raw):
     """A list of things. A tutor with only one of them may leave out the brackets."""
     return raw if isinstance(raw, list) else [raw] if isinstance(raw, dict) else []
+
+
+def _labelled(raw, limit, notes):
+    """An element with a name of at most limit letters."""
+    made = labelled(raw, "label", 200)
+    return made and made | dict(label=short_text(made["label"], limit, notes, "The label"))
 
 
 def _kept_steps(raw):
@@ -163,9 +171,8 @@ def _sim(raw, scene, context, notes):
         raise Unusable(f"Two stocks or sliders have the key “{clean_text(twice, 30)}”. Give each its own.")
     variables = {}
     for raw_variable in _entries(raw.get("vars")):
-        variable = slider(raw_variable, notes)
+        variable = slider(raw_variable, notes, SLIDER)
         if variable:
-            variable["label"] = clean_text(variable["label"], SLIDER)
             variables[variable["k"]] = variable
     start = {key: variable["value"] for key, variable in variables.items()}
     scene["stocks"] = elements(
@@ -248,7 +255,7 @@ def _stock(raw, values, notes):
     if not isinstance(raw, dict):
         return None
     key = str(raw.get("k") or "").strip()
-    label, unit = _name(raw)
+    label, unit = _name(raw, notes)
     label = label or clean_text(key, STOCK) or "Amount"
     called = f"“{label}”"
     if key and not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
@@ -281,7 +288,7 @@ def _stock(raw, values, notes):
     return {name: value for name, value in stock.items() if name == "k" or value not in (None, "")}
 
 
-def _name(raw):
+def _name(raw, notes):
     """The name and the unit of a stock. Tutors often write both into the name: “Caffeine, mg”.
 
     A capital letter is no unit, because “Infected (I)” names a letter of the model.
@@ -290,7 +297,7 @@ def _name(raw):
     both = re.fullmatch(r"(.+?)(?:, ?| \()(?![A-Z]\)?$)([^\s,()]+)\)?", label)
     if both and len(both[2]) <= UNIT and unit in ("", both[2]):
         label, unit = both.groups()
-    return clean_text(label, STOCK), unit
+    return short_text(label, STOCK, notes, "The label"), unit
 
 
 def _formula(raw):
@@ -398,7 +405,7 @@ def _scale(raw, scene, context, notes):
     unit, factor = _unit(raw.get("unit") or (_size(entries[0])[1] if entries else ""))
 
     def item(raw_item, _):
-        made = labelled(raw_item, "label", ITEM)
+        made = _labelled(raw_item, ITEM, notes)
         if not made:
             return None
         value, own = _size(raw_item)
@@ -410,7 +417,7 @@ def _scale(raw, scene, context, notes):
             notes.add(f"“{made['label']}” is given in {own} and the scene in {unit}. Use one unit for all.")
             return None
         made["value"] = _round(value * own_factor)
-        means = clean_text(raw_item.get("text") or made.get("note"), MEANS)
+        means = short_text(raw_item.get("text") or made.get("note"), MEANS, notes, "The text")
         made.pop("note", None)
         return made | (dict(text=means) if means else {})
 
@@ -448,11 +455,11 @@ MARKS = dict(mean="mean", average="mean", median="median")
 
 
 def _dist(raw, scene, context, notes):
-    each = re.sub(r"^(each|one|a) dot (is|stands for|=) ", "", clean_text(raw.get("each"), 80), flags=re.I)
-    scene["each"] = clean_text(each, EACH)
+    each = re.sub(r"^(each|one|a) dot (is|stands for|=) ", "", clean_text(raw.get("each"), 200), flags=re.I)
+    scene["each"] = short_text(each, EACH, notes, "“each”:")
     if not each:
         notes.add("Say in “each” what one dot is, such as “one of 200 people”.")
-    groups = elements(_entries(raw.get("groups")), notes, "groups", 1, 4, _group)
+    groups = elements(_entries(raw.get("groups")), notes, "groups", 1, 4, lambda group, _: _group(group, notes))
     _count(groups, _number(raw.get("units")), notes)
     numbers = [number for group in groups for number in group["at"] + group["bins"]]
     steps = _kept_steps(raw.get("steps"))
@@ -519,8 +526,8 @@ def _marks(step):
     return [mark for mark in dict.fromkeys(found) if mark]
 
 
-def _group(raw, _):
-    made = labelled(raw, "label", GROUP)
+def _group(raw, notes):
+    made = _labelled(raw, GROUP, notes)
     if not made or not isinstance(raw, dict):
         return None
     made.pop("note", None)
@@ -607,7 +614,7 @@ def _axis(raw, groups, cuts, notes):
     for group, (at, bins) in zip(groups, places):
         weights = (bins + [0] * parts)[:parts] if bins else _bell(at, low, high, parts)
         group["bins"] = _shared(weights, group["count"])
-    return dict(label=clean_text(raw.get("label"), AXIS), min=_round(low), max=_round(high), bins=parts)
+    return dict(label=short_text(raw.get("label"), AXIS, notes, "The label"), min=_round(low), max=_round(high), bins=parts)
 
 
 def _lined_up(low, high, parts, cuts):

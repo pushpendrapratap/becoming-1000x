@@ -1091,20 +1091,31 @@
       values = vars.flatMap(({ value, before }) => [value, ...before]),
       letters = most(values.map((value) => value.length), 2)
 
-    // The variables take what the longest value needs, and the code has the rest.
-    const side = vars.length || out.length ? limit(letters * MONO * 30 + 200, 360, 500) : 0,
-      gap = side && 76,
-      widest = W - 80 - side - gap,
-      top = Number.isInteger(scene?.file) ? 84 : 36, // the button that opens the file stands above the code
+    const top = Number.isInteger(scene?.file) ? 84 : 36, // the button that opens the file stands above the code
       tallest = H - top - 36,
       gutter = 60 + String(start + lines.length).length * MONO * SMALLEST
-    let size, lead, rows
-    for (size of [42, 38, 34, 32, 30, 28, 26, 24]) {
-      lead = Math.round(size * 1.35) // so that 16 lines of the smallest letters are all in view
-      rows = codeRows(lines, Math.floor((widest - gutter - 34) / (size * MONO)))
-      if (rows.length === lines.length && rows.length * lead + 28 <= tallest) break
+    /** The code in the largest letters with which it fits beside variables that are `side` wide. */
+    function beside(side) {
+      const gap = side && 76,
+        widest = W - 80 - side - gap
+      let size, lead, rows, whole
+      for (size of [42, 38, 34, 32, 30, 28, 26, 24]) {
+        lead = Math.round(size * 1.35) // so that 16 lines of the smallest letters are all in view
+        rows = codeRows(lines, Math.floor((widest - gutter - 34) / (size * MONO)))
+        whole = rows.length === lines.length && rows.length * lead + 28 <= tallest
+        if (whole) break
+      }
+      return { side, gap, widest, size, lead, rows, whole }
     }
-    const longest = most(rows.map((row) => row.words.length), 12),
+    // The variables take what the longest value needs, and the code has the rest. Where a line of the code
+    // would break otherwise, they take only what the smallest letters need: a name, and the value before.
+    const beforeAt = (name) => Math.min(name.length * MONO * 26 + 24, 216),
+      wanted = vars.length || out.length ? limit(letters * MONO * 30 + 200, 360, 500) : 0,
+      least = most(vars.map(({ name }) => beforeAt(name))) + (letters + 2) * MONO * SMALLEST,
+      roomy = beside(wanted),
+      narrow = roomy.whole ? roomy : beside(Math.min(wanted, limit(least, 360, 500))),
+      { side, gap, widest, size, lead, rows } = narrow.whole ? narrow : roomy,
+      longest = most(rows.map((row) => row.words.length), 12),
       w = Math.min(widest, gutter + longest * MONO * size + 34),
       // If not all of the code fits, its frame is as high as some whole lines.
       h = Math.min(rows.length, Math.floor((tallest - 28) / lead)) * lead + 28,
@@ -1125,7 +1136,7 @@
       boxes: vars.map((_, i) => ({ x: left, y: first + i * each + 32, w: wide, h: box })),
       // Earlier values stand beside the value, or beside the name if the value takes all the width.
       past: vars.map(({ name }, i) => {
-        const free = Math.min(name.length * MONO * 26 + 24, side * 0.6),
+        const free = Math.min(beforeAt(name), side * 0.6),
           at = first + i * each
         if (side - wide >= 110) return { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box }
         return { x: left + free, y: at - 2, w: side - free, h: 32 }

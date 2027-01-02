@@ -149,7 +149,7 @@ class Unusable(Exception):
 # ---- Sliders, and what the source does not say
 
 
-def slider(raw, notes):
+def slider(raw, notes, longest=LABEL):
     """A variable of a formula that the learner may change: {k, label, min, max, value, step}."""
     if not isinstance(raw, dict):
         return None
@@ -169,7 +169,7 @@ def slider(raw, notes):
     step = finite_number(raw.get("step"))
     if step is None or not 0 < step <= high - low:
         step = slider_step(high - low)
-    label = clean_text(raw.get("label"), LABEL) or key
+    label = short_text(raw.get("label"), longest, notes, "The label") or key
     return dict(k=key, label=label, min=low, max=high, value=value, step=step)
 
 
@@ -283,6 +283,16 @@ def clean_text(value, limit):
     # JSON can hold half of an emoji, which no file can: saving it would fail.
     text = " ".join(str(value).encode("utf-8", "replace").decode().split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def short_text(value, limit, notes, what):
+    """Text that fits its place. A cut is noted, because a name without its end can say something else."""
+    text = clean_text(value, 10_000)
+    if len(text) <= limit:
+        return text
+    notes.add(f"{what} “{clean_text(text, 40)}” has {len(text)} characters. Use at most {limit}.")
+    short = text[: limit - 1]
+    return (short[: short.rfind(" ")] if " " in short[limit // 2 :] else short).rstrip(" ,;:–-") + "…"
 
 
 def whole_sentences(text, limit):

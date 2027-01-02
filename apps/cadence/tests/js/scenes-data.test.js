@@ -378,6 +378,14 @@ console.log('PASS a table holds what its steps wrote, and a step lights up rows,
     assert.ok(plan.lines[2].startsWith(words.slice(indent), at + indent), '`at` is where these words begin')
   }
 
+  // Long values take much room, but not so much that a line of the code breaks which could stand whole.
+  const list = '[tea, bread, milk]',
+    order = ['order = ["tea", "bread", "milk"]', 'trial = order', 'trial.remove("milk")'],
+    shared = Scenes.traceLayout({ code: order, vars: ['order', 'trial'], steps: [{ line: 1, set: { order: list } }, { line: 3, set: { order: '[tea, bread]' }, out: '2' }] }) // prettier-ignore
+  assert.equal(shared.rows.length, 3)
+  assert.ok(shared.size > 24)
+  assert.ok(shared.past[0].w >= 24 + list.length * 0.602 * 24, 'the value before is there from end to end')
+
   let count = 0
   for (const lines of [1, 8, 16])
     for (const vars of range(1, 6))

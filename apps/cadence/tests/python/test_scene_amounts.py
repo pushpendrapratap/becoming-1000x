@@ -152,7 +152,7 @@ class SampleTests(AmountsTest):
         told = scene_amounts.FORMAT.split("\n\n")
         self.assertEqual([part.split(":")[0] for part in told], list(scene_amounts.BUILDERS))
         for part in told:
-            self.assertLess(len(part.split()), 170, part[:20])
+            self.assertLess(len(part.split()), 180, part[:20])
 
 
 class SimTests(AmountsTest):
@@ -465,6 +465,33 @@ class DistTests(AmountsTest):
         self.assertIs(self.good(dist(), book("Of 200 people 4 are sick."))["checked"], False)
         self.assertIs(self.good(crowd(4, 196), book("Some of 200 people are sick."))["checked"], False)
         self.assertNotIn("checked", self.good(crowd(4, 196), book("Of 200 people 4 are sick.")))
+
+
+class NameTests(AmountsTest):
+    def test_a_name_that_loses_its_end_is_reported(self):
+        """“Sickle share of all cop…” is a puzzle to the learner, so the tutor has to find a shorter name."""
+        long = "A name that goes on and on and does not come to an end here"
+        for scene, *place in (
+            (sim(), "stocks", 0, "label"), (sim(), "vars", 0, "label"), (scale(1, 2), "items", 0, "label"),
+            (scale(1, 2), "items", 0, "text"), (dist(), "groups", 0, "label"), (dist(), "axis", "label"),
+            (dist(), "each"),
+        ):  # fmt: skip
+            with self.subTest(place):
+                *way, last = place
+                thing = scene
+                for key in way:
+                    thing = thing[key]
+                thing[last] = long
+                made = self.noted("has 59 characters. Use at most", scene)
+                for key in way:
+                    made = made[key]
+                self.assertRegex(made[last], r"^A name that goes on[a-z ]*…$")
+        # A few letters more than the tutor is asked for still fit.
+        scene, share = sim(), "Sickle share of all copies"
+        scene["stocks"][0]["label"] = share
+        self.assertEqual(self.good(scene)["stocks"][0]["label"], share)
+        west = "one of 100 people in parts of West Africa"
+        self.assertEqual(self.good(dist(each=west))["each"], west)
 
 
 class OddSceneTests(AmountsTest):
