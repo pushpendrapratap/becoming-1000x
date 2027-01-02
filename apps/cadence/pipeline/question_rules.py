@@ -116,14 +116,16 @@ def _follow_from(start, part, words):
 
 def _turns_round(words):
     """Whether leaving one of these words out, or adding it, makes another statement of it."""
-    telling = {"same", "different", *OPPOSITE}
-    return any(NEGATION.match(word) or word.lower() in telling or re.search(r"\d", word) for word in words)
+    return any(NEGATION.match(word) or word.lower() in OPPOSITE or re.search(r"\d", word) for word in words)
 
 
 def quotes(answer, text):
     """Whether an answer gives a text, perhaps shorter or with a word of its own, as it was meant."""
     missing, between, _ = _follow(answer, text)
-    return 3 * len(missing) <= len(_telling(answer)) and not _turns_round(missing + between)
+    changed = missing + between
+    # Whoever needs "different cells" does not hear it from "cells", although that is true as well.
+    lost = any(word.lower() in ("same", "different") for word in changed)
+    return 3 * len(missing) <= len(_telling(answer)) and not lost and not _turns_round(changed)
 
 
 def says(text, answer):
@@ -291,7 +293,7 @@ SEVERAL_ANSWERS = re.compile(
 # Nothing follows from a wish. "What should you do if you want ...?" is a good question.
 WISH = re.compile(
     r"what happens (?:if|when|once) (?:you|we|users?|the user|people)(?:['’]\w+| are| only| still)*"
-    r" (?:want|wish|hope|prefer|think|wonder|concerned|worried|interested)\b",
+    r" (?:want|wish|hope|prefer|think|wonder|looking for|concerned|worried|interested)\b",
     re.I,
 )
 DEFINITION = re.compile(

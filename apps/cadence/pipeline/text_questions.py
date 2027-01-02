@@ -268,6 +268,8 @@ CUT_OFF = re.compile(r"[a-z]+\b")
 NO_OPPOSITE = re.compile(r"\b(?:same|except|unless|only|until)\b", re.I)
 # What you can do in a case is one way of several, not what happens.
 OPTION = re.compile(r"(?:you|we)(?:['’]ll)? (?:might|may|can|could)\b", re.I)
+# In "If it rains, and the wind is strong, they stay", this is still the case, not the result.
+GOES_ON = re.compile(r"(?:and|or|but)\b", re.I)
 SOMETHING_SHOULD = re.compile(r"(?:\S+ ){1,6}(?:should|must|ought to|needs? to|ha(?:s|ve) to)\b", re.I)
 
 
@@ -293,6 +295,8 @@ def halves(sentence):
             kind, asked, answer = "why", "result", "cue"  # the first half is the reason
         answer_first = match.start(answer) < match.start(asked)
         asked, answer = match[asked].strip(), _capital(match[answer].strip())
+        if GOES_ON.match(answer):
+            return None
         answer = _capital(CONNECTIVE.sub("", answer))
         first = answer if answer_first else asked  # the one that was cut off in the middle
         if (

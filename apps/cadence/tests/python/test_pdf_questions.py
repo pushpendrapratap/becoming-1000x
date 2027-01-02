@@ -322,12 +322,17 @@ class RuleTests(unittest.TestCase):
             ("does not say what it is about", dict(prompt="Why is there a difference between both?")),
             ("asks what a wish leads to", dict(prompt="What happens if you want to see the old queen?")),
             ("asks what a wish leads to", dict(prompt="What happens when we think of an old queen?")),
+            ("asks what a wish leads to", dict(prompt="What happens if you’re looking for an old queen?")),
             ("the answer only judges", dict(answer="The cells of new queens are more important")),
             ("the answer only judges", dict(answer="The new queens become significant")),
             ("two answers say the same", dict(wrong="The new queen is still in its cell")),
             ("two answers say the same", dict(wrong="New queens are in their cells")),
             ("two answers say the same", dict(other="In May the new queens are still in their cells")),
             ("two answers say the same", dict(other="Their winter stores are almost empty")),
+            (
+                "two answers say the same",
+                dict(answer="The new queens are in different cells", wrong="The new queens are in cells"),
+            ),
             (
                 "the answer is much the longest",
                 dict(answer="The new queens are still in their cells, and they will stay there for a week"),
@@ -404,6 +409,9 @@ class HalvesTests(unittest.TestCase):
             "Figure 4.2 shows a cluster because a single bee freezes in winter.",
             "The keeper does not know if the old queen is still alive.",
             "When opening a hive in winter, the whole colony loses warmth.",
+            # The case goes on after the comma, and what follows from it comes later.
+            "If a hive is small, and the winter is cold, the cluster of bees freezes.",
+            "When the scouts return, or the rain stops, the swarm leaves the branch.",
             # This may mean that the long winter is no reason.
             "A strong hive does not lose its honey because the winter lasts for months.",
             # What you can do is one way of several, not what happens.
