@@ -130,9 +130,32 @@ extension ReaderWindow {
     }
 }
 
+extension NSColor {
+    /// The background of every page, by day and by night: --paper in reader/theme.css.
+    static let paper = NSColor(name: "paper") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x14 / 255, green: 0x1c / 255, blue: 0x1a / 255, alpha: 1)
+            : NSColor(srgbRed: 0xfa / 255, green: 0xf9 / 255, blue: 0xf4 / 255, alpha: 1)
+    }
+}
+
 /// A web view that accepts one dropped PDF or folder.
 final class DropReader: WKWebView {
     var receive: ((URL) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        showPaper()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        showPaper()
+    }
+    /// What shows where the page is pulled past its end. WebKit takes the value that the colour has at
+    /// this moment, so it has to be told again when the Mac changes between light and dark.
+    private func showPaper() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { underPageBackgroundColor = .paper }
+    }
 
     /// WebKit's own menu offers Reload. Nobody needs it here: what is on screen is always current.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {

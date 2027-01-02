@@ -82,6 +82,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         speaker.delegate = self
         window.title = "Cadence"
         window.minSize = NSSize(width: 900, height: 620)
+        // What shows before a page is there. White would be a flash at night.
+        window.backgroundColor = .paper
         // This object owns the window. AppKit's default would free it a second time on close.
         window.isReleasedWhenClosed = false
         window.delegate = self
