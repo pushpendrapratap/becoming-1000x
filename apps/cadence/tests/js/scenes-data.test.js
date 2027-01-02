@@ -309,11 +309,12 @@ console.log('PASS a table holds what its steps wrote, and a step lights up rows,
 // ---- grid: its place on the stage, and the same room as in pipeline/scene_data.py
 {
   const room = (scene) => [Scenes.gridLayout(scene).w, Scenes.gridLayout(scene).h].map(Math.round)
-  // tests/python/test_scene_data.py expects the same numbers, because the checker cuts texts to this room.
+  // Long words take all the room there is. tests/python/test_scene_data.py expects that room, because the
+  // checker cuts texts to it. Short values leave the cells narrower.
   assert.deepEqual(room(sample('Which word')), [136, 58])
   const four = { rows: ['one', 'two', 'three'], columns: ['a', 'b', 'c', 'd'], cells: [[1, 2, 3, 4]], shade: true }
-  assert.deepEqual(room(four), [242, 140])
-  assert.deepEqual(room(sample('Two yellow peas')), [290, 170])
+  assert.deepEqual(room(four), [173, 140])
+  assert.deepEqual(room(sample('Two yellow peas')), [211, 170])
   let count = 0
   for (const r of range(1, 8))
     for (const c of range(1, 8))
@@ -475,6 +476,28 @@ const busy = frozen([
       ...{ say: String(n), line: ((n * 7) % 16) + 1, out: 'line ' + n, ask: n === 4 },
       set: Object.fromEntries(range(0, 5).map((i) => ['a' + i, String(n * i).repeat(8)])),
     })),
+  },
+  // Everything that stays from step to step: a new name, a key, and a line between two boxes.
+  {
+    kind: 'track',
+    title: 'Names and meanings',
+    rows: [{ k: 'r', label: 'Kept', cells: ['a', 'b'] }],
+    steps: [
+      { show: ['r'], do: [{ mark: 'r', at: [0], as: 'bad', means: 'lost' }] },
+      { do: [{ name: 'r', text: 'Rebuilt' }] },
+      { do: [{ mark: 'r', at: [1], as: 'old', means: 'before' }, { write: 'r', at: 0, text: 'c' }] },
+    ],
+  },
+  {
+    kind: 'trace',
+    title: 'One object',
+    code: ['a = []', 'b = a', 'b = [1]'],
+    vars: ['a', 'x', 'b'],
+    steps: [
+      { line: 1, set: { a: '[0]', x: '2' } },
+      { line: 2, set: { b: '[0]' }, same: ['a', 'b'] },
+      { line: 3, set: { b: '[1]' } },
+    ],
   },
 ])
 
@@ -944,6 +967,108 @@ console.log('PASS the picture can be heard, and says what it shows')
   assert.equal(view.all('.sc-comment').map((part) => part.textContent).join(''), '# the größe') // prettier-ignore
 }
 console.log('PASS a name inside a text or a comment is not taken for a variable')
+
+// ---- The key: once a lesson says what a mark stands for, the picture says it too
+{
+  const key = (view) =>
+    view.all('.sc-data-key').flatMap((one) => one.children.filter((entry) => !entry.classes.has('sc-off')).map((entry) => entry.className.split(' ')[0] + ' ' + entry.textContent)) // prettier-ignore
+  const rows = [{ k: 'r', label: 'Chain', cells: ['S', 'S', 'N'] }]
+  const mark = (at, as, means) => ({ do: [{ mark: 'r', at: [at], as, means }] })
+  const scene = { kind: 'track', title: 't', rows, steps: [{ show: ['r'] }, mark(0, 'bad', 'sticks'), mark(1, 'bad', 'sticks to the next'), mark(2, 'good'), { do: [{ write: 'r', at: 0, text: 'N' }, { write: 'r', at: 1, text: 'N' }] }] } // prettier-ignore
+  const view = draw(scene)
+  const after = (n) => (view.apply(n, true), key(view))
+  assert.deepEqual([0, 1, 2, 3, 4].map(after), [[], ['sc-as-bad sticks'], ['sc-as-bad sticks to the next'], ['sc-as-bad sticks to the next'], []]) // prettier-ignore
+  assert.deepEqual(after(1), ['sc-as-bad sticks'], 'also on the way back')
+  view.apply(3, true)
+  assert.equal(view.heard(), 'Chain: S, sticks to the next, S, sticks to the next, N, right')
+
+  // Room for the key is there from the beginning, so nothing jumps when it appears.
+  const without = { ...scene, steps: scene.steps.map(() => ({ show: ['r'] })) }
+  assert.ok(Scenes.trackLayout(scene).rows.get('r').top < Scenes.trackLayout(without).rows.get('r').top)
+  assert.deepEqual(Scenes.trackLayout(without).key.entries, [])
+
+  const full = { kind: 'grid', title: 't', rows: range(1, 8).map(String), columns: ['a'], cells: range(1, 8).map((n) => [n]), shade: true, steps: [{}, { do: [{ mark: [[1, 1]], as: 'old', means: 'before' }, { mark: [[2, 1]], as: 'good', means: 'kept' }] }] } // prettier-ignore
+  const grid = draw(full)
+  grid.apply(0, true)
+  assert.deepEqual(key(grid), [])
+  grid.apply(1, true)
+  assert.deepEqual(key(grid), ['sc-as-good kept', 'sc-as-old before'], 'one for each mark, in a fixed order')
+  assert.match(grid.heard(), /rows/)
+  const plan = Scenes.gridLayout(full)
+  assert.ok(plan.key.y >= plan.y + 8 * plan.h + 54 && plan.key.y + plan.key.h - 16 <= 620, 'below the scale')
+}
+console.log('PASS a mark that is explained has a key under the picture, as long as it can be seen')
+
+// ---- A row can get another name
+{
+  const rows = [{ k: 'r', label: 'Kept planks', cells: ['old'] }]
+  const rename = { do: [{ name: 'r', text: 'Rebuilt ship' }] }
+  const scene = { kind: 'track', title: 't', rows, steps: [{ show: ['r'] }, rename] }
+  const view = draw(scene),
+    name = () => view.all('.sc-track-name')[0].textContent,
+    tone = () => view.all('.sc-track-row')[0].className.match(/sc-tone\d/)[0]
+  view.apply(0, true)
+  const before = tone()
+  view.apply(1)
+  assert.equal(name(), 'Kept planks', 'the old one goes first')
+  page.later(2400)
+  assert.deepEqual([name(), tone(), view.heard()], ['Rebuilt ship', before, 'Rebuilt ship: old'])
+  view.apply(0, true)
+  assert.equal(name(), 'Kept planks')
+  view.apply(1)
+  page.later(48)
+  view.apply(0)
+  page.later(2400)
+  assert.equal(name(), 'Kept planks', 'also when Back comes in the middle')
+  // Beside the rows, the longest name that a row ever has sets the room.
+  const three = range(1, 3).map((n) => ({ k: 'r' + n, label: 'A', cells: ['x'] })),
+    names = (text) => Scenes.trackLayout({ rows: three, steps: [{ do: [{ name: 'r1', text }] }] }).names
+  assert.ok(names('A much longer name') > names('B'))
+}
+console.log('PASS a row of a track takes its new name, forwards and back')
+
+// ---- A grid of signs or short numbers is square, and a grid of words keeps its width
+{
+  const dots = { rows: ['1', '2', '3', '4'], columns: ['1', '2', '3', '4'], cells: [['●']] }
+  const { w, h } = Scenes.gridLayout(dots)
+  assert.ok((w - 6) / (h - 6) <= 1.2501 && w >= h * 1.1, w + ' × ' + h)
+  const words = { rows: ['Ana', 'Ben'], columns: ['Bowls', 'Baskets', '1 basket costs'], cells: [[12, 6, 'two whole bowls'], [4, 4, 'one bowl']] } // prettier-ignore
+  const plan = Scenes.gridLayout(words),
+    longest = 1.12 * Scenes.kit.widthOf('two whole bowls') * plan.size
+  assert.ok(plan.w - 26 >= longest && plan.w > 1.25 * plan.h, 'the words stand in one line, as large as before')
+}
+console.log('PASS a cell is hardly wider than high, unless a text needs it')
+
+// ---- trace: two variables that hold one object
+{
+  const list = '[tea, milk]',
+    shorter = '[tea]'
+  const step = (line, set, more) => ({ line, set, ...more })
+  const scene = { kind: 'trace', title: 't', code: ['a', 'b', 'c', 'd'], vars: ['order', 'count', 'trial'], steps: [step(1, { order: list, count: '2' }), step(2, { trial: list }, { same: ['trial', 'order'] }), step(3, { order: shorter, trial: shorter }, { ask: true }), step(4, { trial: '[]' })] } // prettier-ignore
+  const same = (n) => Scenes.traceState(scene, n).same
+  assert.deepEqual([0, 1, 2, 3].map(same), [[], ['order', 'trial'], ['order', 'trial'], []])
+  const apart = { ...scene, steps: [step(1, { order: list, trial: list }), step(2, {}, { same: ['order', 'count'] })] }
+  assert.deepEqual(Scenes.traceState(apart, 1).same, [], 'equal values alone, or different ones, join nothing')
+
+  const view = draw(scene),
+    said = () => view.all('.sc-trace-one').map((one) => one.textContent).join() // prettier-ignore
+  const after = (n) => (view.apply(n, true), said())
+  assert.deepEqual([0, 1, 3, 1].map(after), ['', 'one object', '', 'one object'])
+  assert.match(view.heard(), /order and trial are one object/)
+  // The two boxes stand together, so the line between them crosses no other.
+  const [order, count, trial] = Scenes.traceLayout(scene).boxes
+  assert.ok(order.y < trial.y && trial.y < count.y)
+
+  // A step that sets one of them apart while its value is asked for does not give that away.
+  const split = { ...scene, steps: [...scene.steps.slice(0, 2), step(3, { trial: '[]' }, { ask: true })] }
+  const asked = draw(split)
+  asked.apply(2, true)
+  assert.equal(asked.all('.sc-trace-one').length, 1)
+  asked.all('.sc-trace-ask')[0].fire('click')
+  page.later(1000)
+  assert.equal(asked.all('.sc-trace-one').length, 0)
+}
+console.log('PASS variables that hold one object are joined until one of them is set to something else')
 
 // ---- Odd lessons: whatever a field holds, the page does not break
 {
