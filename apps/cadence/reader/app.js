@@ -78,6 +78,10 @@ const today = () => {
   const d = new Date()
   return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000)
 }
+// The app hands over the saved progress before this page runs. If even that failed, an empty start would
+// replace everything that was learned so far. So nothing is saved until the learner decides.
+const progressLost = !!bridge && !('savedState' in window)
+if (progressLost) window.progressUnreadable = true
 let S = {
   i: 0,
   at: 0,
@@ -94,6 +98,10 @@ let S = {
     ? window.savedState
     : JSON.parse(localStorage.getItem(book.title ? location.pathname : 'cadence1') || 'null')),
 }
+// An edition that was made again can have fewer passages than before. Open it at one that exists.
+const placeLost = !A[S.i]
+if (placeLost) Object.assign(S, { i: clamp(Math.trunc(S.i) || 0, 0, A.length - 1), at: 0 })
+if (S.returnTo && !A[S.returnTo.i]) delete S.returnTo
 let saveIssue = false,
   sessionVoice = '',
   offerTimer
@@ -101,6 +109,7 @@ const voiceNow = () => sessionVoice || S.voice
 const cur = () => A[S.i],
   end = (c) => C[c + 1]?.at ?? A.length,
   save = () => {
+    if (progressLost && window.progressUnreadable) return saveFailed()
     const value = JSON.stringify(S)
     if (bridge) send('save', { value, retry: saveIssue })
     else
@@ -214,6 +223,7 @@ $('toast').setAttribute('role', 'status') // here, because imported editions kee
 // One that is still shown follows the dialog as it opens and closes.
 if (window.MutationObserver)
   new MutationObserver(placeToast).observe(dlg, { attributes: true, attributeFilter: ['open'] })
+if (placeLost) toast('This edition is shorter than before. Your place has moved to its last passage.')
 // Existing imported editions load these scripts with older HTML.
 $('hint').insertAdjacentHTML?.(
   'beforebegin',
@@ -304,6 +314,7 @@ function side(t = tab) {
   if (tab === 1)
     list =
       Object.keys(S.marks)
+        .filter((i) => A[i]) // one from before the edition was made again may have no passage
         .map(
           (i) =>
             '<button onclick="jump(' +
