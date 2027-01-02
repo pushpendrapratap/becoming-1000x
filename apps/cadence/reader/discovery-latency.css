@@ -30,10 +30,6 @@
   cursor: pointer;
   accent-color: var(--dv-mint);
 }
-.dl-race :is(input, button):focus-visible {
-  outline: 3px solid white;
-  outline-offset: 2px;
-}
 .dl-A { color: var(--dv-mint); }
 .dl-B { color: var(--dv-gold); }
 .dl-lane {

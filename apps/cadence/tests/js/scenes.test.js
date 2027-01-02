@@ -647,6 +647,85 @@ console.log('PASS a thing that a lesson returns to keeps one colour')
 }
 console.log('PASS movement takes a time that fits its distance')
 
+// ---- Numbers as people write them
+{
+  const { compact, axis } = Scenes.kit
+  const written = (...numbers) => numbers.map((n) => compact(n))
+  assert.deepEqual(written(0, 7, 2500, 12500, 3e6, 1260000, 999960, 5.25e9), ['0', '7', '2,500', '12.5K', '3M', '1.26M', '1M', '5.25B'])
+  assert.deepEqual(written(0.004, 0.0001, 0.125, 3.14159, 123.456, -0.35, -1260000), ['0.004', '0.0001', '0.125', '3.14', '123.5', '-0.35', '-1.26M'])
+  // Two lines of an axis never carry the same number.
+  for (const [low, high] of [[1200000, 1300000], [0, 0.002], [9000, 21000], [1e9, 1.2e9], [-5, 5], [0.1, 0.35]]) {
+    const { ticks, step } = axis(low, high),
+      labels = ticks.map((tick) => compact(tick, step))
+    assert.equal(new Set(labels).size, labels.length, labels.join(' '))
+  }
+} // prettier-ignore
+console.log('PASS numbers are short without becoming wrong')
+
+// ---- Arrows: each keeps its name close, and none runs under a box that it has nothing to do with
+{
+  const points = (path) => {
+    const [a, b, c, d, e, f, g, h] = path.match(/-?[\d.]+/g).map(Number)
+    return Array.from({ length: 51 }, (_, i) => {
+      const t = i / 50,
+        u = 1 - t
+      return { x: u ** 3 * a + 3 * u * u * t * c + 3 * u * t * t * e + t ** 3 * g, y: u ** 3 * b + 3 * u * u * t * d + 3 * u * t * t * f + t ** 3 * h } // prettier-ignore
+    })
+  }
+  const gap = (p, r) => Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h))
+  const nodes = (n) => Array.from({ length: n }, (_, i) => ({ k: 'n' + i, label: 'Part ' + i }))
+  const edge = (from, to, label) => ({ from: 'n' + from, to: 'n' + to, label })
+  const cases = {
+    'a chain with a way back': ['flow', 5, [edge(0, 1, 'asks for a page'), edge(1, 2, 'reads'), edge(2, 3, 'sends blocks'), edge(3, 4, 'answers'), edge(4, 0, 'remembers the answer')]],
+    'an arrow over two columns': ['flow', 4, [edge(0, 1, 'writes'), edge(1, 2, 'copies'), edge(2, 3, 'shows'), edge(0, 3, 'asks about blocks')]],
+    'three ways out of one box': ['flow', 5, [edge(0, 1, 'upload packages'), edge(0, 2, 'push images'), edge(0, 3, 'publish an index'), edge(2, 4, 'tags recorded')]],
+    'a hub': ['hub', 6, [1, 2, 3, 4, 5].map((i) => edge(0, i, 'talks to ' + i))],
+  } // prettier-ignore
+  for (const [name, [layout, n, edges]] of Object.entries(cases)) {
+    const made = Scenes.layout({ kind: 'diagram', layout, nodes: nodes(n), edges })
+    for (const { from, to } of edges) {
+      const way = points(made.edges[from + '>' + to]),
+        label = made.labels[from + '>' + to]
+      assert.ok(Math.min(...way.map((p) => gap(p, label))) < 30, `${name}: ${from}>${to} has its name beside it`)
+      for (const [k, box] of Object.entries(made.nodes))
+        if (k !== from && k !== to)
+          assert.ok(way.filter((p) => !gap(p, box)).length < 2, `${name}: ${from}>${to} does not run under ${k}`)
+    }
+  }
+}
+console.log('PASS arrows keep their names close and stay clear of other boxes')
+
+// ---- A step that shows a chain tells it link by link
+{
+  const edges = [
+    { k: 'b>c', from: 'b', to: 'c' },
+    { k: 'a>b', from: 'a', to: 'b' },
+    { k: 'a>d', from: 'a', to: 'd' },
+    { k: 'c>e', from: 'c', to: 'e' },
+  ]
+  const turns = (...now) => Scenes.kit.turnsOf(edges, new Set(now))
+  assert.deepEqual(turns('a>b', 'b>c', 'a>d'), { 'b>c': 1, 'a>b': 0, 'a>d': 0 })
+  assert.deepEqual(turns('a>b', 'c>e'), { 'a>b': 0, 'c>e': 0 }, 'arrows that do not meet start together')
+  const ring = ['a>b', 'b>c', 'c>a'].map((k) => ({ k, from: k[0], to: k[2] }))
+  const around = Scenes.kit.turnsOf(ring, new Set(['a>b', 'b>c', 'c>a']))
+  assert.ok(Object.values(around).every((turn) => turn >= 0 && turn < 3), 'a ring ends somewhere')
+}
+console.log('PASS arrows are followed in the order in which they lead')
+
+// ---- Colours for code: nothing is lost, and a word inside a string is not a word
+{
+  const python = Scenes.kit.grammar('python')
+  for (const line of ['def f(x):  # say "hi"', "  name = 'a # b' + str(12.5)", '', '   ', "it's odd"])
+    assert.equal(python(line).map(([, piece]) => piece).join(''), line, 'every letter is still there')
+  assert.deepEqual(python('return "if"'), [['word', 'return'], ['', ' '], ['string', '"if"']])
+  assert.deepEqual(python('x = """open'), [['', 'x'], ['', ' = '], ['string', '"""open']])
+  assert.deepEqual(python('if still')[0], ['string', 'if still'], 'a long string goes on in the next line')
+  const java = Scenes.kit.grammar('Java')
+  assert.deepEqual(java('a /* b')[2], ['comment', '/* b'])
+  assert.deepEqual(java('c */ int')[0], ['comment', 'c */'])
+} // prettier-ignore
+console.log('PASS code keeps every letter when it gets its colours')
+
 // ---- The file keeps to itself: one name, no page needed, nothing run as code
 {
   const source = fs.readFileSync(path.join(root, 'reader', 'scenes.js'), 'utf8')

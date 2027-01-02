@@ -23,7 +23,8 @@ const DiscoveryVisual = (() => {
     return el
   }
 
-  function mount(host, visual, onChange, initialState) {
+  // `onSeen` is called once the learner has opened the last step of a sequence.
+  function mount(host, visual, onChange, initialState, onSeen) {
     const root = make('div', 'stage')
     const board = make('div', 'board')
     const figure = make('div', 'figure')
@@ -76,7 +77,7 @@ const DiscoveryVisual = (() => {
       }
     }
     const view = {
-      figure, notes, live, button, slider, drag, listen, save: onChange, state: initialState || {},
+      figure, notes, live, button, slider, drag, listen, save: onChange, state: initialState || {}, seen: onSeen,
     }
     let stop
     const count = (items) => Array.isArray(items) && items.length >= 2 && items.length <= 6
@@ -144,6 +145,7 @@ const DiscoveryVisual = (() => {
     const next = view.button('', () => advance())
     const advance = choices(view, rows, (i) => {
       current = i
+      if (i === steps.length - 1) view.seen?.()
       const counter = (trace ? 'Static trace' : 'Step') + ' · ' + (i + 1) + ' of ' + steps.length
       view.live.replaceChildren(
         make('div', 'caption', counter),

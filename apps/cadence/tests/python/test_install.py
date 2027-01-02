@@ -16,7 +16,7 @@ import support
 import build_edition
 import import_pdf
 import paths
-from edition import PDF_EDITION_PARTS, read_script
+from edition import PDF_EDITION_PARTS, is_complete, read_script
 
 real_compile_book = import_pdf.compile_book
 
@@ -86,6 +86,33 @@ class ImportPDFTests(TemporaryLibrary):
             self.assertEqual(self.install(compile_book=None), key)
         self.assertNotIn("NEW PDF", reopened.getvalue().splitlines())
         self.assertEqual(list(self.library.iterdir()), [self.library / key])
+
+    def test_incomplete_edition_is_completed_and_progress_is_kept(self):
+        key = self.install()
+        edition = self.library / key
+        (edition / "progress.json").write_text('{"i": 1}')
+        book = (edition / "book.js").read_bytes()
+        for damage in ("meta.json", "unreadable", "pages.js", "tests.js", "book.js"):
+            with self.subTest(damage=damage):
+                if damage == "unreadable":
+                    (edition / "meta.json").write_text('{"tit')
+                else:
+                    (edition / damage).unlink()
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(self.install(), key)
+                self.assertNotIn("NEW PDF", output.getvalue())
+                self.assertTrue(is_complete(edition))
+                self.assertEqual((edition / "book.js").read_bytes(), book)
+                self.assertEqual((edition / "progress.json").read_text(), '{"i": 1}')
+                self.assertEqual(list(self.library.iterdir()), [edition])
+
+    def test_folders_of_a_killed_import_are_removed_a_day_later(self):
+        old, new = self.library / ".building-old", self.library / ".building-new"
+        for folder in (old, new):
+            folder.mkdir(parents=True)
+        os.utime(old, (0, 0))
+        self.install()
+        self.assertEqual([old.exists(), new.exists()], [False, True])
 
     def test_hand_made_edition_is_used_only_when_it_can_open(self):
         self.evals.mkdir(parents=True)

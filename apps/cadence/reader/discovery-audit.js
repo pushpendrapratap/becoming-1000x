@@ -5,7 +5,7 @@ window.SourceAudit = (() => {
   const collapse = s => String(s || '').trim().replace(/\s+/g, ' ')
   const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
   const batch = 16
-  let active, offset, gaps
+  let active, offset, gaps, shownRows
   let pending = false, legacy
 
   // Highlight literal clues for human review. A faithful paraphrase can use different words.
@@ -46,6 +46,16 @@ window.SourceAudit = (() => {
     return { cited, issues }
   }
 
+  // The passages this lesson was written from. A lesson saved without them is
+  // judged between the first and last passage it cites.
+  function lessonItems(cited) {
+    if (!active) return null
+    const { from, to } = active.source || {}
+    if (Number.isInteger(from) && Number.isInteger(to) && from < to) return { from, to }
+    const keys = [...cited.keys()]
+    return keys.length ? { from: Math.min(...keys), to: Math.max(...keys) + 1 } : null
+  }
+
   function pdfRows(cited) {
     const audit = book.sourceAudit ?? legacy
     const rows = Array.from({ length: pageCount }, (_, i) => ({ page: i + 1, passages: [], notes: [] }))
@@ -61,10 +71,12 @@ window.SourceAudit = (() => {
       total++
       rows[item.p - 1].passages.push(i)
     })
+    const range = lessonItems(cited)
     for (const row of rows) {
       const data = audit?.[row.page - 1]
-      const flags = []
-      if (row.notes.length) flags.push(count(row.notes.length, 'added recording'))
+      // Problems may mean lost text. Notices are worth a look when comparing closely.
+      const flags = [], notices = []
+      if (row.notes.length) notices.push(count(row.notes.length, 'added recording'))
       if (Array.isArray(data?.lines) && Array.isArray(data.extracted) && Array.isArray(data.spoken)) {
         row.data = data
         const moved = data.reordered?.length || 0
@@ -78,21 +90,22 @@ window.SourceAudit = (() => {
         scriptGaps += silent
         if (missing) flags.push(missing + ' unmatched in page text')
         if (moved) flags.push('Check cell order')
-        if (excluded) flags.push(count(excluded, 'excluded watermark'))
-        if (silent) flags.push(silent + ' unmatched in narration')
+        if (excluded) notices.push(count(excluded, 'excluded watermark'))
+        if (silent) notices.push(silent + ' unmatched in narration')
         if (data.ocr) flags.push('OCR')
         if (data.unread) flags.push('Unread scan')
         if (!data.lines.length) flags.push('No embedded text')
-        if (data.visual) flags.push('Check visuals')
+        if (data.visual) notices.push('Check visuals')
       } else {
         unknown++
         if (!pending) flags.push('Line check unavailable')
       }
-      if (active) {
-        const skipped = row.passages.filter(i => !cited.has(i))
+      if (range) {
+        const skipped = row.passages.filter(i => i >= range.from && i < range.to && !cited.has(i))
         if (skipped.length) flags.push(skipped.length + ' uncited')
       }
-      row.flags = flags
+      row.problems = flags
+      row.flags = [...flags, ...notices]
     }
     const summary = (active ? '<b>' + cited.size + ' of ' + total +
       ' passages</b> have an exact primary quote in this lesson across the whole edition. ' : '') +
@@ -182,12 +195,18 @@ window.SourceAudit = (() => {
   function render() {
     const { cited, issues } = evidence(active)
     const { rows, summary } = book.code ? codeRows(cited) : pdfRows(cited)
-    const filtered = gaps ? rows.filter(row => row.flags.length) : rows
+    const range = !book.code && lessonItems(cited)
+    // While filtering a lesson, keep to the pages it was written from.
+    const inLesson = row => !range || row.page >= A[range.from]?.p && row.page <= A[range.to - 1]?.p
+    const filtered = !gaps ? rows
+      : rows.filter(row => inLesson(row) && (gaps === 'all' ? row.flags : row.problems || row.flags).length)
+    shownRows = filtered
     const shown = filtered.slice(offset, offset + batch)
     const issue = book.code ? ' without a checked primary anchor' : ' without an exact citation (absent or not an exact match)'
     lessonPanel('audit', 'Check coverage', '<section id="discovery">' +
       '<div class="dc-bar">' + link(active ? '‹ Lesson' : '‹ Practice map', 'back()') +
-      (!pending && (active || !book.code) ? link(gaps ? 'Show all' : 'Only flagged rows', 'filter()') : '') + '</div>' +
+      (!pending && (active || !book.code) ? link(gaps ? 'Show all' : 'Only flagged rows', 'filter()') : '') +
+      (!pending && gaps === true && !book.code ? link('Also show pages with notes', 'notices()') : '') + '</div>' +
       '<h2>' + esc(active?.title || 'Source coverage') + '</h2>' +
       '<p>' + summary + '</p>' + (issues ? '<p class="sa-warn">' + count(issues, 'scene') + issue + '.</p>' : '') +
       '<p class="summary">Text matches cannot verify meaning. Compare each claim, assumption and exception with the original. A short lesson can omit entire topics.</p>' +
@@ -195,7 +214,9 @@ window.SourceAudit = (() => {
       shown.map(row => book.code ? codeRow(row, cited) : pdfRow(row, cited)).join('') +
       '<div class="dc-foot">' + (offset ? link('‹ Previous', 'move(-1)') : '') +
       (shown.length ? (offset + 1) + '–' + (offset + shown.length) + ' of ' + filtered.length : 'No flagged rows') +
-      (offset + batch < filtered.length ? link('Next ›', 'move(1)') : '') + '</div></section>')
+      (offset + batch < filtered.length ? link('Next ›', 'move(1)') : '') +
+      (!book.code && filtered.length > batch ? '<input type="number" class="sa-jump" min="1" max="' + pageCount +
+        '" aria-label="Go to page" placeholder="Page" onchange="SourceAudit.jump(this.value)">' : '') + '</div></section>')
   }
   function rememberRows() {
     const open = [...dlg.querySelectorAll('.sa-row')].map(row => row.open)
@@ -218,6 +239,11 @@ window.SourceAudit = (() => {
       active = lesson
       gaps = false
       offset = 0
+      // Open a lesson's coverage at the first page it cites.
+      if (lesson && !book.code) {
+        const first = Math.min(...[...evidence(lesson).cited.keys()].map(i => A[i].p))
+        if (Number.isFinite(first)) offset = Math.floor((first - 1) / batch) * batch
+      }
       if (!book.code && !book.sourceAudit && !legacy && !pending && window.canAuditPDF) {
         pending = true
         send('auditPDF')
@@ -239,6 +265,13 @@ window.SourceAudit = (() => {
     back() { if (active) watchLesson(active.id, { paused: true }); else Discovery.path() },
     move(n) { offset += n * batch; render() },
     filter() { gaps = !gaps; offset = 0; render() },
+    notices() { gaps = 'all'; offset = 0; render() },
+    jump(page) {
+      const at = shownRows.findIndex(row => row.page >= Number(page))
+      if (!page || !shownRows.length) return
+      offset = Math.floor((at < 0 ? shownRows.length - 1 : at) / batch) * batch
+      render()
+    },
     source,
   }
 })()
