@@ -87,6 +87,59 @@ console.log(`PASS ${scenes} scenes of ${samples.length} sample lessons can be pl
 }
 console.log('PASS a step can change what stands in a box of a diagram')
 
+// ---- Text is measured as it is when there is most of it
+{
+  // The page of these tests has no layout. So the sizes that count are worked out here, 20 letters to a line.
+  let refit
+  globalThis.ResizeObserver = class {
+    constructor(done) {
+      refit = done
+    }
+    observe() {}
+    disconnect() {}
+  }
+  const has = (element, sizes) => {
+    for (const [name, get] of Object.entries(sizes)) Object.defineProperty(element, name, { get, configurable: true })
+  }
+  const lines = (words) => Math.ceil(words.length / 20)
+  /** How many lines of its note a box shows, and how many there are. */
+  const noteIn = (height, words) => {
+    const view = draw({ kind: 'diagram', title: 'Box', nodes: [{ k: 'a', label: 'Queue', note: words }, { k: 'b', label: 'B' }], edges: [], steps: [{ show: ['a'] }] }),
+      [box] = view.host.querySelectorAll('.sc-node'),
+      [label, note] = box.children,
+      shown = () => Math.min(lines(note.textContent), box.classList.contains('sc-tight') ? 1 : box.style['--sc-note-lines'] || 2)
+    has(label, { offsetHeight: () => 30, clientHeight: () => 30, scrollHeight: () => 30 })
+    has(note, { offsetHeight: () => shown() * 22, clientHeight: () => shown() * 22, scrollHeight: () => lines(note.textContent) * 22 })
+    has(box, { clientHeight: () => height, scrollHeight: () => 30 + shown() * 22 })
+    view.host.clientWidth = 600 // the window gets smaller, so everything is fitted again
+    refit()
+    return [shown(), lines(words)]
+  } // prettier-ignore
+  const long = 'holds every job that nobody has taken from it so far' // three lines
+  assert.deepEqual(noteIn(170, long), [3, 3], 'a high box shows all of a long note')
+  assert.deepEqual(noteIn(100, long), [2, 3], 'a low one does not write over its border')
+  assert.deepEqual(noteIn(170, 'holds the jobs'), [1, 1])
+
+  const why = 'It grows for as long as more requests arrive each second than leave. '.repeat(4),
+    view = draw({ kind: 'quiz', title: 'Quiz', question: 'What happens?', options: ['a', 'b', 'c'], answer: 1, why, steps: [{}, {}] }), // prettier-ignore
+    [quiz] = view.host.querySelectorAll('.sc-quiz'),
+    [said] = view.host.querySelectorAll('.sc-why')
+  view.apply(0, true)
+  has(said, { offsetHeight: () => lines(said.textContent) * 30 })
+  has(quiz, { clientHeight: () => 568, scrollHeight: () => quiz.style['--sc-scale'] * (300 + lines(said.textContent) * 30) })
+  view.host.clientWidth = 600
+  refit()
+  assert.equal(said.textContent, '', 'the explanation is measured, and not shown')
+  const size = quiz.style['--sc-scale'],
+    room = said.style.minHeight
+  view.apply(1, true)
+  assert.ok(quiz.scrollHeight <= 569, 'there is room for the explanation')
+  assert.ok(parseFloat(room) >= said.offsetHeight, 'and it was kept free, so nothing moves when it appears')
+  assert.equal(quiz.style['--sc-scale'], size)
+  delete globalThis.ResizeObserver
+}
+console.log('PASS a long note uses the height of its box, and a quiz has room for its explanation')
+
 // ---- A lab: sliders travel, and the learner can take one over
 {
   const vars = ['a', 'b'].map((k) => ({ k, label: k, min: 0, max: 100, step: 1, value: 0 }))

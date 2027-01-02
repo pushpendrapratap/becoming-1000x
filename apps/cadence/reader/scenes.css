@@ -254,6 +254,7 @@
 }
 .sc-node-note {
   flex: none;
+  -webkit-line-clamp: var(--sc-note-lines, 2);
   margin-top: 4px;
   color: var(--sc-soft);
   font-size: max(20px, var(--sc-least), calc(var(--sc-label, 25px) * 0.74));
@@ -298,7 +299,8 @@
 }
 /* Set by scenes.js when a line of text would run under the button. */
 .sc-clear .sc-node-label,
-.sc-clear .sc-node-note {
+.sc-clear .sc-node-note,
+.sc-clear-note .sc-node-note {
   max-width: calc(100% - 44px);
 }
 .sc-edge.sc-el,

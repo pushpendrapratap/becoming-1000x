@@ -1383,12 +1383,14 @@ const Scenes = (() => {
 
   /**
    * Make the text of a box fit, giving up the least important thing first: the note gets smaller
-   * letters, then the label does, then the note gets one line, then it goes. Resting the pointer
-   * on the box always shows the whole note. The label starts at `size` and never gets below `least`.
+   * letters, then the label does, then the note gets one line, then it goes. A long note has up to four
+   * lines where the box is high enough. Resting the pointer on the box always shows the whole note.
+   * The label starts at `size` and never gets below `least`.
    */
   function fitBox(box, size, least) {
-    box.classList.remove('sc-fine', 'sc-tight', 'sc-tighter', 'sc-clear')
+    box.classList.remove('sc-fine', 'sc-tight', 'sc-tighter', 'sc-clear', 'sc-clear-note')
     box.style.setProperty('--sc-label', size + 'px')
+    box.style.removeProperty('--sc-note-lines')
     const label = box.querySelector('.sc-node-label'),
       note = box.querySelector('.sc-node-note')
     const tooTall = () =>
@@ -1404,8 +1406,20 @@ const Scenes = (() => {
     const smaller = (still) => {
       while (size > least && still()) box.style.setProperty('--sc-label', --size + 'px')
     }
+    const button = box.querySelector('.sc-source')
+    const full = () =>
+      [...box.children].reduce((sum, part) => sum + (part === button ? 0 : part.offsetHeight), 16) > box.clientHeight
+    const moreLines = () => {
+      for (let lines = 3; lines <= 4 && cut(); lines++) {
+        box.style.setProperty('--sc-note-lines', lines)
+        if (!full()) continue
+        box.style.setProperty('--sc-note-lines', lines - 1)
+        break
+      }
+    }
     if (tooTall() || cut()) box.classList.add('sc-fine')
     smaller(() => tooTall() || tooWide())
+    moreLines()
     if (cut()) {
       // Smaller letters in the label can free a line for the note. If they do not, they go back.
       const kept = size
@@ -1415,13 +1429,16 @@ const Scenes = (() => {
     if (tooTall()) box.classList.add('sc-tight')
     if (tooTall()) box.classList.add('sc-tighter')
     // No text may run under the source button. After smaller letters the last way out is shorter
-    // lines, but not at the price of a word cut in two or a line pushed out of the box.
-    const button = box.querySelector('.sc-source')
+    // lines, at least in the note, but not at the price of a word cut in two or a line pushed out of the box.
     const hidden = () =>
       !!button && [label, note].some((part) => part && linesOf(part).some((line) => meets(line, button)))
     smaller(hidden)
-    if (hidden()) box.classList.add('sc-clear')
-    if (tooTall() || tooWide()) box.classList.remove('sc-clear')
+    for (const way of hidden() ? ['sc-clear', 'sc-clear-note'] : []) {
+      box.classList.add(way)
+      moreLines()
+      if (!tooTall() && !tooWide()) break
+      box.classList.remove(way)
+    }
   }
   const linesOf = (part) => {
     const range = document.createRange()
@@ -2485,7 +2502,15 @@ const Scenes = (() => {
     }
     view.stage.append(quiz)
     view.interactive = true
-    view.fit.push(() => shrinkToFit(quiz, 0.5, 1.24))
+    view.fit.push(() => {
+      // The explanation needs room before it is there. So everything fits, and nothing moves when it appears.
+      const said = why.textContent
+      why.style.minHeight = ''
+      why.textContent = 'Not quite. ' + text(scene.why)
+      shrinkToFit(quiz, 0.5, 1.24)
+      why.style.minHeight = why.offsetHeight + 'px'
+      why.textContent = said
+    })
     // The first step waits for a choice. Any later step shows the answer, chosen or not. Going
     // back hides it again, unless the reader has answered: an answer given stays given.
     view.after = (now, instant, step) => {

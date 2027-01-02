@@ -1114,8 +1114,9 @@
       }
       /** What a part says and who says it. The name stays on one line if it can. */
       function saidBy(part, room = Infinity, most = longest) {
+        // A name stays in one piece if a line has room for it, and its dash stays with it in any case.
         const by = part.by && '—\u00a0' + part.by.replaceAll(' ', '\u00a0')
-        return [cut(part.text, most), ems(by) > room ? by.replaceAll('\u00a0', ' ') : by].filter(Boolean).join(' ')
+        return [cut(part.text, most), ems(by) > room ? '—\u00a0' + part.by : by].filter(Boolean).join(' ')
       }
       /** How much of the first line the role takes where it has no line of its own: its icon and its word. */
       function leadOf(part) {
