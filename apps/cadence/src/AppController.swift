@@ -8,6 +8,7 @@ import MediaPlayer
 ///
 ///   ReaderWindow.swift       one window: the state of its edition, opening and closing it
 ///   ReaderPage.swift         load an edition into the web view, call its JavaScript
+///   PageStart.swift          what that page knows before its scripts run, and when it may load
 ///   Bridge.swift             handle messages sent by that JavaScript
 ///   Library.swift            list, open and import editions
 ///   Setup.swift              before the first import, ask who writes lessons and who grades

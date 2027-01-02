@@ -37,9 +37,10 @@ extension ReaderWindow {
             if let state = data["value"] as? String {
                 saveProgress(state, isRetry: data["retry"] as? Bool == true)
             }
+        case "progressUnreadable": progressUnreadable = true  // From PageStart, before any save.
         case "reloadProgress":
             unsaved = false  // Nothing was saved since the page opened, by design.
-            select(key)
+            reopen()
         case "showProgress": NSWorkspace.shared.activateFileViewerSelecting([stateFile])
         case "resetProgress": setProgressAside()
 

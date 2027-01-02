@@ -1,6 +1,5 @@
 import AVFoundation
 import AppKit
-import MediaPlayer
 import WebKit
 
 /// One window: the edition it shows, and everything that belongs to that edition while it is
@@ -19,6 +18,11 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     unowned let app: AppController
     let window: NSWindow
     var view: WKWebView!
+    /// True once `view` has been given its page. It gets that page only once: see PageVisit.
+    var pageWasLoaded = false
+    var pageStops = PageStops()
+    /// Something to say as soon as the page that is loading now can show it.
+    var notice = ""
 
     // Library: the open edition and the import in progress.
     /// Folder name inside reader/library. Empty on the welcome page.
@@ -61,8 +65,9 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
 
     /// True after a failed save, until a later save succeeds or the user discards the changes.
     var unsaved = false
-    /// True while the open edition has a progress.json that cannot be read. Nothing is saved then,
-    /// because the page starts empty and saving that would destroy what the file still holds.
+    /// True while the open edition has a progress.json that cannot be opened or that the page cannot
+    /// read. Nothing is saved then, because the page starts empty and saving that would destroy what
+    /// the file still holds.
     var progressUnreadable = false
 
     /// The first window remembers its place on screen. Later ones open a step down and to the
@@ -127,20 +132,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     /// Stop everything this window started, when it closes or the app quits. A job that writes
     /// lessons belongs to the app and goes on while another window is open.
     func shutDown() {
-        stopCoverage()
         stopImport()
-        cancelOral()
-        stopSystemVoice()
-        stopNarrator()
         stopPlan()
-        if nowPlaying {
-            nowPlaying = false
-            MPNowPlayingInfoCenter.default().playbackState = .paused
-        }
-        // A page keeps playing its audio file until the web view is gone, which can take a moment.
-        view?.pauseAllMediaPlayback(completionHandler: nil)
-        // The page holds this object through its message handler, so it has to let go.
-        view?.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")
-        view?.stopLoading()
+        closePage()
     }
 }

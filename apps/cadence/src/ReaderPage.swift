@@ -1,7 +1,9 @@
 import AVFoundation
+import MediaPlayer
 import WebKit
 
-/// Loads an edition's index.html into a new web view and passes it the saved progress.
+/// Loads an edition's index.html into a new web view and passes it the saved progress. The parts
+/// that need no window are in PageStart.swift.
 extension ReaderWindow {
     /// Run JavaScript in the page. Use `encoded(_:)` for any value inside the string.
     /// A call for a window that has closed meanwhile does nothing.
@@ -14,12 +16,17 @@ extension ReaderWindow {
     var page: URL { key.isEmpty ? Locations.welcomePage : edition.appendingPathComponent("index.html") }
 
     func loadReader(newPDF: Bool = false) {
+        let start = PageStart(
+            newPDF: newPDF, examiner: Provider.label, tutor: Provider.tutorLabel, voices: systemVoices(),
+            progress: SavedProgress(at: stateFile))
+        // The page adds its own verdict on the text: see `progressUnreadable` in Bridge.swift.
+        progressUnreadable = start.progress == .unreadable
+
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "cadence")
         config.userContentController.addUserScript(
-            WKUserScript(
-                source: startupScript(newPDF: newPDF), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            WKUserScript(source: start.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #if UITEST
             addTestScript(to: config)
         #endif
@@ -28,72 +35,112 @@ extension ReaderWindow {
         web.registerForDraggedTypes([.fileURL])
         web.receive = { [weak self] url in self?.importSource(url) }
         view = web
+        pageWasLoaded = false
         window.contentView = view
         view.navigationDelegate = self
         view.loadFileURL(page, allowingReadAccessTo: Locations.reader)
     }
 
-    /// The contents of progress.json, "null" for a new edition, or nil when there is a file but it
-    /// is damaged or cannot be opened. Those must not look the same: see `progressUnreadable`.
-    private func savedProgress() -> Data? {
-        do {
-            let data = try Data(contentsOf: stateFile)
-            return try JSONSerialization.jsonObject(with: data) is [String: Any] ? data : nil
-        } catch CocoaError.fileReadNoSuchFile {
-            return Data("null".utf8)
-        } catch {
-            return nil
-        }
+    /// Show the open page again, with the progress that is on disk now.
+    func reopen() {
+        guard mayLeaveReader() else { return }
+        closePage()
+        loadReader()
     }
 
-    /// Pass capabilities and saved state before the page's own scripts run.
-    private func startupScript(newPDF: Bool) -> String {
+    /// End what the page on screen has started, and stop listening to it.
+    func closePage() {
+        cancelOral()
+        stopCoverage()
+        stopSystemVoice()
+        stopNarrator()
+        // The page is removed without a chance to say that it stopped playing. It even keeps playing
+        // its audio file until the web view is gone, which can take a moment.
+        if nowPlaying {
+            nowPlaying = false
+            MPNowPlayingInfoCenter.default().playbackState = .paused
+        }
+        view?.pauseAllMediaPlayback(completionHandler: nil)
+        // The page holds this object through its message handler, so it has to let go.
+        view?.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")
+        view?.stopLoading()
+    }
+
+    private func systemVoices() -> [PageStart.Voice] {
         let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
+        return AVSpeechSynthesisVoice.speechVoices().filter {
             preferred.contains($0.name)
                 || ($0.language.hasPrefix("en")
                     && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue)
-        }.map { ["name": $0.name, "id": $0.identifier, "lang": $0.language] }
-        let progress = savedProgress()
-        progressUnreadable = progress == nil
-        // Base64 keeps notes and transcripts from being read as JavaScript.
-        let saved = (progress ?? Data("null".utf8)).base64EncodedString()
-        return """
-            window.newPDF = \(newPDF);
-            window.examinerLabel = \(encoded(Provider.label));
-            window.tutorLabel = \(encoded(Provider.tutorLabel));
-            window.localVoices = \(encoded(voices));
-            window.canAuditPDF = true;
-            window.progressUnreadable = \(progressUnreadable);
-            window.savedState = JSON.parse(new TextDecoder().decode(
-              Uint8Array.from(atob('\(saved)'), c => c.charCodeAt(0))));
-            """
+        }.map { PageStart.Voice(name: $0.name, id: $0.identifier, lang: $0.language) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === view else { return }
+        if !notice.isEmpty { js("toast(\(encoded(notice)))") }
+        notice = ""
         resumeSharedMoment()
         startQueuedWalk()
     }
 
-    /// The page may never navigate away from the open edition.
+    /// The page may never navigate away from the open edition, nor load itself again.
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        let allowed = action.request.url?.standardizedFileURL == page.standardizedFileURL
-        decisionHandler(allowed ? .allow : .cancel)
+        guard webView === view else { return decisionHandler(.cancel) }
+        let visit = PageVisit(
+            to: action.request.url, page: page, isMainFrame: action.targetFrame?.isMainFrame == true,
+            isReload: action.navigationType == .reload, wasLoaded: pageWasLoaded)
+        if visit == .load { pageWasLoaded = true }
+        decisionHandler(visit == .load ? .allow : .cancel)
+        // Not from inside this question: `reopen` can ask one of its own, and it drops this web view.
+        if visit == .reopen { DispatchQueue.main.async { [weak self] in self?.reopen() } }
     }
-}
 
-/// JSON text, which is also a safe JavaScript literal.
-func encoded<T: Encodable>(_ value: T) -> String {
-    String(decoding: try! JSONEncoder().encode(value), as: UTF8.self)
+    /// macOS ended the process that runs the page, mostly for want of memory. Without this method
+    /// WebKit would load the page again by itself, with the progress from when the window opened.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === view else { return }
+        notice =
+            unsaved
+            ? "The page stopped and was opened again. Changes that could not be saved are lost."
+            : "The page stopped and was opened again. Your saved progress is safe."
+        // What the page still held is gone with it, so there is nothing left to ask about.
+        unsaved = false
+        guard pageStops.isOneTooMany() else { return reopen() }
+        closePage()
+        let question = NSAlert()
+        question.messageText = "This page keeps stopping"
+        question.informativeText =
+            "Your saved progress is safe. Quit other apps to free some memory and try again, or choose something else to study."
+        question.addButton(withTitle: "Try Again")
+        question.addButton(withTitle: "Show Library")
+        question.beginSheetModal(for: window) { [weak self] answer in
+            // An import that finished, or a link from another app, may have opened an edition here.
+            guard let self, view === webView else { return }
+            if answer == .alertSecondButtonReturn {
+                key = ""
+                bookTitle = ""
+                window.title = "Cadence"
+                notice = ""
+            }
+            loadReader()
+        }
+    }
 }
 
 /// A web view that accepts one dropped PDF or folder.
 final class DropReader: WKWebView {
     var receive: ((URL) -> Void)?
+
+    /// WebKit's own menu offers Reload. Nobody needs it here: what is on screen is always current.
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        menu.items.removeAll { $0.identifier?.rawValue == "WKMenuItemIdentifierReload" }
+        // An empty part of the page has nothing else to offer than the line below it.
+        while menu.items.first?.isSeparatorItem == true { menu.removeItem(at: 0) }
+    }
 
     private func droppedSource(_ sender: NSDraggingInfo) -> URL? {
         let urls =

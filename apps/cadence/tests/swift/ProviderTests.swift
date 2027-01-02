@@ -1,10 +1,13 @@
 import Foundation
+import JavaScriptCore
 
-/// Checks each online grader's request and reply handling with fake data, and the messages
-/// around lessons (src/TutorMessages.swift). No network, no keys. The only helper that is run is
-/// tests/fake_tutor.py.
+/// Checks the parts of the app that need no window: how a page starts (src/PageStart.swift), each
+/// online grader's request and reply handling with fake data, and the messages around lessons
+/// (src/TutorMessages.swift). No network, no keys. The only helper that is run is tests/fake_tutor.py.
 @main struct ProviderTests {
     static func main() async throws {
+        pageStart()
+        pageVisits()
         try graders()
         lessonRequests()
         tutorArguments()
@@ -14,6 +17,112 @@ import Foundation
         try await modelsOfAHelper()
         await signInOfAHelper()
         setupIsAskedOnce()
+    }
+
+    /// A new empty folder, which is gone again afterwards.
+    static func inFolder(_ work: (URL) -> Void) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        work(folder)
+    }
+
+    /// A page that starts empty saves that over progress.json with the next click. So every kind of
+    /// file goes through the real start script and JavaScript's own parser.
+    static func pageStart() {
+        func open(_ file: URL) -> (saved: String, refused: Bool) {
+            let page = JSContext()!
+            page.evaluateScript(
+                "var window = this, told = []; var webkit = { messageHandlers: { cadence: { postMessage: (m) => told.push(m.op) } } }"
+            )
+            let start = PageStart(progress: SavedProgress(at: file))
+            page.evaluateScript(start.script)
+            precondition(page.exception == nil, "\(page.exception!)")
+            let knows = page.evaluateScript("window.progressUnreadable").toBool()
+            let told = page.evaluateScript("told.join()").toString() == "progressUnreadable"
+            // The page shows the warning, and the app refuses to save. They have to agree.
+            precondition(knows == (start.progress == .unreadable || told))
+            return (page.evaluateScript("JSON.stringify(window.savedState)").toString(), knows)
+        }
+        inFolder { folder in
+            let file = folder.appendingPathComponent("progress.json")
+            precondition(open(file) == ("null", false), "a new edition")
+            // The order of the cards decides which of two equal ones is asked first. Half an emoji is
+            // what is left when a page cuts a text in the middle of one.
+            for good in [
+                #"{"i":3,"cards":{"2-1":{"due":5},"1-0":{"due":5}}}"#, #"{"notes":{"1":"half \ud83d"}}"#,
+                #"{"notes":{"1":"\"quoted\" \\ </script> ${x} `y` \u2028 \#u{2028} ’ 🙂"}}"#, "{}",
+            ] {
+                try! Data(good.utf8).write(to: file)
+                let opened = open(file)
+                let same = JSContext()!.evaluateScript("JSON.stringify(JSON.parse(\(encoded(good))))").toString()!
+                precondition(opened == (same, false) && same != "undefined", good)
+            }
+            let text = #"{"i":2000,"tests":{"1":[1]}}"#
+            try! (Data([0xEF, 0xBB, 0xBF]) + Data(text.utf8)).write(to: file)
+            precondition(open(file) == (text, false), "the mark some editors put in front")
+            let bad: [(String, Data)] = [
+                ("a comma too many", Data(#"{"i":2000,"tests":{"1":[1]},}"#.utf8)),
+                ("UTF-16", text.data(using: .utf16)!), ("UTF-16 without a mark", text.data(using: .utf16LittleEndian)!),
+                ("cut off", Data(text.utf8.prefix(20))), ("empty", Data()), ("not an object", Data("[1]".utf8)),
+                ("null", Data("null".utf8)), ("a number", Data("3".utf8)),
+                ("a byte that is no text", Data(#"{"notes":{"1":""#.utf8) + Data([0xC3]) + Data(#""}}"#.utf8)),
+            ]
+            for (what, data) in bad {
+                try! data.write(to: file)
+                precondition(open(file) == ("null", true), what)
+            }
+            try! FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+            precondition(open(file) == ("null", true), "a file that may not be read")
+            try! FileManager.default.removeItem(at: file)
+            try! FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+            precondition(open(file) == ("null", true), "something else than a file")
+        }
+        let page = JSContext()!
+        page.evaluateScript("var window = this")
+        page.evaluateScript(
+            PageStart(
+                newPDF: true, examiner: "On this Mac", tutor: "it's \"Claude\"",
+                voices: [PageStart.Voice(name: "Tara", id: "x.tara", lang: "en-IN")]
+            ).script)
+        precondition(
+            page.evaluateScript(
+                "const voice = localVoices[0]; JSON.stringify([newPDF, examinerLabel, tutorLabel, voice.name, voice.id, voice.lang, canAuditPDF, canChooseField, savedState, progressUnreadable])"
+            ).toString()
+                == #"[true,"On this Mac","it's \"Claude\"","Tara","x.tara","en-IN",true,true,null,false]"#)
+        print("PASS start of a page")
+    }
+
+    /// A web view gets its page once, because what the page starts with is as old as the view.
+    static func pageVisits() {
+        let page = URL(fileURLWithPath: "/library/a b/index.html")
+        func visit(_ address: String, main: Bool = true, reload: Bool = false, loaded: Bool = true) -> PageVisit {
+            PageVisit(
+                to: URL(string: address), page: page, isMainFrame: main, isReload: reload, wasLoaded: loaded)
+        }
+        let address = "file:///library/a%20b/index.html"
+        precondition(visit(address, loaded: false) == .load)
+        precondition(visit(address, reload: true) == .reopen, "Reload in the menu of WebKit")
+        precondition(visit(address) == .reopen, "WebKit itself after a crash, or a script")
+        precondition(visit(address + "?q=1") == .reopen, "a form without an address")
+        precondition(visit(address + "#notes") == .load, "a link that scrolls")
+        precondition(visit(address + "#notes", reload: true) == .reopen)
+        for loaded in [false, true] {
+            for other in ["file:///library/b/index.html", "https://example.com/index.html", "about:blank"] {
+                precondition(visit(other, loaded: loaded) == .refuse, other)
+            }
+            precondition(visit(address, main: false, loaded: loaded) == .refuse, "a frame inside the page")
+        }
+
+        let start = Date()
+        func stops(after seconds: [Double]) -> [Bool] {
+            var stops = PageStops()
+            return seconds.map { stops.isOneTooMany(at: start + $0) }
+        }
+        precondition(stops(after: [0, 20, 50]) == [false, false, true], "three within a minute")
+        precondition(stops(after: [0, 40, 80, 120]) == [false, false, false, false], "now and then")
+        precondition(stops(after: [0, 1, 2, 3, 4, 5]) == [false, false, true, false, false, true], "counts anew")
+        print("PASS visits to a page")
     }
 
     /// Setup must never say "signed in" without having been told so, nor promise that a request uses

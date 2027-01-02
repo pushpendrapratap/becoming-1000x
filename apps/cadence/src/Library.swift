@@ -83,17 +83,10 @@ extension ReaderWindow {
             }
             // While that question was on screen, an import in another window may have opened it.
             if yieldToWindow(showing: id) { return }
-            cancelOral()
-            stopCoverage()
-            stopSystemVoice()
-            stopNarrator()
-            view.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")
-            view.stopLoading()
+            closePage()
         }
         key = id
         queuedWalk = nil
-        // The old page was removed without a chance to say that it stopped playing.
-        nowPlaying = false
         rememberEdition()
         bookTitle = book.title
         window.title = "Cadence  —  " + bookTitle
