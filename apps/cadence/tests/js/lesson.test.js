@@ -30,6 +30,7 @@ function open(savedState) {
     }
     // Array.from: the list of sent messages belongs to Node, and deepEqual wants arrays made in the page.
     var ops = (op) => Array.from(sent.filter((message) => message.op === op))
+    region = () => undefined // app.js reads the places of the figures from a file, and this page has none
     var key = (name, target = {}) => {
       let stopped = false
       const handled = lessonKey({ key: name, target: { matches: () => false, closest: () => null, ...target }, preventDefault: () => (stopped = true) })
@@ -1014,6 +1015,96 @@ const cases = {
       assert.deepEqual([L.play.loading, ops('speak').at(-1).t], [-1, flat[4].say])
       lessonGo(3)
       assert.deepEqual(ops('warmLesson').at(-1).steps, [5, 6, 7, 8, 9, 10], 'it is not asked for again')
+    `)
+  },
+
+  async 'a Mac voice stands in for the narrator only until the narrator is back'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1')`)
+    await settle()
+    run(`
+      const P = L.play, file = (n) => 'audio/' + P.flat[n].id, next = () => { lessonSpoken(P.n, P.token); fire() }
+      assert.equal(P.loading, 0)
+      const asked = () => Array.from(ops('warmLesson').at(-1).steps)
+      assert.deepEqual(asked(), [0, 1, 2, 3, 4, 5])
+      // A request can reach the narrator just as it ends. After a while it is sent again.
+      const before = ops('warmLesson').length
+      timers.splice(0, 1)[0]() // the offer of the Mac voice
+      assert.match($('lsOffer').innerHTML, /onclick="fallback\\(true\\)"/)
+      timers.pop()()
+      assert.equal(ops('warmLesson').length, before + 1)
+
+      fallback() // nothing came for too long
+      assert.equal(ops('speak').at(-1).t, P.flat[0].say)
+      next()
+      assert.deepEqual([P.n, ops('speak').at(-1).t], [1, P.flat[1].say])
+      assert.deepEqual(asked(), [1, 2, 3, 4, 5, 6], 'it is still asked for what comes next')
+      lessonAudio('c1p1', 2, 'm4a')
+      assert.equal(voiceNow(), 'heart', 'also for the book')
+      next()
+      assert.deepEqual([P.n, players.at(-1).src], [2, file(2) + '.m4a'])
+
+      // It fails once more. What it has read already is played all the same.
+      lessonAudio('c1p1', 4, 'm4a')
+      next()
+      fallback()
+      assert.deepEqual([P.n, ops('speak').at(-1).t], [3, P.flat[3].say])
+      const spoken = ops('speak').length
+      next()
+      assert.deepEqual([P.n, players.at(-1).src, ops('speak').length], [4, file(4) + '.m4a', spoken])
+      next()
+      fallback(true) // you would rather not wait
+      const total = ops('warmLesson').length
+      assert.deepEqual([P.n, ops('speak').at(-1).t], [5, P.flat[5].say])
+      lessonAudio('c1p1', 6, 'm4a')
+      next()
+      assert.equal(ops('speak').at(-1).t, P.flat[6].say, 'your choice counts for this session')
+      assert.equal(ops('warmLesson').length, total)
+    `)
+  },
+
+  async 'a figure is shown alone when its place on the page is known'() {
+    const { run } = await saved()
+    run(`
+      const places = {}, asked = []
+      region = (i) => { asked.push(i); return places[i] }
+      const stop = A[2], page = 'pages/' + stop.p + '.webp'
+      delete stop.fig
+      stop.crops = [[stop.p, 0]]
+      assert.deepEqual(Array.from(lessonImages(2)), [page])
+      places[2] = [0.1, 0.2, 0.9, 0.6, 0.8]
+      assert.deepEqual(JSON.stringify(lessonImages(2)), JSON.stringify([{ page, region: places[2] }]))
+      // Two pictures are two pages, and a figure of its own needs no page.
+      stop.crops.push([stop.p + 1, 0])
+      assert.deepEqual(Array.from(lessonImages(2)), [page, 'pages/' + (stop.p + 1) + '.webp'])
+      delete stop.crops
+      stop.fig = 'own'
+      assert.deepEqual(Array.from(lessonImages(2)), ['figures/own.png'])
+      // The places are in a file. It is read before a lesson needs the first one.
+      asked.length = 0
+      lessonScript = async () => 'loaded'
+      lessonsChanged('')
+    `)
+    await settle()
+    run(`assert.equal(asked.length, book.code ? 0 : 1)`)
+  },
+
+  async 'the place inside a scene is saved soon, and a new scene at once'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1', { paused: true })`)
+    await settle()
+    run(`
+      const P = L.play, n = P.flat.findIndex((entry, k) => entry.step === 1 && P.flat[k - 1]?.step === 0)
+      lessonGo(n - 1)
+      const saves = () => ops('save').length, kept = () => JSON.parse(ops('save').at(-1).value).lessons.c1p1
+      saveNow()
+      const before = saves()
+      lessonStep(1)
+      assert.equal(saves(), before)
+      saveNow() // the window is hidden or closed
+      assert.deepEqual([saves(), kept().scene, kept().step], [before + 1, P.flat[n].scene, 1])
+      lessonScene(P.scene + 1)
+      assert.equal(saves(), before + 2)
     `)
   },
 

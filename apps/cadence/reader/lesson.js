@@ -105,8 +105,10 @@ function lessonData(id, lesson) {
 }
 /** Read the index again. A missing one is normal: the plan is made the first time it is needed. */
 async function lessonRefresh() {
-  await lessonScript('index')
+  const found = await lessonScript('index')
   window.walkForget?.()
+  // Where a figure is on its page stands in a file, which has to be read before a lesson shows the first.
+  if (found === 'loaded' && !book.code && Object.keys(L.index?.ready || {}).length) region(0)
   lessonRedraw()
   lessonNeedPlan()
 }
@@ -1072,7 +1074,6 @@ Object.assign(glyphs, {
   transcript: 'M4 5h16M4 10h10M4 15h16M4 20h7',
   cinema: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   ask: 'M4 4h16v12h-9l-5 4v-4H4ZM9.8 8.3q.2-1.5 2.2-1.5t2.2 1.6q0 1.1-2.2 2M12 13.1v.1',
-  more: 'M6 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0M20 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
 })
 /** A control of the player: an icon, its name where the window has room for it, and a tip with its key. */
 function lessonTool(id, action, glyph, name) {
@@ -1299,9 +1300,12 @@ function showDives() {
 function lessonImages(i) {
   const q = A[i]
   if (!q) return []
-  // The same pictures as the visual stop in draw() of app.js.
-  const list = q.fig ? ['figures/' + q.fig + '.png'] : []
-  for (const [page, part] of q.crops || [])
+  // The same pictures as the visual stop in draw() of app.js: the figure cut out of its page, or the page.
+  const list = q.fig ? ['figures/' + q.fig + '.png'] : [],
+    crops = q.crops || [],
+    place = crops.length === 1 && region(i)
+  if (place) return [...list, { page: 'pages/' + q.p + '.webp', region: place }]
+  for (const [page, part] of crops)
     list.push((book.title ? 'pages/' + page : 'excerpts/' + page + '-' + part) + '.webp')
   return list
 }
@@ -1341,6 +1345,7 @@ function lessonGo(n, { instant = false } = {}) {
   P.n = n
   if (P.review == null) Object.assign(mine, { scene: entry.scene, step: entry.step })
   if (fresh) save()
+  else saveSoon()
   $('lsCaption').textContent = lessonInPicture(P, entry) ? '' : entry.say
   if (fresh) lessonHead()
   if (P.playing) lessonNarrate(n)
@@ -1490,15 +1495,20 @@ function lessonNarrate(n) {
   const token = ++P.token,
     { say } = P.flat[n]
   send('speaking') // pauses the other windows
-  if (bridge && P.audio && voiceNow() === 'heart' && !P.mute.has(n)) {
-    lessonWarm(n)
+  const heart = bridge && P.audio && heartWanted()
+  if (heart) lessonWarm(n)
+  // A Mac voice that only stands in for Heart reads what Heart has not read yet, and nothing else.
+  if (heart && !P.mute.has(n) && (voiceNow() === 'heart' || P.ready.has(n))) {
     if (P.ready.has(n)) return lessonStream(n, token)
     P.loading = n
     P.offer = setTimeout(() => {
       if (L.play !== P || P.loading !== n) return
       $('lsOffer').hidden = false
       $('lsOffer').innerHTML =
-        'Still preparing the voice. <button onclick="fallback()">Use Mac voice now</button>'
+        'Still preparing the voice. <button onclick="fallback(true)">Use Mac voice now</button>'
+      // The app's voice ends when it has had nothing to do for a while. A request that reached it just then
+      // is lost, and asking twice does no harm.
+      P.offer = setTimeout(() => lessonWarm(n), 9000)
     }, 4000)
     P.watchdog = setTimeout(() => {
       if (L.play === P && P.loading === n) fallback()
@@ -1518,6 +1528,7 @@ function lessonWarm(n) {
 }
 /** The app has the audio of a step. `kind` is the ending of its file, which an older app does not say. */
 function lessonAudio(lesson, step, kind = 'wav') {
+  window.heartWorks?.() // a Mac voice that stood in for it is not needed any more
   const P = L.play
   if (!P || P.id !== lesson) return
   P.ready.add(step)
@@ -2160,7 +2171,7 @@ function lessonClosed(nextView) {
     P.drawing?.destroy()
     L.play = null
     if (P.told) send('playing', { active: false, title: P.lesson.title || 'Cadence' })
-    save() // the place inside the scene, which lessonGo leaves unsaved between scenes
+    save()
   }
   if (L.job) L.job.waiting = false
   clearInterval(L.clock)

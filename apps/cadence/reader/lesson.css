@@ -552,6 +552,16 @@ button.ls-name {
   min-height: 120px;
   position: relative;
 }
+/* A message lies in the first line, not on the picture that is being explained. */
+dialog:has(#lsPlayer) #toast {
+  top: 7px;
+  box-shadow:
+    0 0 0 1px var(--glass-line),
+    0 3px 10px var(--shade);
+}
+dialog:has(#lsPlayer) #toast:not(:empty) {
+  padding: 9px 20px;
+}
 .ls-frame {
   position: absolute;
   inset: 0;
