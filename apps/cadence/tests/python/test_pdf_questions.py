@@ -11,16 +11,18 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import support
+import model_questions
 import paths
 import pdf_questions
 from edition import Question
 from import_pdf import write_tests
-from pdf_questions import write_questions
-from question_rules import NUMBER, flaw, same_wording
+from model_questions import STARTS, NoReply, Refused, find_halves
+from pdf_questions import Passage, write_questions
+from question_rules import NUMBER, flaw, is_about, quotes, same_wording
+from text_questions import halves
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
 MARSH = "Salt marshes store more carbon than most forests when the tide leaves fresh mud behind."
@@ -144,6 +146,17 @@ class TextTests(unittest.TestCase):
         # A third party is somebody, not the third of something.
         self.assertFalse(NUMBER.search("A third-party hive, and a hive from a third party"))
 
+    def test_a_question_does_not_speak_of_what_only_the_answer_names(self):
+        unclear = (
+            "A strong hive can lose every scout of the year if a hornet blocks its entrance.",
+            "The combs of a hive can break in a single night when a storm shakes them.",
+            "The young larvae can starve within a day once the nurses no longer feed them.",
+            "A careless keeper can lose a good hive if a neighbour leaves it open at night.",
+        )
+        for q in self.ask(*HIVE, (8, " ".join(unclear)), avoid=sentences(HIVE)):
+            self.assertIn(q.reason, unclear)
+            self.assertNotRegex(q.prompt, r"^What happens .+ (its|them|it)\b")
+
     def test_sentences_of_other_tests_are_not_asked_about_again(self):
         first = self.ask(*HIVE)
         again = self.ask(*HIVE, avoid=[q.reason for q in first])
@@ -246,10 +259,13 @@ class RuleTests(unittest.TestCase):
             dict(prompt="If the old queen is still in the hive in May, what happens then?"),
             dict(prompt="What happens to a hive that loses its old queen?"),
             dict(prompt="Why do bees know that the old queen has to leave?"),
+            dict(prompt="What happens if the old queen can no longer fly?"),
             dict(prompt="Why is the scent of an old queen weaker than that of a new one?"),
             dict(prompt="How do an old and a new queen differ, and why do the two never share a hive?"),
             dict(answer="The new queens are still in their cells for some days"),
             dict(wrong="The new queens are no longer in their cells"),
+            dict(wrong="The new queens are not in their cells"),
+            dict(wrong="Fewer new queens are in their cells"),
         ):
             with self.subTest(changed):
                 self.assertIsNone(self.judge(**changed))
@@ -268,6 +284,11 @@ class RuleTests(unittest.TestCase):
             ("asks for a fact", dict(prompt="What is a swarm?")),
             ("has several right answers", dict(prompt="What might happen when the queen leaves?")),
             ("has several right answers", dict(prompt="What is one reason for a queen to leave?")),
+            ("has several right answers", dict(prompt="What can happen if the queen leaves early?")),
+            (
+                "asks more than one question",
+                dict(prompt="Why does the old queen leave? Her new queens are in cells. What is the reason?"),
+            ),
             ("does not say what it is about", dict(prompt="Why does it leave the hive first?")),
             ("does not say what it is about", dict(prompt="What is the purpose of the system?")),
             # Questions that the small model really wrote, or variants of them.
@@ -282,6 +303,9 @@ class RuleTests(unittest.TestCase):
             ("does not say what it is about", dict(prompt="What happens if the first one leaves?")),
             ("does not say what it is about", dict(prompt="Why is there a difference between both?")),
             ("two answers say the same", dict(wrong="The new queen is still in its cell")),
+            ("two answers say the same", dict(wrong="New queens are in their cells")),
+            ("two answers say the same", dict(other="In May the new queens are still in their cells")),
+            ("two answers say the same", dict(other="Their winter stores are almost empty")),
             (
                 "the answer is much the longest",
                 dict(answer="The new queens are still in their cells, and they will stay there for a week"),
@@ -297,24 +321,113 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(self.judge(**changed), flaw_found)
 
 
-def written(prompt, answer, wrong, other, reason="", misconception="Bees do so out of habit"):
-    """One question as Apple Intelligence returns it."""
-    return dict(
-        question=prompt,
-        answer=answer,
-        wrong=wrong,
-        other=other,
-        reason=reason,
-        misconception=misconception,
-    )
+class HalvesTests(unittest.TestCase):
+    """Sentences that hold a question and its answer, which the model is then asked about."""
+
+    def test_a_sentence_comes_apart_into_what_to_ask_and_the_answer(self):
+        cold = "A single bee freezes"
+        for sentence, expected in {
+            "Bees form a cluster in winter because a single bee freezes.": (
+                "why", "Bees form a cluster in winter", cold),
+            "But a single bee freezes, so the bees form a cluster (a tight, round one) in winter.": (
+                "why", "the bees form a cluster in winter", cold),
+            "A single bee freezes, which means that the bees have to form a cluster.": (
+                "why", "the bees have to form a cluster", cold),
+            "If a cluster uses the same honey for a week, the whole colony freezes.": (
+                "if", "a cluster uses the same honey for a week", "The whole colony freezes"),
+            "Without fresh pollen in the combs, the nurse bees stop feeding the larvae.": (
+                "if", "without fresh pollen in the combs", "The nurse bees stop feeding the larvae"),
+            "The guards attack the same animal again when its scent stays on the hive.": (
+                "if", "its scent stays on the hive", "The guards attack the same animal again"),
+            "When opening a hive in winter, a keeper should work without smoke.": (
+                "should", "opening a hive in winter", "A keeper should work without smoke"),
+            "If the combs are dark, replace half of them in spring.": (
+                "should", "the combs are dark", "Replace half of them in spring"),
+        }.items():  # fmt: skip
+            with self.subTest(sentence):
+                self.assertEqual(tuple(halves(sentence) or ())[:3], expected)
+
+    def test_a_half_can_speak_of_what_the_other_one_names(self):
+        for sentence, unclear in {
+            "A hive can lose all of its honey if a hornet blocks its entrance.": True,
+            "Because a hive needs fresh air, a hornet can harm it at the entrance.": True,
+            "If it loses the queen in winter, the whole hive dies before spring.": True,
+            "If a hive loses its queen in winter, all of its bees die before spring.": False,
+            "A hive can lose all of its honey if a hornet blocks the entrance.": False,
+        }.items():
+            self.assertEqual(halves(sentence).unclear, unclear, sentence)
+            # The model is asked about those last, because it does not always say what "it" is.
+            passages = [Passage(1, text, text, 0) for text in (sentence, FOREST)]
+            order = [passage.sentence for passage, _ in find_halves(passages)]
+            self.assertEqual(order, [FOREST, sentence] if unclear else [sentence, FOREST])
+
+    def test_other_sentences_are_left_to_the_words_of_the_book(self):
+        for sentence in (
+            "The keeper opens the hive in spring and counts the combs.",
+            # The answer would only make sense on the page, or is no answer.
+            "Bees form a cluster in winter because this keeps the queen warm.",
+            "Figure 4.2 shows a cluster because a single bee freezes in winter.",
+            "The keeper does not know if the old queen is still alive.",
+            "When opening a hive in winter, the whole colony loses warmth.",
+            # These have no clear opposite, so a wrong answer would say the same in other words.
+            "If the swarm finds no tree, the scouts do not return to the same hive.",
+            "If a colony is strong, there is no reason not to divide it in spring.",
+            "If the combs are dark, smoke is not needed except on cold days.",
+            # A bracket or quotation that was cut, and a sentence whose first word is missing.
+            "If the sign says \u201cbees, wasps\u201d, visitors keep away from the hive.",
+            "forms a tight cluster in winter because a single bee freezes.",
+        ):
+            with self.subTest(sentence):
+                self.assertIsNone(halves(sentence))
+
+    def test_a_question_is_about_the_half_that_the_other_one_answers(self):
+        asked, answer = "the old queen leaves the hive first", "The new queens are still in their cells"
+        for question, fits in {
+            "Why does the old queen leave the hive first?": True,
+            "Why is the old queen the first to leave a hive?": True,
+            "Why are the new queens still in their cells?": False,
+            "Why do scouts inspect every tree?": False,
+            "Why does the old queen not leave the hive first?": False,
+        }.items():
+            self.assertEqual(is_about(question, asked, answer), fits, question)
+        pollen = halves("Without fresh pollen in the combs, the nurse bees stop feeding the larvae.")
+        for question, fits in {
+            "What happens if there is no fresh pollen in the combs?": True,
+            "What happens if there is fresh pollen in the combs?": False,
+        }.items():
+            self.assertEqual(is_about(question, pollen.asked, pollen.answer), fits, question)
+
+    def test_a_shorter_answer_still_says_what_the_book_says(self):
+        text = "The scent of the alarm no longer reaches the guards at the entrance"
+        for answer, fits in {
+            text: True,
+            "The scent no longer reaches the guards": True,
+            "Smoke: the scent no longer reaches the guards": True,
+            "The scent reaches the guards": False,
+            "The scent of the queen calms every guard": False,
+        }.items():
+            self.assertEqual(quotes(answer, text), fits, answer)
+        for answer, text in (
+            ("Larger hives need less honey", "Larger hives need more honey"),
+            ("Both hives share the same queen", "Both hives share a different queen"),
+            ("In May 90 percent of the hives are alive", "In May 60 percent of the hives are alive"),
+        ):
+            self.assertFalse(quotes(answer, text), answer)
 
 
+def written(prompt, answer, wrong, other, **more):
+    """One question as Apple Intelligence returns it. Older versions also had it explain the answers."""
+    explained = dict(reason="", misconception="Bees do so out of habit")
+    return dict(question=prompt, answer=answer, wrong=wrong, other=other, **{**explained, **more})
+
+
+# Each is about the sentence of HIVE that has the same answer. The first four are what the model is
+# asked about first, one from each quarter of the chapter.
 CLUSTER = written(
     "Why do bees form a tight cluster in winter?",
     "A single bee cannot keep itself warm",
     "The queen needs to be guarded",
     "The hive has too little space",
-    "In a cluster many bees share the warmth that one bee would lose",
 )
 QUEEN = written(
     "Why does the old queen leave the hive first?",
@@ -334,121 +447,213 @@ MITES = written(
     "Larvae eat the whole treatment",
     "Nurse bees clean it away at once",
 )
+NO_HONEY = written(
+    "What happens if a cluster of bees runs out of honey in winter?",
+    "The whole colony freezes within days",
+    "The whole colony moves to a warmer tree",
+    "The bees form a smaller, tighter cluster",
+)
+WATER = written(
+    "Why do nurse bees spread water in thin films?",
+    "The moisture then evaporates quickly",
+    "The larvae drink it more easily",
+    "The combs are washed by it",
+)
 DRY_AIR = written(
-    "What happens to the larvae if the air in the hive is too dry?",
-    "They shrink in their cells",
-    "They leave their cells early",
-    "They eat more of the pollen",
+    "What happens if the air in the hive becomes too dry?",
+    "The young larvae shrink in their cells",
+    "The young larvae leave their cells early",
+    "The young larvae eat more of the pollen",
 )
 ABOUT_A_FIGURE = written(
     "What is the purpose of figure 4.2?", "To show a smoker", "To show a hive", "To show a queen"
 )
+FIRST, ALL = (CLUSTER, QUEEN, DRONES, MITES), (CLUSTER, QUEEN, DRONES, MITES, NO_HONEY, WATER, DRY_AIR)
+
+
+class Model:
+    """Stands in for Apple Intelligence. Writes about each sentence the item with its answer."""
+
+    def __init__(self, items=ALL, instead=None):
+        """instead has, for the answer of an item, what to write in its place, or a problem to raise."""
+        self.items, self.instead = items, instead or {}
+        self.requests = []
+
+    def __call__(self, request, deadline):
+        self.requests.append(request)
+        told = re.search(r"^Correct answer: (.+)\.$", request["prompt"], re.M)[1]
+        item = next((item for item in self.items if quotes(item["answer"], told)), ABOUT_A_FIGURE)
+        reply = self.instead.get(item["answer"], item)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def asked(self):
+        """The sentences that it was asked about."""
+        return [re.search(r"^Main sentence: (.+)$", r["prompt"], re.M)[1] for r in self.requests]
 
 
 class ModelTests(unittest.TestCase):
-    """Questions by Apple Intelligence. A small program stands in for build/study-helper."""
+    """Questions by Apple Intelligence, with a stand-in that writes good and bad ones."""
 
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.folder = Path(folder.name)
-        self.helper = self.folder / "study-helper"
-
-    def program(self, text):
-        self.helper.write_text(text)
-        self.helper.chmod(0o755)
-
-    def replies(self, *rounds):
-        """Have the program answer with these questions, one list of four for each time it is asked."""
-        for number, items in enumerate(rounds):
-            reply = {f"item{i}": item for i, item in enumerate(items, 1)}
-            (self.folder / f"reply-{number}").write_text(json.dumps(reply))
-        self.program(
-            f"""#!/bin/sh
-cd '{self.folder}'
-number=$(ls | grep -c '^prompt-')
-cat > prompt-$number
-cat reply-$number
-"""
-        )
-
-    def ask(self, source=HIVE):
+    def ask(self, model, source=HIVE, **options):
         """The questions, whether AI wrote any, and what was printed."""
         printed = io.StringIO()
-        with mock.patch.object(paths, "HELPER", self.helper), contextlib.redirect_stdout(printed):
-            questions, by_ai = write_questions(source, use_ai=True)
+        with (
+            mock.patch.object(model_questions, "_run_helper", model),
+            contextlib.redirect_stdout(printed),
+        ):
+            questions, by_ai = write_questions(source, use_ai=True, **options)
         self.assertEqual(len(questions), 4)
         for q in questions:
             self.assertEqual(len({q.answer, q.wrong, q.other}), 3)
         return questions, by_ai, printed.getvalue()
 
-    def prompts(self):
-        return [file.read_text() for file in sorted(self.folder.glob("prompt-*"))]
+    def assert_asks(self, questions, *items):
+        self.assertEqual([q.prompt for q in questions], [item["question"] for item in items])
 
-    def asked_about(self, prompt):
-        """The sentences that one prompt asks about."""
-        return re.findall(r"is about this idea: (.+?\.) Ask ", prompt)
+    def test_each_quarter_of_the_chapter_gets_a_question(self):
+        model = Model()
+        questions, by_ai, printed = self.ask(model)
+        self.assert_asks(questions, *FIRST)
+        self.assertEqual((by_ai, printed, len(model.requests)), (True, "", 4))
+
+    def test_the_request_has_the_text_around_the_sentence_and_its_answer(self):
+        model = Model()
+        self.ask(model)
+        for request, sentence in zip(model.requests, model.asked(), strict=True):
+            around = re.match(r"Text: (.+)\n\nMain sentence: ", request["prompt"])[1]
+            self.assertIn(sentence, sentences(HIVE))
+            self.assertIn(sentence, around)
+            self.assertGreater(len(around), 2 * len(sentence))
+            self.assertIn(halves(sentence).answer, request["prompt"])
+            self.assertEqual(request["fields"][0]["pattern"], STARTS[halves(sentence).kind])
+            self.assertNotIn("Figure 4.2", request["prompt"])
+
+    def test_the_model_cannot_write_what_it_wrote_at_first(self):
+        # It copied the request, which said "Ask what happens in that case".
+        for kind, good, bad in (
+            ("if", "What happens if a cluster runs out of honey?", "What happens in that case?"),
+            ("why", "Why do bees form a cluster?", "Why a cluster of bees keeps warm?"),
+            ("should", "What should you do if the combs are dark?", "What should you do?"),
+        ):
+            self.assertRegex(good, STARTS[kind] + "$")
+            self.assertNotRegex(bad, STARTS[kind] + "$")
+        # A pattern that counts, such as ".{20,90}", lets the model write for minutes.
+        self.assertFalse([pattern for pattern in STARTS.values() if "{" in pattern])
 
     def test_only_the_bad_question_is_replaced(self):
-        self.replies([CLUSTER, ABOUT_A_FIGURE, DRONES, MITES], [DRY_AIR, QUEEN, DRY_AIR, QUEEN])
-        questions, by_ai, _ = self.ask()
-        self.assertTrue(by_ai)
-        expected = [item["question"] for item in (CLUSTER, DRY_AIR, DRONES, MITES)]
-        self.assertEqual([q.prompt for q in questions], expected)
-        # The same text would give the same bad question again.
-        first, second = map(self.asked_about, self.prompts())
-        self.assertEqual(len(first), 4)
-        self.assertFalse(set(first) & set(second))
+        for bad in (
+            ABOUT_A_FIGURE,
+            CLUSTER,  # the same question twice
+            # Turned round, and an answer that the sentence does not give.
+            written("Why are the new queens still in their cells?", "The old queen leaves the hive first",
+                    "The workers feed them too late", "The swarm has found no tree"),
+            {**QUEEN, "question": "Why do the scouts inspect every hollow tree?"},
+            {**QUEEN, "answer": "The scouts have found a tree"},
+            {**QUEEN, "answer": "The new queens are no longer in their cells"},
+            {**QUEEN, "other": "The new queens are in their cells"},
+            {**QUEEN, "wrong": "Scouts inspect every hollow tree"},  # true, as the next sentence says
+            {**QUEEN, "answer": "x" * 400},
+            {**QUEEN, "wrong": ""},
+        ):  # fmt: skip
+            with self.subTest(bad):
+                model = Model(instead={QUEEN["answer"]: bad})
+                questions, by_ai, _ = self.ask(model)
+                self.assert_asks(questions, CLUSTER, WATER, DRONES, MITES)
+                self.assertTrue(by_ai)
+                # The same text would give the same bad question again.
+                self.assertEqual(len(set(model.asked())), 5)
 
-    def test_the_book_gives_a_question_where_the_model_fails_twice(self):
-        self.replies([CLUSTER, ABOUT_A_FIGURE, DRONES, MITES], [ABOUT_A_FIGURE] * 4)
-        questions, by_ai, _ = self.ask()
+    def test_the_book_gives_a_question_where_the_model_writes_none(self):
+        model = Model(FIRST, {QUEEN["answer"]: ABOUT_A_FIGURE})
+        questions, by_ai, _ = self.ask(model)
         self.assertTrue(by_ai)
-        expected = [item["question"] for item in (CLUSTER, DRONES, MITES)]
-        self.assertEqual([q.prompt for q in questions[:1] + questions[2:]], expected)
+        self.assertLessEqual(len(model.requests), 4 * pdf_questions.MOST_TRIES)
+        self.assert_asks([questions[0], *questions[2:]], CLUSTER, DRONES, MITES)
         self.assertIn(questions[1].reason, sentences(HIVE))
         self.assertNotIn("figure", questions[1].prompt)
 
-    def test_an_unusable_part_costs_one_question(self):
-        for part in (None, "text", {**QUEEN, "wrong": 7}, {**QUEEN, "answer": "x" * 400},
-                     {**QUEEN, "other": QUEEN["answer"]}, {"question": QUEEN["question"]}):  # fmt: skip
-            with self.subTest(part):
-                for file in self.folder.glob("prompt-*"):
-                    file.unlink()
-                self.replies([CLUSTER, part, DRONES, MITES], [None] * 4)
-                questions, by_ai, _ = self.ask()
-                kept = [q.prompt for q in questions]
-                expected = [item["question"] for item in (CLUSTER, DRONES, MITES)]
-                self.assertEqual([kept[0], *kept[2:]], expected)
-                self.assertTrue(by_ai)
+    def test_a_quarter_without_a_sentence_to_ask_about_gets_one_from_elsewhere(self):
+        unknown = (
+            "The keeper cannot tell if the old queen has survived the cold.",
+            "Nobody knows when the first scouts will leave the hive in spring.",
+            "A keeper has to ask if the meadow was sprayed during the week.",
+        )
+        questions, _, _ = self.ask(Model(), [*HIVE[:3], (8, " ".join(unknown))])
+        prompts = {q.prompt for q in questions}
+        self.assertEqual(len(prompts & {item["question"] for item in ALL}), 4)
 
-    def test_the_same_question_is_not_asked_twice(self):
-        self.replies([CLUSTER, CLUSTER, DRONES, MITES], [QUEEN] * 4)
-        questions, _, _ = self.ask()
-        self.assertEqual(len({q.prompt for q in questions}), 4)
+    def test_the_model_has_to_name_what_the_sentence_calls_it(self):
+        text = "A strong colony can lose every scout of the year if a hornet blocks its entrance."
+        named = written(
+            "What happens if a hornet blocks the entrance of a strong colony?",
+            "The colony can lose every scout of the year",
+            "The colony can gain new scouts from the nest of the hornet",
+            "The guards open a second entrance on the other side",
+        )
+        for question, fits in (
+            (named["question"], True),
+            ("What happens if a hornet blocks its entrance?", False),
+        ):
+            model = Model((*ALL, {**named, "question": question}), {QUEEN["answer"]: ABOUT_A_FIGURE})
+            questions, _, _ = self.ask(model, [*HIVE[:3], (4, text)])
+            self.assertIn(text, model.asked())
+            self.assertEqual(question in [q.prompt for q in questions], fits)
 
     def test_two_questions_of_a_test_are_not_worded_the_same(self):
-        def hive_with(frames, answer, wrong):
-            prompt = f"What happens to a hive with {frames} frames in winter?"
-            return written(prompt, answer, wrong, "The old queen is pushed out")
+        ten = "The swarm leaves the branch and flies to a hollow oak"
+        twenty = "The dance on the comb stops and every bee warms its wings"
+        wrong = "The guards close the entrance with wax", "The nurses carry the larvae outside"
+        model = Model(
+            (
+                *ALL,
+                written("What happens if 10 scouts agree?", ten, *wrong),
+                written("What happens if 20 scouts agree?", twenty, *wrong),
+            )
+        )
+        first, last = (1, f"If 10 scouts agree, {ten}."), (9, f"If 20 scouts agree, {twenty}.")
+        questions, _, _ = self.ask(model, [first, *HIVE[2:3], *HIVE[4:5], last])
+        self.assertTrue({first[1], last[1]} <= set(model.asked()))
+        self.assertEqual(sum("scouts agree" in q.prompt for q in questions), 1)
 
-        ten = hive_with(10, "The swarm moves into a tree", "All the drones come back")
-        twenty = hive_with(20, "The stores last until spring", "The larvae grow much faster")
-        self.replies([CLUSTER, ten, twenty, MITES], [DRONES] * 4)
-        questions, _, _ = self.ask()
-        expected = [item["question"] for item in (CLUSTER, ten, DRONES, MITES)]
-        self.assertEqual([q.prompt for q in questions], expected)
+    def test_the_answers_look_alike(self):
+        repeated = {
+            **CLUSTER,
+            "answer": "Because a single bee cannot keep itself warm.",
+            "wrong": "Bees form a cluster in winter because the queen needs to be guarded.",
+        }
+        cluster, *_ = self.ask(Model(instead={CLUSTER["answer"]: repeated}))[0]
+        self.assertEqual([cluster.answer, cluster.wrong], [CLUSTER["answer"], CLUSTER["wrong"]])
 
-    def test_a_text_that_is_declined_costs_one_round(self):
-        self.replies([None] * 4, [CLUSTER, QUEEN, DRONES, MITES])
-        program = self.helper.read_text()
-        decline = "[ $number = 0 ] && echo guardrailViolation >&2 && exit 1"
-        self.program(program.replace("cat reply-", f"{decline}\ncat reply-"))
-        questions, by_ai, printed = self.ask()
+    def test_the_sentence_of_the_book_is_the_reason(self):
+        wrong = {**QUEEN, "wrong": "Scouts bring the queen to a tree"}
+        cluster, queen, _, mites = self.ask(Model(instead={QUEEN["answer"]: wrong}))[0]
+        self.assertIn(cluster.reason, sentences(HIVE))
+        # The page offers it beside the same sentence with the wrong answer in it.
+        self.assertEqual(model_questions._inside("CO2 fills the hive", "The hive"), "CO2 fills the hive")
+        self.assertEqual(model_questions._inside("Ben waits", "Ann and Ben meet"), "Ben waits")
+        for question, expected in (
+            (cluster, "In winter the bees form a tight cluster because the queen needs to be guarded."),
+            (queen, "The old queen leaves the hive first because scouts bring the queen to a tree."),
+            (mites, "Larvae eat the whole treatment, so a treatment works best in a colony without brood."),
+        ):
+            self.assertEqual(question.misconception, expected)
+
+    def test_a_text_that_is_declined_costs_one_question(self):
+        model = Model(instead={CLUSTER["answer"]: Refused("declined (guardrailViolation)")})
+        questions, by_ai, printed = self.ask(model)
+        self.assert_asks(questions, NO_HONEY, QUEEN, DRONES, MITES)
+        self.assertEqual((by_ai, printed), (True, ""))
+
+    def test_a_model_that_stops_answering_costs_only_what_is_missing(self):
+        model = Model(instead={DRONES["answer"]: NoReply("took too long")})
+        questions, by_ai, printed = self.ask(model)
         self.assertTrue(by_ai)
-        self.assertEqual(printed, "")
-        expected = [item["question"] for item in (CLUSTER, QUEEN, DRONES, MITES)]
-        self.assertEqual([q.prompt for q in questions], expected)
+        self.assert_asks(questions[:2], CLUSTER, QUEEN)
+        self.assertEqual(printed, "Using the words of the book: Apple Intelligence took too long.\n")
+        self.assertEqual(len(model.requests), 3)
+        self.assertTrue(all(q.reason in sentences(HIVE) for q in questions))
 
     def test_questions_in_another_language_are_kept(self):
         german = [
@@ -477,53 +682,72 @@ cat reply-$number
                 "Sie schmelzen in der Sonne",
             ),
         ]
-        self.replies(german)
-        questions, by_ai, _ = self.ask(STOCK)
+        statement = {**german[3], "question": "Alte Waben werden ersetzt."}
+        requests, replies = [], iter([*german[:3], statement, german[3]])
+
+        def model(request, deadline):
+            requests.append(request)
+            return next(replies)
+
+        questions, by_ai, _ = self.ask(model, STOCK)
         self.assertTrue(by_ai)
-        self.assertEqual([q.prompt for q in questions], [item["question"] for item in german])
-
-    def test_the_model_reads_what_is_around_the_idea(self):
-        self.replies([CLUSTER, QUEEN, DRONES, MITES])
-        self.ask()
-        [prompt] = self.prompts()
-        excerpts = re.findall(r"^Excerpt \d: (.+)$", prompt, re.M)
-        for idea, excerpt in zip(self.asked_about(prompt), excerpts, strict=True):
-            self.assertIn(idea, excerpt)
-            self.assertGreater(len(excerpt), 2 * len(idea))
-        self.assertNotIn("Figure 4.2", prompt)
-
-    def test_a_reason_says_more_than_that_it_is_in_the_text(self):
-        empty = {**QUEEN, "reason": "The text states that the new queens are in their cells."}
-        again = {**DRONES, "reason": "The winter stores last longer."}
-        self.replies([CLUSTER, empty, again, MITES])
-        cluster, queen, drones, _ = self.ask()[0]
-        self.assertEqual(cluster.reason, CLUSTER["reason"])
-        self.assertIn(queen.reason, HIVE[2][1])
-        self.assertIn(drones.reason, HIVE[4][1])
+        self.assert_asks(questions, *german)
+        # Nobody here knows how a question starts in German, only how it ends.
+        self.assertEqual({r["fields"][0]["pattern"] for r in requests}, {r".+\?"})
 
     def test_the_final_test_is_about_other_ideas(self):
-        # The reason is not a sentence of the book, so it says only in other words what was asked.
-        reason = "Bees form a cluster in winter, because a single bee loses heat and cannot stay warm."
-        chapter = [{**CLUSTER, "reason": reason}, QUEEN, DRONES, MITES]
-        self.replies(chapter, [DRY_AIR] * 4, [DRY_AIR] * 4)
-        with mock.patch.object(paths, "HELPER", self.helper), contextlib.redirect_stdout(io.StringIO()):
+        model = Model()
+        with (
+            mock.patch.object(model_questions, "_run_helper", model),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             banks, by_ai = write_tests([HIVE], True)
         self.assertEqual(by_ai, [True, True])
-        self.assertEqual(banks.tests[1][0][2], reason)
-        asked, *final = map(self.asked_about, self.prompts())
-        self.assertFalse(set(asked) & {idea for ideas in final for idea in ideas})
+        self.assertEqual(banks.tests[1][0][1], CLUSTER["question"])
+        self.assertEqual(len(set(model.asked())), len(model.asked()))
+
+
+class HelperTests(unittest.TestCase):
+    """What happens when build/study-helper does not answer. Small programs stand in for it."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.helper = Path(folder.name) / "study-helper"
+
+    def program(self, text):
+        self.helper.write_text(f"#!/bin/sh\n{text}\n")
+        self.helper.chmod(0o755)
+
+    def ask(self):
+        """The questions, whether AI wrote any, and what was printed."""
+        printed = io.StringIO()
+        with mock.patch.object(paths, "HELPER", self.helper), contextlib.redirect_stdout(printed):
+            questions, by_ai = write_questions(HIVE, use_ai=True)
+        self.assertEqual(len(questions), 4)
+        return questions, by_ai, printed.getvalue()
+
+    def test_the_request_reaches_it_and_its_reply_is_read(self):
+        reply = self.helper.with_name("reply")
+        reply.write_text(json.dumps(CLUSTER))
+        self.program(f"grep -q 'a single bee cannot keep itself warm' && cat '{reply}'")
+        questions, by_ai, _ = self.ask()
+        self.assertTrue(by_ai)
+        self.assertEqual(questions[0].prompt, CLUSTER["question"])
 
     def test_a_silent_model_is_explained(self):
         for message, program in (
             ("is not available at the moment", "exit 2"),
             ("declined (guardrailViolation)", "echo guardrailViolation >&2; exit 1"),
             ("gave a reply that cannot be read", "echo Sorry"),
+            # The helper of an older version, which wrote four questions at once.
+            ("needs Cadence to be built again", """echo '{"item1": {"question": "Why?"}}'"""),
             ("could not start", None),
         ):
             with self.subTest(message):
                 self.helper.unlink(missing_ok=True)
                 if program:
-                    self.program(f"#!/bin/sh\n{program}\n")
+                    self.program(program)
                 questions, by_ai, printed = self.ask()
                 self.assertFalse(by_ai)
                 self.assertIn(f"Apple Intelligence {message}", printed)
@@ -531,31 +755,16 @@ cat reply-$number
                 self.assertTrue(all(q.reason in sentences(HIVE) for q in questions))
 
     def test_a_slow_model_is_stopped(self):
-        self.program("#!/bin/sh\nexec sleep 30\n")
+        self.program("exec sleep 30")
         with mock.patch.object(pdf_questions, "SECONDS_PER_CHAPTER", 0.1):
             _, by_ai, printed = self.ask()
         self.assertFalse(by_ai)
         self.assertIn("took too long", printed)
 
-    def test_no_second_round_that_cannot_finish(self):
-        calls, clock = [], [0]
-
-        def run(prompt, deadline):
-            calls.append(prompt)
-            clock[0] += pdf_questions.SECONDS_PER_CHAPTER * 0.6
-            return {"item1": CLUSTER}
-
-        timer = SimpleNamespace(monotonic=lambda: clock[0])
-        with mock.patch.multiple(pdf_questions, _run_model=run, time=timer):
-            questions, by_ai, _ = self.ask()
-        self.assertEqual(len(calls), 1)
-        self.assertTrue(by_ai)
-        self.assertEqual(questions[0].prompt, CLUSTER["question"])
-
     def test_text_recall_can_be_chosen_at_any_time(self):
         for delay in (0, 0.2):
             with self.subTest(delay=delay):
-                self.program("#!/bin/sh\nexec sleep 30\n")
+                self.program("exec sleep 30")
                 reading, writing = os.pipe()
                 with os.fdopen(reading) as keyboard, os.fdopen(writing, "w") as app:
                     press = threading.Timer(delay, lambda: print("quick", file=app, flush=True))

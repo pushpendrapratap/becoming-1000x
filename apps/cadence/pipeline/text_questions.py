@@ -23,13 +23,16 @@ from question_rules import (
     CONNECTIVE,
     NUMBER,
     ON_THE_PAGE,
+    OPPOSITE,
+    POINTER,
     POINTING,
     PRONOUN,
     THINGS,
     WORD,
+    denials,
     flaw,
-    has_loose_pronoun,
     ideas,
+    points_back,
     stem,
 )
 
@@ -130,8 +133,8 @@ NOT_A_START = re.compile(
 )
 NOT_AN_END = re.compile(
     r"""\b(?:and|or|but|nor|of|at|in|on|for|from|to|with|by|than|as|about|into|over|that|which|is
-      |are|was|were|be|not|only|even|just|partly|out|know|see|check|tell|ask|decide|determine
-      |understand|matter|unclear|the|an?|example|instance|say|to\ \w+)$""",
+      |are|was|were|be|not|only|even|just|partly|(?:find|figure|work|turn)s?\ out|know|see|check|tell
+      |ask|decide|determine|understand|matter|unclear|the|an?|example|instance|say|to\ \w+)$""",
     re.I | re.X,
 )
 
@@ -153,7 +156,7 @@ FORMS = [
         (rf"(?P<result>{PART}) (?P<word>if|when|once) (?P<cue>{PART})", "{ask} {word} {cue}?"),
         (rf"(?P<word>As) (?P<cue>{PART} (?:grow|increas|ris|fall|becom|gets?\b|decreas|shrink|scal){PART}), (?P<result>{CLAUSE})", "{ask} {word} {cue}?"),
         (rf"(?:In order to|To) (?P<cue>[a-z]+ {PART}), (?P<advice>{CLAUSE})", "How can you {cue}?"),
-        (rf"(?P<cue>{PART}), so (?!that\b|far\b|long\b|much\b|too\b)(?P<result>{CLAUSE})", "{Cue}. What follows from that?"),
+        (rf"(?P<cue>{CLAUSE}?), so (?!that\b|far\b|long\b|much\b|too\b)(?P<result>{CLAUSE})", "{Cue}. What follows from that?"),
     )
 ]  # fmt: skip
 
@@ -202,20 +205,101 @@ def _pair(passage):
         answer = CONNECTIVE.sub("", _capital(found[form].strip()))
         if not (_is_whole(cue) and _is_whole(answer)) or POINTING.match(answer):
             return None
-        if PRONOUN.match(cue) or POINTING.match(cue) or has_loose_pronoun(cue):
+        comes_second = match.start("cue") > match.start(form)
+        if PRONOUN.match(cue) or POINTING.match(cue) or _is_unclear(cue, comes_second):
             return None
         if len(ideas(cue) - THINGS) < 2 or len(ideas(answer) - ideas(cue)) < 2:
             return None
         kind = "reason" if form == "reason" else _kind(answer, form)
-        # "When given more data" does not say who is given it. "When designing a test" may do.
-        loose = r"(?:\w+(?:ed|en)|used|run|built)\b" + ("" if kind == "advice" else r"|\w+ing\b")
-        if not kind or ("{word}" in prompt and re.match(loose, cue)):
+        if not kind or ("{word}" in prompt and _lacks_subject(cue, kind)):
             return None
         ask = "What should you do" if kind == "advice" else "What happens"
         text = prompt.format(
             Cue=_capital(cue), cue=_lower(cue), ask=ask, word=_lower(found.get("word") or "")
         )
         return Pair(passage, text, cue, _capital(answer), kind)
+    return None
+
+
+def _is_unclear(half, comes_second):
+    """Whether half of a sentence speaks of something that it does not name.
+
+    In the second half, "it" can stand for something in the first.
+    """
+    return points_back(half) or (comes_second and bool(POINTER.search(half)))
+
+
+def _lacks_subject(cue, kind):
+    """Whether the half does not say who or what it is about, as in "given more data".
+
+    "When designing a test" says enough to give advice.
+    """
+    loose = r"(?:\w+(?:ed|en)|used|run|built)\b" + ("" if kind == "advice" else r"|\w+ing\b")
+    return bool(re.match(loose, cue))
+
+
+class Halves(NamedTuple):
+    """A sentence taken apart for a question that somebody else words. See halves."""
+
+    kind: str  # "why", "if" or "should"
+    asked: str  # what the question is about
+    answer: str
+    unclear: bool  # whether asked has a word such as "it" for something that it does not name
+
+
+# In brackets is what a sentence can do without, and a comma in them is not one between halves.
+BRACKETS = re.compile(r"\s*\([^()]*\)")
+# A PDF can lose the word that a sentence starts with. A name such as "vLLM" may start small.
+CUT_OFF = re.compile(r"[a-z]+\b")
+# "Not the same" and "no reason not to" have no clear opposite. Together with a "not", these words
+# make an answer whose wrong versions say the same in other words.
+NO_OPPOSITE = re.compile(r"\b(?:same|except|unless|only|until)\b", re.I)
+SOMETHING_SHOULD = re.compile(r"(?:\S+ ){1,6}(?:should|must|ought to|needs? to|ha(?:s|ve) to)\b", re.I)
+
+
+def halves(sentence):
+    """What a question about a sentence can ask, and what the sentence answers to it. Or None.
+
+    Accepts more than _pair, because the one who words the question can name what "it" is. Only
+    the answer has to be whole as it stands.
+    """
+    start = ASIDE.sub("", BRACKETS.sub("", sentence))
+    plain = _capital(CONNECTIVE.sub("", start, count=1))
+    unfit = (ON_THE_PAGE, AUTHOR, CODE)
+    if CUT_OFF.match(sentence) or not plain.endswith(".") or any(p.search(plain) for p in unfit):
+        return None
+    for pattern, prompt in FORMS:
+        match = pattern.fullmatch(plain[:-1])
+        if not match or "advice" in match.groupdict():
+            continue
+        kind, asked, answer = "if", "cue", "result"
+        if "reason" in match.groupdict():
+            kind, answer = "why", "reason"
+        elif "follows" in prompt:
+            kind, asked, answer = "why", "result", "cue"  # the first half is the reason
+        asked_second = match.start(asked) > match.start(answer)
+        asked, answer = match[asked].strip(), _capital(match[answer].strip())
+        answer = _capital(CONNECTIVE.sub("", answer))
+        first = answer if asked_second else asked  # the one that was cut off in the middle
+        if (
+            NOT_AN_END.search(first)
+            or UNNAMED.search(re.sub(r"\bthe same\b", "the", answer, flags=re.I))
+            or not (_is_closed(asked) and _is_closed(answer))
+            or "because" in answer.lower()
+            or (denials(answer) and denials(answer) + len(NO_OPPOSITE.findall(answer)) > 1)
+            or not 15 <= len(answer) <= 130
+            or len(ideas(asked) - THINGS) < 2
+            or len(ideas(answer) - ideas(asked)) < 2
+        ):
+            return None
+        if kind == "if" and (_kind(answer, "result") == "advice" or SOMETHING_SHOULD.match(answer)):
+            kind = "should"
+        if kind != "why" and _lacks_subject(asked, "advice" if kind == "should" else kind):
+            return None
+        unclear = _is_unclear(asked, asked_second)
+        if match.groupdict().get("word") == "Without":
+            asked = f"without {asked}"  # or a question about the opposite would fit
+        return Halves(kind, asked, answer, unclear)
     return None
 
 
@@ -255,9 +339,14 @@ def _is_whole(half):
         and not UNNAMED.search(half)
         # A comma before a new subject means that the sentence goes on with something else.
         and not re.search(r"because|[:;—]|[.?!] |, (?:it|this|that|they|you|we|he|she|there)\b", half)
-        and all(half.count(a) == half.count(b) for a, b in ("()", "[]", "“”"))
-        and half.count('"') % 2 == 0
+        and _is_closed(half)
     )
+
+
+def _is_closed(half):
+    """Whether every bracket and quotation in it ends, so that it was not cut inside one."""
+    pairs = all(half.count(a) == half.count(b) for a, b in ("()", "[]", "“”"))
+    return pairs and half.count('"') % 2 == 0
 
 
 def _kind(answer, form):
@@ -298,17 +387,6 @@ def _lower(text, small=frozenset()):
 
 # ---- Finding wrong answers
 
-OPPOSITE = {}
-for _words in """increase/reduce increases/reduces increased/reduced increasing/reducing
-    decrease/increase decreases/increases decreased/increased decreasing/increasing
-    raises/lowers rise/fall rises/falls grow/shrink grows/shrinks higher/lower larger/smaller
-    bigger/smaller faster/slower longer/shorter better/worse easier/harder more/less fewer/more
-    before/after always/never improve/worsen improves/worsens stronger/weaker cheaper/costlier""".split():
-    _one, _other = _words.split("/")
-    OPPOSITE.setdefault(_one, _other)
-    OPPOSITE.setdefault(_other, _one)
-
-
 # Nobody would advise to make something worse, so these words only turn a result round.
 JUDGING = {"better", "worse", "improve", "improves", "worsen", "worsens"}
 
@@ -346,8 +424,8 @@ def _opening(text):
     return match[0].lower() if match else ""
 
 
-def _names(text):
-    """Words with a capital inside the text, such as a product or a person."""
+def names(text):
+    """The stems of words with a capital inside the text, such as a product or a person."""
     return {stem(word) for word in re.findall(r"(?<=[\w,] )[A-Z]\w+", text)}
 
 
@@ -373,7 +451,7 @@ def _question(pair, others, offered, small):
         )
 
     def distance(other):
-        strange = len(_names(other.answer) - _names(pair.passage.around))
+        strange = len(names(other.answer) - names(pair.passage.around))
         shared = min(3, len(ideas(other.answer) & near) + len(ideas(other.cue) & cue))
         length = abs(len(other.answer) - len(pair.answer)) / len(pair.answer)
         return strange - shared + 2 * length + (other.kind != pair.kind) + (not other.cue)
@@ -387,15 +465,19 @@ def _question(pair, others, offered, small):
     # Without the examiner the page shows only the first one beside the right answer.
     wrong.sort(key=lambda text: abs(len(text) - len(pair.answer)))
     page, sentence = pair.passage.page, pair.passage.sentence
-    start, _, end = sentence.partition(_found_in(sentence, pair.answer))
-    false = start + (_lower(wrong[0], small) if start else wrong[0]) + end
+    false = with_answer(sentence, pair.answer, _lower(wrong[0], small))
     return Question(page, f"Page {page}", pair.prompt, pair.answer, *wrong, sentence, false)
 
 
-def _found_in(sentence, answer):
-    """The answer as the sentence spells it, or all of it when a remark was left out of the answer."""
-    at = sentence.lower().find(answer.lower())
-    return sentence[at : at + len(answer)] if at >= 0 else sentence
+def with_answer(sentence, right, wrong):
+    """The sentence as someone would put it who believes the wrong answer.
+
+    That is only the wrong answer when a remark inside the right one was left out of it.
+    """
+    at = sentence.lower().find(right.lower())
+    if at < 1:
+        return _capital(wrong) + (sentence[len(right) :] if at == 0 else "")
+    return sentence[:at] + wrong + sentence[at + len(right) :]
 
 
 # ---- Hiding a word

@@ -62,6 +62,98 @@ def repeats(text, known):
     return any(len(words & other) > 0.6 * min(len(words), len(other)) for other in known)
 
 
+# What the same statement says the other way round.
+OPPOSITE = {}
+for _words in """increase/reduce increases/reduces increased/reduced increasing/reducing
+    decrease/increase decreases/increases decreased/increased decreasing/increasing
+    raises/lowers rise/fall rises/falls grow/shrink grows/shrinks higher/lower larger/smaller
+    bigger/smaller faster/slower longer/shorter better/worse easier/harder more/less fewer/more
+    before/after always/never improve/worsen improves/worsens stronger/weaker cheaper/costlier""".split():
+    _one, _other = _words.split("/")
+    OPPOSITE.setdefault(_one, _other)
+    OPPOSITE.setdefault(_other, _one)
+NEGATION = re.compile(r"(?:not|no|never|none|nor|neither|cannot|without|unable)$|.+n['’]t$", re.I)
+# Words that can differ between two answers that say the same.
+NO_DIFFERENCE = frozenset("a an the is are was were it its they their he she his her".split())
+
+
+def _telling(text):
+    return [word for word in WORD.findall(text) if word.lower() not in NO_DIFFERENCE]
+
+
+def _said(text):
+    return [stem(word) for word in _telling(text)]
+
+
+def _follow(part, whole):
+    """Look for the words of part in whole, in the same order.
+
+    The order counts, because "the topic, not the file" is the opposite of "the file, not the topic".
+    Returns the words that are not there, what whole has in between, and what it has around them.
+    """
+    words, stems = _telling(whole), _said(whole)
+    missing, between = [], []
+    first = at = 0
+    for word in _telling(part):
+        if stem(word) not in stems[at:]:
+            missing.append(word)
+            continue
+        place = stems.index(stem(word), at)
+        if at:
+            between += words[at:place]
+        else:
+            first = place
+        at = place + 1
+    return missing, between, words[:first] + words[at:]
+
+
+def _turns_round(words):
+    """Whether leaving one of these words out, or adding it, makes another statement of it."""
+    telling = {"same", "different", *OPPOSITE}
+    return any(NEGATION.match(word) or word.lower() in telling or re.search(r"\d", word) for word in words)
+
+
+def quotes(answer, text):
+    """Whether an answer gives a text, perhaps shorter or with a word of its own, as it was meant."""
+    missing, between, _ = _follow(answer, text)
+    return 3 * len(missing) <= len(_telling(answer)) and not _turns_round(missing + between)
+
+
+def says(text, answer):
+    """Whether a sentence of a text says an answer word for word, perhaps with more in between."""
+    for sentence in split_sentences(text):
+        missing, between, _ = _follow(answer, sentence)
+        if not missing and not _turns_round(between):
+            return bool(_telling(answer))
+    return False
+
+
+def same_statement(one, other):
+    """Whether two answers say the same, or one of them says the other and more."""
+    for part, whole in ((one, other), (other, one)):
+        missing, between, around = _follow(part, whole)
+        if not missing and not _turns_round(between + around):
+            return bool(_telling(part)) or not around  # an empty answer is a part of every other
+    return False
+
+
+def is_about(question, asked, answer):
+    """Whether a question is about one half of a sentence, so that the other half answers it."""
+    about = ideas(question) - ASKING
+    wanted, given = ideas(asked) - ASKING, ideas(answer)
+    own = wanted - given or wanted
+    return (
+        2 * len(about & own) >= min(4, len(own))
+        and len(about & (given - wanted)) <= len(about & own)
+        and bool(denials(question)) == bool(denials(asked))
+    )
+
+
+def denials(text):
+    """How often a text says "not" in some form."""
+    return sum(bool(NEGATION.match(word)) for word in WORD.findall(text))
+
+
 def same_wording(one, other):
     """Whether two questions read the same, apart from numbers, which nobody could tell apart."""
     first, second = (re.findall(r"[^\W\d_]+", text.lower()) for text in (one, other))
@@ -169,6 +261,11 @@ def has_loose_pronoun(text):
     return not ideas(before) - ASKING
 
 
+def points_back(text):
+    """Whether a text speaks of something that it does not name, such as "it" or "this case"."""
+    return has_loose_pronoun(text) or bool(VAGUE.search(text))
+
+
 # ---- Judging a question
 
 FACT = re.compile(r"(?:where|who|whom|when (?:was|were|did)|what (?:year|date|number|name))\b", re.I)
@@ -176,7 +273,7 @@ YES_OR_NO = re.compile(
     r"(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|had|may|might)\b", re.I
 )
 SEVERAL_ANSWERS = re.compile(
-    r"what\b[^,?]*\b(?:might|may|could|can)\b|what (?:is|are) (?:one|some)\b"
+    r"what\b(?:(?! (?:if|when)\b)[^,?])* (?:might|may|could|can)\b|what (?:is|are) (?:one|some)\b"
     r"|what (?:is|are) an? .+ (?:of|for|to|in|when|if)\b",
     re.I,
 )
@@ -222,15 +319,14 @@ KINDS = [
     )
 ]
 LONGEST = 1.5, 12  # times and characters longer than the other answers that give the right one away
-# Words that can differ between two answers that say the same.
-NO_DIFFERENCE = frozenset("a an the is are was were it its they their he she his her".split())
 
 
 def flaw(question, around=""):
     """What is wrong with a question, or None. around is the text it was made from."""
     answer, wrong = question.answer, [question.wrong, question.other]
     if around and not is_english(around):
-        return _flaw_of_answers(answer, wrong)
+        asks = re.search(r"[?？؟]\W*$", question.prompt)
+        return _flaw_of_answers(answer, wrong) if asks else "is not a question"
     return (
         _flaw_of_prompt(question.prompt, around)
         or _flaw_of_answers(answer, wrong)
@@ -244,6 +340,8 @@ def _flaw_of_prompt(prompt, around):
         return "points at the page"
     if not ask.endswith("?"):
         return "is not a question"
+    if any(sentence.endswith("?") for sentence in situation):
+        return "asks more than one question"
     if situation:
         return None  # it describes a case to think about
     if FACT.match(ask) or YES_OR_NO.match(ask):
@@ -271,7 +369,7 @@ def _defines(text, word):
 def _flaw_of_answers(answer, wrong):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
-    if len({_said(text) for text in [answer, *wrong]}) < 3:
+    if any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) == _said(wrong[1]):
         return "two answers say the same"
     times, more = LONGEST
     longest = max(map(len, wrong))
@@ -280,11 +378,6 @@ def _flaw_of_answers(answer, wrong):
     if any(bool(kind.match(answer)) != bool(kind.match(text)) for kind in KINDS for text in wrong):
         return "the answers are of different kinds"
     return None
-
-
-def _said(text):
-    # In order, because "the topic, not the file" is the opposite of "the file, not the topic".
-    return tuple(stem(word) for word in WORD.findall(text) if word.lower() not in NO_DIFFERENCE)
 
 
 def _flaw_of_both(prompt, answer, wrong, around):

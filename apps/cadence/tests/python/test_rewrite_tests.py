@@ -13,10 +13,10 @@ from pathlib import Path
 from unittest import mock
 
 import support
-import paths
+import model_questions
 import rewrite_tests
 from edition import QUESTION_FILES, Question, QuestionBanks, read_script, write_script
-from test_pdf_questions import ABOUT_A_FIGURE, CLUSTER, DRONES, HIVE, MITES, QUEEN, sentences
+from test_pdf_questions import ABOUT_A_FIGURE, CLUSTER, DRONES, HIVE, MITES, QUEEN, Model, sentences
 
 KEY = "ab" * 32
 
@@ -132,15 +132,10 @@ class RewriteTests(unittest.TestCase):
 
     def test_text_recall_gets_another_chance_with_the_model(self):
         self.save_progress(tests={"1": [True], "2": [True]})
-        items = {f"item{i}": item for i, item in enumerate((CLUSTER, QUEEN, DRONES, MITES), 1)}
-        reply, helper = self.folder.parent / "reply", self.folder.parent / "study-helper"
-        reply.write_text(json.dumps(items))
-        helper.write_text(f"#!/bin/sh\ncat > /dev/null\ncat '{reply}'\n")
-        helper.chmod(0o755)
-        with mock.patch.object(paths, "HELPER", helper):
+        model = Model()
+        with mock.patch.object(model_questions, "_run_helper", model):
             self.assertEqual(self.rewrite(use_ai=True), [3])
-        expected = [item["question"] for item in items.values()]
-        self.assertEqual([q.prompt for q in self.stored(3)], expected)
+        self.assertTrue({q.prompt for q in self.stored(3)} <= {item["question"] for item in model.items})
         # The page says for each test whether Apple Intelligence wrote it.
         self.assertEqual(read_script(self.folder / "book.js")["generated"], [True, True, True])
         self.assertEqual(json.loads((self.folder / "meta.json").read_text())["generated"], [True] * 3)
