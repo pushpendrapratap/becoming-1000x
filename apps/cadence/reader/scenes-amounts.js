@@ -368,8 +368,9 @@
           if (level < low) low = level
           if (level > high) high = level
         }
-    // The brim of a tank belongs in the picture as soon as the level comes anywhere near it.
-    for (const { max } of members) if (Number.isFinite(max) && high > 0.25 * max) high = Math.max(high, max)
+    // The brim of a tank belongs in the picture as soon as the level comes near it. Before that, it would only
+    // squash the curve.
+    for (const { max } of members) if (Number.isFinite(max) && high > max / 2) high = Math.max(high, max)
     // A tank starts at zero, or its height would lie. Only a lowest level above zero, as for the warmth of
     // a body, is a start of its own. The same holds upside down for what is always below zero.
     const least = Math.min(...members.map((stock) => stock.min)),

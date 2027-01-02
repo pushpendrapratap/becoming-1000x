@@ -1057,17 +1057,18 @@
         top = 26,
         bottom = H - 52, // under it stands what the learner can do
         slab = slabOf(),
-        zone = parts.some((part) => part.of === claim.k && attacked(part.k)) ? 54 : 40,
-        room = bottom - top - slab.h - zone
+        room = bottom - top - slab.h - 40 // at least so much is between the claim and what belongs to it
       // Words that are too many for these letters need no further search.
       const area = sum(parts.map((part) => (leadOf(part) + ems(saidBy(part))) * size * line + 200 * style.rim))
       if (area > room * (W - 2 * EDGE)) return null
       const seen = new Map(),
-        made = grow(claim.k, W - 2 * EDGE)
-      if (made.h > room) return null
+        made = grow(claim.k, W - 2 * EDGE),
+        // Where a part right under the claim is attacked, the mark and the head of the arrow need room there.
+        zone = made.boxes.some((box) => box.gap === 0 && attacked(box.k)) ? 54 : 40
+      if (made.h + zone - 40 > room) return null
 
       // What is left over goes between the claim and what holds it up first, and the rest around both.
-      const spare = room - made.h,
+      const spare = room + 40 - zone - made.h,
         more = parts.length ? Math.min(44, spare * 0.35) : 0,
         y = top + (spare - more) / 2,
         boxes = new Map([[claim.k, { ...slab, x: EDGE, y, w: W - 2 * EDGE }]])
@@ -1140,15 +1141,15 @@
        * A part with everything that belongs to it, in the arrangement that is the least high. `boxes` are counted
        * from its own corner, and `lift` says that a strike needs room above it.
        */
-      function grow(k, w) {
+      function grow(k, w, isBeside) {
         w = Math.floor(w / 6) * 6
-        const id = k + ' ' + w
-        if (!seen.has(id)) seen.set(id, grown(k, w))
+        const id = [k, w, isBeside].join(' ')
+        if (!seen.has(id)) seen.set(id, grown(k, w, isBeside))
         return seen.get(id)
       }
-      function grown(k, w) {
+      function grown(k, w, isBeside) {
         const part = parts.find((one) => one.k === k),
-          // What strikes stands last, so that nothing is in its way up. The claim has no link that could be cut.
+          // What strikes stands last, so that it can stand in the last column. Only the claim takes it in any.
           own = part ? [...kids.get(k).filter((one) => !strikes(one)), ...kids.get(k).filter(strikes)] : kids.get(k),
           least = part ? kids.get(k).filter(strikes).length : 0
         const card = (x, width) => (part ? [{ k, x, y: 0, w: width, h: highOf(part, width) }] : []),
@@ -1192,7 +1193,7 @@
             const [box] = card(0, first),
               h = Math.max(box.h, pile.h)
             // The link of a part that strikes runs up on its right, so there the column stands on the left.
-            const turned = strikes(part) && part.of !== claim.k
+            const turned = strikes(part) && part.of !== claim.k && !isBeside
             if (turned) box.x = w - first
             const around = pile.boxes.map((one) => (turned ? { ...one, x: second - one.x - one.w, turned: !one.turned } : { ...one, x: one.x + first + GUTTER }))
             offer({ h, cost: h + 12 + Math.max(narrow(first), pile.cost), boxes: [box, ...around], lift: pile.lift })
@@ -1206,7 +1207,7 @@
           cost = 0,
           lift = false
         group.forEach((part, i) => {
-          const made = grow(part.k, w),
+          const made = grow(part.k, w, true),
             gap = attacked(part.k) || made.lift ? STRIKE : 16
           cost = Math.max(cost, made.cost - made.h)
           if (i) y += gap
@@ -1239,21 +1240,28 @@
       }
       /** One column under a part: its parts under each other, with room for their links. `first` is right under the claim. */
       function pile(group, w, first) {
-        const holds = first ? group : group.filter((part) => !strikes(part)),
+        // What strikes stands last, so that it has a free way up. Alone under the claim it needs none. Links along
+        // the left side share a line. Only the last one has a piece for itself, where a strike can cut it alone.
+        const isAlone = first && group.length < 2,
+          isHold = (part) => isAlone || !strikes(part),
+          rank = (part) => (!isHold(part) ? 2 : attacked(part.k) ? 1 : 0),
+          ordered = [...group].sort((a, b) => rank(a) - rank(b)),
+          holds = ordered.filter(isHold),
           along = holds.length > 1, // their links run along the left side, or else one comes from the top
           rooms = new Map(),
           boxes = []
         // From the last one up, because every strike needs a way up on the right of all that stands above it.
         let right = w
-        for (const part of [...group].reverse())
-          if (!holds.includes(part)) {
+        for (const part of ordered.toReversed())
+          if (!isHold(part)) {
             rooms.set(part, right)
             right -= narrower(part.k) + SHIFT
           }
         let y = 0,
-          cost = 0
-        group.forEach((part, i) => {
-          const held = holds.includes(part),
+          // A strike that cuts the line of others as well says too much, so that is the last resort.
+          cost = 200 * Math.max(0, holds.filter((part) => attacked(part.k)).length - 1)
+        ordered.forEach((part, i) => {
+          const held = isHold(part),
             x = held && along ? SHIFT : 0,
             made = grow(part.k, (rooms.get(part) ?? right) - x)
           cost = Math.max(cost, made.cost - made.h)

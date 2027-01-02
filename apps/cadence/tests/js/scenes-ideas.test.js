@@ -410,6 +410,9 @@ function argument(tree, most = Infinity) {
   const parts = tree.map((of, i) => ({ k: 'p' + (i + 1), role: roles[i], of: of ? 'p' + of : 'c', text: wordsOf(limit), ...(i === 1 && { by: 'Who says so, with thirty signs' }) }))
   return { kind: 'argument', title: roles.join(' '), claim: { k: 'c', text: wordsOf(120) }, parts, steps: [...parts.map(({ k }) => ({ show: [k] })), { weigh: 'c', as: 'holds' }] } // prettier-ignore
 }
+/** The pieces of a way with these corners, as boxes without a width or without a height. */
+const linesOf = (points) =>
+  points.slice(1).map(([x, y], i) => ({ x: Math.min(points[i][0], x), y: Math.min(points[i][1], y), w: Math.abs(x - points[i][0]), h: Math.abs(y - points[i][1]) })) // prettier-ignore
 function checkArgument(scene) {
   const { boxes, links, style, claim, parts } = Scenes.argumentLayout(scene),
     what = `${parts.length} parts (${scene.title})`,
@@ -428,13 +431,28 @@ function checkArgument(scene) {
     if (!['objection', 'reply'].includes(part.role)) assert.ok(near(boxes.get(part.of), points.at(-1)), 'and ends at what it holds up')
     // Measured in the page: in letters of 32, “Objection” with its icon is 172 wide, and the card has 16 on each side.
     if (style.head && part.role === 'objection') assert.ok(boxes.get(part.k).w >= (172 / 32) * style.size + 32, `${what}: its name has room`) // prettier-ignore
-    points.slice(1).forEach(([x, y], i) => {
-      const [a, b] = points[i],
-        line = { x: Math.min(a, x), y: Math.min(b, y), w: Math.abs(x - a), h: Math.abs(y - b) }
+    for (const line of linesOf(points)) {
       assert.ok(line.w < 1 || line.h < 1, 'links run along or up, never across')
-      for (const box of cards) assert.ok(!meet(line, box, -2), `${what}: the link of ${part.k} runs through ${box.name}`)
-    })
+      for (const box of cards) {
+        const isEnd = box.name === part.k || box.name === part.of
+        assert.ok(!meet(line, box, isEnd ? -2 : 6), `${what}: the link of ${part.k} runs into ${box.name}`)
+      }
+    }
+    const [[x, y], [a, b]] = points,
+      far = Math.hypot(a - x, b - y)
+    const out = { x: x + ((a - x) * 12) / far, y: y + ((b - y) * 12) / far, w: 0, h: 0 }
+    assert.ok(!meet(out, boxes.get(part.k), 8), `${what}: the link of ${part.k} leaves it, and does not run along its side`)
   }
+  // What strikes has a way of its own. It meets only the link that it strikes, and its sign covers no other.
+  for (const strike of parts.filter(({ role }) => role === 'objection' || role === 'reply'))
+    for (const other of parts.filter((one) => one !== strike && one.k !== strike.of && one.of !== strike.k)) {
+      const { points, mark = points.at(-1) } = links.get(strike.k),
+        lines = linesOf(links.get(other.k).points)
+      for (const line of lines) {
+        assert.ok(!linesOf(points).some((own) => meet(own, line, 6)), `${what}: the links of ${strike.k} and ${other.k} run into each other`) // prettier-ignore
+        assert.ok(!meet({ x: mark[0] - 15, y: mark[1] - 15, w: 30, h: 30 }, line, 2), `${what}: the sign of ${strike.k} lies on the link of ${other.k}`) // prettier-ignore
+      }
+    }
   // An objection that was only weakened keeps its sign, and so does the reply to it. The two never touch.
   for (const answer of parts.filter(({ role }) => role === 'reply' || role === 'objection')) {
     const attack = parts.find(({ k, role }) => k === answer.of && (role === 'reply' || role === 'objection'))

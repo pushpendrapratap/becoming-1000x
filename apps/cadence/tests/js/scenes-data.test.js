@@ -1044,6 +1044,15 @@ console.log('PASS a mark that is explained has a key under the picture, as long 
 }
 console.log('PASS a row of a track takes its new name, forwards and back')
 
+// ---- What stood in a cell is shown small beside the new text, unless that still has it
+{
+  const scene = { kind: 'grid', title: 't', rows: ['r'], columns: ['a', 'b', 'c'], cells: [['●', 1, 'old tea']], steps: [{}, { do: [{ write: [1, 1], value: '● 3' }, { write: [1, 2], value: 12 }, { write: [1, 3], value: 'tea' }] }] } // prettier-ignore
+  const view = draw(scene)
+  view.apply(1, true)
+  assert.deepEqual(view.all('.sc-grid-was').map((one) => one.textContent), ['', '1', 'old tea']) // prettier-ignore
+}
+console.log('PASS a cell shows what it held before, but not twice')
+
 // ---- A grid of signs or short numbers is square, and a grid of words keeps its width
 {
   const dots = { rows: ['1', '2', '3', '4'], columns: ['1', '2', '3', '4'], cells: [['●']] }
@@ -1067,25 +1076,64 @@ console.log('PASS a cell is hardly wider than high, unless a text needs it')
   const apart = { ...scene, steps: [step(1, { order: list, trial: list }), step(2, {}, { same: ['order', 'count'] })] }
   assert.deepEqual(Scenes.traceState(apart, 1).same, [], 'equal values alone, or different ones, join nothing')
 
+  // The object is drawn once. A name that holds it too has an arrow to its box, and no box of its own.
+  const picture = (view) => {
+    const boxes = view.all('.sc-trace-box').filter((box) => !box.classes.has('sc-trace-tied'))
+    return [boxes.length + ' boxes', view.all('.sc-trace-ties').flatMap((one) => one.children).length / 2 + ' arrows']
+  }
   const view = draw(scene),
-    said = () => view.all('.sc-trace-one').map((one) => one.textContent).join() // prettier-ignore
-  const after = (n) => (view.apply(n, true), said())
-  assert.deepEqual([0, 1, 3, 1].map(after), ['', 'one object', '', 'one object'])
+    after = (n) => (view.apply(n, true), picture(view).join(', '))
+  assert.deepEqual([0, 1, 3, 1].map(after), ['3 boxes, 0 arrows', '2 boxes, 1 arrows', '3 boxes, 0 arrows', '2 boxes, 1 arrows']) // prettier-ignore
   assert.match(view.heard(), /order and trial are one object/)
-  // The two boxes stand together, so the line between them crosses no other.
-  const [order, count, trial] = Scenes.traceLayout(scene).boxes
+  // The two stand together, so the arrow crosses no other box.
+  const { boxes } = Scenes.traceLayout(scene),
+    [order, count, trial] = boxes
   assert.ok(order.y < trial.y && trial.y < count.y)
+  const starts = (view) =>
+    view.all('.sc-trace-ties')[0].children.map((path) => path.getAttribute('d').split(' ').slice(1, 3).map(Number).map(Math.round)) // prettier-ignore
+  const at = (x, y) => [Math.round(x), Math.round(y)]
+  assert.deepEqual(starts(view), [at(order.x + 32, trial.y - 18), at(order.x + 18, order.y + order.h + 5)], 'from the name to the box above it') // prettier-ignore
 
-  // A step that sets one of them apart while its value is asked for does not give that away.
+  // Whoever had the object first keeps the box, also when the other name stands above it.
+  const taken = { kind: 'trace', title: 't', code: ['b', 'a = b'], vars: ['a', 'b'], steps: [step(1, { b: list }), step(2, { a: list }, { same: ['a', 'b'] }), step(2, { a: '1' })] } // prettier-ignore
+  assert.deepEqual([0, 1, 2].map((n) => Scenes.traceState(taken, n).holder), ['', 'b', '']) // prettier-ignore
+  const down = draw(taken)
+  down.apply(1, true)
+  const [a, b] = Scenes.traceLayout(taken).boxes
+  assert.deepEqual(starts(down)[1], at(a.x + 18, b.y - 5))
+  assert.deepEqual(
+    down.all('.sc-trace-name').map((name) => Math.round(parseFloat(name.style.left) - a.x)),
+    [36, 36],
+    'the arrow passes beside the name of the box',
+  )
+
+  // While a value is asked for, its "?" has a box, and the arrow stays: both would give the answer away.
   const split = { ...scene, steps: [...scene.steps.slice(0, 2), step(3, { trial: '[]' }, { ask: true })] }
   const asked = draw(split)
   asked.apply(2, true)
-  assert.equal(asked.all('.sc-trace-one').length, 1)
+  assert.deepEqual(picture(asked), ['3 boxes', '1 arrows'])
   asked.all('.sc-trace-ask')[0].fire('click')
   page.later(1000)
-  assert.equal(asked.all('.sc-trace-one').length, 0)
+  assert.deepEqual(picture(asked), ['3 boxes', '0 arrows'])
+  const changed = draw(scene)
+  changed.apply(2, true)
+  assert.deepEqual(picture(changed), ['3 boxes', '1 arrows'])
+  for (const _ of [1, 2]) {
+    changed.all('.sc-trace-ask')[0].fire('click')
+    page.later(1000)
+  }
+  assert.deepEqual(picture(changed), ['2 boxes', '1 arrows'])
+
+  // In step by step play, the box goes when the arrow comes.
+  const played = draw(scene)
+  played.apply(0, true)
+  played.apply(1)
+  page.later(48)
+  assert.deepEqual(picture(played), ['3 boxes', '0 arrows'])
+  page.later(3000)
+  assert.deepEqual(picture(played), ['2 boxes', '1 arrows'])
 }
-console.log('PASS variables that hold one object are joined until one of them is set to something else')
+console.log('PASS variables that hold one object share its box until one of them is set to something else')
 
 // ---- Odd lessons: whatever a field holds, the page does not break
 {
