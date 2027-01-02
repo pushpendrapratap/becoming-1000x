@@ -25,6 +25,8 @@
 
   /** An amount that is moving: every digit as long as there is room for them, 36,119, and then 125K. */
   const brief = (n, digits = 0) => (Math.abs(n) < 1e5 ? plain(n, digits) : compact(n))
+  /** Whether a unit stands in front of its number, as in $5. */
+  const isMoney = (unit) => /^[$€£¥₹]$/.test(unit)
 
   /** On how many lines a text will stand. Node has no page to measure it on, so this is a close guess. */
   function linesOf(words, size, width) {
@@ -304,7 +306,9 @@
           6 * 25 + (stock.unit ? widthOf(stock.unit) * 24 + 10 : 0),
         ),
       ),
-      readoutWidth = alone ? 262 : limit(Math.max(...needed), 200, oneLine ? 380 : 330),
+      // The number of a single stock is large, and money has one more sign.
+      large = isMoney(stocks[0]?.unit) ? 326 : 262,
+      readoutWidth = alone ? large : limit(Math.max(...needed), 200, oneLine ? 380 : 330),
       readoutLeft = W - EDGE - readoutWidth,
       tankLeft = readoutLeft - 24 - tanksWidth,
       left = 128,
@@ -354,9 +358,11 @@
     // The brim of a tank belongs in the picture as soon as the level comes anywhere near it.
     for (const { max } of members) if (Number.isFinite(max) && high > 0.25 * max) high = Math.max(high, max)
     // A tank starts at zero, or its height would lie. Only a lowest level above zero, as for the warmth of
-    // a body, is a start of its own.
-    const least = Math.min(...members.map((stock) => stock.min))
-    low = least > 0 && Number.isFinite(least) ? Math.min(low, least) : Math.min(0, low)
+    // a body, is a start of its own. The same holds upside down for what is always below zero.
+    const least = Math.min(...members.map((stock) => stock.min)),
+      most = Math.max(...members.map((stock) => stock.max))
+    low = Math.min(least > 0 && least < Infinity ? least : 0, low)
+    high = Math.max(most < 0 && most > -Infinity ? most : 0, high)
     return axis(low, high, chart.h < 110 ? 2 : chart.h < 190 ? 3 : 5)
   }
 
@@ -449,7 +455,7 @@
       name.append(make('span', '', stock.label))
       const line = make('div', 'sc-sim-number')
       part.number = make('b')
-      line.append(part.number, make('span', '', stock.unit))
+      line.append(part.number, make('span', '', isMoney(stock.unit) ? '' : stock.unit))
       part.before = make('div', 'sc-sim-before')
       part.since = make('div', 'sc-sim-before')
       box.append(name, line)
@@ -624,7 +630,10 @@
           curve = curveOf(run, i, c, end),
           zero = yOf(c, limit(0, scale.low, scale.high)),
           // Small numbers keep decimals, unless this amount only comes in wholes.
-          digits = run.levels[i].every(Number.isInteger) || scale.high >= 100 ? 0 : scale.high >= 10 ? 1 : 2
+          most = Math.max(-scale.low, scale.high),
+          digits = run.levels[i].every(Number.isInteger) || most >= 100 ? 0 : most >= 10 ? 1 : 2,
+          written = (n) =>
+            brief(n, digits).replace(/^-?/, (sign) => sign + (isMoney(stock.unit) ? stock.unit : ''))
         set(part.curve, { d: curve.d })
         // Under a single curve the history has the colour of the liquid. Three of them would only be mud.
         set(part.area, {
@@ -652,8 +661,8 @@
         const past = old && levelAt(old, i, Math.min(clock, ghost.at))
         set(part.ghost, { d: old ? curveOf(old, i, c, ghost.at).d : '' })
         set(part.was, { d: old ? `M${tank.x - 7} ${round(yOf(c, past))}H${right + 7}` : '' })
-        say(part.number, brief(level, digits))
-        say(part.before, old ? 'before: ' + brief(past, digits) : '')
+        say(part.number, written(level))
+        say(part.before, old ? 'before: ' + written(past) : '')
 
         const sofar = run.levels[i].slice(0, Math.floor(end) + 1),
           filled = level >= stock.max ? sofar.findIndex((v) => v >= stock.max) : -1,
@@ -722,7 +731,12 @@
       playing = false
       paint()
       const levels = stocks.map((stock, i) =>
-          [stock.label, parts[i].number.textContent, stock.unit, parts[i].before.textContent]
+          [
+            stock.label,
+            parts[i].number.textContent,
+            isMoney(stock.unit) ? '' : stock.unit,
+            parts[i].before.textContent,
+          ]
             .filter(Boolean)
             .join(' '),
         ),
@@ -823,7 +837,7 @@
 
   /** A value with its unit, the way people say it: 100 ns, 1.5 hours, 12 km, $3 million. */
   function amount(value, unit) {
-    if (/^[$€£¥₹]$/.test(unit)) return unit + figures(value)
+    if (isMoney(unit)) return unit + figures(value)
     if (unit === '%') return figures(value) + '%'
     for (const [size, name] of LARGER[unit] || []) {
       const n = value / size
@@ -851,11 +865,7 @@
       return Math.pow(10, n - power) + ' ' + prefix + unit
     }
     const size = n >= 0 && n < 4 ? plain(Math.pow(10, n), 0) : powerOf(n)
-    return /^[$€£¥₹]$/.test(unit)
-      ? unit + size
-      : unit.length < 3
-        ? [size, unit].filter(Boolean).join(' ')
-        : size
+    return isMoney(unit) ? unit + size : unit.length < 3 ? [size, unit].filter(Boolean).join(' ') : size
   }
 
   /** How many times as large: × 2.5, × 1,300, ÷ 2 million. */
@@ -1276,8 +1286,11 @@
       })
       while (group.at.length < group.count) group.at.push(group.at.at(-1) ?? 0)
     }
-    const caught = groups.length === 2 ? groups.findIndex((group) => group.k === text(scene?.catch)) : -1
-    return { groups, line, caught: line ? caught : -1 }
+    // The line looks for a group where it lies: for a high fever on its right, for a light loaf on its left.
+    const caught = groups.length === 2 ? groups.findIndex((group) => group.k === text(scene?.catch)) : -1,
+      middle = (group) => group.at.reduce((sum, bin) => sum + bin, 0) / group.at.length,
+      left = Boolean(line) && caught >= 0 && middle(groups[caught]) < middle(groups[1 - caught])
+    return { groups, line, caught: line ? caught : -1, left }
   }
 
   /**
@@ -1472,7 +1485,9 @@
 
   function drawDist(view, scene) {
     const crowd = crowdOf(scene),
-      { groups, line, caught } = crowd,
+      { groups, line, caught, left } = crowd,
+      side = left ? 'left' : 'right',
+      rest = line && !left ? line.bins : 0, // where the line waits: nothing is on the side that it counts
       steps = list(scene.steps),
       at = distLayout(scene),
       bins = groups.flatMap((group) => group.at),
@@ -1486,8 +1501,17 @@
       middle = line && middles(crowd),
       wide = line && (line.max - line.min) / line.bins,
       xOf = (n) => at.axis.x + n * at.axis.part, // n counts the parts of the axis
-      valueOf = (n) => Number((line.min + n * wide).toPrecision(10)),
-      digits = line ? decimalsOf(Number(wide.toPrecision(3))) : 0
+      // A number beside a line: 770 and not 770.0, 0 and not -0.
+      written = (n, digits) => {
+        const shown = Number(n.toFixed(digits)) || 0
+        return brief(shown, decimalsOf(shown))
+      },
+      // The line stands where a part of the axis begins, such as 1.96.
+      inFigures = (n, most) => decimalsOf(Number(n.toPrecision(most))),
+      digits = line ? Math.max(inFigures(line.min, 4), inFigures(wide, 3)) : 0,
+      onLine = (n) => written(line.min + n * wide, digits),
+      // Nobody knows where in its part a dot lies, so a mean is right to about a fifth of a part.
+      about = (n) => written(n, limit(-Math.floor(Math.log10(wide / 5)), 0, 6))
     svg.append(scale)
     const flags = {}
     let track = null
@@ -1580,7 +1604,7 @@
     let now = at.crowd.dots.map(({ x, y }) => ({ x, y })),
       size = at.crowd.size,
       headsAt = at.heads.map((head) => head.row),
-      cut = line ? line.bins : 0,
+      cut = rest,
       withCut = false,
       shown = -1,
       state = distState(scene, -1)
@@ -1592,11 +1616,12 @@
       heads.forEach(({ head }, i) => (head.style.transform = `translateX(${round(headsAt[i])}px)`))
     }
 
-    /** The line, and everything that is counted on its right. */
+    /** The line, and everything that is counted on its side. */
     function paint() {
       if (!line) return
-      const right = groups.map((group) => group.at.filter((bin) => bin + 0.5 > cut).length)
-      bins.forEach((bin, i) => dots[i].classList.toggle('sc-dist-left', withCut && bin + 0.5 <= cut))
+      const counts = (bin) => (left ? bin + 0.5 < cut : bin + 0.5 > cut),
+        counted = groups.map((group) => group.at.filter(counts).length)
+      bins.forEach((bin, i) => dots[i].classList.toggle('sc-dist-out', withCut && !counts(bin)))
       // Names that would touch are pushed apart. Each keeps its line, which ends at the place it means.
       const places = {
           cut,
@@ -1604,11 +1629,11 @@
           median: (middle.median - line.min) / wide,
         },
         words = {
-          cut: withCut ? brief(valueOf(Math.round(cut)), digits) : 'drag to count',
-          mean: 'mean ' + figures(middle.mean),
-          median: 'median ' + figures(middle.median),
+          cut: withCut ? onLine(Math.round(cut)) : 'drag to count',
+          mean: 'mean ' + about(middle.mean),
+          median: 'median ' + about(middle.median),
         },
-        // The line is there from the beginning, at the end of the axis, and waits to be used.
+        // The line is there from the beginning, at an end of the axis, and waits to be used.
         seen = ['median', 'mean', 'cut']
           .filter((name) => name === 'cut' || state.marks.includes(name))
           .sort((a, b) => places[a] - places[b]),
@@ -1637,22 +1662,22 @@
         say(flag, words[name])
       }
       groups.forEach((group, i) => {
-        const n = right[i]
+        const n = counted[i]
         let words = n + ' right of the line' + (groups.length < 4 ? ', ' + share(n, group.count) : '')
         if (caught === i) words = `✓ ${n} found  ✗ ${group.count - n} missed`
         else if (caught >= 0) words = `✗ ${n} false ${n === 1 ? 'alarm' : 'alarms'}`
         say(heads[i].counted, withCut && groups.length + (caught >= 0) > 1 ? words : '')
       })
       if (result) {
-        const all = right.reduce((sum, n) => sum + n, 0)
+        const all = counted.reduce((sum, n) => sum + n, 0)
         result.classList.toggle('sc-dist-seen', withCut)
         if (caught >= 0) {
-          say(resultNumber, all ? share(right[caught], all) : '–')
+          say(resultNumber, all ? share(counted[caught], all) : '–')
           say(
             resultText,
             all
-              ? `of the ${all} right of the line are “${groups[caught].label}”`
-              : 'nothing is right of the line',
+              ? `of the ${all} ${side} of the line are “${groups[caught].label}”`
+              : `nothing is ${side} of the line`,
           )
         } else {
           say(resultNumber, share(all, dots.length))
@@ -1687,7 +1712,7 @@
           d += `M${round(a.x - r)} ${round(a.y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
           d += arrow(...away(a, r), ...away(b, -r))
         })
-      const [from, to] = [before, after].map(({ cut }) => line && xOf(cut ?? line.bins))
+      const [from, to] = [before, after].map(({ cut }) => line && xOf(cut ?? rest))
       if (after.cut != null && Math.abs(from - to) > 40)
         d += arrow(from, at.axis.ceiling + 26, to + (from > to ? 7 : -7), at.axis.ceiling + 26)
       for (const path of traces) set(path, { d })
@@ -1719,7 +1744,7 @@
         fromHeads = [...headsAt],
         toHeads = at.heads.map((head) => (wanted.arrange === 'groups' ? head.groups : head.row)),
         piled = wanted.arrange === 'histogram',
-        toCut = wanted.cut ?? line?.bins ?? 0,
+        toCut = wanted.cut ?? rest,
         fromCut = piled ? cut : toCut,
         said = steps[step]
       state = wanted
@@ -1742,7 +1767,7 @@
       )
       withCut = piled && (withCut || wanted.cut != null)
 
-      // First the dots walk, then the line comes in from the right and counts what it passes.
+      // First the dots walk, then the line comes in from its end and counts what it passes.
       const walk = moves ? motion.morph : 0,
         slide = withCut && fromCut !== toCut ? 1100 : 0
       film(view, walk + slide, instant, (passed) => {

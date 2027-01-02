@@ -230,6 +230,20 @@ class SimTests(AmountsTest):
         self.refused("two stocks or sliders have the key “a”".capitalize(), sim(stocks=twice, vars=[]))
         self.refused("have the key “come”", sim(stocks=[dict(k="come", start=1, change="read")]))
 
+    def test_a_unit_may_stand_in_the_name(self):
+        for raw, stored in (
+            (dict(label="Caffeine in the blood, milligrams"), ("Caffeine in the blood", "milligrams")),
+            (dict(label="Caffeine (mg)", unit="mg"), ("Caffeine", "mg")),
+            (dict(label="Caffeine (mg)", unit="cups"), ("Caffeine (mg)", "cups")),
+            (dict(label="Infected, still at work"), ("Infected, still at work", None)),
+            (dict(label="Infected (I)"), ("Infected (I)", None)),
+            (dict(label="Infected I(t)"), ("Infected I(t)", None)),
+            (dict(label="Caffeine"), ("Caffeine", None)),
+        ):
+            with self.subTest(raw):
+                made = self.good(sim(stocks=[dict(k="level", start=0, change="2", **raw)], vars=[]))
+                self.assertEqual((made["stocks"][0]["label"], made["stocks"][0].get("unit")), stored)
+
     def test_sliders(self):
         made = self.noted("“read” is in no formula", sim(stocks=[dict(k="lag", change="come - 100")]))
         self.assertEqual([variable["k"] for variable in made["vars"]], ["come"])
@@ -386,7 +400,7 @@ class DistTests(AmountsTest):
             (dict(arrange="Histogram"), dict(arrange="histogram")),
             (dict(arrange="distribution"), dict(arrange="histogram")),
             (dict(cut=60), dict(arrange="histogram", cut=60)),
-            (dict(cut="62", arrange="groups"), dict(arrange="histogram", cut=60)),
+            (dict(cut="62", arrange="groups"), dict(arrange="histogram", cut=62)),
             (dict(mark="average"), dict(arrange="histogram", mark=["mean"])),
             (dict(mark=["median", "mean", "median"]), dict(arrange="histogram", mark=["median", "mean"])),
         ):
@@ -402,6 +416,39 @@ class DistTests(AmountsTest):
         self.noted("“circle” is no order", dist(steps=says(dict(cut=60), dict(arrange="circle"))))
         self.noted("marks “mode”. Use mean or median", dist(steps=says(dict(cut=60), dict(mark="mode"))))
 
+    def test_the_line_stands_where_the_voice_says(self):
+        for axis, cuts, stored in (
+            ((0, 100, 20), [60, 70], (0, 100, 20)),
+            # The axis moves by less than one part, so that one begins at the line.
+            ((-4, 4, 16), [1.96], (-4.04, 4.46, 17)),
+            ((60, 200, 14), [126, 126], (56, 206, 15)),
+            ((650, 900, 25), [770], (645, 895, 20)),
+            # From the first line to the second it is one part of 14, and not one of the wanted 10.
+            ((60, 200, 14), [126, 140], (56, 210, 11)),
+        ):
+            with self.subTest(axis=axis, cuts=cuts):
+                low, high, parts = axis
+                groups = [dict(k="a", label="A", count=200, at=[(low + high) / 2, (high - low) / 8])]
+                made = self.good(
+                    dist(
+                        groups=groups,
+                        axis=dict(min=low, max=high, bins=parts),
+                        steps=says(*(dict(cut=cut) for cut in cuts)),
+                    )
+                )
+                self.assertEqual([step["cut"] for step in made["steps"]], cuts)
+                self.assertEqual(made["axis"], dict(label="", min=stored[0], max=stored[1], bins=stored[2]))
+                self.assertEqual(sum(made["groups"][0]["bins"]), 200)
+
+        # Nobody knows how the dots of one part lie in it. So the line has to move, and the tutor is told.
+        counted = dist(
+            groups=[dict(k="a", label="A", bins=[5, 10, 10, 5])],
+            axis=dict(min=0, max=40),
+            steps=says(dict(cut=22)),
+        )
+        made = self.noted("cuts at 22, in the middle of a part of the axis. It now stands at 20", counted)
+        self.assertEqual((made["steps"][0]["cut"], made["axis"]["max"]), (20, 40))
+
     def test_what_the_line_should_find(self):
         self.assertEqual(self.good(dist(catch="sick"))["catch"], "sick")
         self.assertNotIn("catch", self.noted("one of two groups", dist(catch="ill")))
@@ -412,6 +459,7 @@ class DistTests(AmountsTest):
         for source in (
             "Of 200 people 2 percent are sick. Values: 72 and 8, 40 and 13.",
             "Of 200 people 4 are sick. Values: 72 and 8, 40 and 13.",
+            "Two percent of two hundred people are sick. Values: 72 and eight, forty and 13.",
         ):
             self.assertNotIn("checked", self.good(dist(), book(source)), source)
         self.assertIs(self.good(dist(), book("Of 200 people 4 are sick."))["checked"], False)

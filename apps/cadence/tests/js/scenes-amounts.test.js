@@ -143,6 +143,19 @@ function largestDist(counts = [130, 110, 100, 60], bins = 20) {
 const samples = read('amounts.json').scenes
 const medical = samples.find((scene) => scene.catch)
 const queue = samples[0]
+// Here the line should find what is too light, which lies on its left.
+const loaves = {
+  kind: 'dist',
+  title: 'Loaves with a hole',
+  units: 40,
+  catch: 'hole',
+  groups: [
+    { k: 'hole', label: 'With a hole', count: 6, bins: [1, 2, 2, 1, 0, 0, 0, 0] },
+    { k: 'good', label: 'Good', count: 34, bins: [0, 0, 1, 5, 12, 10, 5, 1] },
+  ],
+  axis: { label: 'grams', min: 695, max: 895, bins: 8 },
+  steps: steps({ show: ['hole', 'good'] }, { arrange: 'histogram' }, { cut: 770 }, { arrange: 'crowd' }),
+}
 
 // ---- Runs. Python tests use the same file, so that the page shows what the checker has seen.
 {
@@ -222,7 +235,7 @@ const queue = samples[0]
 
 // ---- Forwards, backwards and by a jump, a step always looks the same
 {
-  const scenes = [...samples, largestSim(), largestScale, largestDist()]
+  const scenes = [...samples, loaves, largestSim(), largestScale, largestDist()]
   for (const calm of [false, true]) {
     page.calm = calm
     for (const scene of scenes) {
@@ -463,6 +476,22 @@ function fit(name, boxes) {
   sim.go(3)
   assert.equal(number(), '0')
   assert.deepEqual(sim.words('.sc-sim-before'), ['before: 1,000', 'empty after 20 minutes'])
+
+  // Money stands in front of a number, also of a debt. Other units stand behind it. A debt hangs from zero,
+  // and is no more exact than savings are.
+  const debt = draw({
+    ...queue,
+    stocks: [
+      { k: 'account', label: 'Account', unit: '$', start: -20000.25, change: '-come' },
+      { k: 'letters', label: 'Reminders', unit: 'letters', start: 0, change: '2' },
+    ],
+    steps: steps({ run: 10 }, { set: { come: 150 }, run: 10 }),
+  })
+  debt.go(1)
+  assert.deepEqual(debt.words('.sc-sim-number'), ['-$21,500', '20letters'])
+  assert.equal(debt.find('.sc-zero').length, 2, 'both charts reach zero')
+  debt.pull('Arriving per minute', 150)
+  assert.match(debt.aloud(), /: Account -\$21,500.*, Reminders 20 letters/)
   console.log('PASS a learner can change a run, and sees what it was before')
 }
 
@@ -531,7 +560,7 @@ function fit(name, boxes) {
       words = right ? `of the ${right} right of the line are “Sick”` : 'nothing is right of the line'
     assert.equal(dist.words('.sc-dist-result')[0], answer + words)
     assert.ok(dist.aloud().includes(`4 Sick: ✓ ${found} found`), dist.aloud())
-    assert.equal(dist.find('.sc-dist-left').length, 200 - right, 'dots on the left of the line are hollow')
+    assert.equal(dist.find('.sc-dist-out').length, 200 - right, 'dots on the left of the line are hollow')
   }
 
   // The hand comes while the dots still walk: they are there at once, and the line is where the hand is.
@@ -554,6 +583,58 @@ function fit(name, boxes) {
   assert.deepEqual(places(), arrived)
   assert.equal(counted()[0], '✓ 4 found  ✗ 0 missed', 'and the lesson takes the line back to where it talks about it') // prettier-ignore
   assert.equal(dist.aloud(), '')
+
+  // What the line should find may lie on its left. Then it waits at the left end, and counts there.
+  const light = draw(loaves),
+    left = light.control('Move the line')
+  light.go(1)
+  assert.equal(Number(left.value), 0)
+  light.go(2)
+  assert.deepEqual(light.words('.sc-dist-counted'), ['✓ 5 found  ✗ 1 missed', '✗ 1 false alarm'])
+  assert.equal(light.words('.sc-dist-result')[0], '83%of the 6 left of the line are “With a hole”')
+  assert.equal(light.find('.sc-dist-out').length, 34)
+  left.value = '0'
+  left.fire('input')
+  assert.equal(light.words('.sc-dist-result')[0], '–nothing is left of the line')
+  left.value = '8'
+  left.fire('input')
+  assert.deepEqual(light.words('.sc-dist-counted'), ['✓ 6 found  ✗ 0 missed', '✗ 34 false alarms'])
+
+  // The number on the line is the one that the voice says: as exact as it has to be, and no more.
+  for (const [min, max, bins, part, words] of [
+    [-4.04, 4.46, 17, 12, '1.96'],
+    [645, 895, 20, 10, '770'],
+    [645, 895, 20, 11, '782.5'],
+    [63.3333333333, 896.666666667, 10, 8, '730'],
+    [0, 1, 3, 1, '0.333'],
+    [0, 2e6, 20, 7, '700K'],
+  ]) {
+    const scene = { ...loaves, axis: { label: '', min, max, bins } },
+      drawn = draw(scene)
+    drawn.go(1)
+    drawn.control('Move the line').value = String(part)
+    drawn.control('Move the line').fire('input')
+    assert.ok(drawn.words('.sc-dist-flag').includes(words), `${words}: ${drawn.words('.sc-dist-flag')}`)
+  }
+
+  // A mean is not known any better than the parts of the axis are wide. It may be zero, or less.
+  const even = [3, 13, 34, 34, 13, 3]
+  for (const [min, max, bins, mean] of [
+    [-4, 4, [5, 20, 44, 62, 43, 20, 6], '0'],
+    [-60, 0, even, '-30'],
+    [0, 6, even, '3'],
+    [0, 6, [3, 13, 34, 28, 13, 9], '3.1'],
+    [0, 0.6, even, '0.3'],
+    [0, 6e6, even, '3M'],
+  ]) {
+    const all = [{ k: 'a', label: 'A', count: bins.reduce((sum, n) => sum + n), bins }],
+      drawn = draw({ kind: 'dist', title: 'T', groups: all, axis: { label: '', min, max, bins: bins.length }, steps: steps({ arrange: 'histogram', mark: ['mean'] }) }) // prettier-ignore
+    drawn.go(0, true)
+    assert.ok(
+      drawn.words('.sc-dist-flag').includes('mean ' + mean),
+      `${mean}: ${drawn.words('.sc-dist-flag')}`,
+    )
+  }
   console.log('PASS a learner can move the line, and every dot is counted on the right side of it')
 }
 

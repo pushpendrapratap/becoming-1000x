@@ -14,7 +14,7 @@ can be understood is put right without a word.
 import math
 import re
 
-import discovery
+import stated
 from scene_tools import (
     Unusable, clean_key, clean_text, elements, evaluate, finite_number, labelled, tidy_number, whole_number,
 )
@@ -31,10 +31,10 @@ WHEN = """\
 FORMAT = """\
 sim: one to three "stocks", amounts that change over time. "change" is what is added in one unit of
 time: a formula as in lab, of the keys of stocks and sliders, and t, the time. "start" is a number or
-a formula of sliders. A level stays between "min" (0 if left out) and "max". Stocks with the same
-"unit" share one scale. At most 400 steps of time. Up to three "vars" are sliders. Steps have no
-"show". They "set" sliders and play with "run": true, or up to a time with "run": 10. The run before
-stays visible, dotted.
+a formula of sliders. A level stays between "min" (0 if left out) and "max". "unit" stands behind the
+number; the same unit means one scale. At most 400 time steps. Up to three "vars" are sliders. Steps
+have no "show". They "set" sliders and play with "run": true, or up to a time with "run": 10. The run
+before stays, dotted.
   {"kind": "sim", "time": {"label": "minutes", "until": 30, "step": 0.5},
    "stocks": [{"k": "waiting", "label": "Messages waiting", "start": 0, "max": 1000, "change": "come - 100"}],
    "vars": [{"k": "come", "label": "Arriving per minute", "min": 0, "max": 200, "value": 120, "step": 10}],
@@ -53,8 +53,8 @@ dist: 20 to 400 dots in one to four groups. "each" says what one dot is, and "co
 group has. Steps show groups and "arrange" the dots: "crowd" (at first), "groups" or "histogram". A
 histogram needs an "axis", and for each group where its dots lie: "at": [centre, spread] for a bell
 curve, or "bins": a count for each part of the axis. There "mark" shows the "mean" or "median", and
-"cut" draws a line and counts the dots on its right. If the line should find one of two groups, name
-that group in "catch": dots then count as found, missed or false alarms.
+"cut" draws a line and counts the dots on its right. If the line should find one of two groups, on
+either side, name it in "catch": dots then count as found, missed or false alarms.
   {"kind": "dist", "each": "one of 200 people tested", "catch": "sick",
    "groups": [{"k": "sick", "label": "Sick", "count": 4, "at": [72, 8]},
     {"k": "well", "label": "Healthy", "count": 196, "at": [40, 13]}],
@@ -252,7 +252,8 @@ def _stock(raw, values, notes):
     if not isinstance(raw, dict):
         return None
     key = str(raw.get("k") or "").strip()
-    label = clean_text(raw.get("label"), STOCK) or clean_text(key, STOCK) or "Amount"
+    label, unit = _name(raw)
+    label = label or clean_text(key, STOCK) or "Amount"
     called = f"“{label}”"
     if key and not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
         notes.add(f"{called} has the key “{clean_text(key, 30)}”. Use letters only, such as waiting.")
@@ -280,9 +281,20 @@ def _stock(raw, values, notes):
         high = None
     if (low is not None and level < low) or (high is not None and level > high):
         notes.add(f"{called} starts at {level:g}, outside its limits.")
-    stock = dict(k=key, label=label, start=start, change=change or "0", min=low, max=high)
-    stock["unit"] = clean_text(raw.get("unit"), UNIT)
+    stock = dict(k=key, label=label, start=start, change=change or "0", min=low, max=high, unit=unit)
     return {name: value for name, value in stock.items() if name == "k" or value not in (None, "")}
+
+
+def _name(raw):
+    """The name and the unit of a stock. Tutors often write both into the name: “Caffeine, mg”.
+
+    A capital letter is no unit, because “Infected (I)” names a letter of the model.
+    """
+    label, unit = clean_text(raw.get("label"), 80), clean_text(raw.get("unit"), UNIT)
+    both = re.fullmatch(r"(.+?)(?:, ?| \()(?![A-Z]\)?$)([^\s,()]+)\)?", label)
+    if both and len(both[2]) <= UNIT and unit in ("", both[2]):
+        label, unit = both.groups()
+    return clean_text(label, STOCK), unit
 
 
 def _formula(raw):
@@ -409,7 +421,7 @@ def _scale(raw, scene, context, notes):
     scene["unit"] = unit
     scene["items"] = elements(entries, notes, "items", 2, 8, item)
     if context.kind == "book":
-        known = [math.log10(number) for number in discovery.numbers(context.source_text()) if number > 0]
+        known = [math.log10(number) for number in stated.Numbers(context.source_text()) if number > 0]
         if not all(_is_told(item["value"], unit, known) for item in scene["items"]):
             scene["checked"] = False
     return [item["k"] for item in scene["items"]], {}
@@ -447,9 +459,10 @@ def _dist(raw, scene, context, notes):
     groups = elements(_entries(raw.get("groups")), notes, "groups", 1, 4, _group)
     _count(groups, _number(raw.get("units")), notes)
     numbers = [number for group in groups for number in group["at"] + group["bins"]]
-    axis = _axis(raw.get("axis"), groups, notes)
+    steps = _kept_steps(raw.get("steps"))
+    axis = _axis(raw.get("axis"), groups, [_number(step.get("cut")) for step in steps], notes)
     if context.kind == "book" and not _from_source(
-        groups, numbers if axis else [], discovery.numbers(context.source_text())
+        groups, numbers if axis else [], stated.Numbers(context.source_text())
     ):
         scene["checked"] = False
     scene |= dict(units=sum(group["count"] for group in groups), groups=groups)
@@ -460,7 +473,6 @@ def _dist(raw, scene, context, notes):
             scene["catch"] = clean_key(raw["catch"])
         else:
             notes.add("“catch” names one of two groups: the one that the line should find.")
-    steps = _kept_steps(raw.get("steps"))
     if axis and not any(
         step.get("cut") is not None or step.get("mark") or _arrangement(step) == "histogram" for step in steps
     ):
@@ -482,11 +494,19 @@ def _dist(raw, scene, context, notes):
         if arrange and arrange != now:
             step["arrange"] = now = arrange
         if cut is not None:
+            # Between two dots of the same part of the axis nobody could say on which side they are.
             low, high, part = axis["min"], axis["max"], (axis["max"] - axis["min"]) / axis["bins"]
+            place = _round(low + part * math.floor((min(max(cut, low), high) - low) / part + 0.5))
             if not low <= cut <= high:
                 notes.add(f"A step cuts at {cut:g}, outside the axis from {low:g} to {high:g}.")
-            # Between two dots of the same part of the axis nobody could say on which side they are.
-            step["cut"] = _round(low + part * math.floor((min(max(cut, low), high) - low) / part + 0.5))
+            elif abs(place - cut) > part / 100:
+                notes.add(
+                    f"A step cuts at {cut:g}, in the middle of a part of the axis. It now stands at"
+                    f" {place:g}. Let a part begin at {cut:g}, or say and cut {place:g}."
+                )
+            else:
+                place = cut
+            step["cut"] = place
         if marks:
             step["mark"] = marks
 
@@ -561,7 +581,7 @@ def _shared(weights, count):
     return shares
 
 
-def _axis(raw, groups, notes):
+def _axis(raw, groups, cuts, notes):
     """The axis of the histogram, or None. Each group then has its number of dots in every part of it."""
     places = [(group.pop("at"), group.pop("bins")) for group in groups]
     if raw is None:
@@ -582,12 +602,35 @@ def _axis(raw, groups, notes):
         places = [(at, [sum(bins[i : i + 2]) for i in range(0, len(bins), 2)]) for at, bins in places]
         parts = (parts + 1) // 2
     parts = min(max(parts, 2), MOST_BINS)
-    for group, (at, bins) in zip(groups, places):
+    for group, (at, _) in zip(groups, places):
         if at and not low <= at[0] <= high:
             notes.add(f"“{group['label']}” lies around {at[0]:g}, outside the axis from {low:g} to {high:g}.")
+    cuts = sorted({cut for cut in cuts if cut is not None and low <= cut <= high})
+    if cuts and not any(bins for _, bins in places):
+        low, high, parts = _lined_up(low, high, parts, cuts)
+    for group, (at, bins) in zip(groups, places):
         weights = (bins + [0] * parts)[:parts] if bins else _bell(at, low, high, parts)
         group["bins"] = _shared(weights, group["count"])
-    return dict(label=clean_text(raw.get("label"), AXIS), min=low, max=_round(high), bins=parts)
+    return dict(label=clean_text(raw.get("label"), AXIS), min=_round(low), max=_round(high), bins=parts)
+
+
+def _lined_up(low, high, parts, cuts):
+    """Move the axis by less than one part, so that a part begins at every cut: a line can only stand there.
+
+    The limits that books give are seldom round. The voice would say 126, and the line stand at 130.
+    """
+    width = (high - low) / parts
+    gap = min((after - before for before, after in zip(cuts, cuts[1:])), default=0)
+    if gap:  # From one line to the next there are whole parts as well.
+        between = gap / max(1, min(round(gap / width), math.floor(MOST_BINS * gap / (high - low))))
+        if 4 <= round((high - low) / between) <= MOST_BINS:
+            width, parts = between, round((high - low) / between)
+    left, right = (cuts[0] - low) / width, (high - cuts[0]) / width
+    if math.ceil(left - 1e-9) + math.ceil(right - 1e-9) <= MOST_BINS:
+        left, right = math.ceil(left - 1e-9), math.ceil(right - 1e-9)
+    else:
+        left, right = round(left), parts - round(left)
+    return cuts[0] - left * width, cuts[0] + right * width, left + right
 
 
 def _bell(at, low, high, parts):
@@ -604,11 +647,7 @@ def _bell(at, low, high, parts):
 def _from_source(groups, numbers, known):
     """Whether the numbers of a crowd stand in the source, as counts or as shares."""
     counts = [group["count"] for group in groups]
-    shares = [_round(count / sum(counts)) for count in counts]
-    told = [
-        any(number in known for number in (count, share, _round(100 * share)))
-        for count, share in zip(counts, shares)
-    ]
+    told = [count in known or count / sum(counts) in known for count in counts]
     # One group may be all the others: 2 percent are sick, and nobody has to say that 98 are not.
     return told.count(False) <= (len(groups) > 1) and all(number in known for number in numbers)
 

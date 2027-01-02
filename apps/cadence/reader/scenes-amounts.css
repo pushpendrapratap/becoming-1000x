@@ -467,8 +467,8 @@
 .sc-dist-quiet path {
   fill: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 62%, var(--sc-bg));
 }
-/* Left of the line: not counted, so only the outline is left. */
-.sc-dist-group .sc-dist-left {
+/* On the other side of the line: not counted, so only the outline is left. */
+.sc-dist-group .sc-dist-out {
   fill: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 12%, var(--sc-bg));
   stroke: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 72%, var(--sc-bg));
 }
