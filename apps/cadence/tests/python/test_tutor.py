@@ -27,6 +27,7 @@ import tutor_prompts
 import tutor_sources
 from edition import read_script, write_script
 from import_pdf import compile_book
+import voice
 from voice import audio_id
 
 sys.path.insert(0, str(support.APP / "tests"))
@@ -1165,7 +1166,7 @@ class TutorTests(unittest.TestCase):
                 dict(items=[dict(id="passage0", t="Already recorded.")], chapters=[]),
             )
             for name in ("passage0", steps[0]["id"], steps[3]["id"]):
-                (edition / f"audio/{name}.wav").touch()
+                voice.write_wav(edition / f"audio/{name}.wav", bytes(4000))
             worker = subprocess.Popen(
                 [sys.executable, "-u", support.APP / "pipeline/narrate.py", edition],
                 stdin=subprocess.PIPE,
@@ -1176,8 +1177,8 @@ class TutorTests(unittest.TestCase):
             with worker:
                 for wanted, answers in [
                     (["c2p1:3", 0, "c2p1:0"], ["c2p1:3", "0", "c2p1:0"]),
-                    (["c2p1:99"], ["error"]),
-                    (["../x:0", 0], ["error", "0"]),
+                    (["c2p1:99"], ["failed c2p1:99"]),
+                    (["../x:0", 0], ["failed ../x:0", "0"]),
                 ]:
                     worker.stdin.write(json.dumps(wanted) + "\n")
                     worker.stdin.flush()

@@ -13,6 +13,7 @@ import support
 import narrate
 from build_edition import build_edition
 from edition import Question, QuestionBanks, edition_html, write_script
+import voice
 from voice import audio_id, normalize
 
 
@@ -28,10 +29,14 @@ class EditionTests(unittest.TestCase):
             write_script(file, "listening", dict(count=1, tracks=[track]))
             self.assertEqual(narrate.recordings(edition, items), [*items, track])
             self.assertEqual(len(items), 1)
-            for change in (dict(i=-1), dict(source="stale"), dict(p=3), dict(t="Changed."), dict(id="../bad")):
+            for change in (dict(i=-1), dict(source="stale"), dict(p=3), dict(id="../bad")):
                 write_script(file, "listening", dict(count=1, tracks=[track | change]))
                 with self.assertRaises(ValueError):
                     narrate.recordings(edition, items)
+            # A new pronunciation rule changes audio_id, and must not reject notes recorded before.
+            write_script(file, "listening", dict(count=1, tracks=[track]))
+            with patch("voice.PRONUNCIATIONS", [("slope", "gradient")]):
+                self.assertEqual(narrate.recordings(edition, items), [*items, track])
             file.write_text("const listening={")
             with self.assertRaises(ValueError):
                 narrate.recordings(edition, items)
@@ -70,7 +75,7 @@ class EditionTests(unittest.TestCase):
             items = [dict(id=f"passage{i}", t="Already recorded.") for i in range(3)]
             write_script(edition / "book.js", "book", dict(items=items, chapters=[]))
             for item in items:
-                (edition / f"audio/{item['id']}.wav").touch()
+                voice.write_wav(edition / f"audio/{item['id']}.wav", bytes(4000))
             worker = subprocess.Popen(
                 [sys.executable, "-u", support.APP / "pipeline/narrate.py", edition],
                 stdin=subprocess.PIPE,
@@ -79,7 +84,7 @@ class EditionTests(unittest.TestCase):
                 text=True,
             )
             with worker:
-                for wanted, answers in [([2, 0], ["2", "0"]), ([], []), ([9], ["error"])]:
+                for wanted, answers in [([2, 0], ["2", "0"]), ([], []), ([9], ["failed 9"])]:
                     worker.stdin.write(json.dumps(wanted) + "\n")
                     worker.stdin.flush()
                     self.assertEqual([worker.stdout.readline().strip() for _ in answers], answers)
@@ -91,7 +96,7 @@ class EditionTests(unittest.TestCase):
             audio = Path(folder) / "audio"
             with patch("narrate.synthesize", return_value=bytes(narrate.MINIMUM_BYTES)):
                 narrate.create_audio(dict(id="passage", t="Record this again."), audio)
-            self.assertEqual([file.name for file in audio.iterdir()], ["passage.wav"])
+            self.assertEqual([file.name for file in audio.iterdir()], ["passage.m4a"])
 
     def test_every_idea_names_its_own_source(self):
         """The follow-up on the last idea used to open the page of the first question."""
