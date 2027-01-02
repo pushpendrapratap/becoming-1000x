@@ -1322,6 +1322,12 @@
           link.points = [start, ...(box.by === 'beside' ? [next] : []), [x, above], [cut[0], above], ...(cut[1] === above ? [] : [cut])]
         }
       }
+      // A weakened objection keeps its sign, and so does the reply that ends right beside it. The sign of the
+      // reply then stands a little back on its own line.
+      for (const part of parts) {
+        const goal = strikes(part) && parts.find(({ k }) => k === part.of)
+        if (goal && strikes(goal)) links.get(part.k).mark = apartFrom(links.get(goal.k).points.at(-1), links.get(part.k).points)
+      }
       return links
     }
   }
@@ -1340,6 +1346,18 @@
     }
     const [before, end] = points.slice(-2)
     return { d, length: sum(points.slice(1).map((point, i) => far(points[i], point))), tip: { x: end[0], y: end[1], angle: Math.atan2(end[1] - before[1], end[0] - before[0]) } }
+  }
+  /** The place nearest to the end of a way, going back along it, where a sign does not touch one at `other`. */
+  function apartFrom([ox, oy], points) {
+    for (let i = points.length - 1; i > 0; i--) {
+      const [[x, y], [a, b]] = [points[i], points[i - 1]],
+        long = Math.hypot(a - x, b - y)
+      for (let gone = 0; gone <= long; gone += 2) {
+        const spot = [mix(x, a, gone / (long || 1)), mix(y, b, gone / (long || 1))]
+        if (Math.hypot(spot[0] - ox, spot[1] - oy) >= 34) return spot
+      }
+    }
+    return points.at(-1)
   }
   /** The corners of a way up to a place on it, and from there on. */
   function partedAt([x, y], points) {
@@ -1433,7 +1451,7 @@
           group.append(path)
           return { path, length, tip }
         })
-      const { x, y } = pieces.at(-1).tip
+      const [x, y] = link.mark || [pieces.at(-1).tip.x, pieces.at(-1).tip.y]
       const badge = 'sc-argue-mark' + (part.strikes ? '' : ' sc-argue-weakens'),
         end = against ? shape('g', { class: badge, transform: 'translate(' + round(x) + ' ' + round(y) + ')' }) : arrowHead(pieces.at(-1).tip)
       // A cross says "refuted", and a "~" says "weakened", as in the verdict "~ weak".

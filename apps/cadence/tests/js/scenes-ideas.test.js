@@ -434,6 +434,14 @@ function checkArgument(scene) {
       for (const box of cards) assert.ok(!meet(line, box, -2), `${what}: the link of ${part.k} runs through ${box.name}`)
     })
   }
+  // An objection that was only weakened keeps its sign, and so does the reply to it. The two never touch.
+  for (const answer of parts.filter(({ role }) => role === 'reply' || role === 'objection')) {
+    const attack = parts.find(({ k, role }) => k === answer.of && (role === 'reply' || role === 'objection'))
+    if (!attack) continue
+    const [a, b] = [attack, answer].map(({ k }) => links.get(k).mark || links.get(k).points.at(-1))
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) >= 33, `${what}: the signs of ${attack.k} and ${answer.k} touch`)
+    for (const box of cards) assert.ok(!meet({ x: b[0] - 14, y: b[1] - 14, w: 28, h: 28 }, box, -2), `${what}: the sign of ${answer.k} lies on ${box.name}`)
+  }
   const whole = parts.every((part) => [part.text, part.by && '— ' + part.by].filter(Boolean).join(' ') === words(boxes.get(part.k)).replaceAll('\u00a0', ' '))
   return whole && words(boxes.get(claim.k)) === claim.text
 }
