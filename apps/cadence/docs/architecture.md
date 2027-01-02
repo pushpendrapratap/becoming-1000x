@@ -16,7 +16,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 
 | File | Contents |
 |---|---|
-| `meta.json` | Title and counts for the library list. A folder without it is ignored |
+| `meta.json` | Title and counts for the library list. A folder without a readable one is listed as **Unreadable edition** and cannot be opened |
 | `index.html` | Copy of `reader/edition.html`. Loads shared code from `../../` and data from this folder |
 | `book.js` | `book`: chapters, passages and, for repositories, source references. For a PDF, `book.problems` lists what may have been read badly, and the app shows it when the book opens. For a repository, `book.skippedFiles` names what was left out and why, and `book.drills` holds your file practice from an earlier import of the same project |
 | `pages.js` | `pageText` (text of every page), or `files` for a repository |
@@ -27,7 +27,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 | `pages/`, `figures/` | Page images and the cover |
 | `regions.js` | `regions[passage]` = `[left, top, right, bottom, form]`: where on its page the figure, listing or table of a visual stop is, in shares of the page, and the page’s width divided by its height. Written by `pdf_figures.py` at import, or when an older book is opened. A stop that is missing here shows the whole page |
 | `source/` | Repository text in chunks, loaded when a file is opened |
-| `audio/<id>.m4a` or `.wav` | Narration, generated as you listen. `shrink_audio.py` turns older WAV files into M4A |
+| `audio/<id>.m4a` or `.wav` | Narration, generated as you listen. A file that was cut off counts as missing and is made again. `shrink_audio.py` turns older WAV files into M4A |
 | `listening.js` | Optional private PDF listening notes. Preserve this file when copying an edition |
 | `history.json` | Repositories only: up to 400 commits, newest first, as `{id, date, subject, body, files}`, without merges, author names or addresses. Absent for a GitHub download and outside Git |
 | `lessons/` | Animated lessons written by a tutor. See [Lessons](#lessons) |
@@ -68,7 +68,9 @@ A passage in `book.items`:
 
 Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7. An independent answer before the due date changes nothing.
 
-If `progress.json` exists but cannot be read, the app sets `window.progressUnreadable` and refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. **Start over** renames the file to `progress-unreadable-<date>.json`.
+If `progress.json` exists but cannot be read, `window.progressUnreadable` is true and the app refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. The app itself notices a file that it cannot open. Whether the text in it makes sense is for the page’s own JSON parser alone to say. The app therefore puts a short script before the page (`src/PageStart.swift`), which sends `progressUnreadable` if that parser refuses the text, always before the first `save`. **Start over** renames the file to `progress-unreadable-<date>.json`.
+
+A web view loads its page once. The progress in a page is from the moment its view was made. Loading it a second time would bring old progress back, and the next click would save that over everything since. So Reload, a form, and a page that macOS has stopped get a new web view with the progress that is on disk then. `PageVisit` in `src/PageStart.swift` decides this.
 
 An edition that was made again can have fewer passages than before. The page then opens at its last passage and says so. Bookmarks of passages that are gone stay in the file but are not listed.
 
@@ -242,7 +244,7 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Belongs to one window | There is only one |
 |---|---|
-| The open edition and its `progress.json` | The settings: examiner, tutor and API keys |
+| The open edition and its `progress.json` | The settings: examiner, tutor, API keys and the size of the page |
 | An import, and the look at a repository before it | The job that writes lessons (`tutor.py make`) |
 | The narration worker (`narrate.py`) and the system voice | Media keys and the title in Control Center |
 | A spoken answer: recording, transcript and grade | The edition to reopen at the next start (`currentEdition` in the preferences) |
@@ -257,11 +259,13 @@ Three rules keep windows out of each other's way:
 
 A walkthrough asked for during an import starts in the window that shows the edition when it is ready, which can be another one. It does not start if the tutor is then no longer the one the sheet named.
 
+An import that ends while its panel is not on screen replaces nothing. The window then shows a line below its title bar (`src/Banner.swift`) with **Open**. What was asked for with the import, such as a walkthrough or the offer of lessons, waits until the edition is opened for the first time, in whichever window that is.
+
 Swift reads what a script prints with `Pipe.lines` (`src/ScriptOutput.swift`). The built-in `FileHandle.bytes` makes all its readers in an app take turns, so an import would wait for a silent tutor.
 
 A new window loads `reader/welcome.html`, which asks for `library` and lists the answer. A link from another app goes to the window that shows its edition, else to the window used last.
 
-Closing a window stops what belongs to it (`shutDown` in `src/ReaderWindow.swift`). The app quits when the last window closes.
+Closing a window stops what belongs to it (`shutDown` in `src/ReaderWindow.swift`). The app quits when the last window closes. Before that it asks if lessons are still being written or a save has failed.
 
 ## Messages from the page to the app
 
@@ -270,22 +274,23 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `op` | Data | Effect |
 |---|---|---|
 | `save` | `value`, `retry` | Write `progress.json`. The page sends it at once for what you do, and at most every 15 seconds for the place while the voice reads |
-| `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside |
+| `progressUnreadable` | | Sent by the script that the app puts before the page: the text of `progress.json` cannot be read. The app refuses every `save` from then on |
+| `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside. While there is none, Finder shows the folder of the edition |
 | `warm` | `ids`, `keys` | Generate audio for up to 8 recording slots, including listening notes. Replaces the previous request. The page asks for this passage and the next five, also beyond a stop, and during a chapter test for the start of the next chapter |
 | `speak`, `stop` | `t`, `token`, `voice`, `rate` | Mac system voice |
 | `speaking` | | This window starts to speak, in the course or in a lesson. The app pauses the other windows |
 | `playing` | `title`, `active` | Update Control Center |
-| `record`, `finishAnswer`, `cancelOral` | `token` | Microphone |
+| `record`, `finishAnswer`, `transcribeAgain`, `cancelOral` | `token`, and for `cancelOral` an optional `keep` | Microphone. `transcribeAgain` tries once more to turn a kept recording into text. `cancelOral` deletes the recording unless `keep` is true |
 | `assess` | `token`, `question`, `criteria`, `answer` | Grade an answer |
 | `examSettings` | | Open Examiner Settings |
-| `library`, `select` | `key` | List or open editions. An edition that is open in another window is not opened again: that window comes forward |
-| `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository. The first time on a Mac, `src/Setup.swift` asks who writes lessons and who grades declined answers. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
+| `library`, `select` | `key` | List or open editions. An edition that is open in another window is not opened again: that window comes forward. One without a readable `meta.json` is not opened, and a toast says why |
+| `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository, whose address may lack `https://` or start with `www.`. The first time on a Mac, `src/Setup.swift` asks who writes lessons and who grades declined answers. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
 | `quick`, `cancelImport` | | Skip generated questions, or stop importing |
 | `pdf` | | Open the source PDF in Preview |
 | `auditPDF` | | Compare the current PDF with the saved edition locally |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
 | `lessonPlan` | | Run `tutor.py plan`, then call `lessonsChanged('')` or `lessonPlanFailed()` |
-| `lessonMake` | `ids`, or `walk` (`essentials` or `thorough`) with `large`, both with the `tutor` that was confirmed. Or `file`, or `question` with `ch`, `i` and optional boolean `lab` | Write lessons with the chosen tutor. Reject a different tutor before starting. One request at a time |
+| `lessonMake` | `ids`, or `walk` (`essentials` or `thorough`) with `large`, both with the `tutor` that was confirmed. Or `file`, or `question` with `ch`, `i` and optional boolean `lab`. Each may have a `field`, such as `computer-systems`, and each but `walk` may have `again` | Write lessons with the chosen tutor. Reject a different tutor before starting. One request at a time. `field` and `again` become `--field` and `--again` of `tutor.py` |
 | `lessonCancel` | | Stop writing lessons. Finished ones are kept |
 | `warmLesson` | `lesson`, `steps`, `keys` | Generate audio for up to 8 steps of a lesson. Replaces the previous `warm` or `warmLesson` |
 | `tutorSettings` | | Open Tutor Settings |
@@ -300,10 +305,10 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `fallback()` | The neural voice does not work. A Mac voice stands in until the next `ready`. If it fails again before that, it is not asked until you choose **Retry Heart** |
 | `toggle()`, `remotePlay()`, `pause()`, `step(n)` | Media keys and headphone buttons. An open lesson takes them first, through `lessonMedia(action)` and `lessonStep(n)` |
 | `spoken(token)` | The system voice finished |
-| `oralEvent(token, kind, value)` | `recording`, `transcribing`, `text`, `online`, `graded`, `unscored` or `error` |
+| `oralEvent(token, kind, value, kept)` | `recording`, `transcribing`, `text`, `online`, `graded`, `unscored` or `error`. `kept` is true while the app has a recording that it could not turn into text |
 | `saveFailed()`, `saveRecovered()` | Result of a save, reported only when it changes |
 | `progressReset(name)` | The unreadable `progress.json` was renamed to `name`, and saving works again |
-| `shelf(books, current)` | Reply to `library`. Each book has `key`, `title` and `detail`, which starts with "In another window" for an edition that another window shows |
+| `shelf(books, current)` | Reply to `library`. Each book has `key`, `title`, `canOpen` (false without a readable `meta.json`) and `detail`, which starts with "In another window" for an edition that another window shows |
 | `SourceAudit.receive(report)` | JSON string for the requesting edition, or null on failure |
 | `quietForOtherWindow()` | Another window started to speak. Pause the course or the lesson, and stop exact details that are being read |
 | `importing(status, isCode)` | Import progress. The first status opens the panel. After that the import goes on behind whatever you open. Without `isCode`, as after ⌘O, the panel opens in any case. The page knows the start by the words `Opening PDF` and `Reading repository` |
@@ -313,12 +318,13 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `lessonPlanFailed()` | The local plan could not be built. A new import offers a retry |
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
-| `lessonAudio(lesson, step)` | Audio for one step of a lesson exists |
+| `lessonAudio(lesson, step, kind)` | The recording of one step of a lesson exists as `m4a` or `wav`. Without `kind` it is a `wav` |
+| `lessonUnspeakable(lesson, step)` | The neural voice cannot read this step. A Mac voice reads only that one. A page that does not have this function, or `unspeakable`, gets `fallback()` |
 | `updateTutor(label)` | The tutor or its model was changed in Tutor Settings, or chosen in setup or for an import |
 | `tutorModelNamed(name)` | The answer to `tutorModel`, such as `Opus 5.6`. `''` when it is not known |
 | `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake`, or first shows its form if saved chapters would be replaced |
 
-Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`).
+Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.newPDF`, `window.canAuditPDF`, `window.canChooseField` (this app passes `field` and `again` on), `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`). `localVoices` can still be empty then. The app sets it again as soon as macOS has listed its voices.
 
 ## Python scripts
 

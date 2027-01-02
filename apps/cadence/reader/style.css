@@ -752,6 +752,12 @@ dialog.theater #toast {
     margin: 5px 0;
   }
 }
+/* A page made much larger in the View menu, or a very low window: the words come before the picture. */
+@media (max-height: 540px) {
+  .hero {
+    display: none;
+  }
+}
 [hidden] {
   display: none !important;
 }

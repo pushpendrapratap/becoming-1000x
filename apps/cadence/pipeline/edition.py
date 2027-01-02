@@ -118,12 +118,16 @@ def is_complete(folder):
 
 
 def _is_readable(meta):
-    # The app leaves a book out of the library when it cannot read this file.
+    # Without these two the app lists a book as unreadable and does not open it (src/Shelf.swift).
     try:
-        json.loads(meta.read_text(encoding="utf-8"))
+        details = json.loads(meta.read_text(encoding="utf-8"))
     except ValueError:
         return False
-    return True
+    return (
+        isinstance(details, dict)
+        and isinstance(details.get("title"), str)
+        and isinstance(details.get("pages"), int)
+    )
 
 
 def repair(built, destination):
@@ -144,7 +148,7 @@ def repair(built, destination):
         missing = list(dict.fromkeys([*missing, *QUESTION_FILES]))
         if "book.js" not in missing and _chapter_names(built) != _chapter_names(destination):
             missing += ["book.js", "pages.js"]
-    # meta.json goes last, because the app lists an edition as soon as it has one.
+    # meta.json goes last, because the app opens an edition as soon as it has one.
     for part in sorted(missing, key=lambda part: part == "meta.json"):
         (built / part).replace(destination / part)
 

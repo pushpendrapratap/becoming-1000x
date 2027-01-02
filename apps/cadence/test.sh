@@ -20,8 +20,11 @@ check() {
 }
 
 swift_tests() {
-    swiftc -target arm64-apple-macos26.0 -module-cache-path build/module-cache src/CloudExaminer.swift src/Provider.swift src/HelperSignIn.swift src/TutorMessages.swift \
-        src/ModelCatalog.swift src/ScriptOutput.swift tests/swift/ProviderTests.swift -o "$work/provider-tests"
+    # Every part of the app that needs no window.
+    local parts=(CloudExaminer Provider HelperSignIn TutorMessages ModelCatalog ScriptOutput PageStart NarrationWorker
+        Transcription Voices Shelf GitHubAddress Zoom AppleObstacle)
+    swiftc -target arm64-apple-macos26.0 -module-cache-path build/module-cache src/${^parts}.swift \
+        tests/swift/ProviderTests.swift -o "$work/provider-tests"
     "$work/provider-tests"
 }
 check swift swift_tests
