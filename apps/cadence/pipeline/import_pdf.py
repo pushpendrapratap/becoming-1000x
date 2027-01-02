@@ -553,12 +553,20 @@ def _is_prose(text):
 
 def _shown_words(blocks):
     """The labels of diagrams and the cells of tables, as indexes. A visual pause shows them."""
-    labels = {i for i in _diagram_labels(blocks) if not blocks[i].must_be_spoken}
+    unseen = {i for i, block in enumerate(blocks) if block.must_be_spoken}
+    labels = _diagram_labels(blocks) - unseen
+    # Half a table in words is worse than none or all of it, so one cell that is read decides.
+    tables = {block.loose_table for i, block in enumerate(blocks) if i not in labels} - {0}
+    read = {i for i, block in enumerate(blocks) if block.loose_table in tables}
+    labels = _diagram_labels(blocks, read) - unseen
     return labels | {i for i, block in enumerate(blocks) if block.is_cell}
 
 
-def _diagram_labels(blocks):
-    """The blocks that are words inside a diagram or cells of a table, as indexes."""
+def _diagram_labels(blocks, read=()):
+    """The blocks that are words inside a diagram or cells of a table, as indexes.
+
+    read has the blocks that are known to be something else.
+    """
     sizes = Counter()
     for block in blocks:
         sizes[block.size] += len(block.text)
@@ -567,6 +575,7 @@ def _diagram_labels(blocks):
     for i, block in enumerate([*blocks, None]):
         if (
             block
+            and i not in read
             and len(block.text) < LABEL
             and block.size <= body + 0.5
             and not (block.is_code or block.is_formula)
@@ -929,17 +938,18 @@ def _with_shown(read, page, about, table_goes_on):
     captions = [i for i, block in enumerate(read.blocks) if CAPTION.match(block.text)]
     if read.used_ocr or not (read.has_visual or captions):
         return read
-    tables, shown, is_whole = find_shown(page, about, table_goes_on)
-    # Half a table in words is worse than none or all of it. So when it is not clear where a table
-    # is, everything that can belong to it is read.
+    shown = find_shown(page, about, table_goes_on)
+    # When it is not clear where a table is, everything that can belong to it is read.
     unclear = set()
     for start, end in zip(captions, [*captions[1:], len(read.blocks)]):
-        if read.blocks[start].text.casefold().startswith("table") and start not in tables:
+        if read.blocks[start].text.casefold().startswith("table") and start not in shown.tables:
             unclear.update(range(start, end))
+    loose = {i: table for table, cells in enumerate(shown.loose_tables, 1) for i in cells}
     blocks = [
         block._replace(
-            is_cell=i in tables and i not in captions,
-            must_be_spoken=i not in shown and (not is_whole or i in unclear),
+            is_cell=i in shown.tables and i not in captions,
+            must_be_spoken=i not in shown.in_cut_outs and (not shown.is_whole_page or i in unclear),
+            loose_table=loose.get(i, 0),
         )
         for i, block in enumerate(read.blocks)
     ]

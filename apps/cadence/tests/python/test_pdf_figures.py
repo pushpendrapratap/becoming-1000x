@@ -554,6 +554,84 @@ class NarrationTests(PageTests):
                     for cell in row:
                         self.assertIn(cell, " ".join(spoken))
 
+    def test_table_without_a_caption_is_read_as_a_whole(self):
+        """Its pause is at the top of the page, and not where the text speaks of the table."""
+        rows = (
+            self.HEADER,
+            ("Monday", "2.5 m", "weak", "Open the gate, close it in the evening."),
+            ("Tuesday", "3.5 m", "strong", "Close it and look at the wall."),
+            ("Friday", "1.5 m", "weak", "Open the gate for most of the day."),
+        )
+        title = "Work at the harbour"
+        for has_figure in (False, True):
+            self.setUp()
+            self.prose(220)
+            if has_figure:
+                self.boxes(100, 60, 500, 160)
+                self.text(100, 185, "Figure 2.1 Three parts of a harbour")
+                # Borders as single lines, which the title across all columns interrupts.
+                self.text(65, 321, title)
+                self.table(326, *rows)
+                for n in range(6):
+                    self.page.draw_line((60, 310 + 16 * n), (540, 310 + 16 * n))
+                for n in range(5):
+                    self.page.draw_line((60 + 120 * n, 326 if n % 4 else 310), (60 + 120 * n, 390))
+            else:
+                self.text(65, 306, title)
+                self.table(310, *rows, has_lines=True)
+            self.prose(400)
+            with self.subTest(has_figure=has_figure):
+                spoken, _, _ = self.read()
+                for cell in [title, *sum(rows, ())]:
+                    self.assertIn(cell, " ".join(spoken))
+
+    def test_table_of_short_cells_without_a_caption_is_only_shown(self):
+        rows = (
+            self.HEADER[:3],
+            ("Monday", "2.5 m", "weak"),
+            ("Tuesday", "3.5 m", "strong"),
+            ("Friday", "1.5 m", "none"),
+        )
+        cells = sum(rows, ())
+        self.prose(60)
+        self.table(200, *rows, has_lines=True)
+        self.prose(300)
+        spoken, (pause,), _ = self.read()
+        self.assertEqual([text for text in spoken if text in cells], [])
+        self.assertEqual(sorted(pause["excerpt"].split("\n")), sorted(cells))
+
+    def test_labels_between_the_lines_of_a_figure_are_not_read(self):
+        """They mean nothing without the figure, unlike the cells of a table or a longer note."""
+        names = ("Gate", "Basin", "Wall", "Tower", "Bridge")
+        note = "The gate opens here when the tide is low."
+        quarters = ((70, 215), (70, 235), (320, 215), (70, 330), (320, 330), (320, 350))
+        rows = ((70, 215), (240, 235), (70, 260), (240, 280), (70, 310), (240, 350))
+        figures = {
+            "a chart, with places without words": (range(200, 381, 30), range(60, 541, 80), quarters),
+            "two axes": ([290], [300], quarters),
+            "a frame": ([200, 380], [60, 540], quarters),
+            "Figure 2.1 Parts of a harbour": (range(200, 381, 45), [60, 220, 540], rows),
+        }
+        for name, (across, down, places) in figures.items():
+            self.setUp()
+            self.prose(60)
+            for y in across:
+                self.page.draw_line((60, y), (540, y))
+            for x in down:
+                self.page.draw_line((x, 200), (x, 380))
+            for n in range(12):  # enough lines for a pause
+                self.page.draw_line((100 + 30 * n, 370), (100 + 30 * n, 375))
+            for place, text in zip(places, (*names, note)):
+                self.text(*place, text)
+            if name.startswith("Figure"):
+                self.text(60, 395, name)
+            self.prose(420)
+            with self.subTest(name=name):
+                spoken, pauses, _ = self.read()
+                self.assertEqual(len(pauses), 1)
+                self.assertEqual([part for part in names if part in " ".join(spoken)], [])
+                self.assertIn(note, spoken)
+
     def test_short_lines_that_no_cut_out_shows_are_read(self):
         """A list without bullets looks like the labels of a diagram."""
         self.boxes(100, 60, 500, 160)

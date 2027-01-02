@@ -17,6 +17,7 @@ import sys
 from collections import defaultdict
 from itertools import combinations
 from pathlib import Path
+from typing import NamedTuple
 
 import pymupdf
 
@@ -50,7 +51,20 @@ class Piece:
         self.rect, self.kind, self.text, self.size = pymupdf.Rect(rect), kind, text, size
         self.numbers = {number}  # of its paragraphs, as read_blocks counts them
         self.strokes = 0  # how many lines and shapes a drawing has. A photo counts as many.
+        self.shapes = []  # these lines and shapes, as PyMuPDF describes them
         self.is_formula = False
+
+
+class Shown(NamedTuple):
+    """What the visual pauses of a page show, so that an import need not read it aloud.
+
+    Paragraphs are given by their numbers. read_blocks counts them in the same way.
+    """
+
+    tables: set  # the caption and the cells of each table that has a pause
+    in_cut_outs: set
+    is_whole_page: bool  # whether a pause shows the whole page
+    loose_tables: list  # a set of cells for each table without a caption
 
 
 def find_regions(page, titles, about):
@@ -66,19 +80,15 @@ def find_regions(page, titles, about):
 
 
 def find_shown(page, about, table_goes_on):
-    """What the visual pauses of a page show, so that an import need not read it aloud.
+    """What the visual pauses of a page show.
 
-    Returns the caption and the cells of each table that was found, then everything that is in a
-    cut-out, both as numbers of paragraphs, which read_blocks counts in the same way, and last
-    whether a pause shows the whole page. table_goes_on says that the page before ends with a
-    table. The rest of it has no caption.
+    table_goes_on says that the page before ends with a table. The rest of it has no caption.
     """
     pieces = _pieces(page, about)
     captions = [piece for piece in pieces if piece.kind == "caption"]
-    tables = [caption for caption in captions if _is_table(caption)]
-    if table_goes_on and not captions:
-        tables = [None]
-    found = [_place(page, caption, pieces, about.body) for caption in tables]
+    figures = [None] if table_goes_on and not captions else captions
+    own = {caption: _place(page, caption, pieces, about.body) for caption in figures}
+    tables = {caption: place for caption, place in own.items() if not caption or _is_table(caption)}
     titles = [caption.text for caption in captions] or [""]
     places = _find_places(page, titles, pieces, about.body)
 
@@ -86,11 +96,12 @@ def find_shown(page, about, table_goes_on):
         shown = [piece for piece in pieces if piece.kind in kinds and _is_shown(piece, places)]
         return {number for piece in shown for number in piece.numbers}
 
-    own = {min(caption.numbers) for caption, place in zip(tables, found) if caption and place}
-    return (
-        own | inside(found, "code", "label"),
+    named = {min(caption.numbers) for caption, place in tables.items() if caption and place}
+    return Shown(
+        named | inside(tables.values(), "code", "label"),
         inside(places, "caption", "code", "label", "text"),
         not all(places),
+        _loose_tables(pieces, own.values()),
     )
 
 
@@ -211,15 +222,17 @@ def _pieces(page, about):
         return []
     links = [pymupdf.Rect(link["from"]) for link in page.get_links()]
     clusters = page.cluster_drawings(drawings=shapes, x_tolerance=6, y_tolerance=6)
-    drawn = [(rect, 99) for rect in _pictures(page)]
-    drawn += [(rect, sum(shape["rect"] in rect for shape in shapes)) for rect in clusters]
-    for rect, strokes in drawn:
+    drawn = [(rect, [], 99) for rect in _pictures(page)]
+    for rect in clusters:
+        inside = [shape for shape in shapes if shape["rect"] in rect]
+        drawn.append((rect, inside, len(inside)))
+    for rect, inside, strokes in drawn:
         rect = rect & page.rect
         # Not a rule under a title, a bullet, the underline of a link or a coloured page.
         if 0.004 * area < rect.get_area() < 0.9 * area and min(rect.width, rect.height) > 12:
             if not _underlines(rect, links):
                 pieces.append(Piece(rect, "drawing"))
-                pieces[-1].strokes = strokes
+                pieces[-1].shapes, pieces[-1].strokes = inside, strokes
     pictures = list(pieces)
 
     # The same paragraphs, captions and running titles as in the narration. See read_blocks.
@@ -365,6 +378,63 @@ def _is_cut_short(table, direction, pieces, body):
             ):
                 return True
     return False
+
+
+def _loose_tables(pieces, places):
+    """The cells of each table with borders that is in none of these places of captioned figures."""
+    words = [piece for piece in pieces if piece.kind == "label" and not piece.is_formula]
+    tables = []
+    for drawing in pieces:
+        lines = _lines_between_rows(drawing)
+        if not lines or _is_shown(drawing, places):
+            continue
+        cells = [piece for piece in words if _share(piece.rect, drawing.rect) > 0.9]
+        edges = [drawing.rect.y0, *lines, drawing.rect.y1]
+        has_words = [
+            any(min(cell.rect.y1, bottom) - max(cell.rect.y0, top) > 4 for cell in cells)
+            for top, bottom in zip(edges, edges[1:])
+            if bottom - top > 6  # not two borders side by side
+        ]
+        if all(has_words):  # Between the lines of a chart, there are places without.
+            tables.append({number for cell in cells for number in cell.numbers})
+    return tables
+
+
+def _lines_between_rows(drawing):
+    """The heights of the lines that divide a drawing into rows, or nothing if it is no table.
+
+    A table has lines across it and down it, which a merged cell can interrupt, and more than four
+    cells.
+    """
+    sides = []  # [left, top, right, bottom] of each line. A box has four.
+    for shape in drawing.shapes:
+        for kind, *points in shape["items"]:
+            if kind == "l":
+                sides.append(pymupdf.Rect(*points).normalize())
+            elif kind in ("re", "qu"):
+                left, top, right, bottom = points[0] if kind == "re" else points[0].rect
+                sides += [(left, y, right, y) for y in (top, bottom)]
+                sides += [(x, top, x, bottom) for x in (left, right)]
+
+    def find_lines(at, along):
+        """Where lines run through most of the drawing. Its own edges do not count.
+
+        at is what all points of such a line have in common, 0 for x and 1 for y. along is the other.
+        """
+        start, end = drawing.rect[at], drawing.rect[at + 2]
+        parts = defaultdict(set)
+        for side in sides:
+            if side[at + 2] - side[at] < 2 and start + 6 < side[at] < end - 6:
+                parts[round(side[at])].add((round(side[along]), round(side[along + 2])))
+        length = drawing.rect[along + 2] - drawing.rect[along]
+        return [
+            place
+            for place, found in sorted(parts.items())
+            if sum(last - first for first, last in found) > 0.6 * length
+        ]
+
+    rows, columns = find_lines(at=1, along=0), find_lines(at=0, along=1)
+    return rows if rows and columns and len(rows) + len(columns) > 2 else []
 
 
 def _share_a_column(one, other):

@@ -72,6 +72,7 @@ class TextBlock(NamedTuple):
     is_formula: bool = False  # a displayed equation, which is shown and not spoken
     is_cell: bool = False  # in a table that a visual pause shows, and so not spoken either
     must_be_spoken: bool = False  # no visual pause shows it, also when it looks like a label
+    loose_table: int = 0  # the number of its table on this page, if that has no caption
 
 
 class Page(NamedTuple):
