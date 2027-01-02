@@ -158,6 +158,18 @@ console.log('PASS an excerpt from deep inside a file starts at the left')
 }
 console.log('PASS a figure shows the part that is being explained')
 
+// ---- A figure of an imported book: only its part of the page, in the proportions of the page
+{
+  const region = [0.1, 0.2, 0.9, 0.6, 0.75]
+  const figure = draw({ kind: 'figure', title: 'f', item: 1, steps: [{ say: 'all' }] }, { images: () => [{ page: 'pages/7.webp', region }] }) // prettier-ignore
+  const part = figure.host.querySelector('.sc-figure').children[0]
+  assert.equal(part.getAttribute('viewBox'), '75 200 600 400')
+  assert.deepEqual(['href', 'width', 'height'].map((name) => part.children[0].getAttribute(name)), ['pages/7.webp', '750', '1000']) // prettier-ignore
+  part.children[0].onerror()
+  assert.match(figure.host.querySelector('.sc-figure').textContent, /Look at this figure in the book/)
+}
+console.log('PASS a figure of a book is cut out of its page')
+
 // ---- For people who hear the picture: what it shows so far, and nothing of what is still to come
 {
   const nodes = [{ k: 'p', label: 'Producer', note: 'sends orders' }, { k: 'b', label: 'Broker' }, { k: 'c', label: 'Consumer' }],

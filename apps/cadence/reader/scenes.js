@@ -2103,10 +2103,34 @@ const Scenes = (() => {
     }
   }
 
+  /**
+   * One picture of a figure: a file, or { page, region } for a part of a page, as large as it fits. The
+   * region is [left, top, right, bottom] in shares of the page, and the page's width divided by its height.
+   */
+  function pictureOf(source, name) {
+    if (typeof source === 'string') {
+      const picture = make('img')
+      picture.alt = name
+      picture.src = source
+      return [picture, picture]
+    }
+    const [left, top, right, bottom, form] = source.region,
+      tall = 1000,
+      wide = tall * form
+    const part = shape('svg', {
+        role: 'img',
+        'aria-label': name,
+        viewBox: [left * wide, top * tall, (right - left) * wide, (bottom - top) * tall].map(round).join(' '),
+      }),
+      page = shape('image', { href: source.page, width: round(wide), height: tall })
+    part.append(page)
+    return [part, page]
+  }
+
   function drawFigure(view, scene) {
     let pictures = []
     try {
-      pictures = list(view.options.images?.(scene.item)).filter((address) => typeof address === 'string')
+      pictures = list(view.options.images?.(scene.item)).filter((picture) => typeof (picture?.page ?? picture) === 'string')
     } catch {
       pictures = []
     }
@@ -2131,11 +2155,9 @@ const Scenes = (() => {
         along = /top/.test(look) ? far : /bottom/.test(look) ? -far : 0
       frame.style.setProperty('--sc-look', look ? 'translate(' + aside + '%,' + along + '%) scale(1.76)' : 'none')
     }
-    for (const address of pictures.slice(0, 3)) {
-      const picture = make('img')
-      picture.alt = text(scene.title) || 'Figure from the book'
-      picture.onerror = missing
-      picture.src = address
+    for (const source of pictures.slice(0, 3)) {
+      const [picture, file] = pictureOf(source, text(scene.title) || 'Figure from the book')
+      file.onerror = missing
       frame.append(picture)
     }
     view.stage.append(frame)

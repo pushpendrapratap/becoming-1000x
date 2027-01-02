@@ -124,7 +124,8 @@ class RegionTests(unittest.TestCase):
             self.assertEqual(list(write_regions(folder)), [1])
             saved = read_script(folder / "regions.js")
             self.assertEqual(list(saved), ["1"])
-            self.assertEqual(len(saved["1"]), 4)
+            self.assertEqual(len(saved["1"]), 5)
+            self.assertEqual(saved["1"][4], 0.75)
             self.assertLess((folder / "regions.js").stat().st_size, 200)
             self.assertEqual(sorted(file.name for file in folder.iterdir()), ["book.js", "regions.js", "source.pdf"])
 

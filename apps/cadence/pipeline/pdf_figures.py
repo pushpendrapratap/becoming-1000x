@@ -218,7 +218,9 @@ def _share_of(page, rect):
 
 
 def write_regions(folder):
-    """Save regions.js for an edition: the number of each visual pause -> its place on the page."""
+    """Save regions.js for an edition: the number of each visual pause -> its place on the page,
+    and the page's width divided by its height, without which a share is no length.
+    """
     items = read_script(folder / "book.js")["items"]
     regions = {}
     with pymupdf.open(folder / "source.pdf") as document:
@@ -226,9 +228,10 @@ def write_regions(folder):
         for i, item in enumerate(items):
             # The Evals edition has its own pictures, and its pauses name other parts of a page.
             if item.get("focus") and item.get("crops") == [[item["p"], 0]]:
-                region = find_region(document[item["p"] - 1], item.get("title", ""), body)
+                page = document[item["p"] - 1]
+                region = find_region(page, item.get("title", ""), body)
                 if region:
-                    regions[i] = region
+                    regions[i] = [*region, round(page.rect.width / page.rect.height, 4)]
     # Two windows can look at the same book, and a page must never load half a file.
     draft = folder / f"regions.{os.getpid()}.draft"
     write_script(draft, "regions", regions, separators=(",", ":"))

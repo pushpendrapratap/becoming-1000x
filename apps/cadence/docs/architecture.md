@@ -25,7 +25,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 | `repairs.js` | `repairs[chapter][question]` = `[question, criterion]`, asked after a wrong answer |
 | `cases.js` | `caseBank[chapter][n]` = `[action, wrong action, reason, misconception]` for offline cases |
 | `pages/`, `figures/` | Page images and the cover |
-| `regions.js` | `regions[passage]` = `[left, top, right, bottom]`, as shares of the page: where on its page the figure, listing or table of a visual stop is. Written by `pdf_figures.py` at import, or when an older book is opened. A stop that is missing here shows the whole page |
+| `regions.js` | `regions[passage]` = `[left, top, right, bottom, form]`: where on its page the figure, listing or table of a visual stop is, in shares of the page, and the page’s width divided by its height. Written by `pdf_figures.py` at import, or when an older book is opened. A stop that is missing here shows the whole page |
 | `source/` | Repository text in chunks, loaded when a file is opened |
 | `audio/<id>.m4a` or `.wav` | Narration, generated as you listen. `shrink_audio.py` turns older WAV files into M4A |
 | `listening.js` | Optional private PDF listening notes. Preserve this file when copying an edition |
@@ -225,7 +225,7 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Function | Purpose |
 |---|---|
-| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (picture addresses for a `figure`), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`) |
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`) |
 | `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
 | `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests |
