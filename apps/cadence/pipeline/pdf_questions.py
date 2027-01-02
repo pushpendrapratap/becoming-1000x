@@ -57,11 +57,12 @@ class NoReply(Exception):
     """Apple Intelligence wrote nothing. The text completes "Apple Intelligence ..."."""
 
 
-def write_questions(source, use_ai, avoid=()):
+def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
     """Four questions about source, a list of (page, text), and whether AI wrote any of them.
 
-    avoid has the sentences that other tests asked about. What they say is asked again only when
-    the text has nothing else.
+    avoid has what other tests asked about, such as the reasons of their questions. That is asked
+    again only when the text has nothing else. keep has questions that are good already, with None
+    for each one to write.
     """
     passages = find_passages(source)
     askable = [passage for passage in passages if passage.worth > UNFIT]
@@ -71,13 +72,13 @@ def write_questions(source, use_ai, avoid=()):
     if len(fresh) >= 4:
         askable = fresh
     quarters = _quarters(askable)
-    questions = [None] * 4
+    questions = list(keep)
     if use_ai and not skip_requested():
         try:
             _ask_model(questions, quarters)
         except NoReply as problem:
             print(f"Using the words of the book: Apple Intelligence {problem}.", flush=True)
-    by_ai = any(questions)
+    by_ai = questions != list(keep)
     _fill_from_text(questions, quarters, askable, TextQuestions(passages))
     return questions, by_ai
 

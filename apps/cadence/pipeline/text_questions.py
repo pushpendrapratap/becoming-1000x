@@ -378,6 +378,8 @@ def _question(pair, others, offered, small):
             wrong.append(other.answer)
     if len(wrong) < 2:
         return None
+    # Without the examiner the page shows only the first one beside the right answer.
+    wrong.sort(key=lambda text: abs(len(text) - len(pair.answer)))
     page, sentence = pair.passage.page, pair.passage.sentence
     start, _, end = sentence.partition(_found_in(sentence, pair.answer))
     false = start + (_lower(wrong[0], small) if start else wrong[0]) + end
