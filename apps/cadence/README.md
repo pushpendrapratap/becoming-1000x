@@ -66,7 +66,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Show another part of a page at a visual stop | `pipeline/pdf_figures.py` finds the figure, listing or table. Delete an edition's `regions.js` to have it found again |
 | Change which test questions are refused, or how they are made without AI | `pipeline/question_rules.py` and `pipeline/text_questions.py`. The instructions for Apple Intelligence are in `helper/StudyHelper.swift`. First add the bad question to `tests/python/test_pdf_questions.py` |
 | Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
-| Support another programming language | `DECLARATION` and `link_imports` in `pipeline/repo_index.py` |
+| Support another programming language | `DECLARATIONS`, `IMPORTS` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
 | Change how lessons teach | The instructions in `pipeline/tutor_prompts.py`, or `walkthrough_prompts.py` for a walkthrough. Lessons made from then on follow them |
 | Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter and its optional deep dives are selected, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
