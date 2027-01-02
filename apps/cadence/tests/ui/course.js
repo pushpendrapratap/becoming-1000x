@@ -34,7 +34,8 @@
       jump(0)
       await snap('home')
       toggle()
-      await until(() => S.i === 1 && S.at > 0)
+      // A whole second: in the first moments the player reports a little more than it has played.
+      await until(() => S.i === 1 && S.at > 1)
       pause()
       report([S.i, S.at, S.voice, au.error?.message, au.duration])
       assert(S.i === 1 && S.at > 0 && S.voice === 'heart', 'real playback and automatic advance')
