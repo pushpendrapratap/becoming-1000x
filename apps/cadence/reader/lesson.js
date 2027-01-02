@@ -858,13 +858,15 @@ function lessonText(flat) {
   for (const letter of flat.map((entry) => entry.id).join()) mark = (mark * 31 + letter.charCodeAt(0)) >>> 0
   return flat.length + '.' + mark.toString(36)
 }
-/** Forget your place in a lesson that says something else now. A place from before this was kept has no
-    mark and counts as unchanged. True when a place was forgotten. */
-function lessonForget(id) {
+/** Whether a lesson says something else now than when you had a place in it. A place from before this was
+    kept has no mark and counts as unchanged. */
+function lessonChanged(id) {
   const text = S.lessons[id]?.text,
     flat = Scenes.flatten(L.data[id])
-  return !!text && flat.length > 0 && text !== lessonText(flat) && delete S.lessons[id]
+  return !!text && flat.length > 0 && text !== lessonText(flat)
 }
+/** Forget your place in a lesson that has changed. True when a place was forgotten. */
+const lessonForget = (id) => lessonChanged(id) && delete S.lessons[id]
 /** Your place in a lesson, at the start if there is none yet. */
 function lessonPlace(id) {
   const mine = (S.lessons[id] ??= { scene: 0, step: 0, done: false, picks: {} })
@@ -880,8 +882,9 @@ function lessonUnreadable(id, missing) {
   lessonRedraw()
   if (bridge) send('lessonPlan')
 }
-/** Open a lesson where you left it. `restart` begins again, `paused` shows it without speaking. */
-async function watchLesson(id, { restart = false, paused = false } = {}) {
+/** Open a lesson where you left it. `restart` begins again, `paused` shows it without speaking. A `visit`
+    looks at one scene and changes nothing that is kept: not the place, the answers or whether it is done. */
+async function watchLesson(id, { restart = false, paused = false, visit = null } = {}) {
   if (!lessonIdOK(id)) return
   const token = ++L.navigation
   const result = L.data[id] ? 'cached' : await lessonScript(id)
@@ -891,8 +894,9 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
   const flat = Scenes.flatten(lesson)
   if (!flat.length) return lessonUnreadable(id, !lesson && result === 'missing')
   delete L.broken[id]
-  lessonForget(id)
-  const mine = lessonPlace(id)
+  if (!visit) lessonForget(id)
+  const picks = visit && !lessonChanged(id) && S.lessons[id]?.picks,
+    mine = visit ? { scene: lessonExplains(lesson, clamp(visit.scene, 0, lesson.scenes.length - 1)), step: 0, done: false, picks: { ...picks } } : lessonPlace(id)
   mine.text = lessonText(flat)
   if (restart) Object.assign(mine, { scene: 0, step: 0 })
   // Seen to the end and opened again, its questions are asked again. What was answered first stays.
@@ -919,6 +923,11 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
     muted: L.muted || voiceless,
     tell: voiceless, // whether to say how one goes on without sound
     wait: '', // 'pick' or 'lab' while the lesson waits for the learner
+    visit, // {scene, back}: opened from a question elsewhere, which back() shows again
+    review: null, // the scene that is seen again from the last screen
+    card: null, // the last screen, once it has been made
+    counted: {}, // the answers that Recall has been given
+    answered: '', // and how they were when the last screen was made
     ended: false,
     spoken: -1, // the step whose sentence has been said to the end
     token: 0, // changes whenever narration is stopped, so a late end of speech is ignored
@@ -950,6 +959,7 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
 // Icons that only the player needs. icon() in app.js draws them.
 Object.assign(glyphs, {
   left: 'M15 6l-6 6 6 6',
+  right: 'M9 6l6 6-6 6',
   more: 'M3 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   silent: 'M3 9h4l5-4v14l-5-4H3ZM16 9l6 6M22 9l-6 6',
   captions: 'M3 5h18v14H3ZM7 11h3M14 11h3M7 15h6M17 15h0',
@@ -972,8 +982,8 @@ function lessonPlayer(P) {
     deeper = P.chapter && (P.chapter.dives.length || (bridge && lessonTutor()))
   return (
     '<div id="lsPlayer" class="ls-player"><div class="ls-head">' +
-    '<button class="ls-back" onclick="openLessons()" aria-label="All lessons"' + lessonTip('All lessons') + '>' +
-    icon('left', 16) + 'Lessons</button><div class="ls-where">' +
+    '<button id="lsLeave" class="ls-back" onclick="lessonLeave()">' + icon('left', 16) +
+    '<span id="lsBack"></span></button><div class="ls-where">' +
     (P.group?.dives.length
       ? '<button class="ls-name" title="' + name + '" popovertarget="lsChapter"><span>' + name + icon('down', 14) + '</span></button>' +
         '<div id="lsChapter" class="ls-menu" popover ontoggle="lessonMenuShown(this)">' +
@@ -1026,6 +1036,7 @@ const LESSON_KEYS = [
   ['T', 'The whole text, with a search'],
   ['F', 'Cinema: only the picture and its text'],
   ['D', 'Read the exact details aloud'],
+  ['Return', 'At the end, start what comes next'],
   ['Esc', 'Leave the cinema, then the lesson'],
 ]
 /** What lesson this is. Its scene has its own title beside it. */
@@ -1207,17 +1218,19 @@ function lessonGo(n, { instant = false } = {}) {
   lessonHush()
   P.wait = ''
   P.spoken = -1
-  if (n >= P.flat.length) return lessonEnd()
   n = Math.max(0, n)
-  const entry = P.flat[n],
-    mine = P.mine,
+  const entry = P.flat[n]
+  // A scene that is seen again leads back to the end, unless somebody turns to another one.
+  if (!entry || (P.review != null && entry.scene > P.review)) return lessonEnd()
+  if (entry.scene !== P.review) P.review = null
+  const mine = P.mine,
     fresh = entry.scene !== P.scene
   if (fresh) lessonDraw(P, entry.scene)
   // Arriving in the middle of a scene means coming back to it, so nothing should animate in again.
   P.drawing.apply(entry.step, instant || (fresh && entry.step > 0))
   if (n !== P.n) P.tell = false
   P.n = n
-  Object.assign(mine, { scene: entry.scene, step: entry.step })
+  if (P.review == null) Object.assign(mine, { scene: entry.scene, step: entry.step })
   if (fresh) save()
   $('lsCaption').textContent = lessonInPicture(P, entry) ? '' : entry.say
   if (fresh) lessonHead()
@@ -1476,7 +1489,8 @@ function lessonSpoken(n, token) {
 
 function lessonToggle() {
   const P = L.play
-  if (!P || P.ended) return
+  if (!P) return
+  if (P.ended) return watchLesson(P.id, { restart: true, visit: P.visit })
   if (P.wait || P.muted) return lessonOn()
   if (P.playing) {
     P.playing = false
@@ -1515,7 +1529,7 @@ function lessonMedia(action) {
   if (!P) return false
   const waits = P.wait || P.muted
   if (action === 'pause' && P.exact) lessonHush() // walkthrough.js: the exact details are being read
-  else if (action === 'toggle' || (!waits && P.playing === (action === 'pause'))) lessonToggle()
+  else if (!P.ended && (action === 'toggle' || (!waits && P.playing === (action === 'pause')))) lessonToggle()
   return true
 }
 /** A click on the caption moves on when the sound is off, which makes reading a lesson comfortable. */
@@ -1534,6 +1548,7 @@ function lessonScene(k) {
   if (!P) return
   const n = P.flat.findIndex((entry) => entry.scene === k)
   if (n < 0) return
+  P.review = null
   lessonGo(n, { instant: P.ended || k <= P.scene })
 }
 /** Previous first returns to the start of this scene, as a music player does with a song. */
@@ -1603,11 +1618,12 @@ function lessonControls() {
   // The media keys go to what the app was told is playing.
   const speaks = P.playing && !P.wait && !P.ended
   if (speaks !== P.told) send('playing', { active: (P.told = speaks), title: P.lesson.title || 'Cadence' })
-  const [name, glyph] = P.muted ? ['Next step', 'next'] : P.wait ? ['Continue', 'play'] : P.playing ? ['Pause', 'pause'] : ['Play', 'play']
-  $('lsPlay').innerHTML = icon(glyph, 20, true)
+  const [name, glyph] = P.ended ? ['Watch again', 'redo'] : P.muted ? ['Next step', 'next'] : P.wait ? ['Continue', 'play'] : P.playing ? ['Pause', 'pause'] : ['Play', 'play']
+  $('lsPlay').innerHTML = icon(glyph, 20, glyph !== 'redo')
   $('lsPlay').setAttribute('aria-label', name)
-  $('lsPlay').setAttribute('data-tip', name + ' (Space)')
-  $('lsPlay').disabled = P.ended
+  $('lsPlay').setAttribute('data-tip', name + (P.ended ? '' : ' (Space)'))
+  $('lsBack').textContent = P.visit ? 'Back to the question' : P.review != null ? 'Back to the end' : 'Lessons'
+  $('lsLeave').classList.toggle('ls-return', !!P.visit || P.review != null)
   $('lsSpeed').textContent = S.rate + '×'
   $('lsSpeed').setAttribute('aria-label', 'Speed, ' + S.rate + ' times')
   const captions = S.captions !== false || P.muted // without the voice, the text is all there is
@@ -1675,12 +1691,14 @@ function lessonMouse(e) {
   if (at !== L.mouse) lessonAwake()
   L.mouse = at
 }
-/** Escape leaves the cinema first and the lesson second. An open menu closes before either, by itself. */
+/** Escape leaves the cinema first and the lesson second. An open menu closes before either, by itself.
+    A lesson that was opened for a question leads back to the question. */
 function lessonEscape(e) {
-  if (!L.play || !L.cinema) return
+  if (!L.play || (!L.cinema && !L.play.visit)) return
   e.preventDefault()
   e.stopImmediatePropagation() // extras.js would close the lesson
-  lessonCinema(false)
+  if (L.cinema) lessonCinema(false)
+  else lessonLeave()
 }
 for (const kind of ['keydown', 'mousedown', 'wheel'])
   document.addEventListener(kind, lessonAwake, { capture: true, passive: true })
@@ -1820,7 +1838,9 @@ function lessonKey(e) {
   const quiz = !P.ended && P.lesson.scenes[P.scene].kind === 'quiz'
   const action =
     {
-      ' ': lessonToggle,
+      // At the end Space does nothing: it may have been meant for the last sentence.
+      ' ': () => P.ended || lessonToggle(),
+      Enter: P.ended && !target?.closest?.('button,a,summary') ? () => $('lsStage').querySelector('.ls-next')?.click() : null,
       ArrowRight: () => lessonStep(1),
       ArrowLeft: () => lessonStep(-1),
       ArrowUp: () => lessonSceneBy(-1),
@@ -1859,60 +1879,28 @@ function lessonMenuKey(e, arrow) {
 
 function lessonEnd() {
   const P = L.play,
-    lesson = P.lesson,
-    mine = P.mine
+    mine = P.mine,
+    stage = $('lsStage'),
+    answers = { ...lessonPicks(mine) },
+    answered = JSON.stringify(answers)
   P.drawing?.destroy()
   P.drawing = null
   P.scene = -1
   P.ended = true
+  P.review = null
   lessonPartsBar()
   P.playing = false
   P.n = P.flat.length
   // Done, and the next visit starts at the beginning again.
   Object.assign(mine, { scene: 0, step: 0, done: true })
   save()
-  const inWalk = P.id[0] === 'w' && !!window.walkChapters,
-    parts = inWalk ? walkChapters() : book.code ? lessonParts() : L.chapters,
-    at = parts.findIndex((part) => part.id === P.id),
-    parent = L.chapters.find((chapter) => chapter.dives.some((dive) => dive.id === P.id)),
-    part = parts[at] || parent,
-    next = at >= 0 ? parts[at + 1] : null
-  const actions = []
-  if (lesson.discovery && window.Discovery && lessonIdOK(P.id))
-    actions.push(btn('Try it yourself', "Discovery.tutor('" + P.id + "')", 'solid'))
-  if (next && lessonIdOK(next.id)) {
-    if (lessonReady(next.id))
-      actions.push(btn('Watch next: ' + esc(next.title), "watchLesson('" + next.id + "')", 'solid'))
-    else if (bridge && lessonTutor() && !L.job && !inWalk)
-      actions.push(btn('Create next: ' + esc(next.title), "createLessons(['" + next.id + "'])", 'solid'))
+  // Back from a scene that was seen again, the same screen is there with everything done on it.
+  const same = P.card && P.answered === answered
+  if (same) stage.replaceChildren(P.card)
+  else {
+    stage.innerHTML = lessonEndCard(P)
+    P.card = stage.firstElementChild
   }
-  if (parent && lessonReady(parent.id))
-    actions.push(btn('Back to chapter', "watchLesson('" + parent.id + "')", 'solid'))
-  if (P.chapter?.dives.length) actions.push(btn('Go deeper', 'lessonDeeper()'))
-  if (part && !parent && part.ch >= 1 && (P.chapter || part.part === part.parts) && tests[part.ch])
-    actions.push(
-      btn('Take the chapter test', 'test(' + Number(part.ch) + ')', actions.length ? 'ghost' : 'solid'),
-    )
-  if (part && !inWalk) {
-    let i = part.from
-    if (book.code) {
-      while (i < part.to && S.seen[i]) i++
-    } else i = S.i
-    actions.push(btn('Back to listening', 'jump(' + clamp(i, 0, A.length - 1) + ',true)'))
-  }
-  if (window.SourceAudit) actions.push(lessonCoverage())
-  if (bridge && lessonTutor()) actions.push(btn('Ask a question', 'askLesson()'))
-  actions.push(btn('Watch again', "watchLesson('" + P.id + "',{restart:true})"))
-  const info = lessonReady(P.id) || lesson
-  $('lsStage').innerHTML =
-    '<div class="ls-end"><div class="label">Lesson complete</div><h2>' +
-    esc(lesson.title) +
-    '</h2>' +
-    (lesson.summary ? '<p>' + esc(lesson.summary) + '</p>' : '') +
-    lessonHonesty(info) +
-    '<div class="ls-actions">' +
-    actions.join('') +
-    '</div></div>'
   $('lsScene').textContent = 'The end'
   $('lsTitle').textContent = $('lsTitle').title = '' // the card says it
   $('lsLinks').innerHTML = ''
@@ -1920,6 +1908,136 @@ function lessonEnd() {
   window.walkExact?.(null)
   lessonControls()
   lessonLineNow()
+  lessonAwake()
+  // From here Space must not start the lesson again by accident, and VoiceOver says that it is over.
+  if ([$('lsPlay'), document.body, null].includes(document.activeElement ?? null)) $('lsEnd').focus?.({ preventScroll: true })
+  if (same || P.visit) return
+  // Recall gets each answer once, also when the end is reached twice.
+  const fresh = mine.again && Object.fromEntries(Object.entries(answers).filter(([k]) => P.counted[k] == null))
+  P.counted = answers
+  P.answered = answered
+  window.Recall?.atLessonEnd($('lessonRecall'), P.id, fresh)
+}
+/** The last screen: on the left what the lesson was about, on the right what comes next. */
+function lessonEndCard(P) {
+  const { lesson } = P,
+    [first, ...others] = lessonAfter(P)
+  return '<div class="ls-end"><div class="ls-did"><div class="label">Lesson complete</div>' +
+    '<h2 id="lsEnd" tabindex="-1">' + esc(lesson.title) + '</h2>' +
+    // Recall asks for the main idea from memory, so it must not stand here already.
+    (lesson.summary && !window.Recall ? '<p>' + esc(lesson.summary) + '</p>' : '') +
+    '<h3>You should now be able to explain</h3><ul class="ls-able">' +
+    lessonKeyScenes(P).map(({ k, mark }) =>
+      '<li class="' + mark + '"><button onclick="lessonAgain(' + k + ')"><span>' + esc(lesson.scenes[k].title) + '</span><small>' +
+      (mark === 'ls-missed' ? 'Missed · ' : '') + 'See it again</small></button></li>').join('') +
+    '</ul><div id="lessonRecall"></div><div class="ls-proof">' + lessonHonesty(lessonReady(P.id) || lesson) + lessonCoverage() + '</div></div>' +
+    '<div class="ls-then"><button class="ls-next" onclick="' + first.act + '"><span>' +
+    (first.title ? '<small>' + [first.verb, first.minutes].filter(Boolean).join(' · ') + '</small>' : '') +
+    '<b>' + esc(first.title || first.verb) + '</b></span>' + icon('right', 26) + '</button>' +
+    '<p>or press Return</p>' +
+    others.map(({ verb, title, minutes, act }) =>
+      '<button class="ls-other" onclick="' + act + '"><b>' + verb + '</b><span>' + esc(title) + '</span><small>' + minutes + '</small></button>').join('') +
+    '</div></div>'
+}
+/** The scene that explains what question k asks: the last one before it that is not a question. */
+function lessonExplains(lesson, k) {
+  let scene = k
+  while (scene > 0 && lesson.scenes[scene].kind === 'quiz') scene--
+  return lesson.scenes[scene].kind === 'quiz' ? k : scene
+}
+/** Three to five scenes that say what a lesson was about: first those that its questions asked about, then
+    others from all over it. Only a correct answer shows that something can be explained. */
+function lessonKeyScenes(P) {
+  const { scenes } = P.lesson,
+    picks = lessonPicks(P.mine),
+    marks = new Map()
+  for (const [k, scene] of scenes.entries()) {
+    if (scene.kind !== 'quiz' || picks[k] == null) continue
+    const at = lessonExplains(P.lesson, k)
+    if (marks.get(at) !== 'ls-missed') marks.set(at, picks[k] === (scene.answer ?? 0) ? 'ls-right' : 'ls-missed')
+  }
+  const add = (from, count) => {
+    const open = from.filter((k) => !marks.has(k))
+    for (let i = 0; i < Math.min(count, open.length); i++) marks.set(open[Math.floor(((i + 0.5) * open.length) / Math.min(count, open.length))], '')
+  }
+  const told = [...scenes.keys()].filter((k) => scenes[k].kind !== 'quiz' && P.steps[k])
+  // The opening, a list of words and a summary say little as a line of their own.
+  add(told.slice(1).filter((k) => !['points', 'terms'].includes(scenes[k].kind)), 4 - marks.size)
+  add(told, 3 - marks.size)
+  const all = [...marks].map(([k, mark]) => ({ k, mark })),
+    missed = all.filter(({ mark }) => mark === 'ls-missed')
+  return [...missed, ...all.filter((entry) => !missed.includes(entry))].slice(0, Math.max(5, missed.length)).sort((a, b) => a.k - b.k)
+}
+/** What can come after a lesson: one step that is shown large, and at most two others. The most useful is
+    the first: back to where a question came up, then trying the idea, then the next lesson that can be
+    watched, and only then one that would have to be written. */
+function lessonAfter(P) {
+  const steps = [],
+    add = (verb, title, act, minutes = '') => steps.some((step) => step.act === act) || steps.push({ verb, title, act, minutes }),
+    watch = (part, verb = 'Watch next') => part && lessonIdOK(part.id) && lessonReady(part.id) &&
+      add(verb, part.title || lessonReady(part.id).title, "watchLesson('" + part.id + "')", lessonMinutes(lessonReady(part.id)))
+  if (P.visit) return [{ verb: 'Back to the question', title: '', act: 'lessonLeave()', minutes: '' }]
+  const asking = S.lessons[P.id]?.back || ''
+  if (lessonIdOK(asking) && lessonReady(asking))
+    add('Back to the lesson', lessonReady(asking).title, "watchLesson('" + asking + "',{paused:true})", lessonRest(asking))
+  const exercise = lessonIdOK(P.id) && window.Discovery && P.lesson.discovery
+  if (exercise && !('prediction' in (S.discovery?.records?.['g' + P.lesson.discoveryId] || {})))
+    add('Try it yourself', exercise.title, "Discovery.tutor('" + P.id + "')")
+  const inWalk = P.id[0] === 'w' && !!window.walkChapters,
+    parts = inWalk ? walkChapters() : book.code ? lessonParts() : L.chapters,
+    at = parts.findIndex((part) => part.id === P.id),
+    parent = L.chapters.find((chapter) => chapter.dives.some((dive) => dive.id === P.id)),
+    dive = parent?.dives[parent.dives.findIndex(({ id }) => id === P.id) + 1],
+    next = at >= 0 ? parts[at + 1] : L.chapters[L.chapters.indexOf(parent) + 1]
+  watch(dive)
+  if (parent && !S.lessons[parent.id]?.done) watch(parent, 'Back to the chapter')
+  if (at >= 0 || parent) watch(next)
+  const unwritten = [dive, at >= 0 || parent ? next : null].find((part) => part && lessonIdOK(part.id) && !lessonReady(part.id))
+  if (unwritten && bridge && lessonTutor() && !L.job && !inWalk)
+    add('Create next', unwritten.title, "createLessons(['" + unwritten.id + "'])")
+  const part = parts[at] || parent
+  if (part && !parent && part.ch >= 1 && (P.chapter || part.part === part.parts) && tests[part.ch] && !(S.tests[part.ch]?.length >= tests[part.ch].length))
+    add('Take the chapter test', tests[part.ch].length + ' questions, from memory', 'test(' + Number(part.ch) + ')', '5 min')
+  watch(parent, 'Back to the chapter')
+  if (inWalk) watch(parts.find((chapter) => chapter.kind === 'picture' && chapter.id !== P.id), 'Back to the whole')
+  if (P.chapter?.dives.length) add('Go deeper', 'Lessons about the parts of this chapter', 'lessonDeeper()')
+  // The way back to the book is always one of the three.
+  if (!inWalk) {
+    let i = S.i
+    if (book.code && part) for (i = part.from; i < part.to && S.seen[i]; ) i++
+    i = clamp(i, 0, A.length - 1)
+    steps.splice(2)
+    add('Back to listening', C[A[i].ch]?.name || '', 'jump(' + i + ',true)')
+  }
+  add('All lessons', '', 'openLessons()')
+  return steps.slice(0, 3)
+}
+/** What is left of a lesson that was left in the middle. */
+function lessonRest(id) {
+  const { minutes, scenes } = lessonReady(id),
+    seen = Math.min(1, (S.lessons[id]?.scene || 0) / (scenes || 1))
+  return Math.max(1, Math.round(((minutes || 0) * (1 - seen)) / S.rate)) + ' min left'
+}
+/** See a scene again from the last screen, which comes back when the scene is over. */
+function lessonAgain(k) {
+  const P = L.play,
+    n = P?.flat.findIndex((entry) => entry.scene === k) ?? -1
+  if (n < 0) return
+  P.review = k
+  P.playing = !P.muted
+  lessonGo(n)
+}
+/** Show one scene of a lesson for a question that was asked elsewhere, see recall.js. A button leads back
+    to it. For the scene of a question, the scene that explains it opens: the question itself was just read. */
+function lessonShow(id, scene, back) {
+  return watchLesson(id, { paused: true, visit: { scene, back } })
+}
+/** The button at the top left leads to where this came from. */
+function lessonLeave() {
+  const P = L.play
+  if (P?.visit) P.visit.back()
+  else if (P?.review != null) lessonEnd()
+  else openLessons()
 }
 /** Another panel takes the dialog, or it closes. panel() and closePanel() in extras.js call this. */
 function lessonClosed(nextView) {

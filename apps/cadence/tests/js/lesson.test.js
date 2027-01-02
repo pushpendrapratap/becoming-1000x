@@ -208,8 +208,10 @@ async function walkthrough() {
   await settle()
   run(`
     lessonGo(L.play.flat.length)
-    assert.match($('lsStage').innerHTML, /Watch next: Web &lt;API&gt;/)
+    assert.match($('lsStage').innerHTML, /Watch next[^<]*<\\/small><b>Web &lt;API&gt;/)
     assert.doesNotMatch($('lsStage').innerHTML, /Back to listening/)
+    assert.match($('lsStage').innerHTML, /class="ls-other" onclick="watchLesson\\('w0'\\)"><b>Back to the whole<\\/b>/)
+    assert.match($('lsStage').innerHTML, /class="ls-other" onclick="openLessons\\(\\)"/)
     closePanel()
 
     // Another tutor: a form that named the first one closes, and going on names the new one first.
@@ -1300,6 +1302,228 @@ const cases = {
       key('t')
       assert.match(lines(), /<details class="ls-answer" open>/, 'answered, so it can be read')
     `)
+  },
+
+  async 'the end says what was learned and missed, and has one next step with its minutes'() {
+    const { run } = await saved(['c0p1', 'c1p1', 'c2p1'])
+    // The sample repository has two chapters, and in the sample book the first one is only its opening.
+    const [id, next] = run('book.code') ? ['c0p1', 'c1p1'] : ['c1p1', 'c2p1']
+    run(`
+      S.rate = 1
+      var asked = []
+      window.Recall = { atLessonEnd: (element, id, picks) => asked.push([element === $('lessonRecall'), id, picks && JSON.stringify(picks)]) }
+      watchLesson('${id}', { paused: true })
+    `)
+    await settle()
+    run(`
+      const { scenes } = L.play.lesson, quiz = scenes.findIndex((scene) => scene.kind === 'quiz'),
+        card = () => $('lsStage').innerHTML,
+        right = scenes[quiz].answer
+      lessonScene(quiz)
+      lessonPick(right === 0 ? 1 : 0)
+      lessonGo(L.play.flat.length)
+      // Three to five scenes, each of which can be seen again. The one whose question was missed says so.
+      const rows = [...card().matchAll(/<li class="([^"]*)"><button onclick="lessonAgain\\((\\d+)\\)/g)].map((m) => [Number(m[2]), m[1]])
+      assert.ok(rows.length >= 3 && rows.length <= 5, rows.length + ' scenes')
+      for (const [k] of rows) assert.notEqual(scenes[k].kind, 'quiz')
+      for (const [k] of rows) assert.ok(card().includes(esc(scenes[k].title)))
+      assert.deepEqual(rows.filter(([, mark]) => mark), [[quiz - 1, 'ls-missed']], 'the scene before the question explains it')
+      assert.match(card(), /Lesson complete/)
+      assert.match(card(), /Check coverage/)
+      // One large next step with its minutes, and no more than two others.
+      assert.match(card(), /class="ls-next" onclick="watchLesson\\('${next}'\\)"><span><small>Watch next · 4 min<\\/small>/)
+      assert.equal(card().match(/class="ls-next"/g).length, 1)
+      assert.ok(card().match(/class="ls-other"/g).length <= 2)
+      assert.match(card(), /class="ls-other"[^>]*jump\\(/, 'the way back to the book is always there')
+      assert.deepEqual(asked, [[true, '${id}', undefined]])
+      // Answered correctly when it is watched again. Recall gets the answers of this time, each of them once.
+      watchLesson('${id}', { restart: true })
+    `)
+    await settle()
+    run(`
+      lessonGo(L.play.flat.length)
+      assert.match(card(), /<li class=""><button onclick="lessonAgain\\((8)\\)/, 'not answered this time')
+      assert.deepEqual(asked.at(-1), [true, '${id}', '{}'])
+      lessonScene(quiz)
+      lessonPick(right)
+      lessonGo(L.play.flat.length)
+      assert.match(card(), /<li class="ls-right"><button onclick="lessonAgain\\((8)\\)/)
+      assert.deepEqual(asked.at(-1), [true, '${id}', JSON.stringify({ [quiz]: right })])
+      let kept = 0
+      L.play.card = { card: true }
+      $('lsStage').replaceChildren = (card) => kept += card.card ? 1 : 0
+      lessonStep(-1)
+      lessonStep(1)
+      assert.deepEqual([kept, asked.length], [1, 3], 'nothing was answered since, so nothing is counted twice')
+      L.play.mine.again[2] = 0 // as if the lesson had another question
+      lessonStep(-1)
+      lessonStep(1)
+      assert.deepEqual(asked.at(-1), [true, '${id}', '{"2":0}'], 'only the new answer')
+    `)
+  },
+
+  async 'a scene can be seen again from the end, which comes back after it'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1', { paused: true })`)
+    await settle()
+    run(`
+      const P = L.play, first = (k) => P.flat.findIndex((entry) => entry.scene === k), stage = $('lsStage')
+      let back = 0
+      stage.firstElementChild = { card: true }
+      stage.replaceChildren = (card) => back += card.card ? 1 : 0
+      lessonGo(P.flat.length)
+      lessonAgain(2)
+      assert.deepEqual([P.ended, P.n, P.playing], [false, first(2), true])
+      assert.equal($('lsBack').textContent, 'Back to the end')
+      assert.deepEqual([S.lessons.c1p1.scene, S.lessons.c1p1.step, S.lessons.c1p1.done], [0, 0, true], 'the next visit still starts at the beginning')
+      lessonGo(first(3) - 1)
+      fire()
+      assert.equal(P.ended, false)
+      lessonSpoken(P.n, P.token)
+      fire()
+      assert.deepEqual([P.ended, back], [true, 1], 'the scene is over')
+      // The same with the button and without the voice.
+      lessonAgain(3)
+      lessonLeave()
+      assert.deepEqual([P.ended, back], [true, 2])
+      lessonSound()
+      lessonAgain(8)
+      key(' ')
+      assert.deepEqual([P.ended, back], [true, 3])
+      // Going somewhere else by hand ends it.
+      lessonAgain(2)
+      lessonScene(3)
+      assert.deepEqual([P.ended, P.scene, $('lsBack').textContent], [false, 3, 'Lessons'])
+      assert.equal(S.lessons.c1p1.scene, 3)
+      lessonAgain(2)
+      lessonStep(-1)
+      assert.deepEqual([P.ended, P.scene], [false, 1])
+      lessonGo(first(2))
+      assert.equal(P.ended, false)
+    `)
+  },
+
+  async 'deep dives and answers end with a next step too'() {
+    const { run } = await saved(['c1p0', 'c1p1', 'c1p2', 'c2p1', 'q1'])
+    run(`
+      S.rate = 1
+      const plan = [planned[0], { ...planned[1], parts: 2, to: 2 },
+        { ...planned[1], id: 'c1p2', part: 2, parts: 2, from: 2, title: 'The second dive' }, ...planned.slice(2)]
+      var ready = L.index.ready, offer = (list) => lessonIndex({ version: 1, plan, ready: Object.fromEntries(list.map((id) => [id, { ...ready[id], title: id }])) })
+      var next = (id) => {
+        watchLesson(id, { paused: true })
+        return settled.then(() => {
+          lessonGo(L.play.flat.length)
+          const [, act, verb, title] = $('lsStage').innerHTML.match(/class="ls-next" onclick="([^"]*)"><span><small>([^<]*)<\\/small><b>([^<]*)/)
+          return [act, verb, title]
+        })
+      }
+      var settled = Promise.resolve()
+      offer(['c1p0', 'c1p1', 'c1p2', 'c2p1', 'q1'])
+    `)
+    const end = (id) => run(`next('${id}')`)
+    // The lessons of a repository have no chapters with parts of their own.
+    if (!run('book.code')) {
+      assert.deepEqual([...(await end('c1p1'))], ["watchLesson('c1p2')", 'Watch next · 4 min', 'The second dive'])
+      assert.deepEqual([...(await end('c1p2'))], ["watchLesson('c1p0')", 'Back to the chapter · 4 min', run('esc(C[1].name)')], 'its chapter was not watched yet')
+      run(`S.lessons.c1p0 = { scene: 0, step: 0, done: true, picks: {} }`)
+      assert.deepEqual([...(await end('c1p2'))], ["watchLesson('c2p1')", 'Watch next · 4 min', run('esc(C[2].name)')])
+      // A chapter with a test, parts and a next lesson has more steps than there is room for.
+      await end('c1p0')
+      const others = run(`[...$('lsStage').innerHTML.matchAll(/class="ls-other" onclick="([^"]*)"/g)].map((m) => m[1]).join()`)
+      assert.match(others, /^test\(1\),jump\(\d+,true\)$/, 'the way back to the book is one of the three')
+      // What can be watched now comes before what would have to be written.
+      run(`offer(['c1p0', 'c1p1', 'c2p1', 'q1'])`)
+      assert.deepEqual([...(await end('c1p1'))], ["watchLesson('c2p1')", 'Watch next · 4 min', run('esc(C[2].name)')])
+      run(`offer(['c1p1', 'q1'])`)
+      assert.deepEqual([...(await end('c1p1'))], ["createLessons(['c1p2'])", 'Create next', 'The second dive'])
+    }
+    // An answer leads back to the lesson in which the question came up, or to the book.
+    run(`
+      S.lessons.c1p1 = { scene: 5, step: 0, done: false, picks: {} }
+      S.lessons.q1 = { scene: 0, step: 0, done: false, picks: {}, back: 'c1p1' }
+    `)
+    assert.deepEqual([...(await end('q1'))], ["watchLesson('c1p1',{paused:true})", 'Back to the lesson · 2 min left', 'c1p1'])
+    run(`delete S.lessons.q1`)
+    const [act, verb] = await end('q1')
+    assert.match(act, /^jump\(\d+,true\)$/)
+    assert.equal(verb, 'Back to listening')
+  },
+
+  async 'a scene is shown for a question asked elsewhere, and nothing in the lesson changes'() {
+    const { run } = await saved()
+    run(`
+      var asked = 0, back = 0, scenes = lesson.scenes, quiz = scenes.findIndex((scene) => scene.kind === 'quiz')
+      window.Recall = { atLessonEnd: () => asked++ }
+      watchLesson('c1p1', { paused: true })
+    `)
+    await settle()
+    run(`
+      lessonScene(quiz)
+      lessonPick(1)
+      lessonScene(2)
+      closePanel()
+      var before = JSON.stringify(S.lessons)
+      lessonShow('c1p1', quiz, () => back++)
+    `)
+    await settle()
+    run(`
+      assert.deepEqual([L.view, L.play.scene, L.play.playing], ['player', quiz - 1, false], 'the scene that explains it')
+      assert.equal($('lsBack').textContent, 'Back to the question')
+      lessonGo(L.play.flat.findIndex((entry) => entry.scene === quiz))
+      assert.equal(drawn.at(-1).options.picked, 1)
+      lessonGo(L.play.flat.length)
+      assert.match($('lsStage').innerHTML, /class="ls-next" onclick="lessonLeave\\(\\)"><span><b>Back to the question/)
+      assert.equal(asked, 0, 'looking something up is not watching it again')
+      assert.equal(JSON.stringify(S.lessons), before)
+      lessonLeave()
+      assert.equal(back, 1)
+      lessonShow('c1p1', 1, () => back++)
+    `)
+    await settle()
+    run(`
+      assert.equal(L.play.scene, 1)
+      let stopped = 0
+      lessonEscape({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ })
+      assert.deepEqual([stopped, back], [2, 2], 'Escape leads back to the question and does not close it')
+      // A lesson that was never opened leaves no trace either, and one that is gone says so.
+      lessonIndex({ version: 1, plan: planned, ready: { c2p1: summary(lesson) } })
+      lessonData('c2p1', { ...lesson, id: 'c2p1' })
+      lessonShow('c2p1', 1, () => {})
+    `)
+    await settle()
+    run(`
+      assert.equal(S.lessons.c2p1, undefined)
+      assert.equal(L.play.id, 'c2p1')
+    `)
+  },
+
+  async 'at the end Return starts the next step, Space does nothing by accident, and Play watches again'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1', { paused: true })`)
+    await settle()
+    run(`
+      let pressed = 0, heading = 0
+      $('lsStage').querySelector = () => ({ click: () => pressed++ })
+      $('lsEnd').focus = () => heading++
+      document.activeElement = $('lsPlay')
+      lessonGo(L.play.flat.length)
+      assert.equal(heading, 1, 'the end is announced, and Space does not press Play')
+      assert.deepEqual(key('Enter'), [true, true])
+      assert.equal(pressed, 1)
+      assert.deepEqual(key('Enter', { closest: () => ({}) }), [false, false], 'a button that has the focus is pressed itself')
+      assert.deepEqual(key('2'), [false, false], 'Recall asks with the same numbers')
+      key(' ')
+      assert.equal(L.play.ended, true)
+      assert.notEqual($('lsPlay').disabled, true)
+      const names = {}
+      $('lsPlay').setAttribute = (name, value) => (names[name] = value)
+      lessonControls()
+      assert.equal(names['aria-label'], 'Watch again')
+      lessonToggle()
+    `)
+    await settle()
+    run(`assert.deepEqual([L.play.ended, L.play.n, L.play.id], [false, 0, 'c1p1'])`)
   },
 
   async 'every control has a name and a tip, and the question mark lists the keys'() {
