@@ -839,7 +839,7 @@ def compile_book(pdf, folder, use_ai=True):
     ]
     write_script(folder / "book.js", "book", book)
     write_script(folder / "pages.js", "pageText", page_text)
-    write_regions(folder)
+    write_regions(folder, about)
     banks.write(folder)
     _write_meta(folder, book)
     (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")

@@ -10,6 +10,7 @@ Nobody can tell from a part of a page what is missing around it. So a pause gets
 it is clear what belongs to its figure, and shows the whole page otherwise.
 """
 
+import fcntl
 import os
 import re
 import sys
@@ -38,6 +39,7 @@ MARGIN = 0.012  # kept free around a figure, as a share of the page
 LARGEST = 0.8  # a figure that fills more of its page is shown as the page
 SMALLEST = 0.06  # of the page. Without a caption, something smaller can be a logo or an ornament.
 GAP = 0.06  # of the page's height. Further apart than this, two things do not belong together.
+MANY = 2000  # lines and shapes, as in a map. The time to sort them grows with their square.
 
 
 class Piece:
@@ -170,6 +172,8 @@ def _pieces(page, about):
     area, pieces = page.rect.get_area(), []
     layout = _layout(page)
     shapes = page.get_drawings()
+    if len(shapes) > MANY:
+        return []
     links = [pymupdf.Rect(link["from"]) for link in page.get_links()]
     clusters = page.cluster_drawings(drawings=shapes, x_tolerance=6, y_tolerance=6)
     drawn = [(rect, 99) for rect in _pictures(page)]
@@ -333,9 +337,11 @@ def _without_text(rect, pieces):
     return rect
 
 
-def write_regions(folder):
+def write_regions(folder, about=None):
     """Save regions.js for an edition: the number of each visual pause -> its place on the page,
     and the page's width divided by its height, without which a share is no length.
+
+    about is the survey of the PDF, when the importer has just made it.
     """
     items = read_script(folder / "book.js")["items"]
     pauses = defaultdict(list)  # page -> the numbers of its visual pauses
@@ -345,7 +351,7 @@ def write_regions(folder):
             pauses[item["p"]].append(i)
     regions = {}
     with pymupdf.open(folder / "source.pdf") as document:
-        about = survey(document)
+        about = about or survey(document)
         for number, numbers in pauses.items():
             page = document[number - 1]
             titles = [items[i].get("title", "") for i in numbers]
@@ -359,5 +365,15 @@ def write_regions(folder):
     return regions
 
 
+def main(folder):
+    """Find the figures of an edition, unless another process is doing it at this moment."""
+    with open(folder / "source.pdf", "rb") as pdf:
+        try:
+            fcntl.flock(pdf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        write_regions(folder)
+
+
 if __name__ == "__main__":
-    write_regions(Path(sys.argv[1]))
+    main(Path(sys.argv[1]))

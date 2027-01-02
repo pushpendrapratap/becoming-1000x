@@ -1,5 +1,8 @@
 """Tests for pdf_figures.py: where on its page the figure of a visual pause is."""
 
+import fcntl
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -10,6 +13,7 @@ import pymupdf
 
 import support  # noqa: F401
 import narrate
+import pdf_figures
 from edition import read_script, write_script
 from pdf_figures import find_regions, write_regions
 from pdf_pages import survey
@@ -306,6 +310,18 @@ class RegionTests(PageTests):
         self.prose(240)
         self.assertShows(self.found("Listing 3.5 Close the gate"), 60, 182, 375, 217)
 
+    def test_page_with_thousands_of_shapes(self):
+        """A map or a plan. To sort its shapes took a minute and more."""
+        shape = self.page.new_shape()
+        for n in range(60 * 50):
+            x, y = 60 + 8 * (n % 60), 200 + 8 * (n // 60)
+            shape.draw_rect(pymupdf.Rect(x, y, x + 1, y + 1))
+            shape.finish(width=0.1)
+        shape.commit()
+        self.text(60, 630, "Figure 2.1 A town")
+        with patch.object(pymupdf.Page, "cluster_drawings", side_effect=AssertionError("slow")):
+            self.assertIsNone(self.found("Figure 2.1 A town"))
+
     def edition(self, *items):
         """A folder with this document and a book of these passages."""
         folder = tempfile.TemporaryDirectory()
@@ -328,6 +344,20 @@ class RegionTests(PageTests):
         self.assertEqual(len(saved["1"]), 5)
         self.assertEqual(saved["1"][4], 0.75)
         self.assertLess((folder / "regions.js").stat().st_size, 200)
+
+    def test_one_search_at_a_time(self):
+        """A large book takes seconds, in which its voice can start again or a second window open."""
+        self.prose(60)
+        self.boxes(100, 200, 500, 330)
+        folder = self.edition(self.PAUSE)
+        search = [sys.executable, pdf_figures.__file__, str(folder)]
+        with open(folder / "source.pdf", "rb") as pdf:
+            fcntl.flock(pdf, fcntl.LOCK_EX)
+            subprocess.run(search, check=True)
+            self.assertFalse((folder / "regions.js").exists())
+        subprocess.run(search, check=True)
+        files = sorted(file.name for file in folder.iterdir())
+        self.assertEqual(files, ["book.js", "regions.js", "source.pdf"])
 
     def test_older_book_gets_its_regions_when_it_is_opened(self):
         self.prose(60)
