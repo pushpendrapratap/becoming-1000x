@@ -528,6 +528,19 @@ import JavaScriptCore
         }
         precondition(request(["ids": ["c1p1"], "file": 2]) == nil)
         precondition(request(["file": 2, "question": "Why?", "ch": 1]) == nil)
+
+        let manner = TutorMessages.manner
+        precondition(manner(["ids": ["c1p1"]]) == TutorMessages.Manner(), "a page that does not know about it")
+        precondition(manner(["field": NSNull(), "again": NSNull()]) == TutorMessages.Manner())
+        precondition(
+            manner(["ids": ["c1p1"], "field": "computer-systems", "again": true])
+                == TutorMessages.Manner(field: "computer-systems", again: true))
+        precondition(manner(["walk": "thorough", "field": "ai-ml", "again": false]) == TutorMessages.Manner(field: "ai-ml"))
+        for bad: Any in ["", "-x", "--again", "Law", "law ", "law\n", "ai_ml", "law-policy/..", 3, true, ["law"], String(repeating: "a", count: 41)] {
+            precondition(manner(["field": bad]) == nil, "refuse field \(bad)")
+        }
+        for bad: Any in [1, 0, "true", [true]] { precondition(manner(["again": bad]) == nil, "refuse again \(bad)") }
+        precondition(manner(["walk": "thorough", "again": true]) == nil, "tutor.py refuses that")
         print("PASS lesson requests")
     }
 
@@ -553,6 +566,11 @@ import JavaScriptCore
         precondition(
             arguments(.walk(depth: "thorough", large: true), model: "opus")
                 == start + ["--model", "opus", "--walk", "thorough", "--large"])
+        precondition(
+            TutorMessages.arguments(
+                for: .lessons(["c1p1"]), TutorMessages.Manner(field: "law-policy", again: true), edition: "/library/abc",
+                provider: "claude", helper: "/bin/helper", model: "opus")
+                == start + ["--model", "opus", "--field", "law-policy", "--again", "c1p1"])
         // A name that could be read as an option never reaches the command line.
         for bad in ["--dangerously-skip-permissions", "-m", "a b", "a/b", "", String(repeating: "a", count: 101)] {
             precondition(arguments(.file(1), model: bad) == start + ["--file", "1"], "refuse model \(bad)")

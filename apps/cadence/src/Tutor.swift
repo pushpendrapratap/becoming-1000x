@@ -51,7 +51,14 @@ extension ReaderWindow {
     /// Start writing what a `lessonMake` message asks for. One job at a time, because each
     /// already runs several requests on one account.
     func makeLessons(_ data: [String: Any]) {
-        guard !key.isEmpty, let request = TutorMessages.request(data) else { return }
+        guard !key.isEmpty else { return }
+        guard let request = TutorMessages.request(data), let manner = TutorMessages.manner(data) else {
+            // Without an answer the page would wait for ever. During another job the same answer would
+            // mean that this one is over.
+            let reason = encoded("Cadence did not understand this request, so nothing was sent.")
+            js(app.tutorJob == nil ? "lessonDone(\(reason))" : "toast(\(reason))")
+            return
+        }
         guard app.tutorJob == nil else {
             // Not lessonDone: the page would take that as the end of the job that is running.
             // Only the window that shows the job's edition can cancel it.
@@ -79,7 +86,7 @@ extension ReaderWindow {
         let process = Locations.pythonProcess(
             "tutor.py",
             TutorMessages.arguments(
-                for: request, edition: edition.path, provider: tutor.tutorName, helper: helper.path,
+                for: request, manner, edition: edition.path, provider: tutor.tutorName, helper: helper.path,
                 model: tutor.tutorModel))
         let output = Pipe()
         process.standardOutput = output
