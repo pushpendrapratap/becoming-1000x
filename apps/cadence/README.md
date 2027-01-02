@@ -114,7 +114,7 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 
 ## Known limits
 
-- PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken or text is unreadable, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
+- PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken, text is unreadable or much of it is not read aloud, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
 - Generated questions and AI grades can be wrong.
 - Lessons can be wrong too. Cadence looks for quoted text and code anchors. Some matches are approximate. It cannot check that the explanation built on them is right. The source is one press away for that reason.
 - A chapter animation focuses on the main ideas. It does not contain every sentence. The audio course and tests can also omit text. Check coverage and consult the original for details.

@@ -81,7 +81,12 @@ REFERENCES = re.compile(
     r"(references|bibliography|further reading|works cited|literature cited)",
     re.I,
 )
-REFERENCE_ENTRY = re.compile(r"https?:|www\.|\b(19|20)\d\d\b|\bdoi\b|^\[?\d{1,3}\]?[.)]?\s", re.I)
+REFERENCE = re.compile(r"https?:|www\.|\b(19|20)\d\d\b|\bdoi\b|^\[\d{1,3}\]\s", re.I)
+AUTHOR = re.compile(  # "A. Gray", "Gray, A.", "Gray AB" or "Gray, Anna.", also after a number
+    r"(\[?\d{1,3}\]?[.)]?\s+)?"
+    r"(([A-Z]\.[ -]?)+[A-Z]|[A-Z][\w’'-]+(,? [A-Z]{1,2}\b|, [A-Z][\w’'-]+[.,]))"
+)
+ADDRESS = re.compile(r"\S*[./]\S+")  # also a part of one, or a name such as "plugin.path"
 LABEL = 30  # characters. Shorter text without a sentence end can be a label in a diagram
 LABEL_RUN = 4
 
@@ -93,6 +98,9 @@ PAUSE = re.compile(r"[:;：；][\"'”’)\]]*$")  # a place to stop inside a se
 
 # Signs that a PDF was read badly. See find_problems.
 BROKEN_SHARE = 0.1  # of all passages. PDFs that read well stay below 0.05
+# Of the text. Front matter, a glossary and the like are left out on purpose, which is up to 0.11 in
+# books that read well. A list that swallowed the chapters after it came to 0.3 and more.
+UNREAD_SHARE = 0.2
 UNREADABLE = re.compile("[\ufffd\uffff]")  # what PDFs give for a letter they cannot name
 DAMAGED = "This file is damaged or is not a PDF. Download it again."
 
@@ -300,12 +308,19 @@ def _chapter_headings(pages):
 # ---- Writing the narration
 
 
+class ReferenceList(NamedTuple):
+    """A list of references that is being left out, by the sizes of its text in points."""
+
+    heading: float
+    entry: float
+
+
 class Narration:
     """The passages and chapters of the course, collected in reading order."""
 
     def __init__(self, opening, page, about=Survey()):
         self.about = about
-        self.references = None  # text size of the heading of a reference list that is being skipped
+        self.references = None  # the ReferenceList that is being left out
         self.chapters = [dict(name=opening, page=page, at=0)]
         self.section = opening
         self.items = []
@@ -481,31 +496,59 @@ def _narrate_page(narration, number, page):
 
 
 def _without_references(narration, blocks):
-    """Leave out reference lists, which can continue for pages, up to the next heading.
+    """Leave out reference lists, which can continue for pages.
 
-    A list is recognized by its heading and by an entry soon after it, because "References" can
-    also be a cell of a table.
+    "References" can also be a cell of a table, or a section of a book about C++, so only entries
+    make a list. Its end is a larger heading. Because that can be overlooked, a list also ends where
+    no entries follow any more, and what is clearly no entry is read.
     """
     kept = []
     for i, block in enumerate(blocks):
-        if narration.references is not None:
-            heading = (
-                block.size >= narration.references - 0.5
-                and len(block.text) < 100
-                and not block.text.endswith((".", ","))
-                and block.text[:1].isupper()
-                and not REFERENCE_ENTRY.search(block.text)
-            )
-            if not heading:
+        listed = narration.references
+        if listed:
+            larger = block.size > listed.entry + 0.5
+            if not larger and _is_reference(block):
                 continue
-            narration.references = None
+            # A smaller heading belongs to the list when it stands right above an entry, as "Books".
+            following = blocks[i + 1 : i + (2 if larger else 4)]
+            if (larger and block.size > listed.heading - 0.5) or (
+                following and not any(map(_is_reference, following))
+            ):
+                narration.references = None
+            elif not (
+                (larger and i and not following)  # the last line of a page, but not its only one
+                or block.is_code
+                or CAPTION.match(block.text)
+                or _is_prose(block.text)
+            ):
+                continue
         kept.append(block)
-        following = blocks[i + 1 : i + 4]
-        if REFERENCES.fullmatch(block.text) and (
-            not following or any(REFERENCE_ENTRY.search(other.text) for other in following)
-        ):
-            narration.references = block.size
+        if REFERENCES.fullmatch(block.text):
+            following = blocks[i + 1 : i + 4]
+            entries = [other.size for other in following if _is_reference(other)]
+            if entries or not following:  # when the page ends here, the next one has the entries
+                narration.references = ReferenceList(block.size, *entries[:1] or [block.size])
     return kept
+
+
+def _is_reference(block):
+    """Whether a block is an entry of a reference list, by its year, link or number in brackets.
+
+    Ordinary text can have these too, but does not begin with an author.
+    """
+    return bool(
+        REFERENCE.search(block.text)
+        and not block.is_code
+        and (AUTHOR.match(block.text) or not _is_prose(block.text))
+    )
+
+
+def _is_prose(text):
+    """Whether a block is ordinary text. Most words of a reference are names or begin a title."""
+    words = re.findall(r"[^\W\d_]{2,}", ADDRESS.sub(" ", text))
+    if len(words) >= 12 and sum(word[0].islower() for word in words) >= 0.8 * len(words):
+        return True
+    return len(text) >= 100 and not REFERENCE.search(text)
 
 
 def _diagram_labels(blocks):
@@ -638,7 +681,7 @@ def find_equation(blocks):
 # ---- Checking the result
 
 
-def find_problems(items, pages):
+def find_problems(narration, pages):
     """Signs that this PDF was read badly, as sentences the app shows when the book opens.
 
     showProblems in reader/library.js words its notice more calmly when they name one or two pages.
@@ -647,11 +690,32 @@ def find_problems(items, pages):
     result instead of the cause, so that it also notices layouts nobody has thought of yet.
     """
     problems = []
-    passages = [item for item in items if not item.get("focus") and not item.get("quiz")]
+    passages = [
+        item for item in narration.items if not item.get("focus") and not item.get("quiz")
+    ]
     broken = sum(_breaks_off(*pair) for pair in zip(passages, passages[1:]))
     if broken > BROKEN_SHARE * len(passages):
         share = round(100 * broken / len(passages))
         problems.append(f"About {share}% of the passages break off in the middle of a sentence.")
+
+    # A rule that leaves something out on purpose, as a reference list, can take the chapters after
+    # it along, and nobody misses what they never heard.
+    text, silent = {}, {}  # page -> how many letters of ordinary text it has
+    for number, page in enumerate(pages, 1):
+        text[number] = sum(
+            len(block.text)
+            for block in page.blocks
+            if not (block.is_running or block.is_code or _is_reference(block))
+            and _is_prose(block.text)
+        )
+        if len(narration.spoken_on(number)) < 0.2 * text[number]:
+            silent[number] = text[number]
+    if sum(silent.values()) > UNREAD_SHARE * sum(text.values()):
+        share = round(100 * sum(silent.values()) / sum(text.values()))
+        where = _page_list(silent)
+        problems.append(
+            f"Most of the text on {where} is not read aloud, about {share}% of the book."
+        )
 
     failed = [number for number, page in enumerate(pages, 1) if page.ocr_failed]
     if failed:
@@ -688,7 +752,7 @@ def _breaks_off(passage, following):
 def _page_list(numbers):
     noun = "page" if len(numbers) == 1 else "pages"
     more = f" and {len(numbers) - 8} more" if len(numbers) > 8 else ""
-    return f"{noun} {', '.join(map(str, numbers[:8]))}{more}"
+    return f"{noun} {', '.join(map(str, [*numbers][:8]))}{more}"
 
 
 # ---- Writing the tests
@@ -766,7 +830,7 @@ def compile_book(pdf, folder, use_ai=True):
         items=narration.items,
         generated=written_by_ai,
         ocr=sum(page.used_ocr for page in pages),
-        problems=find_problems(narration.items, pages),
+        problems=find_problems(narration, pages),
     )
     page_text = _page_text(pages)
     book["sourceAudit"] = [

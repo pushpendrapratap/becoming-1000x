@@ -126,6 +126,7 @@ try {
     [unreadable + 'pages 1, 2, 3.'],
     [unreadable + 'pages 1, 2, 3, 4, 5, 6, 7, 8 and 5 more.'],
     ['About 40% of the passages break off in the middle of a sentence.'],
+    ['Most of the text on pages 3, 4 is not read aloud, about 40% of the book.'],
     ['About 40% of the passages break off in the middle of a sentence.', unreadable + 'page 3.'],
   ]) {
     assert.match(notice(...problems), strong)
