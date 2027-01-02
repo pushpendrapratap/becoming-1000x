@@ -194,6 +194,32 @@ const queue = samples[0]
   console.log('PASS sizes and ratios read the way people say them')
 }
 
+// ---- What the lesson has set up after each step
+{
+  // A run goes on where the last step has left it. Other settings start another run, and so does a goal
+  // that already lies behind. The shadow is the run before the last change, for as long as there is no other.
+  const run = { ...queue, steps: steps({ run: 10 }, { run: true }, { run: 10 }, { set: { come: 150 }, run: 20 }, {}) }, // prettier-ignore
+    states = run.steps.map((_, n) => Scenes.simState(run, n))
+  assert.deepEqual(states.map(({ from, at }) => [from, at]), [[0, 20], [20, 60], [0, 20], [0, 40], [40, 40]]) // prettier-ignore
+  assert.deepEqual(states.map(({ before }) => before?.values.come), [undefined, undefined, undefined, 120, 120]) // prettier-ignore
+  assert.deepEqual(states[4].before, { values: { come: 120, read: 100 }, at: 20 })
+
+  // Two sizes are compared: the one that is shown now, and the one before it. An old one may come back.
+  const sizes = { ...samples[3], steps: steps({ show: ['ant'] }, { show: ['cell'] }, {}, { show: ['ant'] }, { show: ['whale', 'person'] }) } // prettier-ignore
+  assert.deepEqual(
+    sizes.steps.map((_, n) => Scenes.scaleState(sizes, n).pair.join()),
+    [',ant', 'ant,cell', 'ant,cell', 'cell,ant', 'whale,person'],
+  )
+
+  // The line belongs to the histogram. It is not there again when the dots come back to it.
+  const dots = { ...medical, steps: steps({ cut: 60, mark: ['mean'] }, { arrange: 'histogram', cut: 60, mark: ['mean'] }, { arrange: 'crowd' }, { arrange: 'histogram' }) } // prettier-ignore
+  assert.deepEqual(
+    dots.steps.map((_, n) => Object.values(Scenes.distState(dots, n)).slice(0, 3)),
+    [['crowd', null, []], ['histogram', 12, ['mean']], ['crowd', null, []], ['histogram', null, []]], // prettier-ignore
+  )
+  console.log('PASS runs go on or start again, sizes find their pair, and a line goes with its histogram')
+}
+
 // ---- Forwards, backwards and by a jump, a step always looks the same
 {
   const scenes = [...samples, largestSim(), largestScale, largestDist()]
