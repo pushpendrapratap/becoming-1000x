@@ -1,1 +1,124 @@
-{"title": "Samples", "summary": "", "scenes": []}
+{
+  "title": "Samples of data that changes",
+  "summary": "A log with two readers, a shelf that is put in order, attention, peas, and two programs that run.",
+  "scenes": [
+    {
+      "kind": "track",
+      "title": "Two readers of one log",
+      "ref": { "quote": "A picture that changes shows what a sentence can only tell.", "i": 0, "p": 1, "checked": true },
+      "rows": [{ "k": "log", "label": "Partition 0", "cells": ["pen", "cup", "desk", "book"], "numbered": true }],
+      "pointers": [
+        { "k": "bill", "label": "Billing", "row": "log", "at": 1 },
+        { "k": "find", "label": "Search", "row": "log", "at": 4 }
+      ],
+      "steps": [
+        { "say": "A log is a row of records. Each new record gets the next number and keeps it.", "id": "000000000000000101", "show": ["log"] },
+        { "say": "An order for a lamp arrives. It can only go to the end.", "id": "000000000000000102", "show": [], "do": [{ "add": "log", "text": "lamp" }] },
+        { "say": "Two readers follow this log, and each has a place of its own. Billing has come to record 1, Search to record 4.", "id": "000000000000000103", "show": ["bill", "find"] },
+        { "say": "Billing reads on. Its place moves, but no record goes away, because others may still need it.", "id": "000000000000000104", "show": [], "do": [{ "move": "bill", "to": 3 }] },
+        { "say": "In the end the oldest records are deleted. The others keep their numbers, so both readers still know where they are.", "id": "000000000000000105", "show": [], "do": [{ "take": "log" }, { "take": "log" }] }
+      ]
+    },
+    {
+      "kind": "track",
+      "title": "One walk along a shelf",
+      "ref": { "quote": "A picture that changes shows what a sentence can only tell.", "i": 0, "p": 1, "checked": true },
+      "rows": [{ "k": "shelf", "label": "Shelf", "cells": ["42", "17", "63", "28", "51"] }],
+      "pointers": [{ "k": "hand", "label": "hand", "row": "shelf", "at": 0 }],
+      "steps": [
+        { "say": "Five books stand in the wrong order. We walk along the shelf once and compare each book with the next one.", "id": "000000000000000106", "show": ["shelf", "hand"] },
+        { "say": "42 and 17 are the wrong way round, so they change places.", "id": "000000000000000107", "show": [], "do": [{ "swap": "shelf", "at": [0, 1] }] },
+        { "say": "42 and 63 are right. The hand only moves on.", "id": "000000000000000108", "show": [], "do": [{ "move": "hand", "to": 1 }] },
+        { "say": "63 and 28 change places.", "id": "000000000000000109", "show": [], "do": [{ "move": "hand", "to": 2 }, { "swap": "shelf", "at": [2, 3] }] },
+        { "say": "63 and 51 do too. After one walk the largest number is where it belongs.", "id": "00000000000000010a", "show": [], "do": [{ "move": "hand", "to": 3 }, { "swap": "shelf", "at": [3, 4] }, { "mark": "shelf", "at": [4], "as": "good" }] }
+      ]
+    },
+    {
+      "kind": "grid",
+      "title": "Which word does “it” look at?",
+      "ref": { "quote": "A picture that changes shows what a sentence can only tell.", "i": 0, "p": 1, "checked": true },
+      "rows": ["Mia", "fed", "the", "cat", "because", "it", "cried"],
+      "columns": ["Mia", "fed", "the", "cat", "because", "it", "cried"],
+      "cells": [
+        [0.9, 0.04, 0.02, 0.02, 0, 0.01, 0.01],
+        [0.35, 0.5, 0.02, 0.1, 0.01, 0.01, 0.01],
+        [0.05, 0.1, 0.5, 0.3, 0.02, 0.02, 0.01],
+        [0.1, 0.2, 0.3, 0.35, 0.02, 0.02, 0.01],
+        [0.1, 0.25, 0.02, 0.1, 0.4, 0.03, 0.1],
+        [0.12, 0.03, 0.02, 0.62, 0.05, 0.14, 0.02],
+        [0.1, 0.05, 0.02, 0.3, 0.2, 0.13, 0.2]
+      ],
+      "corner": "from ↓ to →",
+      "shade": true,
+      "steps": [
+        { "say": "Suppose a language model reads this sentence. Each row shows how one word divides its attention among all the words.", "id": "00000000000000010b", "show": [] },
+        { "say": "This is the row of the word “it”. Who is “it”?", "id": "00000000000000010c", "show": ["r6"] },
+        { "say": "More than half of its attention goes to “cat”. The model has found out who cried.", "id": "00000000000000010d", "show": ["r6", "c4"] },
+        { "say": "The name Mia looks almost only at itself. It needs no other word to be understood.", "id": "00000000000000010e", "show": ["r1c1"] }
+      ]
+    },
+    {
+      "kind": "grid",
+      "title": "Two yellow peas with a green child",
+      "ref": { "quote": "A picture that changes shows what a sentence can only tell.", "i": 0, "p": 1, "checked": true },
+      "rows": ["Y", "y"],
+      "columns": ["Y", "y"],
+      "cells": [
+        [null, null],
+        [null, null]
+      ],
+      "corner": "mother ↓ father →",
+      "steps": [
+        { "say": "Both parents are yellow. But each carries two versions of one gene, Y for yellow and y for green, and passes on one of them.", "id": "00000000000000010f", "show": ["r1", "r2", "c1", "c2"] },
+        { "say": "Here both pass on the yellow version, and the pea is yellow.", "id": "000000000000000110", "show": ["r1", "c1"], "do": [{ "write": [1, 1], "value": "YY" }] },
+        { "say": "With one of each the pea is yellow as well, because Y is stronger than y.", "id": "000000000000000111", "show": [], "do": [{ "write": [1, 2], "value": "Yy" }, { "write": [2, 1], "value": "Yy" }] },
+        { "say": "Only here do two green versions meet. One pea in four is green.", "id": "000000000000000112", "show": ["r2", "c2"], "do": [{ "write": [2, 2], "value": "yy" }] }
+      ]
+    },
+    {
+      "kind": "trace",
+      "title": "The largest number that divides both",
+      "ref": { "quote": "A picture that changes shows what a sentence can only tell.", "i": 0, "p": 1, "checked": true },
+      "code": ["a, b = 48, 18", "while b > 0:", "    a, b = b, a % b", "print(a)"],
+      "lang": "python",
+      "vars": ["a", "b"],
+      "steps": [
+        { "say": "Which is the largest number that divides both 48 and 18? This program needs four lines to find it.", "id": "000000000000000113", "line": 1, "set": { "a": "48", "b": "18" } },
+        { "say": "b is not zero yet, so the loop runs.", "id": "000000000000000114", "line": 2 },
+        { "say": "b moves to a. The new b is what remains when 48 is divided by 18.", "id": "000000000000000115", "line": 3, "set": { "a": "18", "b": "12" } },
+        { "say": "The same once more. What are a and b now?", "id": "000000000000000116", "line": 3, "set": { "a": "12", "b": "6" }, "ask": true },
+        { "say": "They were 12 and 6. Now 6 divides 12, and nothing remains.", "id": "000000000000000117", "line": 3, "set": { "a": "6", "b": "0" } },
+        { "say": "b is zero. The loop ends.", "id": "000000000000000118", "line": 2 },
+        { "say": "What is left in a is the answer: 6.", "id": "000000000000000119", "line": 4, "out": "6" }
+      ]
+    },
+    {
+      "kind": "trace",
+      "title": "A failed job gets a second chance",
+      "ref": { "file": 0, "line": 41, "checked": true },
+      "file": 0,
+      "start": 41,
+      "code": [
+        "    def run(self, job):",
+        "        for attempt in range(1, self.limit + 1):",
+        "            try:",
+        "                return self.handler(job)",
+        "            except TemporaryError as error:",
+        "                delay = min(self.longest, self.base * 2 ** attempt)",
+        "                self.log.warning(\"%s failed, again in %s s\", job, delay)",
+        "                self.sleep(delay)",
+        "        self.dead.append(job)",
+        "        return None"
+      ],
+      "vars": ["attempt", "delay", "self.dead"],
+      "steps": [
+        { "say": "A worker takes job 7. Suppose two attempts are allowed. This is the first.", "id": "00000000000000011a", "line": 2, "set": { "attempt": "1" } },
+        { "say": "The handler fails, but only with a temporary error. So the worker will try again, and first works out how long to wait.", "id": "00000000000000011b", "line": 6, "set": { "delay": "2" } },
+        { "say": "The second attempt begins.", "id": "00000000000000011c", "line": 2, "set": { "attempt": "2" } },
+        { "say": "It fails as well, and the wait is twice as long. Whatever is overloaded gets more and more time to recover.", "id": "00000000000000011d", "line": 6, "set": { "delay": "4" } },
+        { "say": "The log says what happened.", "id": "00000000000000011e", "line": 7, "out": "job 7 failed, again in 4 s" },
+        { "say": "Now the attempts are used up. The job is set aside for a person to look at, and nothing is lost.", "id": "00000000000000011f", "line": 9, "set": { "self.dead": "[job 7]" } }
+      ]
+    }
+  ]
+}
