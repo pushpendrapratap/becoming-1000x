@@ -13,7 +13,8 @@
 //   3. `…Words(state)` says the same picture in words, for someone who cannot see it.
 //   4. The drawing moves what is on the screen to where it belongs, and never anything else.
 ;(() => {
-  const { list, text, isKey, limit, round, make, shape, widthOf, motion, glide, animate } = Scenes.kit
+  const { list, text, isKey, limit, round, make, shape, widthOf, grammar } = Scenes.kit,
+    { motion, glide, animate } = Scenes.kit
   const W = Scenes.width,
     H = Scenes.height,
     EDGE = 48, // kept free around a picture
@@ -66,7 +67,7 @@
       ms,
       paint(p) {
         for (const name of names) one.now[name] = from[name] + (goal[name] - from[name]) * p
-        if (bend) one.now.lift = bend * Math.sin(Math.PI * p) ** 0.7
+        if (bend) one.now.lift = p < 1 ? bend * Math.sin(Math.PI * p) ** 0.7 : 0
         one.paint(one.now, p < 1)
       },
     })
@@ -939,7 +940,7 @@
           // First one sees where the value goes, and then it arrives.
           one.element.classList.remove('sc-grid-dim')
           one.element.classList.add('sc-hit')
-          replace(moves, one.ink, arrived + 160 * order, change)
+          replace(moves, one.ink, Math.max(arrived, 220) + 160 * order, change)
         }),
       )
       play(view, moves, instant)
@@ -964,10 +965,12 @@
     const say = (r, c) => (cells[r][c].text || 'empty') + SAID[cells[r][c].as],
       inRow = (r) => columns.map((name, c) => name + ' ' + say(r, c)).join(', '),
       inColumn = (c) => rows.map((name, r) => name + ' ' + say(r, c)).join(', ')
+    // If every row is lit, they have said it all.
+    const down = lit.rows.length < rows.length ? lit.columns : []
     return [
       rows.length + ' rows and ' + columns.length + ' columns',
       ...lit.rows.map((r) => 'Row ' + rows[r] + ': ' + inRow(r)),
-      ...lit.columns.map((c) => 'Column ' + columns[c] + ': ' + inColumn(c)),
+      ...down.map((c) => 'Column ' + columns[c] + ': ' + inColumn(c)),
       ...spots.map(([r, c]) => rows[r] + ', ' + columns[c] + ': ' + say(r, c)),
     ]
   }
@@ -1016,21 +1019,26 @@
     const common = Math.min(99, ...lines.filter(Boolean).map((line) => line.search(/\S/)))
     return lines.map((line) => line.slice(common))
   }
-  /** Break the lines into rows of at most `columns` letters. What continues a line is set in further. */
+  /**
+   * Break the lines into rows of at most `columns` letters. What continues a line is set in further. `at` is
+   * where the words of a row begin in their line.
+   */
   function codeRows(lines, columns) {
     const rows = []
     lines.forEach((line, i) => {
       const indent = ' '.repeat(Math.min(line.search(/\S|$/) + 4, columns >> 1))
-      let first = true
-      while (line.length > columns) {
+      let words = line,
+        at = 0
+      while (words.length > columns) {
         // After a space or a bracket if there is one in the second half, else after a dot, else anywhere.
-        const after = (signs) => most(signs.map((sign) => line.lastIndexOf(sign, columns - 1) + 1)),
+        const after = (signs) => most(signs.map((sign) => words.lastIndexOf(sign, columns - 1) + 1)),
           end = [after([' ', ',', '(']), after(['.', '='])].find((one) => one > columns / 2) || columns
-        rows.push({ line: i, words: line.slice(0, end), first })
-        line = indent + line.slice(end).trimStart()
-        first = false
+        rows.push({ line: i, words: words.slice(0, end), at })
+        const others = words.slice(end).trimStart()
+        at = line.length - others.length - indent.length
+        words = indent + others
       }
-      rows.push({ line: i, words: line, first })
+      rows.push({ line: i, words, at })
     })
     return rows
   }
@@ -1052,7 +1060,7 @@
       gutter = 60 + String(start + lines.length).length * MONO * SMALLEST
     let size, lead, rows
     for (size of [42, 38, 34, 32, 30, 28, 26, 24]) {
-      lead = Math.round(size * 1.38)
+      lead = Math.round(size * 1.35) // so that 16 lines of the smallest letters are all in view
       rows = codeRows(lines, Math.floor((widest - gutter - 34) / (size * MONO)))
       if (rows.length === lines.length && rows.length * lead + 28 <= tallest) break
     }
@@ -1115,13 +1123,24 @@
       trail = shape('svg', { class: 'sc-trace-trail', width: 30, height: lead, 'aria-hidden': 'true' }),
       arrow = shape('path', { class: 'sc-trace-arrow', d: 'M0 -9L14 0L0 9z' })
     block.append(band, trail)
+    // Here a colour means a variable, so the other words get none. A comment steps back, and a name inside a
+    // text or a comment is no variable. For that, `looks` knows of every letter what it is part of.
+    const read = grammar(text(scene.lang)),
+      looks = plan.lines.map((line) => read(line).flatMap(([look, piece]) => Array(piece.length).fill(look)))
     rows.forEach((row, i) => {
-      const number = put(make('i', '', row.first ? start + row.line : ''), { w: gutter - 22 }),
+      const isRest = rows[i - 1]?.line === row.line,
+        number = make('i', '', isRest ? '' : start + row.line),
         code = make('span', 'sc-trace-code')
-      for (const part of row.words.split(/([\p{L}_$][\p{L}\p{N}_$]*)/u))
-        code.append(tones.get(part) ? make('b', tones.get(part).trim(), part) : part)
+      let at = row.at
+      for (const part of row.words.split(/([\p{L}_$][\p{L}\p{N}_$]*|\s+)/u).filter(Boolean)) {
+        const look = looks[row.line][at],
+          tone = look !== 'string' && tones.get(part)
+        if (look === 'comment') code.append(make('span', 'sc-comment', part))
+        else code.append(tone ? make('b', tone.trim(), part) : part)
+        at += part.length
+      }
       row.element = put(make('div', 'sc-trace-row'), { y: i * lead })
-      row.element.append(number, code)
+      row.element.append(put(number, { w: gutter - 22 }), code)
       block.append(row.element)
     })
     pane.append(block)
@@ -1219,7 +1238,6 @@
         if (cursor.goal.o) time = far && motion.travel(far)
         else moveTo(moves, cursor, goal, 0, 0)
         moveTo(moves, cursor, { ...goal, o: 1 }, 0, time || motion.enter)
-        moveTo(moves, slide, { y: -up }, 0, time || motion.travel(0))
         if (last >= 0 && last !== line) {
           const from = placeOf(last).y + lead / 2,
             to = goal.y + lead / 2,
@@ -1229,6 +1247,7 @@
           for (const d of [was, way]) drawLine(moves, trail.appendChild(trace(d)), time)
         }
       }
+      moveTo(moves, slide, { y: -up }, 0, time || motion.travel(0))
 
       // Then a line runs from there to everything that changes, and the new value arrives with it.
       const arrival = time + 320
