@@ -187,6 +187,7 @@ console.log('PASS what goes on or has no known end runs to the end of the scale 
     now: ['law', 'jenner>law'],
     stretch: [1853, 1853],
     since: 1796,
+    from: 'jenner',
   })
   assert.deepEqual([state(3).stretch, state(3).since], [[1967, 1977], 1959])
   assert.deepEqual([state(5).on.length, state(5).now, state(5).stretch], [7, [], null], 'a step that only looks back')
@@ -199,11 +200,11 @@ console.log('PASS what goes on or has no known end runs to the end of the scale 
   assert.deepEqual(Scenes.timelineState(made, 0).on, ['a', 'b', 'a>b'])
   assert.deepEqual(Scenes.timelineState(made, 2).on, ['a', 'b', 'c', 'a>b'])
   const two = Scenes.timelineLayout({ ...made, steps: [{ show: ['c'] }, { show: ['a'] }, { show: ['b'] }] }).captions[2]
-  assert.deepEqual([two.date, two.since], [['Day', '10', ''], '20 days earlier'])
+  assert.deepEqual([two.date, two.since], [['Day', '10', ''], '20 days before c'])
   assert.equal(Scenes.timelineState({ events }, 0).on.length, 3, 'without steps everything is there')
 
   const { captions } = Scenes.timelineLayout(smallpox)
-  assert.deepEqual([captions[0].date.join(''), captions[2].since, captions[4].since], ['', '57 years later', '8 years later, for 10 years'])
+  assert.deepEqual([captions[0].date.join(''), captions[2].since, captions[4].since], ['', '57 years after First vaccine', '8 years after The world sets a goal, for 10 years'])
   assert.deepEqual([captions[6].date, captions[6].since], [['', '1796 – 1980', ''], '184 years in all'])
   assert.deepEqual(captions[5].beside.notes.at(-1), ['→ finishes it'], 'a link that is too short for its name is named here')
 
@@ -211,7 +212,7 @@ console.log('PASS what goes on or has no known end runs to the end of the scale 
   assert.equal(
     drawn.heard(),
     '1796, First vaccine. 1853, England makes it compulsory. First vaccine leads to England makes it compulsory: ' +
-      'makes it possible. Now: 1853. 57 years later. Parents must have every infant vaccinated.',
+      'makes it possible. Now: 1853. 57 years after First vaccine. Parents must have every infant vaccinated.',
   )
   // What is new waits for the playhead, which comes from the last event.
   const flag = () => drawn.find('.sc-time-flag')[2].classes.has('sc-time-on')
@@ -223,6 +224,34 @@ console.log('PASS what goes on or has no known end runs to the end of the scale 
   assert.ok(flag() && date() === '1959' && !drawn.host.querySelector('.sc-time-wait'))
 }
 console.log('PASS a timeline shows what its steps name, says how far apart things are, and can be heard')
+
+// ---- timeline: the large date says what it measures, or stays away
+{
+  const moments = { unit: 'ms', events: [{ k: 'a', at: 1, label: 'Your transfer arrives', note: 'too late' }, { k: 'b', at: 10, label: 'All of them are done' }], steps: [{ show: ['a'] }, { show: ['b'] }] } // prettier-ignore
+  const plan = Scenes.timelineLayout(moments)
+  assert.equal(plan.kind, 'flags')
+  assert.deepEqual([plan.captions[1].bare, !!plan.captions[2].bare, plan.captions[2].since], [true, false, '9 ms after Your transfer arrives'])
+  const drawn = draw({ ...moments, kind: 'timeline', title: 'bare' }).go(0),
+    date = () => drawn.host.querySelector('.sc-time-when').textContent,
+    notes = drawn.host.querySelector('.sc-time-notes')
+  // The date stands at its flag already. The note then has the whole row.
+  assert.deepEqual([date(), notes.style.left, notes.textContent], ['', '0px', 'too late'])
+  assert.match(drawn.heard(), /Now: 1 ms\. too late$/)
+  drawn.go(1)
+  assert.equal(date(), '10ms')
+  // In rows no date stands at an event, so it stays, with the name of the event under it.
+  const rows = { ...moments, lanes: ['You', 'Disk'], steps: [{ show: ['a'] }, { show: ['b'] }] }
+  const [, one] = Scenes.timelineLayout(rows).captions
+  assert.deepEqual([!!one.bare, one.date.join(' ').trim(), one.since], [false, '1 ms', 'Your transfer arrives'])
+  // A long name is cut after a word, and the notes begin beyond it.
+  const long = { ...moments, events: [{ ...moments.events[0], label: 'The first of all the transfers arrives here' }, { ...moments.events[1], note: 'n '.repeat(30) }] } // prettier-ignore
+  const far = Scenes.timelineLayout(long),
+    { since, beside } = far.captions[2]
+  assert.match(since, /^9 ms after The first of( \S+)*…$/)
+  assert.ok(long.events[0].label.startsWith(since.slice('9 ms after '.length, -1) + ' '), since)
+  assert.ok(far.column > since.length * 12 && beside.notes.length, String(far.column))
+}
+console.log('PASS the date under a timeline names what it measures from, and stays away when it measures nothing')
 
 // ---- timeline: true to scale, and room for ten
 function timeline({ events: count, lanes = 0, links = 0, close = 1, long = 0.4, label = 32 }) {

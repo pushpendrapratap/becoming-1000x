@@ -322,7 +322,7 @@
 
   /**
    * What a timeline shows after step n: the visible things, those of this step, the stretch of time the step
-   * is about, and `since`, the moment before it from which the learner comes.
+   * is about, `since`, the moment before it from which the learner comes, and `from`, the event at that moment.
    */
   function timelineState(scene, n) {
     const { events, links } = timelineParts(scene),
@@ -337,15 +337,20 @@
       return moments.length ? [Math.min(...moments), Math.max(...moments)] : null
     }
     const stretch = stretchOf(story[at]),
-      before = story.slice(0, at).map(stretchOf).findLast(Boolean)
+      earlier = story.slice(0, at).findLast(stretchOf),
+      before = earlier && stretchOf(earlier)
     let since = null
     if (stretch && before && stretch[0] > before[1]) since = before[1]
     if (stretch && before && stretch[1] < before[0]) since = before[0]
+    // The event of the step before it that stands at that moment, or else any that does.
+    const there = events.filter((event) => story[at].on.has(event.k) && (event.at === since || lastOf(event) === since)),
+      from = since == null ? null : (there.find((event) => earlier.now.has(event.k)) || there[0])?.k
     return {
       on: keys.filter((k) => story[at].on.has(k)),
       now: keys.filter((k) => story[at].now.has(k)),
       stretch,
       since,
+      ...(from && { from }),
       // The step is about something that still goes on, and so its stretch has no end.
       ...(events.some((event) => event.open && story[at].now.has(event.k)) && { open: true }),
     }
@@ -656,11 +661,25 @@
       links = new Map(order.map((link, i) => [link.k, linkPath(link, plan, mix(highest * 0.55, highest, (i + 1) / order.length))]))
     // The captions of the empty stage and of every step. Their notes begin behind the widest date of them all, so
     // they never move sideways.
-    const said = [-1, ...Array(Math.max(1, list(scene?.steps).length)).keys()].map((n) => timelineCaption({ parts, clock, links }, timelineState(scene, n))),
+    const said = [-1, ...Array(Math.max(1, list(scene?.steps).length)).keys()].map((n) => timelineCaption({ parts, clock, links, kind: plan.kind }, timelineState(scene, n))),
       wide = ({ date: [a, b, c], since }) => Math.max(ems(b) * 64 + (ems(a) + ems(c)) * 32 + 30, ems(since) * 28),
-      column = limit(most(said.filter((one) => one.notes.length + one.names.length).map(wide)) + 60, 260, 660),
-      captions = said.map((one) => ({ ...one, beside: notesBeside(one, W - 2 * EDGE - column) }))
+      column = limit(most(said.filter((one) => !one.bare && one.notes.length + one.names.length).map(wide)) + 60, 260, 720),
+      // Where no date stands, the notes have the whole row.
+      captions = said.map((one) => ({ ...one, beside: notesBeside(one, W - 2 * EDGE - (one.bare ? 0 : column)) }))
     return { ...plan, parts, clock, links, column, captions }
+  }
+
+  const SINCE = 660, // the widest line under the date, in letters of 28
+    SMALL_WORDS = /^(a|an|and|as|at|by|for|from|in|is|its|of|on|or|the|to|with)$/i
+
+  /** The first words of a name that are at most `room` wide, so that it can stand in a sentence. */
+  function shortened(name, room) {
+    if (ems(name) * 28 <= room) return name
+    const words = name.split(/\s+/)
+    let n = 1
+    while (n < words.length && ems(words.slice(0, n + 1).join(' ') + '…') * 28 <= room) n++
+    while (n > 1 && SMALL_WORDS.test(words[n - 1])) n--
+    return words.slice(0, n).join(' ') + '…'
   }
 
   // From few notes in large letters to as many lines as there is room for under the picture.
@@ -683,26 +702,41 @@
     return { size: SMALLEST, notes: [] }
   }
 
-  /** What the lowest part of the stage says: a date, how long after the last one, the notes and the names of links. */
-  function timelineCaption({ parts, clock, links }, state) {
+  /**
+   * What the lowest part of the stage says: a date, how far it is from what, the notes and the names of links.
+   * A large date that measures nothing is `bare`: on a line with flags it stands at its event already.
+   */
+  function timelineCaption({ parts, clock, links, kind }, state) {
     const current = parts.events.filter(({ k }) => state.now.includes(k)),
       // The name of a link stands at the link if there is room for it, or else here.
-      names = parts.links.filter(({ k, label }) => label && state.now.includes(k) && !links.get(k).name).map(({ label }) => label)
+      names = parts.links.filter(({ k, label }) => label && state.now.includes(k) && !links.get(k).name).map(({ label }) => label),
+      flags = kind === 'flags'
     if (!state.stretch) {
       const first = Math.min(...parts.events.map((event) => event.at)),
-        last = most(parts.events.map((event) => event.end))
+        last = most(parts.events.map(lastOf)),
+        goesOn = parts.events.some((event) => event.open),
+        all = goesOn ? '' : clock.length(first, last)
       if (!state.on.length) return { date: ['', '', ''], since: '', notes: [], names: [] }
-      if (parts.events.some((event) => event.open)) return { date: clock.onward(first), since: '', notes: [], names: [] }
-      return { date: clock.stretch(first, last), since: clock.length(first, last) + ' in all', notes: [], names: [] }
+      return { date: goesOn ? clock.onward(first) : clock.stretch(first, last), since: all && all + ' in all', bare: flags && !all, notes: [], names: [] }
     }
     const [start, end] = state.stretch,
       lasts = state.open ? '' : clock.length(start, end),
       gap = state.since == null ? '' : clock.length(state.since, state.since < start ? start : end),
-      since = gap && gap + (state.since < start ? ' later' : ' earlier'),
-      how = current.length === 1 ? 'for ' : current.length ? 'within ' : ''
+      how = current.length === 1 ? 'for ' : current.length ? 'within ' : '',
+      duration = lasts && (current.length ? how + lasts : lasts + ' apart'),
+      // A distance names what it is measured from. Without that, nobody knows what "4 weeks earlier" is about.
+      other = parts.events.find(({ k }) => k === state.from),
+      side = state.since < start ? 'after' : 'before',
+      tail = current.length && duration ? ', ' + duration : ''
+    let since = duration
+    if (gap && other) since = gap + ' ' + side + ' ' + shortened(other.label, SINCE - ems(gap + ' ' + side + ' ' + tail) * 28) + tail
+    else if (gap) since = [gap + (side === 'after' ? ' later' : ' earlier'), current.length && duration].filter(Boolean).join(', ')
+    // In rows no date stands at an event, so the date stays and says whose it is.
+    if (!since && !flags && current.length === 1) since = shortened(current[0].label, SINCE)
     return {
       date: state.open ? clock.onward(start) : clock.stretch(start, end),
-      since: !lasts ? since : current.length ? [since, how + lasts].filter(Boolean).join(', ') : lasts + ' apart',
+      since,
+      bare: flags && !since,
       notes: current.filter(({ note }) => note).map(({ label, note }) => (current.length > 1 ? label + ': ' + note : note)),
       names,
     }
@@ -830,7 +864,6 @@
     date.append(before, large, after)
     caption.append(date, since, notes)
     view.stage.append(caption)
-    place(notes, { x: plan.column, y: 0 })
     const write = ([a, b, c]) => {
       before.textContent = a
       large.textContent = b
@@ -892,9 +925,10 @@
         stretch.setAttribute('d', about && arrived ? segment(start, cursor) : '')
         wash.setAttribute('x', round(x(start)))
         wash.setAttribute('width', about && arrived ? round(x(cursor) - x(start)) : 0)
-        write(done || !about || (arrived && state.open) ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
+        write(told.bare ? ['', '', ''] : done || !about || (arrived && state.open) ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
         if (!arrived) return
         since.textContent = told.since
+        place(notes, { x: told.bare ? 0 : plan.column, y: 0 })
         notes.replaceChildren(...told.beside.notes.map((lines) => block('', lines)))
         notes.style.fontSize = told.beside.size + 'px'
         caption.classList.remove('sc-time-wait')
