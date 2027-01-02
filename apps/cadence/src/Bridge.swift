@@ -55,7 +55,7 @@ extension ReaderWindow {
             if let text = data["t"] as? String, let token = data["token"] as? Int {
                 speakWithSystemVoice(
                     text, voice: data["voice"] as? String ?? "",
-                    rate: (data["rate"] as? NSNumber)?.floatValue ?? 1, token: token)
+                    speed: (data["rate"] as? NSNumber)?.floatValue ?? 1, token: token)
             }
         case "stop": stopSystemVoice()
         case "speaking": app.quietAll(except: self)

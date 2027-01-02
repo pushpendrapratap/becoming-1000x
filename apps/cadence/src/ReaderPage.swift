@@ -1,4 +1,3 @@
-import AVFoundation
 import MediaPlayer
 import WebKit
 
@@ -17,7 +16,7 @@ extension ReaderWindow {
 
     func loadReader(newPDF: Bool = false) {
         let start = PageStart(
-            newPDF: newPDF, examiner: Provider.label, tutor: Provider.tutorLabel, voices: systemVoices(),
+            newPDF: newPDF, examiner: Provider.label, tutor: Provider.tutorLabel, voices: app.voices,
             progress: SavedProgress(at: stateFile))
         // The page adds its own verdict on the text: see `progressUnreadable` in Bridge.swift.
         progressUnreadable = start.progress == .unreadable
@@ -66,17 +65,12 @@ extension ReaderWindow {
         view?.stopLoading()
     }
 
-    private func systemVoices() -> [PageStart.Voice] {
-        let preferred = ["Samantha", "Daniel", "Aman", "Tara", "Rishi", "Karen", "Moira", "Tessa"]
-        return AVSpeechSynthesisVoice.speechVoices().filter {
-            preferred.contains($0.name)
-                || ($0.language.hasPrefix("en")
-                    && $0.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue)
-        }.map { PageStart.Voice(name: $0.name, id: $0.identifier, lang: $0.language) }
-    }
+    /// The page reads this list when it opens its Playback panel and when it needs a Mac voice.
+    func offerVoices() { js("window.localVoices = \(encoded(app.voices))") }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === view else { return }
+        offerVoices()  // They may have been found while this page was loading.
         if !notice.isEmpty { js("toast(\(encoded(notice)))") }
         notice = ""
         resumeSharedMoment()

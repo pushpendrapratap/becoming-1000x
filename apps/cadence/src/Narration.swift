@@ -54,12 +54,12 @@ extension ReaderWindow {
         narrator = nil
     }
 
-    func speakWithSystemVoice(_ text: String, voice: String, rate: Float, token: Int) {
+    func speakWithSystemVoice(_ text: String, voice: String, speed: Float, token: Int) {
         stopSystemVoice()
         app.quietAll(except: self)
         let next = AVSpeechUtterance(string: text)
         next.voice = AVSpeechSynthesisVoice(identifier: voice) ?? AVSpeechSynthesisVoice(language: "en-US")
-        next.rate = min(0.65, 0.49 * rate)
+        next.rate = MacVoice.rate(for: speed)
         utteranceToken = token
         utterance = next
         speaker.speak(next)

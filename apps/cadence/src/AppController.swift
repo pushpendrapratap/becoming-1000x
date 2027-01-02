@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import MediaPlayer
 
@@ -16,6 +17,7 @@ import MediaPlayer
 ///   RepositoryOptions.swift  ask which branch to import and who explains it
 ///   Narration.swift          read aloud with the neural voice or a Mac system voice
 ///   NarrationWorker.swift    keep the script of the neural voice running, recognize its files
+///   Voices.swift             which voices of the Mac are offered, and how fast they speak
 ///   OralAssessment.swift     record, transcribe and grade spoken answers
 ///   Transcription.swift      turn a recording into text, and keep it until that worked
 ///   SharedMoments.swift      links that other apps use to return to a passage
@@ -48,6 +50,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     var tutorModel = ""
     var tutorCancelled = false
 
+    /// The voices of this Mac that a page can offer. Empty for a moment after the start.
+    private(set) var voices: [PageStart.Voice] = []
+    /// One search after the other, so that the newest list is the one that stays.
+    private let voiceSearch = DispatchQueue(label: "Cadence voices", qos: .userInitiated)
+
     /// A link that started the app, kept until the first window exists.
     var launchMoment: URL?
 
@@ -57,6 +64,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // can make of them, they would hide each other.
         NSWindow.allowsAutomaticWindowTabbing = false
         connectMediaKeys()
+        findVoices()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(findVoices),
+            name: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil)
         let first = openWindow()
         first.queuedMoment = launchMoment
         launchMoment = nil
@@ -131,6 +142,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     func quietAll(except speaker: ReaderWindow) {
         for reader in readers where reader !== speaker && !reader.key.isEmpty {
             reader.js("quietForOtherWindow()")
+        }
+    }
+
+    /// At the start, and when a voice was added or removed in System Settings. Every window would stand
+    /// still meanwhile if this ran on the main thread.
+    @objc private func findVoices() {
+        voiceSearch.async { [weak self] in
+            let found = MacVoice.offered()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.voices = found
+                for reader in self.readers { reader.offerVoices() }
+            }
         }
     }
 

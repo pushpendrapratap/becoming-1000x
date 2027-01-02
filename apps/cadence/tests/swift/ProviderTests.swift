@@ -11,6 +11,7 @@ import JavaScriptCore
         audioFiles()
         await narration()
         await transcription()
+        macVoices()
         try graders()
         gradesInsideOtherText()
         reasonsOfAFailure()
@@ -841,6 +842,18 @@ import JavaScriptCore
     }
 
     /// A `warmLesson` message. Its keys become audio file names.
+    static func macVoices() {
+        // Every speed that the page offers is a speed of its own. Above 1.25 they used to be all the same.
+        let rates = [0.8, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2].map { MacVoice.rate(for: $0) }
+        precondition(zip(rates, rates.dropFirst()).allSatisfy(<))
+        // A speed from an older or a damaged file stays within what can be understood.
+        precondition(MacVoice.rate(for: 1) == 0.49 && MacVoice.rate(for: 9) == rates.last)
+        precondition(MacVoice.rate(for: 0) == rates.first && MacVoice.rate(for: 1.5) < MacVoice.rate(for: 1.7))
+        let offered = MacVoice.offered()
+        precondition(Set(offered.map(\.id)).count == offered.count && offered.allSatisfy { !$0.lang.isEmpty })
+        print("PASS voices of the Mac")
+    }
+
     static func lessonAudio() {
         let key = "00000000000000001a"
         let good = TutorMessages.steps(["lesson": "c3p1", "steps": [0, 5], "keys": [key, key]])
