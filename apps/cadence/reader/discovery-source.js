@@ -258,7 +258,7 @@ const DiscoverySource = (() => {
   // Splitting only works when both halves stand by themselves. A condition needs
   // its own subject (not "when arriving" or "if needed"), and a claim cannot stop
   // on a word that expects more. Passing a sentence over beats asking nonsense.
-  const noClause = /^(?:to|not|\w+(?:ing|ed)|it|they|this|that|these|those|there|he|she|desired|left|done|possible|necessary|so|any)\b/i
+  const noClause = /^(?:one (?:is|was)|to|not|\w+(?:ing|ed)|it|they|this|that|these|those|there|he|she|desired|left|done|possible|necessary|so|any)\b/i
   const dangling = /[:;]$|\b(?:of|to|in|on|at|by|for|with|and|or|but|as|than|from|the|a|an|even|just|not|only|know|knowing)$/i
   const leaning = /^(?:(?:but|however|and|so|also|otherwise|then|this|that['’]?s?|these|those|they|he|she|for (?:example|instance)|check|see)\b|(?:Figure|Table|Listing|Chapter)\b)/i
   function relation(text) {
@@ -555,16 +555,18 @@ const DiscoverySource = (() => {
     const topic = termsOf(book.chapters[chapter].name)
     // A test row that answers itself, or asks about the front matter, tests nothing.
     const ideasOf = value => [...termsOf(value)].filter(word => !common.has(word))
+    const numbered = /\b(?:listing|figure|table) \d/i
     const circular = row => {
       const asked = termsOf(row[1]), answer = ideasOf(row[3])
       return answer.length > 0 && answer.every(word => asked.has(word))
     }
     const bank = (useBank && tests?.[chapter] || []).filter(row =>
       row.length === 6 && new Set(row.slice(3)).size === 3 && row[1].length <= 300 && row[2].length <= 320 &&
-      (row[1].includes('____') || !noise.test(row[1]) && !circular(row))
+      (row[1].includes('____') || !noise.test(row[1]) && !numbered.test(row[1]) && !circular(row))
     ).map(row => ({ row, tags: termsOf(row.slice(1, 4).join(' ')), score: -1 }))
     const links = []
     const plain = []
+    let heading
     // How many sentences use each word. A word found all over a chapter links nothing.
     const uses = new Map()
     let read = 0
@@ -594,7 +596,11 @@ const DiscoverySource = (() => {
         measurement ??= { ...comparison(text, pair), ref }
       if (text.length < 24 || caption.test(text) || !whole(text)) continue
       // A gap is only a fair question in a sentence: not a heading, a bullet or a lead-in.
-      if (plain.length < 4 && /^[A-Z0-9“"].*[^:;,]$/.test(text) && text.split(/\s+/).length >= 5) plain.push(source)
+      // A line with no full stop is kept in reserve, for a page with nothing else.
+      if (/^[A-Z0-9“"].*[^:;,]$/.test(text) && !/^\d+\.\d/.test(text) && text.split(/\s+/).length >= 5) {
+        if (!/[.!]["”]?$/.test(text)) heading ??= source
+        else if (plain.length < 4) plain.push(source)
+      }
       const parts = relation(text)
       if (!parts || !/^[A-Z0-9]/.test(text) || /\b(?:this|these|it|they|that|he|she)\b/i.test(parts.cue.split(' ')[0])) continue
       if (!whole(parts.cue) || !whole(parts.target) || leaning.test(parts.target) || parts.target.split(' ').length < 2 ||
@@ -628,6 +634,7 @@ const DiscoverySource = (() => {
     }
     for (const link of links) candidates.push({ ...link, link: true, make: used => connection(link, links, used) })
     candidates.push(...blanks)
+    if (!plain.length && !candidates.length && heading) plain.push(heading)
     for (const s of plain) candidates.push({ ...s, make: () => recall(s.text, s.ref.p, null, vocabulary) })
     let first, opening
     for (const candidate of candidates) {

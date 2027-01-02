@@ -130,3 +130,11 @@ for (const line of [
   'The ferry crews normally run the winch with a batch size of one request.',
 ]) assert.equal(build(pdf([line]), 0).visual.kind, 'sequence', line)
 console.log('PASS a batch of messages is not a batching experiment')
+
+const listing = row('What does listing 4.1 show?', 'It sends one message to the night ferry.', 'Sending', 'Waiting', 'Mooring')
+assert.doesNotMatch(build(pdf([ferry, pilot], [listing, plain]), 0).predict.question, /listing/)
+const headed = build(pdf(['3.1 Planning a harbour crossing', 'How to load the ferry using ramps and cranes',
+  'The night ferry carries parcels over the wide grey estuary.']), 0)
+assert.match(headed.predict.question, /estuary|ferry|parcels|carries/)
+assert.doesNotMatch(headed.predict.question, /ramps|3\.1/)
+console.log('PASS listings and headings are not questions')
