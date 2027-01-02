@@ -321,23 +321,37 @@
   /**
    * The smallest pieces of a formula in reading order, which is also the order in which they are drawn.
    * `small` ones stand in a power or an index, `below` ones under the bar of a fraction, and the two
-   * brackets of a pair share one `pair`.
+   * brackets of a pair share one `pair`. Those that share a `term` are read as one thing, such as 2k, x² or
+   * (k + 1)², so they light up together.
    */
-  function leavesOf(node, small = false, below = false) {
-    const inside = (child) => leavesOf(child, small, below),
-      leaf = (is, shown) => ({ is, text: shown, small, below })
+  function leavesOf(node, small = false, below = false, term = null) {
     if (!node) return []
+    if (!term && (node.base || node.on)) term = {}
+    const inside = (child, own = term) => leavesOf(child, small, below, own),
+      leaf = (is, shown) => ({ is, text: shown, small, below, term })
     if (node.is) return [leaf(node.is, node.text)]
-    if (node.row) return node.row.flatMap(inside)
+    if (node.row) {
+      // What is written without a space between, as 2k or a(b + c), is one product.
+      const isFactor = (child) => child && child.is !== 'sign' && child.is !== 'bracket',
+        joins = (i) => isFactor(node.row[i]) && isFactor(node.row[i + 1]) && !node.row[i + 1].spaced
+      let run = null
+      return node.row.flatMap((child, i) => {
+        if (!term && joins(i)) run ||= {}
+        const own = term || run
+        if (!joins(i)) run = null
+        return inside(child, own)
+      })
+    }
     if (node.group) {
       const pair = {},
         bracket = (shown) => ({ ...leaf('bracket', shown), pair })
       return [bracket(node.open), ...inside(node.group), bracket(node.close)]
     }
-    if (node.over) return [...inside(node.over), ...leavesOf(node.under, small, true)]
+    if (node.over) return [...inside(node.over), ...leavesOf(node.under, small, true, term)]
     if (node.root) return inside(node.root)
     if (node.on) return [...inside(node.on), leaf('sign', node.mark)]
-    return [...inside(node.base), ...leavesOf(node.sub, true, below), ...leavesOf(node.sup, true, below)]
+    const raised = (child) => leavesOf(child, true, below, term)
+    return [...inside(node.base), ...raised(node.sub), ...raised(node.sup)]
   }
 
   // ---- Formulas: from the tree to words, for people who hear the picture
@@ -615,11 +629,16 @@
     })
   }
 
+  /** A reason that begins like this says that its line is not worked out from the lines above. */
+  const SUPPOSES = /^(suppose|assume|given|now test|let(?!['’]| us\b))\b/i
+
   /**
    * The lines of a derivation, each with its pieces. A piece says where it comes `from`, as [line, piece],
-   * and whether it is `changed`: new in this line, or brought here from another place. `uses` lists the
-   * pieces above that turned into something else. A line that `starts` something new, like a second fact,
-   * does not come out of the line above, so nothing in it counts as changed.
+   * and whether it is `changed`: new in this line, or brought here from another place. It is `lit` when
+   * its term has such a piece, and `moves` are the terms that went from the line above into this one. `uses`
+   * lists the pieces above that turned into something else, and `used` the whole terms of those. A line
+   * that `starts` something new, like a second fact, does not come out of the line above, so nothing in it
+   * counts as changed. A line that is `given` (supposed or observed) always starts anew.
    */
   function derivation(scene) {
     const lines = []
@@ -629,14 +648,26 @@
       const tree = mathTree(content),
         leaves = leavesOf(tree)
       for (const leaf of leaves) Object.assign(leaf, { face: faceOf(leaf), from: null, changed: false })
-      lines.push({ k: entry.k, text: content, why: text(entry.why).trim(), leaves, middle: middleOf(tree) })
+      const why = text(entry.why).trim(),
+        supposed = SUPPOSES.test(why),
+        given = supposed || entry.given === true
+      lines.push({ k: entry.k, text: content, why, given, supposed, leaves, middle: middleOf(tree) })
     }
     const seen = new Set(lines.flatMap((line) => line.leaves.map((leaf) => leaf.text)))
     lines.forEach((line, n) => {
       line.why = reasonIn(line.why, seen)
       line.uses = []
-      line.starts = n === 0
-      if (n) connect(line, lines.slice(0, n))
+      line.starts = n === 0 || line.given
+      if (!line.starts) connect(line, lines.slice(0, n))
+      for (const leaf of line.leaves)
+        leaf.lit = leaf.changed || (!!leaf.term && line.leaves.some((o) => o.term === leaf.term && o.changed))
+      const used = line.uses.flatMap(([at, i]) => {
+        const { leaves } = lines[at],
+          { term } = leaves[i]
+        return [...leaves.keys()].filter((j) => j === i || (term && leaves[j].term === term)).map((j) => [at, j])
+      })
+      line.used = [...new Map(used.map((piece) => [String(piece), piece])).values()]
+      line.moves = n ? movesInto(line, n - 1) : []
     })
     return lines
   }
@@ -648,6 +679,47 @@
       .replace(/\^(\d+)/g, inDigits(RAISED))
       .replace(/_(\d+)/g, inDigits(LOWERED))
       .replace(/[A-Za-z]+/g, (name) => (seen.has(own(GREEK, name)) ? GREEK[name] : name))
+  }
+
+  /**
+   * Which pieces went together from the line above into this one. Only a term gets an arrow of its own: a
+   * sign, a lone number, an index or an exponent would show a step that nobody takes.
+   */
+  function movesInto(line, above) {
+    const groups = []
+    line.leaves.forEach(({ changed, from }, j) => {
+      const last = groups.at(-1)
+      if (!changed || from?.[0] !== above) return
+      if (last && last.to.at(-1) === j - 1 && last.from.at(-1) === from[1] - 1) {
+        last.to.push(j)
+        last.from.push(from[1])
+      } else groups.push({ to: [j], from: [from[1]] })
+    })
+    return groups.filter(({ to }) => {
+      const content = to.map((j) => line.leaves[j]).filter(isContent),
+        full = content.filter((leaf) => !leaf.small)
+      return full.length && (content.length > 1 || full[0].is !== 'number')
+    })
+  }
+
+  /**
+   * An exponent or an index goes with its base or not at all. Otherwise the 2 of k² would fly over to
+   * (k + 1)², which is a move that the algebra does not make.
+   */
+  function keepExponentsWithBases(line, above) {
+    const source = ([at, i]) => above[at].leaves[i]
+    line.leaves.forEach((leaf) => {
+      if (!leaf.small || !leaf.changed || !leaf.from) return
+      const { term } = source(leaf.from),
+        goesAlong = line.leaves.some(
+          (base) =>
+            !base.small && base.term === leaf.term && base.from?.[0] === leaf.from[0] && term && source(base.from).term === term, // prettier-ignore
+        )
+      if (goesAlong) return
+      const [at, i] = leaf.from
+      line.uses = line.uses.filter((use) => use[0] !== at || use[1] !== i)
+      leaf.from = null
+    })
   }
 
   function connect(line, above) {
@@ -713,6 +785,7 @@
       return null
     }
     if (line.starts) return
+    keepExponentsWithBases(line, above)
     // A line that begins with its equals sign goes on from the right side of the line above.
     const first = line.middle === 0 ? source.middle + 1 : 0
     source.leaves.forEach((_, i) => {
@@ -848,15 +921,24 @@
     }
     /** Where the lines and their reasons stand, or nothing when they have no room. */
     function stack(heights, size, reasons) {
-      const most = (H - 2 * PAD - sum(heights)) / Math.max(1, heights.length - 1)
-      // Lines stand close to each other, unless their reasons need more room.
-      for (const gap of [Math.min(size * 1.15, most), most]) {
-        if (gap < size * 0.28) return null
-        let at = (H - sum(heights) - gap * (heights.length - 1)) / 2
-        const middles = heights.map((h) => (at += h + gap) - gap - h / 2)
-        for (const apart of [20, 8]) {
-          const spots = spotsOf(reasons, middles, apart)
-          if (spots) return { middles, spots, apart }
+      // A line that is given stands a little further from the one above, as long as that costs no size.
+      const starts = rows.filter((row, i) => i && row.given).length
+      for (const extra of [0.6, 0.4, 0.25, 0].map((share) => share * size)) {
+        const free = H - 2 * PAD - sum(heights) - extra * starts,
+          most = free / Math.max(1, heights.length - 1)
+        // Lines stand close to each other, unless their reasons need more room.
+        for (const gap of [Math.min(size * 1.15, most), most]) {
+          if (gap < size * 0.28) break
+          let at = (H - sum(heights) - gap * (heights.length - 1) - extra * starts) / 2
+          const middles = heights.map((h, i) => {
+            if (i) at += gap + (rows[i].given ? extra : 0)
+            at += h
+            return at - h / 2
+          })
+          for (const apart of [20, 8]) {
+            const spots = spotsOf(reasons, middles, apart)
+            if (spots) return { middles, spots, apart }
+          }
         }
       }
       return null
@@ -923,17 +1005,8 @@
      * together share one line. A line that would have to cross other pieces is left out.
      */
     function trails(row, i) {
-      const above = rows[i - 1],
-        groups = []
-      row.leaves.forEach(({ changed, from }, j) => {
-        const last = groups.at(-1)
-        if (!changed || from?.[0] !== i - 1) return
-        if (last && last.to.at(-1) === j - 1 && last.from.at(-1) === from[1] - 1) {
-          last.to.push(j)
-          last.from.push(from[1])
-        } else groups.push({ to: [j], from: [from[1]] })
-      })
-      for (const group of groups) {
+      const above = rows[i - 1]
+      for (const group of row.moves) {
         const start = hull(group.from.map((j) => above.boxes[j])),
           end = hull(group.to.map((j) => row.boxes[j]))
         const isBeside = (other, box) => other.x > box.x + box.w - 3 || other.x + other.w < box.x + 3,
@@ -1010,7 +1083,7 @@
     function show(step, instant) {
       latest = [step, instant]
       const { shown, now } = deriveState(scene, step),
-        uses = new Set((rows[now]?.uses || []).map(String))
+        uses = new Set((rows[now]?.used || []).map(String))
       rows.forEach((row, i) => {
         const on = i < shown,
           was = row.formula.classList.contains('sc-shown')
@@ -1021,14 +1094,18 @@
           part.classList.toggle('sc-past', now >= 0 && i !== now)
         }
         row.pieces.forEach((piece, j) => {
-          piece.classList.toggle('sc-changed', i === now && !!row.leaves[j]?.changed)
+          piece.classList.toggle('sc-changed', i === now && !!row.leaves[j]?.lit)
           piece.classList.toggle('sc-used', i !== now && uses.has(i + ',' + j))
         })
         stretch(row)
       })
       const told = rows
         .slice(0, shown)
-        .map((row) => [mathWords(row.text), row.why].filter(Boolean).join(', '))
+        .map((row, i) => {
+          // A reason such as "suppose …" says it already.
+          const start = i && row.given && !row.supposed ? 'New start: ' : ''
+          return start + [mathWords(row.text), row.why].filter(Boolean).join(', ')
+        })
       if (view.words) view.words.textContent = told.join('. ')
       if (!arranged) return
       // Lines that are still on their way go on from where they are.
@@ -1610,6 +1687,20 @@
       return { x: px(x + (next[0] - x) * limit(share, 0, 1)), y: py(edge), side: next[1] > y ? 1 : -1 }
     }
 
+    /**
+     * A curve that jumps at its very end, as a saw does, ends where nobody looks for its name. It visibly
+     * arrives where its last real stretch ends, so the name is placed there.
+     */
+    function arrivalOf(pieces) {
+      const at = pieces.findLastIndex((piece) => px(piece.at(-1)[0]) - px(piece[0][0]) >= 12)
+      if (at < 0) return pieces
+      let stretch = pieces[at]
+      // Measured points and stairs jump within one piece.
+      while (stretch.length > 1 && stretch.at(-1)[0] === stretch.at(-2)[0]) stretch = stretch.slice(0, -1)
+      const jump = Math.abs(py(pieces.at(-1).at(-1)[1]) - py(stretch.at(-1)[1]))
+      return jump > 40 ? [...pieces.slice(0, at), stretch] : pieces
+    }
+
     function render() {
       const names = []
       for (const thing of things) {
@@ -1625,7 +1716,7 @@
           const isDrawing = thing.drawn > 0 && thing.drawn < 1 && isIn(y)
           thing.pen.style.display = isDrawing ? '' : 'none'
           if (isDrawing) place2(thing.pen, px(at), py(y))
-          const end = endOf(pieces)
+          const end = endOf(thing.shape === 'dots' ? pieces : arrivalOf(pieces))
           thing.name.style.visibility = end && thing.drawn > 0.98 ? '' : 'hidden'
           if (end) names.push({ thing, ...end })
         } else if (thing.is === 'area') {

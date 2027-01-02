@@ -49,11 +49,12 @@ and areas, "set" sliders and move a dot with "at". "tangent" shows its slope.
     {"say": "…", "at": {"curve": "fall", "x": 2, "tangent": true}},
     {"say": "…", "set": {"g": 1.6}, "show": ["a"]}]}
 
-derive: two to seven lines of up to 35 characters, from top to bottom, each following from the ones
-above. Terms that stay glide down by themselves and new ones light up, so write a term the same way
-every time. "why" gives the reason in up to 60 characters. A line that goes on may begin with "=".
-Write x^2, x_1, (a + b)/c, sqrt(x), 2 * 3, sum_(i=1)^n, int_a^b, vec(v), alpha, inf, +-, <=, !=, ~
-(about) and ->, never TeX. Longer names and whole sentences stay words: speed = distance/time.
+derive: two to seven lines of up to 35 characters, top to bottom, each following from those above,
+except that what is given, supposed or observed has "given": true. Terms that stay glide down and new
+ones light up, so write each term the same way every time. "why" gives the reason, up to 60
+characters. A line that goes on may begin with "=". Write x^2, x_1, (a + b)/c, sqrt(x), 2 * 3,
+sum_(i=1)^n, int_a^b, vec(v), alpha, inf, +-, <=, !=, ~ and ->, never TeX. Longer names and
+sentences stay words: speed = distance/time.
   {"kind": "derive", "lines": [{"k": "rule", "text": "v = d/t", "why": "speed is distance per time"},
    {"k": "solve", "text": "v t = d", "why": "multiply both sides by t"},
    {"k": "put", "text": "d = 20 m/s * 5 s", "why": "swap the sides and put the numbers in"},
@@ -574,6 +575,11 @@ def _line(raw, position, notes):
     pairs = re.sub(r"[\[(][^\[\]()]*,[^\[\]()]*[\])]", "", text)
     if any(pairs.count(left) != pairs.count(right) for left, right in ("()", "[]")):
         notes.add(f"{called} has a bracket without its partner.")
+    given = raw.get("given")
+    if given is True or str(given).strip().lower() in ("true", "yes"):
+        line["given"] = True
+    elif given not in (None, False, "", "false", "no"):
+        notes.add(f'{called} has a “given” that is neither true nor false. Write "given": true or leave it out.')
     why = clean_text(raw.get("why"), 300)
     if len(why) > WHY:
         notes.add(f"{called} has a reason of {len(why)} characters. Use at most 60.")
