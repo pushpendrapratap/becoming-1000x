@@ -27,7 +27,7 @@ For code, a sheet asks two things. **Branch** is `main` or `master` unless you p
 
 After an import, **Check this book** appears if Cadence had trouble reading the PDF. The warning describes the original extraction and identifies any affected pages with added spoken descriptions. Opening it leaves your saved progress alone. New imports show the scanned page while reading recognized text. Other pages may still contain errors. Use **Check coverage** for a closer look.
 
-Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable. Your Mac does not go to sleep by itself while it imports or while lessons are written. Only its display may go off.
+Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. Cadence checks every question and replaces one that points at a page or a figure, only asks for a fact, or gives its answer away. **Use text recall for remaining tests** finishes sooner. The questions are then made from sentences of the book that explain something. Where a chapter has too few of those, you fill in a missing word. The same questions are used if Apple Intelligence is unavailable or declines. Your Mac does not go to sleep by itself while it imports or while lessons are written. Only its display may go off.
 
 The first time a PDF opens, Cadence offers to prepare its [animated lessons](#animated-lessons). Choose a tutor if needed. Review the counts for chapter lessons and deep dives, then press **Create** once for the book. **Read without lessons** keeps the import local. Reopening the same PDF skips this prompt.
 
