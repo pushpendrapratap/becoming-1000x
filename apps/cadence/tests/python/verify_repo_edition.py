@@ -12,6 +12,7 @@ from pathlib import Path
 
 import support
 from edition import read_script
+from repo_files import decode_source
 
 
 def check(condition, message):
@@ -20,7 +21,7 @@ def check(condition, message):
 
 
 def original_text(repository, file):
-    return (repository / file["path"]).read_bytes().decode("utf-8-sig")
+    return decode_source(file["path"], (repository / file["path"]).read_bytes())[0]
 
 
 def check_files(edition, repository, files):

@@ -21,7 +21,6 @@ import json
 import signal
 import sys
 import tempfile
-from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -29,7 +28,15 @@ import paths
 import vllm_course
 import walkthrough
 from edition import Question, QuestionBanks, edition_html, write_script
-from repo_files import MAX_FILE, open_repository, read_history, survey_repository
+from repo_files import (
+    MAX_FILE,
+    Skipped,
+    decode_source,
+    holds_private_key,
+    open_repository,
+    read_history,
+    survey_repository,
+)
 from repo_index import index_file, link_imports, split_into_areas
 from repo_questions import SourceStop, tour_area
 from voice import audio_id
@@ -67,7 +74,7 @@ def install(location, library=None, branch=""):
     """Add the repository to the library unless it is there already. Returns its key."""
     library = library or paths.LIBRARY
     library.mkdir(parents=True, exist_ok=True)
-    skipped = Counter()
+    skipped = Skipped()
     title, revision, entries = open_repository(location, skipped, branch)
     files, source, key = read_source(title, revision, entries, skipped)
     if (library / key).exists():
@@ -95,6 +102,7 @@ def install(location, library=None, branch=""):
             pages=len(files),
             author=" · ".join(filter(None, ("Codebase", branch, revision or key[:10]))),
             skipped=dict(skipped),
+            skippedFiles=skipped.files,
             curated=curated,
         )
         if branch:
@@ -121,14 +129,18 @@ def read_source(title, revision, entries, skipped):
     for count, (path, data) in enumerate(entries, 1):
         if count % 500 == 0:
             print(f"Indexing file {count:,}…", flush=True)
-        if len(data) > MAX_FILE or b"\0" in data or not data.strip():
-            skipped["binary or empty"] += 1
+        if len(data) > MAX_FILE or not data.strip():
+            skipped.add(path, "binary or empty")
             continue
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            skipped["non-UTF-8"] += 1
+        text, note = decode_source(path, data)
+        if text is None:
+            skipped.add(path, note)
             continue
+        if holds_private_key(path, text):
+            skipped.add(path, "possible secret")
+            continue
+        if note:
+            skipped.add(path, note)
         total += len(data)
         if total > MAX_TOTAL:
             raise ValueError("More than 512 MiB of source. Choose a smaller folder.")
