@@ -129,6 +129,7 @@ if (require.main === module) {
   assert.deepEqual(order, order.slice().sort((a, b) => a - b), map)
   assert.ok(order.every(at => at >= 0))
   assert.match(page.question(), /Tutor fog/)
+  assert.doesNotMatch(reader({}, { chapters }).map(), /<h3/, 'one exercise a chapter needs no headings')
   console.log('PASS the map follows the book and starts with the chapter being read')
 
   // A miss comes back the next day and can be answered again without changing the first answer.

@@ -146,12 +146,14 @@ window.Discovery = (() => {
       s.miss + ' missed · ' + s.unseen + ' untested · ' + s.unscored + ' unscored · ' + s.delayed + ' tested later' :
       'Local practice is unscored. A prediction alone never counts as understanding.'
     const heading = ch => C[ch] ? C[ch].name + (ch === here() ? ' · You’re here' : '') : 'Your questions'
+    // Where every chapter has one exercise, its row already says the chapter's name.
+    const grouped = list.some((row, i) => i && row.ch === list[i - 1].ch)
     const items = list.map((row, i) => {
       const r = records[row.key]
       const state = plan.due(r, day) ? 'Recall now' : r?.reason?.completed ?
         ({ pass: 'Passed', miss: 'Review', unscored: 'Unscored', practice: 'Practised' })[plan.outcome(row, r)] :
         r?.deferred ? 'Ready tomorrow' : r ? 'Resume' : row.id ? 'Tutor' : kinds[row.activity.visual.kind]
-      return (i && row.ch === list[i - 1].ch ? '' : '<h3 class="dc-chapter">' + esc(heading(row.ch)) + '</h3>') +
+      return (!grouped || i && row.ch === list[i - 1].ch ? '' : '<h3 class="dc-chapter">' + esc(heading(row.ch)) + '</h3>') +
         btn('<b>' + (i + 1) + '</b><span>' + esc(row.name) + '</span><small>' + state + ' ›</small>',
         'Discovery.start(' + i + ')', 'dc-row')
     }).join('')
