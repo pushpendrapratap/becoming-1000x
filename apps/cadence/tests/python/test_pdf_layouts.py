@@ -325,6 +325,31 @@ class MarginTests(unittest.TestCase):
         document = book_of(*pages, [(60, 40, "Topics"), (60, 300, "Waves reach the shore.")])
         self.assertEqual(self.running(document)[3], [])
 
+    def test_heading_that_differs_only_in_its_number_is_read(self):
+        for heading in ("Step {n}", "Rome in 150{n}", "World War {n}", "Results"):
+            for size, is_running in ((18, False), (14, False), (12, True), (9, True)):
+                with self.subTest(heading=heading, size=size):
+                    document = book_of(*[[(60, 300, "Roots hold the soil in place.")]] * 5)
+                    for n, page in enumerate(document, 1):
+                        page.insert_text((60, 70), heading.format(n=n), fontsize=size)
+                        page.insert_text((300, 790), str(n + 10), fontsize=18)
+                    # A plain page number is one in any size.
+                    expected = [heading.format(n=3)] * is_running + ["13"]
+                    self.assertEqual(sorted(self.running(document)[2], key=len, reverse=True), expected)
+
+    def test_size_of_the_text_is_not_that_of_its_code(self):
+        """A book with more code than text, in smaller letters than its running titles."""
+        document = pymupdf.open()
+        for n in range(1, 6):
+            page = document.new_page()
+            page.insert_text((60, 70), "Roots and dunes", fontsize=10)
+            page.insert_text((60, 200), "The gates of the harbour open one by one, from", fontsize=10)
+            page.insert_text((60, 212), "the first to the last. A short program does it.", fontsize=10)
+            for line in range(9):
+                code = f"gate[{line}].open(slowly, {n})"
+                page.insert_text((60, 300 + 12 * line), code, fontsize=8, fontname="cour")
+        self.assertEqual(self.running(document)[2], ["Roots and dunes"])
+
     def test_section_title_with_the_number_of_its_page(self):
         pages = [
             [(60, 40, f"{n // 2}.1 Dunes number {n // 2} {n + 20}"), (60, 300, "Sand moves.")]
