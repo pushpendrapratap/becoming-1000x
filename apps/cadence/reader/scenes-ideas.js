@@ -157,7 +157,13 @@
 
   // ---- timeline: what happened when, true to scale
 
-  /** What can be used of a timeline. Its scale always reaches over all that is on it. */
+  /** The last moment of an event that is known. Of one that is still going on, that is its beginning. */
+  const lastOf = (event) => (event.open ? event.at : event.end)
+
+  /**
+   * What can be used of a timeline. Its scale always reaches over all that is on it. An event with "until":
+   * "open" goes on beyond it, so its `end` is the end of the scale, which leaves it room to be seen.
+   */
   function timelineParts(scene) {
     const lanes = list(scene?.lanes).map(text),
       events = []
@@ -168,11 +174,20 @@
         k: String(raw.k),
         at,
         end: Math.max(at, number(raw.until, at)),
+        open: raw.until === 'open',
         label: text(raw.label),
         note: text(raw.note),
         lane: Number.isInteger(raw.lane) && lanes[raw.lane] ? raw.lane : 0,
       })
     }
+    const moments = events.flatMap((event) => [event.at, event.end]),
+      from = Math.min(number(scene?.from, Infinity), ...moments),
+      low = Number.isFinite(from) ? from : 0
+    let to = Math.max(number(scene?.to, -Infinity), ...moments)
+    if (!(to > low)) to = low + 1
+    const begun = events.filter((event) => event.open)
+    if (begun.length) to = Math.max(to, most(begun.map(({ at }) => at)) + (to - low) * 0.18)
+    for (const event of begun) event.end = to
     const links = list(scene?.links)
       .filter((link) => link && typeof link === 'object')
       .map((link) => ({
@@ -190,11 +205,7 @@
       link.leaves = link.back || effect.at >= cause.end ? cause.end : Math.max(cause.at, effect.at)
       link.arrives = link.back ? cause.end : effect.at
     }
-    const moments = events.flatMap((event) => [event.at, event.end]),
-      from = Math.min(number(scene?.from, Infinity), ...moments),
-      to = Math.max(number(scene?.to, -Infinity), ...moments),
-      low = Number.isFinite(from) ? from : 0
-    return { lanes, events, links: keyed(links), from: low, to: to > low ? to : low + 1, unit: text(scene?.unit) }
+    return { lanes, events, links: keyed(links), from: low, to, unit: text(scene?.unit) }
   }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -221,13 +232,13 @@
   function clockOf({ unit, from, to, events }) {
     unit = unit.trim() || 'year'
     const plural = (word) => (/s$/i.test(word) ? word : word.replace(/([^aeiou])y$/i, '$1ie') + 's'),
-      digits = Math.min(2, most(events.flatMap((event) => [event.at, event.end]).map((n) => decimalsOf(n)))),
+      digits = Math.min(2, most(events.flatMap((event) => [event.at, lastOf(event)]).map((n) => decimalsOf(n)))),
       // Years from 0 or 1 to a small number are years of something, such as a plan or a life.
       calendar = /^years?$/i.test(unit) && !(from >= 0 && from <= 1 && to <= 120),
       deep = /^(thousand|million|billion)s? years?$/i.test(unit),
       // "Day 14", but "14 ms".
       named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs|mya)$/i.test(unit),
-      dates = calendar ? events.flatMap((event) => [event.at, event.end]).filter((value) => monthOf(value) >= 0) : [],
+      dates = calendar ? events.flatMap((event) => [event.at, lastOf(event)]).filter((value) => monthOf(value) >= 0) : [],
       monthly = dates.length > 0,
       daily = dates.some(dayOf)
     const write = (n) => plain(n, Number.isInteger(n) ? 0 : digits)
@@ -255,6 +266,11 @@
         return ['', start + ' – ' + [last[0], last[1]].filter(Boolean).join(' '), last[2]]
       }
       return [last[0], first[1] + own + ' – ' + last[1], last[2]]
+    }
+    /** What began at a and goes on: "since 1948", and "from 20 ms" where no calendar says when now is. */
+    function onward(a) {
+      const [before, number, after] = moment(a)
+      return [[calendar || deep ? 'since' : 'from', before].filter(Boolean).join(' '), number, after]
     }
     /** How long it is from a to b, in words, or nothing when both have the same date. */
     function length(a, b) {
@@ -288,9 +304,13 @@
       marks,
       moment,
       stretch,
+      onward,
       length,
       /** The same in a few letters, for a flag. What all of them have in common stands at the axis. */
-      short: (a, b) => (deep ? stretch(a, b).slice(0, 2) : stretch(a, b)).filter(Boolean).join(' '),
+      short(event) {
+        const words = event.open ? onward(event.at) : stretch(event.at, event.end)
+        return (deep ? words.slice(0, 2) : words).filter(Boolean).join(' ')
+      },
       // A month stands without its year, unless no year is near.
       tick: (value, alone) =>
         !calendar ? write(deep ? Math.abs(value) : value) : (!alone && moment(value)[0]) || moment(value).filter(Boolean).join(' '), // prettier-ignore
@@ -311,7 +331,7 @@
       story = storyOf(scene, keys, (key) => ends.get(key) || []),
       at = placeIn(story, n)
     const stretchOf = ({ now }) => {
-      const moments = events.filter(({ k }) => now.has(k)).flatMap((event) => [event.at, event.end])
+      const moments = events.filter(({ k }) => now.has(k)).flatMap((event) => [event.at, lastOf(event)])
       // A step that only draws a link is about the time from the cause to the effect.
       if (!moments.length) moments.push(...links.filter(({ k }) => now.has(k)).flatMap((link) => [link.leaves, link.arrives]))
       return moments.length ? [Math.min(...moments), Math.max(...moments)] : null
@@ -326,13 +346,16 @@
       now: keys.filter((k) => story[at].now.has(k)),
       stretch,
       since,
+      // The step is about something that still goes on, and so its stretch has no end.
+      ...(events.some((event) => event.open && story[at].now.has(event.k)) && { open: true }),
     }
   }
 
   // Two ways to draw a timeline. With a few moments it is one line, and each of them has a flag on a pole above
   // or below it. With lanes, or with many things at the same time, every thing has a row and a bar of its
   // true length. In both, the lowest part of the stage says in large letters what the step is about.
-  const TIME_TOP = 30,
+  const POINT = 14, // how far the point of an open bar reaches
+    TIME_TOP = 30,
     TIME_BOTTOM = 474, // the caption begins below
     BAR = 14, // how thick a stretch of time is on the line
     LEVEL = 20, // from one stretch to another that lies over it
@@ -400,7 +423,7 @@
     function flagOf(event, style, right) {
       const at = x(event.at),
         space = (right ? W - 24 - at : at - 24) - 14,
-        date = clock.short(event.at, event.end),
+        date = clock.short(event),
         dateWidth = ems(date) * style.date,
         beside = style.flat ? dateWidth + 12 : 0,
         room = Math.min(style.room, (space - beside) / style.label),
@@ -669,15 +692,16 @@
       const first = Math.min(...parts.events.map((event) => event.at)),
         last = most(parts.events.map((event) => event.end))
       if (!state.on.length) return { date: ['', '', ''], since: '', notes: [], names: [] }
+      if (parts.events.some((event) => event.open)) return { date: clock.onward(first), since: '', notes: [], names: [] }
       return { date: clock.stretch(first, last), since: clock.length(first, last) + ' in all', notes: [], names: [] }
     }
     const [start, end] = state.stretch,
-      lasts = clock.length(start, end),
+      lasts = state.open ? '' : clock.length(start, end),
       gap = state.since == null ? '' : clock.length(state.since, state.since < start ? start : end),
       since = gap && gap + (state.since < start ? ' later' : ' earlier'),
       how = current.length === 1 ? 'for ' : current.length ? 'within ' : ''
     return {
-      date: clock.stretch(start, end),
+      date: state.open ? clock.onward(start) : clock.stretch(start, end),
       since: !lasts ? since : current.length ? [since, how + lasts].filter(Boolean).join(', ') : lasts + ' apart',
       notes: current.filter(({ note }) => note).map(({ label, note }) => (current.length > 1 ? label + ': ' + note : note)),
       names,
@@ -688,7 +712,7 @@
   function heardTimeline({ parts, clock }, state, told) {
     const { events, links, lanes } = parts,
       on = (k) => state.on.includes(k),
-      dated = (event) => clock.stretch(event.at, event.end).filter(Boolean).join(' '),
+      dated = (event) => (event.open ? clock.onward(event.at) : clock.stretch(event.at, event.end)).filter(Boolean).join(' '),
       name = (k) => events.find((event) => event.k === k).label
     return [
       ...[...events]
@@ -755,9 +779,17 @@
           w = Math.max(5, at.x2 - at.x),
           bar = shape('rect', { class: 'sc-time-bar', ...box, width: round(w) }),
           rim = at.h > 8 ? 5 : 3.5, // in narrow rows the ring has less room
-          around = { x: box.x - rim, y: box.y - rim, width: round(w) + 2 * rim, height: at.h + 2 * rim, rx: 4 + rim }
+          point = event.open ? POINT : 0,
+          around = { x: box.x - rim, y: box.y - rim, width: round(w + point) + 2 * rim, height: at.h + 2 * rim, rx: 4 + rim }
         group.append(shape('rect', { class: 'sc-time-ring', ...around }), bar)
-        bars.set(event.k, { bar, w })
+        // What goes on ends in a point, which leads off the scale, and not in a flat end.
+        let tip = null
+        if (event.open) {
+          const half = at.h / 2 + 5,
+            d = 'M' + round(at.x + w) + ' ' + round(at.y - half) + 'l' + POINT + ' ' + half + 'l-' + POINT + ' ' + half + 'z'
+          group.append((tip = shape('path', { class: 'sc-time-bar sc-time-onward', d, opacity: 1 })))
+        }
+        bars.set(event.k, { bar, w, tip })
       } else {
         const r = flags ? 9 : 8,
           spot = { cx: round(at.x), cy: round(at.y) }
@@ -777,6 +809,13 @@
         name.style.fontSize = plan.size + 'px'
         add(event.k, place(name, at.name), view.stage)
       }
+    }
+    /** So much of the bar of a stretch. Its point comes when all of it is there. */
+    function fill(k, share) {
+      const thing = bars.get(k)
+      if (!thing) return
+      thing.bar.setAttribute('width', round(thing.w * share))
+      thing.tip?.setAttribute('opacity', share < 1 ? 0 : 1)
     }
     const playhead = flags
       ? shape('circle', { class: 'sc-time-head', r: 15, cy: plan.y })
@@ -804,7 +843,7 @@
       const state = timelineState(scene, step),
         told = plan.captions[limit(step + 1, 0, plan.captions.length - 1)],
         about = state.stretch,
-        [start, end] = about || [parts.from, parts.to],
+        [start, end] = about ? [about[0], state.open ? parts.to : about[1]] : [parts.from, parts.to],
         fresh = state.now.filter((k) => !shown.has(k))
       const reveal = (k) => {
         shown.add(k)
@@ -818,8 +857,8 @@
           for (const part of parts) part.classList.remove('sc-time-on')
         } else if (!fresh.includes(k)) {
           reveal(k)
-          bars.get(k)?.bar.setAttribute('width', round(bars.get(k).w))
-        } else bars.get(k)?.bar.setAttribute('width', 0)
+          fill(k, 1)
+        } else fill(k, 0)
       }
       view.stage.classList.toggle('sc-time-told', !!about)
       caption.classList.toggle('sc-time-quiet', !state.on.length)
@@ -844,10 +883,7 @@
             moment = event ? event.at : parts.links.find((one) => one.k === k).arrives
           if (!done && !(arrived && moment <= cursor)) continue
           reveal(k)
-          if (bars.has(k)) {
-            const { bar, w } = bars.get(k)
-            bar.setAttribute('width', round(w * (done ? 1 : limit((cursor - event.at) / (event.end - event.at), 0, 1))))
-          }
+          if (bars.has(k)) fill(k, done ? 1 : limit((cursor - event.at) / (event.end - event.at), 0, 1))
         }
         // At the end of a stretch the stretch itself is marked, so the playhead has done its work.
         playhead.classList.toggle('sc-time-on', !!about && (!done || (flags && !sweep)))
@@ -856,7 +892,7 @@
         stretch.setAttribute('d', about && arrived ? segment(start, cursor) : '')
         wash.setAttribute('x', round(x(start)))
         wash.setAttribute('width', about && arrived ? round(x(cursor) - x(start)) : 0)
-        write(done || !about ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
+        write(done || !about || (arrived && state.open) ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
         if (!arrived) return
         since.textContent = told.since
         notes.replaceChildren(...told.beside.notes.map((lines) => block('', lines)))

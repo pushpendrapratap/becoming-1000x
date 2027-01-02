@@ -144,6 +144,38 @@ function look(element) {
 }
 console.log('PASS dates and lengths of time read the way people write them')
 
+// ---- timeline: what goes on has no end on the scale
+{
+  const open = (unit, events, show = ['e0']) => {
+    const scene = { unit, events: events.map(([at, until], i) => ({ k: 'e' + i, at, until, label: 'E' + i })), steps: [{ show }, {}] }
+    const plan = Scenes.timelineLayout(scene)
+    return { scene, plan, said: plan.captions[1].date.filter(Boolean).join(' ') }
+  }
+  for (const [unit, at, words] of [
+    ['year', 1948, 'since 1948'],
+    ['year', 1815.2917, 'since Apr 1815'],
+    ['million years', -66, 'since 66 million years ago'],
+    ['week', 0, 'from Week 0'],
+    ['ms', 20, 'from 20 ms'],
+  ])
+    assert.equal(open(unit, [[at, 'open']]).said, words)
+  // The bar runs to the end of the scale, even when it begins at the last moment, and ends in a point.
+  for (const events of [[[0, 'open'], [4]], [[0], [4, 'open']]]) {
+    const { scene, plan } = open('week', events, ['e0', 'e1']),
+      [k, at] = events[0][1] ? ['e0', 0] : ['e1', 4]
+    assert.ok(Math.abs(plan.events.get(k).x2 - plan.x(plan.parts.to)) < 0.01 && plan.parts.to > at, 'to the end')
+    assert.ok(plan.events.get(k).x2 - plan.events.get(k).x > 40, 'long enough to be seen')
+    const drawn = draw({ ...scene, kind: 'timeline', title: 'open' }).go(1)
+    assert.equal(drawn.find('.sc-time-onward').length, 1)
+    assert.equal(drawn.find('.sc-time-onward')[0].getAttribute('opacity'), '1')
+    assert.match(drawn.heard(), new RegExp('from Week ' + at + ', E'))
+    assert.doesNotMatch(drawn.heard(), /for \d+ weeks/)
+  }
+  // Nothing is added to a timeline whose events all end.
+  assert.equal(draw(sample('timeline')).go(2).find('.sc-time-onward').length, 0)
+}
+console.log('PASS what goes on or has no known end runs to the end of the scale and says since when')
+
 // ---- timeline: what a step shows, and what it says
 {
   const smallpox = sample('timeline'),
