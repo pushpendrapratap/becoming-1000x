@@ -1610,6 +1610,20 @@
       return { x: px(x + (next[0] - x) * limit(share, 0, 1)), y: py(edge), side: next[1] > y ? 1 : -1 }
     }
 
+    /**
+     * A curve that jumps at its very end, as a saw does, ends where nobody looks for its name. It visibly
+     * arrives where its last real stretch ends, so the name is placed there.
+     */
+    function arrivalOf(pieces) {
+      const at = pieces.findLastIndex((piece) => px(piece.at(-1)[0]) - px(piece[0][0]) >= 12)
+      if (at < 0) return pieces
+      let stretch = pieces[at]
+      // Measured points and stairs jump within one piece.
+      while (stretch.length > 1 && stretch.at(-1)[0] === stretch.at(-2)[0]) stretch = stretch.slice(0, -1)
+      const jump = Math.abs(py(pieces.at(-1).at(-1)[1]) - py(stretch.at(-1)[1]))
+      return jump > 40 ? [...pieces.slice(0, at), stretch] : pieces
+    }
+
     function render() {
       const names = []
       for (const thing of things) {
@@ -1625,7 +1639,7 @@
           const isDrawing = thing.drawn > 0 && thing.drawn < 1 && isIn(y)
           thing.pen.style.display = isDrawing ? '' : 'none'
           if (isDrawing) place2(thing.pen, px(at), py(y))
-          const end = endOf(pieces)
+          const end = endOf(thing.shape === 'dots' ? pieces : arrivalOf(pieces))
           thing.name.style.visibility = end && thing.drawn > 0.98 ? '' : 'hidden'
           if (end) names.push({ thing, ...end })
         } else if (thing.is === 'area') {

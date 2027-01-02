@@ -514,6 +514,21 @@ console.log('PASS a scene can be heard, step by step')
     together.apply(0, true)
     assert.equal(checkNames(together.all, expr), 3)
   }
+  // A saw drops to zero at the very end. Its name stands where its last tooth arrives, and not down there.
+  for (const shape of [{ expr: 'x - gap * floor(x / gap)' }, { points: [[0, 0], [500, 500], [500, 0], [1000, 500], [1000, 0]] }]) {
+    const saw = draw({
+      kind: 'plot',
+      x: { min: 0, max: 1000 },
+      y: { min: 0, max: 1000 },
+      curves: [{ k: 'read', label: 'read after a crash', ...shape }],
+      vars: shape.expr ? [{ k: 'gap', min: 100, max: 1200, value: 1000 }] : [],
+      steps: [{ show: ['read'] }],
+    })
+    saw.apply(0, true)
+    const name = saw.all('.sc-plot-name')[0],
+      arrives = shape.expr ? 120 : 300
+    assert.ok(parseFloat(name.style.top) < arrives, `the name stands at ${name.style.top}, ${JSON.stringify(shape)}`)
+  } // prettier-ignore
   // Seven lines with fractions and roots, and reasons of 70 letters. Their sizes need a browser to be seen.
   const lines = Scenes.derivation(fullDerivation)
   assert.equal(lines.length, 7)
