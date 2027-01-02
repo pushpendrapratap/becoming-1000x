@@ -54,6 +54,12 @@ class NumbersTest(unittest.TestCase):
         ):
             self.states(text, *values)
 
+    def test_a_number_that_is_too_large_to_calculate_with_is_left_out(self):
+        known = Numbers(f"Go has about 10^360 games, 1.8 × 10^308 is more than {'9' * 400}, and 7 is less.")
+        self.assertIn(360, known)
+        self.assertIn(7, known)
+        self.assertLess(max(known), 1e300)
+
     def test_invented_numbers_are_caught(self):
         text = "Latency fell from 200ms to 50 ms when we set workers = 4. Forty percent stayed."
         self.invents(text, 71, 940, 2048, 0.37, 41, 45, 12)

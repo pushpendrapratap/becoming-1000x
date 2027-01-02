@@ -409,12 +409,15 @@ KINDS = [
 LONGEST = 1.5, 12  # times and characters longer than the other answers that give the right one away
 
 
+# The sign at the end of a question. A Greek one looks like a semicolon, and a Japanese one may have none.
+ASKS = re.compile("[?？؟;\u037e]\\W*$|か。?$")
+
+
 def flaw(question, around=""):
     """What is wrong with a question, or None. around is the text it was made from."""
     answer, wrong = question.answer, [text for text in (question.wrong, question.other) if text]
     if around and not is_english(around):
-        asks = re.search(r"[?？؟]\W*$", question.prompt)
-        return _flaw_of_answers(answer, wrong) if asks else "is not a question"
+        return _flaw_of_answers(answer, wrong, True) if ASKS.search(question.prompt) else "is not a question"
     return (
         _flaw_of_prompt(question.prompt, around)
         or ("the answer only judges" if JUDGES.search(answer) else None)
@@ -423,12 +426,12 @@ def flaw(question, around=""):
     )
 
 
-def flaw_aloud(question):
+def flaw_aloud(question, foreign=False):
     """The same for a question that is answered aloud. It can be a request, such as "Explain why …", and
     its answer a judgement, such as "It is good evidence for the prices", because the reason is asked for too."""
     if ON_THE_PAGE.search(question.prompt):
         return "points at the page"
-    return _flaw_of_answers(question.answer, [question.wrong])
+    return _flaw_of_answers(question.answer, [question.wrong], foreign)
 
 
 def _flaw_of_prompt(prompt, around):
@@ -465,10 +468,15 @@ def _defines(text, word):
     return bool(re.search(rf"\b{word}s?\b[^.]{{0,30}} {meaning}\b|\bcalled (?:an? )?{word}", text, re.I))
 
 
-def _flaw_of_answers(answer, wrong):
+def _flaw_of_answers(answer, wrong, foreign=False):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
-    if any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) in map(_said, wrong[1:]):
+    if foreign:  # no "not" of another language is known here, so any other word can make another statement
+        said = [WORD.findall(text.lower()) for text in (answer, *wrong)]
+        same = any(said.count(words) > 1 for words in said)
+    else:
+        same = any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) in map(_said, wrong[1:])
+    if same:
         return "two answers say the same"
     times, more = LONGEST
     longest = max(map(len, wrong))

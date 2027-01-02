@@ -18,6 +18,9 @@ MOST_STEPS = 8  # in one scene
 MOST_CODE_LINES = 40
 LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
 
+# Chinese and Japanese have no spaces. Where words are counted or compared, each of these signs is one.
+SIGNS = "\u3040-\u30ff\u3400-\u9fff"
+
 
 # ---- Lab formulas
 

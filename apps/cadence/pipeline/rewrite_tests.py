@@ -27,6 +27,7 @@ import re
 import signal
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -51,6 +52,7 @@ from question_rules import RULES, UNANSWERED, flaw, same_wording
 TEACH_BACK, EXPLAIN = "Teach these three points in your own words.", "Explain your answer."
 NOTHING_NEW = "Nothing better was found, so the questions stay as they are."
 NO_ANSWER = "Apple Intelligence gave no answer. Try again later."
+FEWEST_WORDS = 10  # of text. A chapter with less is a title, perhaps with a picture, and has nothing to quote
 SHORTEST_PART = 80  # characters. The importer cuts long sentences, but never earlier than this
 # Older importers left words in two parts: where a line of print ended, as in "spe-cific", and after
 # letters that are printed as one, as in "fulfi ll".
@@ -80,6 +82,10 @@ class Tests:
         if not len(self.stored) - 1 == len(self.writers) == len(self.book["chapters"]):
             raise ValueError("The tests of this book do not match its chapters.")
         # A tutor's tests are better than what is written here, and cost something.
+        for rows, criteria, *_ in self.stored[1:]:
+            for row, criterion in zip(rows, criteria):
+                if len(criterion) == 3:  # an older edition, where a follow-up names no page
+                    criterion.append(row[0])
         self.fixed = _begun(folder) | {n for n, by in enumerate(self.writers, 1) if isinstance(by, str)}
         self.new = {}  # number -> (test, writer)
 
@@ -144,7 +150,12 @@ def rewrite_with_tutor(folder, writer, field=None, say=print):
     teaching = dict(k=field) if field in fields.NAMES else tutor.guessed_field(edition)
     names = [chapter["name"] for chapter in tests.book["chapters"]]
     final = len(tests.stored) - 1
-    wanted = [number for number in range(1, final + 1) if number not in tests.fixed]
+    words = Counter()
+    for item in tests.book["items"]:
+        if not item.get("focus") and not item.get("quiz"):
+            words[item["ch"]] += item["w"]
+    words[final] = FEWEST_WORDS
+    wanted = [n for n in range(1, final + 1) if n not in tests.fixed and words[n] >= FEWEST_WORDS]
     failures = []
 
     def write(number):
@@ -164,10 +175,15 @@ def rewrite_with_tutor(folder, writer, field=None, say=print):
             return
         except tutor.Failure as failure:
             failures.append(failure)
+        except Exception as error:  # one test's trouble must not cost the others
+            failures.append(tutor.Failure(f"A test could not be written: {error}"))
         say(f"{len(tests.new)} of {len(wanted)} tests written", flush=True)
 
     if not wanted:
-        raise ValueError("Every test was begun or written by a tutor before, so all keep their questions.")
+        raise ValueError(
+            "Every test was begun or written by a tutor before, or is about a chapter with hardly any text."
+            " So all keep their questions."
+        )
     count = "1 test" if len(wanted) == 1 else f"{len(wanted)} tests"
     say(f"Asking {name} for {count}", flush=True)
     with ThreadPoolExecutor(tutor.at_a_time()) as pool:

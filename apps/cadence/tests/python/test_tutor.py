@@ -1195,6 +1195,23 @@ class TutorTests(unittest.TestCase):
         for text in ("", "No.", "[1, 2]", "{broken"):
             self.assertIsNone(tutor.read_answer(text))
 
+    def test_tex_is_not_read_as_a_tab_or_a_form_feed(self):
+        def read(text):
+            return tutor.read_answer('{"a": "' + text + '"}')["a"]
+
+        for text in (
+            r"3 \times 4",
+            r"\frac{1}{2} m v^2, where \beta is \theta or \tau",
+            r"\text{rate} = \tfrac{a}{b}, \rho \nabla",
+            r"\sqrt{2} \cdot \frac{1}{2} \times 2",
+            r"h \nu \cdot 2 \neq x, for x \to 0",
+        ):
+            self.assertEqual(read(text), text)
+            self.assertEqual(read(text.replace("\\", r"\\")), text, "written as JSON wants it")
+        # In code these are a name after a tab or a line break.
+        for text in (r"x := 1\n\text := path.Ext(x)", r"{\n\to := 2\n}", r"a = 1\nu = 2\ne = 3", r"\treturn a\n"):
+            self.assertEqual(read(text), text.replace(r"\n", "\n").replace(r"\t", "\t"))
+
     # ---- narration of a lesson
 
     def test_narrator_finds_a_step(self):

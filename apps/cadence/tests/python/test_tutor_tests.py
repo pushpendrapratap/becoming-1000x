@@ -3,6 +3,7 @@
 tests/fake_tutor.py writes the answers, and test_rewrite_tests.py runs the whole command."""
 
 import json
+import re
 import sys
 import unittest
 
@@ -21,6 +22,50 @@ PAGES = {
     5: "A second pane of glass holds a layer of air, and still air hardly lets heat pass.",
     8: "A wall of bricks stays warm for hours after the heating was turned off at night.",
 }
+# A passage about the bees of a hive in winter, a question, its answers and the reason, as a tutor would write
+# them. The sentence after the first comma of the passage is the quote.
+FOREIGN = dict(
+    German=(
+        "Im Winter bilden die Bienen eine dichte Kugel, und alle zittern mit den Muskeln ihrer Flügel, um Wärme zu erzeugen.",
+        "Ein Imker öffnet den Stock an einem frostigen Tag. Was geschieht mit den Bienen?",
+        "Sie verlieren ihre Wärme.",
+        "Sie verlieren ihre Wärme nicht.",
+        "Sie bilden daneben eine zweite Kugel.",
+        "Nur die dichte Kugel hält die Wärme zusammen.",
+    ),
+    French=(
+        "En hiver, les abeilles se rassemblent en une boule serrée, et font trembler leurs muscles.",
+        "Un apiculteur ouvre la ruche un jour de gel. Qu'arrive-t-il aux abeilles ?",
+        "Elles perdent leur chaleur.",
+        "Elles ne perdent pas leur chaleur.",
+        "Elles forment une deuxième boule à côté.",
+        "Seule la boule serrée garde la chaleur.",
+    ),
+    Greek=(
+        "Το χειμώνα, οι μέλισσες μαζεύονται σε μια πυκνή μπάλα και τρέμουν, για να παράγουν θερμότητα.",
+        "Ένας μελισσοκόμος ανοίγει την κυψέλη μια παγωμένη μέρα. Τι συμβαίνει στις μέλισσες;",
+        "Χάνουν πιο γρήγορα τη θερμότητά τους.",
+        "Πετούν έξω για να βρουν τροφή.",
+        "Φτιάχνουν μια δεύτερη μπάλα δίπλα.",
+        "Μόνο η πυκνή μπάλα κρατά τη θερμότητα.",
+    ),
+    Chinese=(
+        "冬天，蜜蜂聚集成一个紧密的球并抖动翅膀的肌肉来产生热量，这样就没有一只会冻死。",
+        "一位养蜂人在寒冷的日子打开蜂箱，蜂球散开了。蜜蜂会怎么样？",
+        "它们会更快地失去热量。",
+        "它们会飞出去寻找食物。",
+        "它们会在旁边再聚成一个球。",
+        "只有紧密的球才能把热量留在一起。",
+    ),
+    Japanese=(
+        "冬になると、ミツバチは密な球を作り羽の筋肉を震わせて熱を生み出すので、凍えるハチはいない。",
+        "寒い日に養蜂家が巣箱を開けました。ハチはどうなりますか。",
+        "ミツバチは羽を動かして巣を冷やす。",
+        "ミツバチは羽を動かして巣を温める。",
+        "隣に二つ目の球を作る。",
+        "密な球だけが熱を逃がさずに保つ。",
+    ),
+)
 CONTEXT = BookContext([(number, text, page, "Heat") for number, (page, text) in enumerate(PAGES.items())])
 
 
@@ -113,6 +158,24 @@ class AnswerTests(unittest.TestCase):
         test, problems = tutor_tests.read(json.dumps(raw), CONTEXT)
         self.assertEqual(problems, [])
         self.assertEqual(test[1][3][2], raw["case"]["question"])
+
+    def test_a_flawless_answer_in_another_language_is_taken(self):
+        for language, (passage, question, right, wrong, other, why) in FOREIGN.items():
+            context = BookContext([(number, passage, number + 3, "S") for number in range(3)])
+            item = dict(question=question, right=right, wrong=wrong, why=why, belief=wrong)
+            placed = item | dict(quote=re.split("[,，、;；]", passage)[1], name=right)
+            raw = dict(
+                choices=[placed | dict(other=other, again=item)] * 4,
+                explain=dict(question=question, parts=[placed] * 3),
+                case=placed,
+            )
+            test, problems = tutor_tests.read(json.dumps(raw), context)
+            self.assertEqual(problems, [], language)
+            self.assertTrue(test, language)
+            # The same answer twice is a fault in every language, and so is a statement in place of a question.
+            for fault, reason in ((dict(wrong=right), "two answers say the same"), (dict(question=why), "is not a question")):
+                _, problems = tutor_tests.read(json.dumps(raw | dict(choices=[placed | dict(other=other, again=item) | fault] * 4)), context)
+                self.assertIn(reason, problems[0], language)
 
     def test_nothing_is_stored_without_every_part(self):
         raw = answer()

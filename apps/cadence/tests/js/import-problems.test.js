@@ -71,6 +71,18 @@ loadEdition(edition).run(`
   assert.match($('panel').innerHTML, /source tour/, 'it is still a repository')
   closePanel()
 
+  // An app that was built before this page says only whether it is a repository. So it is between an update
+  // and the next build.
+  importing('Opening PDF…', false)
+  assert.match($('panel').innerHTML, /listening plan.*text recall/)
+  closePanel()
+  importing('Opening PDF…', true)
+  assert.match($('panel').innerHTML, /source tour/)
+  closePanel()
+  importing('Indexing file 200…')
+  assert.match($('panel').innerHTML, /source tour/)
+  closePanel()
+
   // ---- Better questions for a book that an older version imported
   const offer = () => {
     tab = 2
@@ -160,7 +172,7 @@ loadEdition(edition).run(`
   // Apple Intelligence can be asked again when it gave no answer, with or without a tutor.
   book.questionRules = 0
   betterQuestions()
-  assert.match($('panel').innerHTML, /gave no answer while this book was imported/)
+  assert.match($('panel').innerHTML, /did not answer about every chapter/)
   assert.ok(panelWith('Let Claude write them') && panelWith('Let this Mac write them'))
   // Another tutor was chosen in another window.
   $('panel').querySelector = (selector) => (selector === '#betterQuestions' ? {} : null)
@@ -183,7 +195,8 @@ loadEdition(edition).run(`
   const queue = { tests, rubrics, repairs, caseBank }
   test(1)
   const find1 = $('panel').querySelector
-  $('panel').querySelector = (selector) => (selector === '.question' && $('panel').innerHTML.includes('class="question"') ? { style: {}, focus() {} } : null)
+  $('panel').querySelector = (selector) =>
+    $('panel').innerHTML.includes(selector.replace(/^([.#])(.*)/, (_, sign, name) => (sign === '#' ? 'id="' : 'class="') + name + '"')) ? { style: {}, focus() {} } : null
   assert.doesNotMatch($('panel').innerHTML, /never wait/)
   const about = { generated: tests.slice(1).map(() => true), questionRules: 1 }
   newQuestions(banks, '3 tests have new questions.', about)
@@ -201,8 +214,18 @@ loadEdition(edition).run(`
   session.answered = true
   newQuestions(banks, '', about)
   assert.match($('panel').innerHTML, /never wait/)
+  // Recall and the exercises have questions too. Those stay, although a test was open before.
+  session.answered = false
+  panel('Recall', '<div class="question">What is asked here?</div>')
+  newQuestions(banks, '', about)
+  assert.match($('panel').innerHTML, /What is asked here/)
   closePanel()
   $('panel').querySelector = find1
+  // Nobody can ask about a page that only says "Part two", so its test is not counted.
+  const allOpen = openTests(), words = A.map((a) => a.w)
+  A.forEach((a) => a.ch === 2 && !a.focus && !a.quiz && (a.w = 1))
+  assert.deepEqual(openTests(), allOpen.filter((ch) => ch !== 2))
+  A.forEach((a, i) => (a.w = words[i]))
 
   // The panel that waited for them is closed, or says why there are none.
   importing('Writing new questions for test 2 of 3')

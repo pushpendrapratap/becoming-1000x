@@ -209,9 +209,9 @@ If Cadence cannot turn a recording into text, it keeps the recording until you l
 The questions that Cadence makes while it imports a PDF each come from one sentence, so many only ask for a detail. **Write better questions**, above the list of tests, and **Get better questions**, at the start of a test, offer what can do better:
 
 - **Let Claude write them**, or ChatGPT, is there once you have [chosen a tutor](#who-writes-your-lessons). It reads each chapter and writes a whole test: why something happens, what follows from it, something to explain aloud and a new case to decide. After a wrong choice it asks about the same idea in a simpler case. The final test connects the chapters. A test takes about a minute and counts as usage, like a lesson. If you stop, the finished tests are kept.
-- **Let this Mac write them** is there for a book from an earlier version of Cadence, and for one that Apple Intelligence gave no answer about when it was imported. It replaces only the weak questions. Nothing leaves this Mac.
+- **Let this Mac write them** is there for a book from an earlier version of Cadence, and for one that Apple Intelligence did not answer about in full when it was imported. It replaces only the weak questions. Nothing leaves this Mac.
 
-You can go on reading meanwhile. Tests with an answer, an explanation or a review stay as they are, and so do those of a tutor. Each question says whether it was **Written by Claude** or **Made on this Mac**. Either can be wrong, so it also names the page to check.
+You can go on reading meanwhile. Tests with an answer, an explanation or a review stay as they are, and so do those of a tutor. Each question with choices says whether it was **Written by Claude** or **Made on this Mac**. A chapter that is only a title or a picture keeps its test, because there is no text to ask about. Either can be wrong, so it also names the page to check.
 
 ## Repositories
 

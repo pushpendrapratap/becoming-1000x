@@ -664,12 +664,25 @@ def _failure(output):
     return (AccountFailure if account else Failure)(reason)
 
 
-_BACKSLASH = r'\\(?:(["\\/bfnrt]|u[0-9a-fA-F]{4})|)'  # with the rest of the escape that it begins, if it does
+_ESCAPE = r'["\\/bfnrt]|u[0-9a-fA-F]{4}'  # what JSON knows after a backslash
+# TeX that begins like one of them. Nobody means a form feed by \frac, or a tab and "imes" by \times.
+_TEX = (
+    r"[bf]|r(?=[A-Za-z])|(?:times|theta|therefore|tau|tanh?|nabla|notin)\b|(?:text(?:bf|it)?|tfrac)(?=\s*\{)"
+)
+_TEX_OR_CODE = r"(?:nu|neq?|neg|to)\b"  # in code a short name after a line break or a tab
+
+
+def _with_all_backslashes(text):
+    """An answer in which TeX has the two backslashes that JSON wants. Tutors often write one."""
+    # A command that JSON does not know, such as \sqrt, shows that the others are TeX, too.
+    shown = re.search(rf"(?<!\\)(?:\\\\)*\\(?!{_ESCAPE})[A-Za-z]{{2}}", text)
+    tex = f"{_TEX}|{_TEX_OR_CODE}" if shown else _TEX
+    return re.sub(rf"\\(?:(?!{tex})({_ESCAPE}))?", lambda found: found[0] if found[1] else r"\\", text)
 
 
 def read_answer(text):
     """The JSON object in a tutor's answer, which may be wrapped in a fence or a sentence."""
-    text = text.strip()
+    text = _with_all_backslashes(text.strip())
     # Not strict: a real line break or tab inside a string is a slip that costs nothing to accept.
     decoder = json.JSONDecoder(strict=False)
     start = text.find("{")
@@ -683,8 +696,6 @@ def read_answer(text):
         (decoder.decode, text),
         (decoder.decode, text[start : text.rfind("}") + 1]),
         (first_object, text[start:]),
-        # A formula such as \sqrt{2} has a backslash that JSON does not know. It stands for itself.
-        (first_object, re.sub(_BACKSLASH, lambda found: found[0] if found[1] else r"\\", text[start:])),
     ):
         try:
             answer = read(candidate)

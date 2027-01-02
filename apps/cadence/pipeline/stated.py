@@ -7,6 +7,8 @@ told to distrust a good picture, and the tutor is asked for a second answer. So 
 generously here. What nobody can find in it in any of these forms is still caught.
 """
 
+import contextlib
+import math
 import re
 
 _SMALL = """zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen
@@ -43,7 +45,7 @@ class Numbers:
             text = text.replace(space, " ")
         text = re.sub("[−–—‐‑]", "-", text)
         text = re.sub(r"(?<=\d)([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)", lambda raised: "^" + raised[1].translate(_RAISED), text)
-        printed = {*_in_digits(text), *_in_words(text.lower())}
+        printed = {n for n in (*_in_digits(text), *_in_words(text.lower())) if math.isfinite(n)}
         # A chart in millions shows 1.5 for 1,500,000, and one in milliseconds 200 for 0.2 seconds.
         # A share is the same as its percentage.
         scaled = {value * by for value in printed for by in (1e-9, 1e-6, 1e-3, 1e-2, 100, 1000)}
@@ -88,7 +90,8 @@ def _in_digits(text):
         yield _SIGNS[sign]
     for times, base, power in _POWER.findall(text):
         if int(base) in (2, 10):  # others are far more often a range, such as 5-7
-            yield float(times or 1) * float(base) ** int(power)
+            with contextlib.suppress(OverflowError):  # such as the 10^360 games of Go
+                yield float(times or 1) * float(base) ** int(power)
 
 
 def _in_words(text):

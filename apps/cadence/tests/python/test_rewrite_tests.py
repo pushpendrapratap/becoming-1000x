@@ -19,6 +19,7 @@ import support
 import model_questions
 import rewrite_tests
 import tutor
+import tutor_tests
 from edition import QUESTION_FILES, Question, QuestionBanks, read_script, write_script
 from question_rules import RULES, UNANSWERED
 from test_pdf_questions import ABOUT_A_FIGURE, CLUSTER, DRONES, HIVE, MITES, QUEEN, Model, sentences
@@ -384,6 +385,35 @@ class TutorTests(EditionTests):
         self.assertNotIn("questionRules", self.book_js(), "this book still has old questions")
         self.assertEqual(self.ask()[0], [2], "and the next run writes only what is missing")
         self.assertEqual(self.book_js()["questionRules"], RULES)
+
+    def test_trouble_with_one_test_does_not_cost_the_others(self):
+        with mock.patch.object(tutor_tests, "ideas_of", side_effect=OSError("The disk is full.")):
+            new, failures, _ = self.ask()
+        self.assertEqual(new, [1, 2])
+        self.assertIn("The disk is full.", str(failures[0]))
+
+    def test_an_edition_from_before_follow_ups_had_a_page(self):
+        rubrics = read_script(self.folder / "rubrics.js")
+        for test in rubrics[1:]:
+            for row in test:
+                del row[3:]
+        write_script(self.folder / "rubrics.js", "rubrics", rubrics)
+        self.save_progress(tests={"2": [True]})
+        new, failures, _ = self.ask()
+        self.assertEqual((new, failures), ([1, 3], []))
+        pages = [[row[0] for row in read_script(self.folder / "tests.js")[2]], [row[3] for row in self.rows(2)[1]]]
+        self.assertEqual(*pages, "a follow-up is about the page of its question")
+
+    def test_a_chapter_with_hardly_any_text_is_not_sent(self):
+        text = [item for item in self.book["items"] if item["ch"] == 2 and not item.keys() & {"focus", "quiz"}]
+        for item in text:
+            item.update(t="", w=0)
+        text[0].update(t="Part two.", w=2)
+        write_script(self.folder / "book.js", "book", self.book)
+        before = self.rows(2)
+        new, failures, asked = self.ask()
+        self.assertEqual((new, failures, len(asked)), ([1, 3], [], 2))
+        self.assertEqual(self.rows(2), before)
 
     def test_a_faulty_answer_is_sent_back(self):
         self.save_progress(tests={"2": [True], "3": [True]})

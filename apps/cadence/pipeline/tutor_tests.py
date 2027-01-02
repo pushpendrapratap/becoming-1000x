@@ -209,7 +209,7 @@ class _Reader:
             return None
         item = Item(page, **texts)
         question = Question(0, "", item.question, item.right, item.wrong, item.other, item.why, "")
-        problem = flaw(question, self.foreign) if item.other else flaw_aloud(question)
+        problem = flaw(question, self.foreign) if item.other else flaw_aloud(question, bool(self.foreign))
         if problem:
             self.problems.append(f"{place}: {problem}.")
             return None

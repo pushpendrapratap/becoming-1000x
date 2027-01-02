@@ -549,16 +549,19 @@ function lateness(card, day = today()) {
 /** The tutor that wrote a test, or "" for one that was made on this Mac. */
 const testTutor = (ch) => (typeof book.generated?.[ch - 1] === 'string' ? book.generated[ch - 1] : '')
 const testMaker = (ch) => (testTutor(ch) ? 'Written by ' + testTutor(ch) : 'Made on this Mac')
+const FEWEST_WORDS = 10 // of text. A chapter with less is a title, perhaps with a picture, and has nothing to quote
 /** The numbers of the tests that can get better questions: those without any answer, explanation or review
     card that no tutor has written. rewrite_tests.py leaves the others alone, too. This Mac can only do better
-    than an earlier version of Cadence, or when Apple Intelligence gave no answer during the import. A tutor
+    than an earlier version of Cadence, or where Apple Intelligence gave no answer during the import. A tutor
     always can. */
 function openTests() {
   if (!window.canRewriteQuestions || !book.generated || (book.questionRules && !lessonTutor())) return []
   const answered = Object.entries({ ...S.tests, ...S.retakes }).filter(([, answers]) => answers?.length).map(([ch]) => ch),
     discussed = Object.keys({ ...S.oral, ...S.cards }).map((key) => key.split('-')[0]),
-    begun = new Set([...answered, ...discussed])
-  return [...tests.keys()].slice(1).filter((ch) => !begun.has(String(ch)) && !testTutor(ch))
+    begun = new Set([...answered, ...discussed]),
+    words = { [finalTest]: FEWEST_WORDS }
+  for (const { ch, w, focus, quiz } of A) if (!focus && !quiz) words[ch] = (words[ch] || 0) + w
+  return [...tests.keys()].slice(1).filter((ch) => !begun.has(String(ch)) && !testTutor(ch) && words[ch] >= FEWEST_WORDS)
 }
 /** Above the list of tests, while there is something to gain. */
 function offerQuestions() {
@@ -580,7 +583,7 @@ function betterQuestions(from) {
       (!here
         ? 'The questions of this book were made on this Mac, each from one sentence. Many only ask for a detail.'
         : book.questionRules === 0
-          ? 'Apple Intelligence gave no answer while this book was imported. So its questions were made from the words of the book, and many only ask for a detail.'
+          ? 'Apple Intelligence did not answer about every chapter while this book was imported. Those questions were made from the words of the book, and many only ask for a detail.'
           : 'An earlier version of Cadence wrote the questions of this book. Many only ask for a word.') +
       ' ' + (count === 1 ? 'One test has' : count + ' tests have') +
       ' no answer yet and can get better ones. Those you have begun stay as they are.</p>' +
@@ -622,8 +625,9 @@ function newQuestions(banks, said, about) {
   replace(caseBank, banks.caseBank)
   Object.assign(book, { generated: about.generated, questionRules: about.questionRules })
   if (dlg.open && $('importStatus')) closePanel()
-  // An old question may be on the screen. Nobody has answered it, or it would have stayed.
-  else if (dlg.open && $('panel').querySelector('.question') && session && !session.review && !session.answered) question()
+  // An old question may be on the screen. Nobody has answered it, or it would have stayed. Recall and the
+  // exercises have questions as well, but only a test has a place for its response.
+  else if (dlg.open && $('panel').querySelector('#response') && session && !session.review && !session.answered) question()
   draw()
   toast(said)
 }

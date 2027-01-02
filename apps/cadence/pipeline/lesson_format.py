@@ -37,7 +37,7 @@ import scene_math
 import stated
 from scene_tools import (
     CELL, FIELD, LABEL, LINK_LABEL, LONGEST_CODE_LINE, MARK_NOTE, MEANING, MOST_CODE_LINES, MOST_STEPS, NOTE,
-    OPTION, POINT, PRECISE, QUESTION, QUOTE, REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key,
+    OPTION, POINT, PRECISE, QUESTION, QUOTE, REASON, SIGNS, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key,
     clean_text, code_from_repository, elements, evaluate, finite_number, labelled, not_in_the_source,
     short_text, slider, slider_moves, whole_number, whole_sentences,
 )
@@ -276,7 +276,7 @@ def _words(text):
     text = str(text).lower().replace("\u00ad", "")
     text = re.sub(r"[\u2018\u2019\u02bc`]", "'", text)
     text = re.sub(r"(\w)[-\u2010\u2011]\s*\n\s*(\w)", r"\1\2", text)  # a word broken at a line end
-    return re.findall(r"[^\W_]+(?:'[^\W_]+)*", text)
+    return re.findall(rf"[{SIGNS}]|[^\W_{SIGNS}]+(?:'[^\W_]+)*", text)
 
 
 def uncovered_sections(lesson, context):

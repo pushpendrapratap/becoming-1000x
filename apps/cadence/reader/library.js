@@ -68,6 +68,8 @@ const imports = {
 let importKind = 'book',
   importNoted = false
 function importing(status, kind) {
+  // An app that was built before this page says only whether it is a repository.
+  if (typeof kind === 'boolean') kind = kind ? 'repository' : 'book'
   // The app names the kind while it works. It leaves it out when you ask for the panel.
   const show = kind === undefined || /^(Opening PDF|Reading repository|Reading the questions)/.test(status)
   importKind = kind ?? importKind

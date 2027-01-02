@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 
 import stated
 from scene_tools import (
-    Unusable, clean_key, clean_text, elements, finite_number, not_in_the_source, short_text, tidy_number,
+    SIGNS, Unusable, clean_key, clean_text, elements, finite_number, not_in_the_source, short_text, tidy_number,
 )
 
 WHEN = """\
@@ -525,7 +525,7 @@ def _standing(parts, key, on):
 
 # ---- passage
 
-_WORD = re.compile(r"[^\W_](?:[^\W_]|\u00ad|['\u2018\u2019\u02bc`](?=[^\W_]))*")
+_WORD = re.compile(rf"[{SIGNS}]|[^\W_](?:[^\W_{SIGNS}]|\u00ad|['\u2018\u2019\u02bc`](?=[^\W_]))*")
 
 
 def _words(text):
@@ -595,7 +595,7 @@ def _passage(raw, scene, context, notes):
     marks = scene["marks"] = elements(raw.get("marks"), notes, "marks", 1, 5, mark)
     by = clean_text(raw.get("by"), 60)
     # Whoever says it must be named in the book. A wrong name would be worse than none.
-    if by and all(word in context.positions for word, *_ in _words(by) if len(word) > 2):
+    if by and all(word in context.positions for word, *_ in _words(by) if len(word) > 2 or re.match(f"[{SIGNS}]", word)):
         scene["by"] = by
     return [made["k"] for made in marks], {}
 
@@ -618,7 +618,7 @@ def _from_the_book(asked, place, context, notes):
         most += size <= PASSAGE_LENGTH
     if most < len(found):
         notes.add(f"Its “quote” has {len(found)} words, which is too long for the page. Use at most {PASSAGE_WORDS}.")
-        ends = [n for n in range(8, most) if re.search(r"[.!?]", _between(found[n - 1], found[n], context))]
+        ends = [n for n in range(8, most) if re.search("[.!?。！？]", _between(found[n - 1], found[n], context))]
         found = found[: ends[-1] if ends else most]
     pieces = []
     for i in dict.fromkeys(i for _, i, _, _ in found):
