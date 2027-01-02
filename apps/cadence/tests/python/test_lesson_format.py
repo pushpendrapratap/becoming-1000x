@@ -153,7 +153,18 @@ class FixtureTests(unittest.TestCase):
 
     def test_book(self):
         stored = json.loads((LESSONS / "book.json").read_text())
-        context = BookContext([(1, SENTENCE, 1, "Chapter 1")], {"F1": 2}, minimum=3)
+        # What the charts and listings of the stored lesson show has to stand in the book.
+        shown = [line for scene in stored["scenes"] for line in scene.get("code", [])]
+        shown += [
+            str(value)
+            for scene in stored["scenes"]
+            if scene["kind"] == "chart"
+            for series in scene["series"]
+            for value in series["values"]
+        ]
+        context = BookContext(
+            [(1, SENTENCE, 1, "Chapter 1")], {"F1": 2}, minimum=3, code={1: shown}
+        )
         lesson, problems = check(to_raw(stored), context)
         self.assertEqual(problems, [])
         for made, expected in zip(lesson["scenes"], stored["scenes"], strict=True):
@@ -480,6 +491,25 @@ class ProblemTests(unittest.TestCase):
         self.left_out({**quiz, "answer": 10**400}, "0, 1 or 2")  # too long for a float
         self.left_out({**quiz, "why": ""}, "“question” and a “why”")
 
+    def test_invented_numbers_and_code_are_marked(self):
+        text = "Latency fell from 200ms to 50 ms when we set workers = 4 in the file."
+        context = BookContext([(3, text, 2, "Tuning")], minimum=1, code={3: "def run(job):\n    return job"})
+        scenes = [
+            dict(kind="chart", title="C", ref=dict(quote=text), x=["before", "after"],
+                 series=[dict(k="a", label="ms", values=values)], steps=[dict(say="Look.")])
+            for values in ([200, 50], [71, 940])
+        ] + [
+            dict(kind="code", title="K", ref=dict(quote=text), code=code, steps=[dict(say="Look.")])
+            for code in (["workers = 4", "def run(job):", "return job"], ["import antigravity"])
+        ]
+        lesson, problems = check(dict(title="T", scenes=scenes), context)
+        self.assertEqual([scene.get("checked") for scene in lesson["scenes"]], [None, False, None, False])
+        # The quotes are real, and what a lesson covers is decided by them.
+        self.assertEqual(lesson["checked"], [4, 4])
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("71, 940", problems[0])
+        self.assertIn("import antigravity", problems[1])
+
     def test_code_from_a_book(self):
         def code(lines, *marks):
             return dict(
@@ -503,7 +533,9 @@ class ProblemTests(unittest.TestCase):
         self.assertEqual(
             [(mark["from"], mark["to"]) for mark in scene["marks"]], [(1, 2), (39, 40)]
         )
-        scene, problems = checked_scene(code("a = 1\n  b = 2", (2, 2)))
+        # The listing stands in the book, indented differently there.
+        context = BookContext([(1, SENTENCE, 1, "Queues")], minimum=1, code={1: "a = 1\nb = 2"})
+        scene, problems = checked_scene(code("a = 1\n  b = 2", (2, 2)), context)
         self.assertEqual((scene["code"], problems), (["a = 1", "  b = 2"], []))
 
     def test_figure(self):
