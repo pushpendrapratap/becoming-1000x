@@ -1105,8 +1105,12 @@ dialog.theater:has(.ls-cinema) {
   visibility: visible;
   transition: visibility 0s 0.45s;
 }
+/* The titles of scenes are read by moving along the line. They lie over the caption, so a title goes
+   after a while, also when the pointer stays where it was clicked. */
 .theater .ls-seg:hover::after {
-  transition: none; /* the titles of scenes are read by moving along the line */
+  visibility: hidden;
+  transition: none;
+  animation: ls-tip 3s;
 }
 .theater [data-tip]:focus-visible::after {
   animation: ls-tip 3s;
