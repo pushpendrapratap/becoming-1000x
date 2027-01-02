@@ -667,7 +667,8 @@ def _failure(output):
 _ESCAPE = r'["\\/bfnrt]|u[0-9a-fA-F]{4}'  # what JSON knows after a backslash
 # TeX that begins like one of them. Nobody means a form feed by \frac, or a tab and "imes" by \times.
 _TEX = (
-    r"[bf]|r(?=[A-Za-z])|(?:times|theta|therefore|tau|tanh?|nabla|notin)\b|(?:text(?:bf|it)?|tfrac)(?=\s*\{)"
+    r"[bf]|r(?=[A-Za-z])|(?:times|theta|therefore|tau|tanh?|tilde|top|triangle|nabla|not|notin|nleq|ngeq|nmid)\b"
+    r"|(?:text(?:bf|it|rm|tt)?|tfrac)(?=\s*\{)"
 )
 _TEX_OR_CODE = r"(?:nu|neq?|neg|to)\b"  # in code a short name after a line break or a tab
 

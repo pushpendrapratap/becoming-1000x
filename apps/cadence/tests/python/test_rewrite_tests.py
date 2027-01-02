@@ -191,6 +191,14 @@ class RewriteTests(EditionTests):
         self.assertEqual(self.rewrite(), [1, 3])
         self.assertEqual(self.stored(2), before)
 
+    def test_a_chapter_in_a_language_without_spaces_has_text(self):
+        self.leave_hardly_any_text(2)
+        self.assertEqual(rewrite_tests.Tests(self.folder).fixed, {2})
+        text = self.book["items"][self.book["chapters"][2]["at"]]
+        text.update(t="蜂群在冬天聚成一团，靠颤动翅膀取暖。" * 5, w=1)
+        write_script(self.folder / "book.js", "book", self.book)
+        self.assertEqual(rewrite_tests.Tests(self.folder).fixed, set())
+
     def test_a_test_that_was_begun_in_any_way_stays(self):
         before = self.files()
         for progress in (

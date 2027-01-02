@@ -1205,11 +1205,12 @@ class TutorTests(unittest.TestCase):
             r"\text{rate} = \tfrac{a}{b}, \rho \nabla",
             r"\sqrt{2} \cdot \frac{1}{2} \times 2",
             r"h \nu \cdot 2 \neq x, for x \to 0",
+            r"\tilde{x} \nleq 3, \triangle ABC, \textrm{rate}, \texttt{run}, A^\top \not\in B \nmid c",
         ):
             self.assertEqual(read(text), text)
             self.assertEqual(read(text.replace("\\", r"\\")), text, "written as JSON wants it")
         # In code these are a name after a tab or a line break.
-        for text in (r"x := 1\n\text := path.Ext(x)", r"{\n\to := 2\n}", r"a = 1\nu = 2\ne = 3", r"\treturn a\n"):
+        for text in (r"x := 1\n\text := path.Ext(x)", r"{\n\to := 2\n}", r"a = 1\nu = 2\ne = 3", r"\treturn a\n", r"\ttop = 1\nnot a"):
             self.assertEqual(read(text), text.replace(r"\n", "\n").replace(r"\t", "\t"))
 
     # ---- narration of a lesson

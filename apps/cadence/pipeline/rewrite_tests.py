@@ -52,7 +52,9 @@ from question_rules import RULES, UNANSWERED, flaw, same_wording
 TEACH_BACK, EXPLAIN = "Teach these three points in your own words.", "Explain your answer."
 NOTHING_NEW = "Nothing better was found, so the questions stay as they are."
 NO_ANSWER = "Apple Intelligence gave no answer. Try again later."
-FEWEST_WORDS = 10  # of text. A chapter with less is a title, perhaps with a picture, and has nothing to quote
+# Characters of text, because Chinese has no spaces between its words. A chapter with less is a title, perhaps with a
+# picture, and has nothing to quote.
+LEAST_TEXT = 60
 SHORTEST_PART = 80  # characters. The importer cuts long sentences, but never earlier than this
 # Older importers left words in two parts: where a line of print ended, as in "spe-cific", and after
 # letters that are printed as one, as in "fulfi ll".
@@ -214,11 +216,11 @@ def _begun(folder):
 
 def _without_text(book):
     """The numbers of the chapters that have nothing to ask about."""
-    words = Counter()
+    text = Counter()
     for item in book["items"]:
         if not item.get("focus") and not item.get("quiz"):
-            words[item["ch"]] += item["w"]
-    return {number for number in range(1, len(book["chapters"])) if words[number] < FEWEST_WORDS}
+            text[item["ch"]] += len(item["t"])
+    return {number for number in range(1, len(book["chapters"])) if text[number] < LEAST_TEXT}
 
 
 def sources_of(book):

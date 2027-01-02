@@ -549,7 +549,7 @@ function lateness(card, day = today()) {
 /** The tutor that wrote a test, or "" for one that was made on this Mac. */
 const testTutor = (ch) => (typeof book.generated?.[ch - 1] === 'string' ? book.generated[ch - 1] : '')
 const testMaker = (ch) => (testTutor(ch) ? 'Written by ' + testTutor(ch) : 'Made on this Mac')
-const FEWEST_WORDS = 10 // of text. A chapter with less is a title, perhaps with a picture, and has nothing to quote
+const LEAST_TEXT = 60 // characters. A chapter with less is a title, perhaps with a picture, and has nothing to quote
 /** The numbers of the tests that can get better questions: those without any answer, explanation or review
     card that no tutor has written. rewrite_tests.py leaves the others alone, too. This Mac can only do better
     than an earlier version of Cadence, or where Apple Intelligence gave no answer during the import. A tutor
@@ -559,9 +559,9 @@ function openTests() {
   const answered = Object.entries({ ...S.tests, ...S.retakes }).filter(([, answers]) => answers?.length).map(([ch]) => ch),
     discussed = Object.keys({ ...S.oral, ...S.cards }).map((key) => key.split('-')[0]),
     begun = new Set([...answered, ...discussed]),
-    words = { [finalTest]: FEWEST_WORDS }
-  for (const { ch, w, focus, quiz } of A) if (!focus && !quiz) words[ch] = (words[ch] || 0) + w
-  return [...tests.keys()].slice(1).filter((ch) => !begun.has(String(ch)) && !testTutor(ch) && words[ch] >= FEWEST_WORDS)
+    text = { [finalTest]: LEAST_TEXT }
+  for (const { ch, t, focus, quiz } of A) if (!focus && !quiz) text[ch] = (text[ch] || 0) + t.length
+  return [...tests.keys()].slice(1).filter((ch) => !begun.has(String(ch)) && !testTutor(ch) && text[ch] >= LEAST_TEXT)
 }
 /** Above the list of tests, while there is something to gain. */
 function offerQuestions() {

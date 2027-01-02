@@ -123,10 +123,12 @@ loadEdition(edition).run(`
   Object.assign(S, { tests: {}, retakes: {}, oral: {}, cards: {} })
   // A chapter that is only a title has nothing to quote. rewrite_tests.py leaves it out as well.
   const spoken = A.filter(({ ch }) => ch === 1),
-    lengths = spoken.map(({ w }) => w)
-  spoken.forEach((item, i) => (item.w = i ? 0 : 9))
+    written = spoken.map(({ t }) => t)
+  spoken.forEach((item, i) => (item.t = i ? '' : 'Part two. The bees of the harbour'))
   assert.deepEqual(openTests(), [...tests.keys()].slice(2))
-  spoken.forEach((item, i) => (item.w = lengths[i]))
+  spoken[0].t = '蜂群在冬天聚成一团，靠颤动翅膀取暖。'.repeat(5)
+  assert.equal(openTests().length, everyTest, 'a language without spaces')
+  spoken.forEach((item, i) => (item.t = written[i]))
   assert.equal(openTests().length, everyTest)
 
   // Without a tutor this Mac writes them, and the panel says where better ones could come from.
@@ -242,10 +244,10 @@ loadEdition(edition).run(`
   closePanel()
   $('panel').querySelector = find1
   // Nobody can ask about a page that only says "Part two", so its test is not counted.
-  const allOpen = openTests(), words = A.map((a) => a.w)
-  A.forEach((a) => a.ch === 2 && !a.focus && !a.quiz && (a.w = 1))
+  const allOpen = openTests(), texts = A.map((a) => a.t)
+  A.forEach((a) => a.ch === 2 && !a.focus && !a.quiz && (a.t = '.'))
   assert.deepEqual(openTests(), allOpen.filter((ch) => ch !== 2))
-  A.forEach((a, i) => (a.w = words[i]))
+  A.forEach((a, i) => (a.t = texts[i]))
 
   // The panel that waited for them is closed, or says why there are none.
   importing('Writing new questions for test 2 of 3')

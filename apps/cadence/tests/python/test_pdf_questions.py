@@ -18,6 +18,7 @@ import support
 import model_questions
 import paths
 import pdf_questions
+import question_rules
 from edition import Question
 from import_pdf import write_tests
 from model_questions import STARTS, NoReply, Refused, find_halves
@@ -876,6 +877,17 @@ class ModelTests(unittest.TestCase):
         questions, _, _ = self.ask(model, [first, *HIVE[2:3], *HIVE[4:5], last])
         self.assertTrue({first[1], last[1]} <= set(model.asked()))
         self.assertEqual(sum("scouts agree" in q.prompt for q in questions), 1)
+
+    def test_answers_that_differ_in_a_sign_do_not_say_the_same(self):
+        for answers in (
+            ("i < n", "i > n", "i == n"),
+            ("i < n", "i <= n", "i != n"),
+            ("x + 1", "x - 1", "x * 1"),
+            ("a = b", "a ≠ b", "a ≤ b"),
+        ):
+            self.assertIsNone(question_rules._flaw_of_answers(answers[0], answers[1:]), answers)
+        for answers in (("i < n", "i < n.", "i > n"), ("It waits - then it goes", "It waits, then it goes", "It sleeps")):
+            self.assertEqual(question_rules._flaw_of_answers(answers[0], answers[1:]), "two answers say the same")
 
     def test_the_answers_look_alike(self):
         repeated = {

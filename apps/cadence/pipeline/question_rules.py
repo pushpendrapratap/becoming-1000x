@@ -142,8 +142,13 @@ def says(text, answer):
     return False
 
 
+SIGNS = re.compile(r"[<>=!]=|[<>=≤≥≠+*×÷^√]|(?<=\w)\s-\s(?=\S+$)")  # a dash in a sentence has more words after it
+
+
 def same_statement(one, other):
     """Whether two answers say the same, or one of them says the other and more."""
+    if SIGNS.findall(one) != SIGNS.findall(other):
+        return False  # as in "i < n" and "i > n", which have the same words
     for part, whole in ((one, other), (other, one)):
         missing, between, around = _follow(part, whole)
         if not missing and not _turns_round(between + around):
@@ -473,10 +478,11 @@ def _flaw_of_answers(answer, wrong, foreign=False):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
     if foreign:  # no "not" of another language is known here, so any other word can make another statement
-        said = [WORD.findall(text.lower()) for text in (answer, *wrong)]
-        same = any(said.count(words) > 1 for words in said)
+        said = [(WORD.findall(text.lower()), SIGNS.findall(text)) for text in (answer, *wrong)]
+        same = any(said.count(one) > 1 for one in said)
     else:
-        same = any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) in map(_said, wrong[1:])
+        said = [(_said(text), SIGNS.findall(text)) for text in wrong]
+        same = any(same_statement(answer, text) for text in wrong) or said[0] in said[1:]
     if same:
         return "two answers say the same"
     times, more = LONGEST
