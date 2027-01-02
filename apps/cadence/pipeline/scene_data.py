@@ -23,13 +23,13 @@ WHEN = """\
 """
 
 FORMAT = """\
-track: one to four "rows" of up to 16 short texts, and up to four "pointers" that stand at a cell. A row may
-have a fixed "size" or be "numbered" from "start". Places count from 0, but in a numbered row use the
-number under the cell. A step may "do" up to four things, in order: {"add": row, "text"} at the end,
-{"take": row} from the front, {"pop": row} from the end, {"write": row, "at", "text"},
-{"swap": row, "at": [i, j]}, {"move": pointer, "to"}, {"mark": row, "at": [i, …], "as": "good", "bad" or
-"old"}. Without "as" a mark only lights up. What is taken from one row and added to another in the same
-step travels there.
+track: one to four "rows" of up to 16 short texts, or none yet, and up to four "pointers" that stand at a
+cell. A row may have a fixed "size" or be "numbered" from "start". Places count from 0, but in a numbered row
+use the number under the cell. A step may "do" up to four things, in order: {"add": row, "text"} at the end,
+{"take": row} from the front, either one elsewhere with "at", {"pop": row} from the end,
+{"write": row, "at", "text"}, {"swap": row, "at": [i, j]}, {"move": pointer, "to"},
+{"mark": row, "at": [i, …], "as": "good", "bad" or "old"}. Without "as" a mark only lights up. What a step
+takes and adds again, in the same row or another, travels there.
   {"kind": "track", "rows": [{"k": "log", "label": "Partition 0", "cells": ["a", "b"], "numbered": true}],
    "pointers": [{"k": "bill", "label": "Billing", "row": "log", "at": 0}],
    "steps": [{"say": "…", "show": ["log", "bill"]}, {"say": "…", "do": [{"add": "log", "text": "c"}]},
@@ -39,7 +39,8 @@ grid: a table of one to eight "rows" by one to eight "columns". Cells hold numbe
 is still empty. "shade": true colours numbers by size. "corner" names both directions. Everything is there
 from the start, and "show" lights up what a step is about: "r2" is the second row, "c1" the first column,
 "r2c1" the cell where they meet. A step may also "do" up to four things:
-{"write": [row, column], "value"} and {"mark": [[row, column], …], "as": "good", "bad" or "old"}.
+{"write": [row, column], "value"} and {"mark": [[row, column], …], "as": "good", "bad" or "old"}, both
+counted from 1. Where a new value is worked out from other cells, "show" those, and they get a ring.
   {"kind": "grid", "corner": "mother ↓ father →", "rows": ["B", "b"], "columns": ["B", "b"],
    "cells": [["BB", "Bb"], ["Bb", null]],
    "steps": [{"say": "…", "show": ["r1"]},
@@ -48,8 +49,9 @@ from the start, and "show" lights up what a step is about: "r2" is the second ro
 trace: up to 16 lines of code and one to six variables. A step runs one "line", counted from 1, and "set"
 gives the values that change, each up to 24 letters. "out" is what the line prints. "ask": true hides the
 new values until the learner has guessed. Steps have no "show". Follow one input, and compute every value
-before you write it. For a file of a repository give "path", "from", "to" and "anchor" instead of "code",
-as in a code scene. "line" is then the number in the file.
+before you write it. A step may skip what only repeats, if "set" then gives all that has changed by now. For a
+file of a repository give "path", "from", "to" and "anchor" instead of "code", as in a code scene. "line" is
+then the number in the file.
   {"kind": "trace", "lang": "python", "code": ["total = 0", "for price in [4, 9]:", "    total += price"],
    "vars": ["price", "total"],
    "steps": [{"say": "…", "line": 1, "set": {"total": "0"}}, {"say": "…", "line": 2, "set": {"price": "4"}},
@@ -291,7 +293,7 @@ class _Track:
         for pointer in pointers:
             row = _find(self.rows, pointer["row"])
             number = row["first"] if pointer["at"] is None else pointer["at"]
-            at = self.reach(row, number, f"Pointer “{pointer['label']}” stands")
+            at = self.reach(row, number, f"Pointer “{pointer['label']}” stands at")
             self.pointers.append({**pointer, "at": at})
         self.used = []  # the rows and pointers that the last step did something with
         self.longest = self.places = 0
@@ -321,48 +323,73 @@ class _Track:
         if not row:
             self.notes.add(f"A step does “{action}” with {_quoted(entry[action])}, which is not a row.")
             return None
-        if action == "add":
-            stored = self.add(row, entry)
-        elif action in ("take", "pop"):
-            stored = self.remove(row, action)
-        else:
-            stored = self.alter(row, action, entry)
+        if action == "pop" and entry.get("at") is not None:
+            action = "take"  # only that one is from any place
+        change = dict(add=self.add, take=self.remove, pop=self.remove).get(action, self.alter)
+        stored = change(row, action, entry)
         if stored is None:
             return None
         self.used.append(row["k"])
         return {action: row["k"], **stored}
 
-    def add(self, row, entry):
+    def add(self, row, action, entry):
+        """Add a cell at the end, or at the place “at”. The cells that stand there make room."""
+        cells, size = row["cells"], row["size"]
         text = self.fitting(_first(entry, "text", "value"))
-        end = max((place for place, cell in enumerate(row["cells"], 1) if cell is not None), default=0)
-        most = row["size"] or MOST_CELLS
+        at = end = max((place for place, cell in enumerate(cells, 1) if cell is not None), default=0)
         if not text:
             self.notes.add(f"A step adds nothing to “{row['label']}”. Give the “text” of the new cell.")
-        elif end >= most:
+            return None
+        if entry.get("at") is not None:
+            at = self.place(row, entry["at"], size or end + 1)
+            if at is None:
+                return self.no_place(row, action, entry, "one place", size or end + 1)
+        # In a row of a fixed size they move up to the next empty place.
+        room = next((place for place in range(at, size) if cells[place] is None), None) if size else end
+        if room is None or room == MOST_CELLS:
+            most = size or MOST_CELLS
             self.notes.add(f"A step adds “{text}” to “{row['label']}”, but all its {most} places are taken.")
-        else:
-            row["cells"][end : end + 1] = [text]
-            return dict(text=text)
-        return None
+            return None
+        self.shift(row, range(at, room), 1)  # one that stands at no cell stays where it is
+        if size:
+            del cells[room]
+        cells.insert(at, text)
+        return dict(text=text) if at == end else dict(at=at + row["first"], text=text)
 
-    def remove(self, row, action):
+    def remove(self, row, action, entry):
+        """Take the first cell out, the last one, or the one at the place “at”. The others close up."""
         cells = row["cells"]
         filled = [place for place, cell in enumerate(cells) if cell is not None]
         if not filled:
             self.notes.add(f"A step does “{action}” with “{row['label']}”, which is empty by then.")
             return None
         at = filled[0] if action == "take" else filled[-1]
+        stored = {}
+        if entry.get("at") is not None:
+            at = self.place(row, entry["at"], filled[-1] + 1)
+            if at not in filled:
+                return self.no_place(row, action, entry, "the place of one cell", filled[-1] + 1)
+            stored = {} if at == filled[0] else dict(at=at + row["first"])
         del cells[at]
         if row["size"]:
             cells.append(None)
-        elif action == "take" and row.get("numbered"):
+        elif at == 0 and action == "take" and row.get("numbered"):
             row["first"] += 1  # the others keep their numbers
-        # They close up, and a pointer goes along with the cell it points at.
         if action == "take" or not row["size"]:
-            for pointer in self.pointers:
-                if pointer["row"] == row["k"] and pointer["at"] > at:
-                    pointer["at"] -= 1
-        return {}
+            self.shift(row, range(at + 1, MOST_CELLS + 1), -1)
+        return stored
+
+    def shift(self, row, places, by):
+        """A pointer goes along with the cell it points at."""
+        for pointer in self.pointers:
+            if pointer["row"] == row["k"] and pointer["at"] in places:
+                pointer["at"] += by
+
+    def no_place(self, row, action, entry, needed, end):
+        self.notes.add(
+            f"A step does “{action}” in “{row['label']}” at {_quoted(entry.get('at'))}. “at” must be"
+            f" {needed}, and {self.span(row, end)}."
+        )
 
     def alter(self, row, action, entry):
         """Write over a cell, let two change places, or mark some."""
@@ -374,10 +401,7 @@ class _Track:
         right = dict(write=len(known) == 1, swap=len(known) == 2, mark=len(known) > 0)[action]
         if None in places or not right:
             needed = dict(write="one place", swap="two different places", mark="a list of places")[action]
-            self.notes.add(
-                f"A step does “{action}” in “{row['label']}” at {_quoted(entry.get('at'))}. “at” must be"
-                f" {needed}, and {self.span(row, end)}."
-            )
+            self.no_place(row, action, entry, needed, end)
         if not right:
             return None
         numbers = [place + row["first"] for place in known]
@@ -401,7 +425,7 @@ class _Track:
         if not row or to is None:
             self.notes.add(f"A step moves “{pointer['label']}” to no known place. Give “to” as a number.")
             return None
-        at = self.reach(row, to, f"A step moves “{pointer['label']}”")
+        at = self.reach(row, to, f"A step moves “{pointer['label']}” to")
         elsewhere = {} if row["k"] == pointer["row"] else dict(row=row["k"])
         pointer.update(row=row["k"], at=at)
         self.used += [row["k"], pointer["k"]]
@@ -423,7 +447,7 @@ class _Track:
         end = len(row["cells"]) + 1
         place = self.place(row, number, end)
         if place is None:
-            self.notes.add(f"{what} at {number} in “{row['label']}”, but {self.span(row, end)}.")
+            self.notes.add(f"{what} {number} in “{row['label']}”, but {self.span(row, end)}.")
             place = 0 if number < row["first"] else end - 1
         return place
 

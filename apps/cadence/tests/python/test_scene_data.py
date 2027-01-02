@@ -7,6 +7,7 @@ import unittest
 import support
 import scene_data
 from lesson_format import BookContext, RepoContext, check
+from scene_tools import Notes
 from voice import audio_id
 
 QUOTE = "A picture that changes shows what a sentence can only tell."
@@ -106,8 +107,10 @@ class TrackTests(unittest.TestCase):
             {"mark": "row", "at": [1], "as": "good"},
             {"mark": "row", "at": [1]},
             {"move": "p", "to": 3},
+            {"add": "row", "at": 1, "text": "x"},
+            {"take": "row", "at": 1},
         ]
-        done = [actions[:4], actions[4:]]
+        done = [actions[:4], actions[4:8], actions[8:]]
         self.assertEqual(self.do(track(*done, pointers=pointers)), (done, []))
 
     def test_what_is_impossible_is_reported_and_left_out(self):
@@ -147,6 +150,11 @@ class TrackTests(unittest.TestCase):
             ({"swap": "row", "at": [1, 1]}, f"“swap” in “Row” at “[1, 1]”. {two}, {there}"),
             ({"swap": "row", "at": [1, 4]}, f"“swap” in “Row” at “[1, 4]”. {two}, {there}"),
             ({"mark": "row", "as": "bad"}, f"“mark” in “Row” at “null”. {some}, {there}"),
+            ({"take": "row", "at": 4}, f"“take” in “Row” at “4”. “at” must be the place of one cell, {there}"),
+            (
+                {"add": "row", "at": 9, "text": "x"},
+                "“add” in “Row” at “9”. “at” must be one place, and the places go from 0 to 4 by then.",
+            ),
             (
                 {"write": "row", "at": [1, 2], "text": "x"},
                 "“write” in “Row” at “[1, 2]”. “at” must be one place, and the places go from 0 to 4 by then.",
@@ -165,6 +173,81 @@ class TrackTests(unittest.TestCase):
         write = [{"write": "row", "at": 4, "text": "e"}]
         done, problems = self.do(track(write, [{"take": "row"}] * 4, [{"take": "row"}]))
         self.assertEqual((done[2], problems), ([{"take": "row"}], []))
+
+    def test_cells_and_pointers_go_where_the_page_puts_them(self):
+        """These cases are in tests/js/scenes-data.test.js too. In "a . @1" the pointer is at an empty place."""
+        abc = dict(cells=["a", "b", "c"])
+        ring, full = dict(abc, size=4), dict(abc, size=3)
+        gap = dict(cells=["a", None, "c"], size=4)
+        log = dict(abc, numbered=True, start=40)
+        x = {"add": "r", "text": "x"}
+        for row, at, actions, expected in (
+            (abc, 1, x, "a b c x @1"),
+            (abc, 1, {"take": "r"}, "b c @0"),
+            (abc, 0, {"take": "r"}, "b c @0"),
+            (abc, 1, {"pop": "r"}, "a b @1"),
+            (abc, 3, {"pop": "r"}, "a b @2"),
+            (abc, 1, {"write": "r", "at": 3, "text": "x"}, "a b c x @1"),
+            (abc, 1, {"swap": "r", "at": [2, 0]}, "c b a @1"),
+            (abc, 1, {"move": "p", "to": 9}, "a b c @3"),
+            (ring, 1, x, "a b c x @1"),
+            (ring, 1, {"take": "r"}, "b c . . @0"),
+            (ring, 4, {"pop": "r"}, "a b . . @4"),
+            (ring, 1, {"swap": "r", "at": [0, 3]}, ". b c a @1"),
+            (ring, 1, {"write": "r", "at": 0, "text": ""}, ". b c . @1"),
+            (abc, 1, {**x, "at": 1}, "a x b c @2"),
+            (abc, 0, {**x, "at": 1}, "a x b c @0"),
+            (abc, 3, {**x, "at": 0}, "x a b c @3"),
+            (abc, 2, {"take": "r", "at": 1}, "a c @1"),
+            (abc, 0, {"take": "r", "at": 2}, "a b @0"),
+            (ring, 2, {"take": "r", "at": 1}, "a c . . @1"),
+            (dict(abc, size=5), 0, {**x, "at": 4}, "a b c . x @0"),
+            (gap, 2, {**x, "at": 0}, "x a c . @2"),
+            (gap, 2, {**x, "at": 1}, "a x c . @2"),
+            (log, 41, {"write": "r", "at": 42, "text": "x"}, "a b x @1"),
+            (log, 41, {**x, "at": 42}, "a b x c @1"),
+            (dict(log, start=-2), None, [], "a b c @0"),
+            (dict(log, start=-2), None, {"move": "p", "to": 0}, "a b c @2"),
+            (dict(cells=["a"] * 16), 16, {"take": "r"}, "a " * 15 + "@15"),
+            (full, 2, [{"pop": "r"}, {**x, "at": 0}], "x a b @2"),
+            (full, 2, [{"take": "r", "at": 1}, {"add": "r", "at": 0, "text": "b"}], "b a c @2"),
+        ):
+            with self.subTest(row=row, at=at, actions=actions):
+                row, other = dict(row, k="r", label="R"), dict(k="s", label="S", cells=["y", "z"])
+                pointers = [dict(k="p", label="P", row="r", at=at), dict(k="q", label="Q", row="s", at=1)]
+                notes = Notes([], 1, "track")
+                played = scene_data._Track([row, other], pointers, lambda cell: cell or "", notes)
+                played.play({"do": actions})
+                cells = " ".join(cell or "." for cell in played.rows[0]["cells"])
+                self.assertEqual(f"{cells} @{played.pointers[0]['at']}", expected)
+                self.assertEqual(played.pointers[1]["at"], 1)  # only the pointers of that row go along
+
+    def test_cells_can_come_and_go_anywhere(self):
+        for written, stored in (
+            ({"add": "row", "at": 4, "text": "e"}, {"add": "row", "text": "e"}),  # that is the end anyway
+            ({"take": "row", "at": 0}, {"take": "row"}),
+            ({"pop": "row", "at": 2}, {"take": "row", "at": 2}),  # as in Python
+        ):
+            with self.subTest(written):
+                self.assertEqual(self.do(track([written])), ([[stored]], []))
+        # In a row of a fixed size the others move up to the next empty place, if there is one.
+        ring = [dict(k="row", label="Ring", cells=["a", None, "c"], size=3)]
+        x, y = ({"add": "row", "at": at, "text": text} for at, text in ((1, "x"), (0, "y")))
+        done, problems = self.do(track([x], [{"take": "row", "at": 1}, y, x], rows=ring))
+        self.assertEqual(done, [[x], [{"take": "row", "at": 1}, y]])
+        self.assertEqual(problems, ["A step adds “x” to “Ring”, but all its 3 places are taken."])
+        done, problems = self.do(track([{"take": "row", "at": 1}], rows=ring))
+        self.assertIn("“at” must be the place of one cell, and the places go from 0 to 2 by then.", problems[0])
+        long = [dict(k="row", label="Row", cells=["a"] * 16)]
+        problems = self.do(track([x], rows=long))[1]
+        self.assertEqual(problems, ["A step adds “x” to “Row”, but all its 16 places are taken."])
+        # In a numbered row every place is a number. Only the first record takes its number with it.
+        log = [dict(k="row", label="Log", cells=["a", "b", "c"], numbered=True, start=40)]
+        done = [[{"take": "row", "at": 41}, {"add": "row", "at": 41, "text": "x"}], [{"mark": "row", "at": [40, 42]}]]
+        self.assertEqual(self.do(track(*done, rows=log)), (done, []))
+        log[0]["cells"] = ["a"]
+        done = [[{"pop": "row"}, {"add": "row", "text": "b"}, {"mark": "row", "at": [40]}]]
+        self.assertEqual(self.do(track(*done, rows=log)), (done, []))
 
     def test_a_numbered_row_is_named_by_its_numbers(self):
         row = dict(k="row", label="Log", cells=["a", "b", "c"], numbered=True, start=40)
@@ -190,7 +273,7 @@ class TrackTests(unittest.TestCase):
         self.assertEqual(scene["steps"][0]["do"], [{"move": "p", "to": 0}])
         self.assertEqual(problems, [
             "Pointer “Reader” stands at 9 in “Row”, but the places go from 0 to 4 by then.",
-            "A step moves “Reader” at -1 in “Row”, but the places go from 0 to 4 by then.",
+            "A step moves “Reader” to -1 in “Row”, but the places go from 0 to 4 by then.",
         ])  # fmt: skip
 
     def test_a_pointer_can_change_the_row(self):

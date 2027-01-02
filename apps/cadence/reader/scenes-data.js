@@ -180,9 +180,10 @@
   const NO_NEWS = {
     did: '', // its last action
     touched: [], // the keys of what it is about, as in trackPlaces
-    left: [], // cells that are gone: {id, text, row, action}
+    left: [], // cells that are gone: {id, text, row, at, side}, where side is "front", "end" or ""
     was: [], // texts that were written over: {row, at, text}
     swaps: [], // {row, at: [first place, second place]}
+    again: [], // the keys of cells that were taken out and came in again
     copies: [], // {id, of}: a cell that came out of another one
   }
 
@@ -240,25 +241,34 @@
     if (!row) return before
 
     if (did === 'add') {
-      const at = endOf(row),
-        words = text(op.text)
-      if (at >= (row.size || MOST_CELLS)) return before
+      const at = op.at == null ? endOf(row) : placeIn(row, op.at),
+        words = text(op.text),
+        // Cells that stand there make room. In a row of a fixed size they move up to the next empty place.
+        room = row.size ? row.cells.indexOf(null, at) : row.cells.length
+      if (at < 0 || at > room || room === MOST_CELLS) return before
       // What was taken out in this step and comes in again is the same thing, so it keeps its id.
       const back = state.left.findIndex((cell) => cell.text === words),
         id = back < 0 ? state.made++ : state.left.splice(back, 1)[0].id
-      row.cells[at] = { id, text: words, as: 'plain' }
+      // A pointer goes along with the cell it points at. One that stands at no cell stays where it is.
+      for (const pointer of state.pointers)
+        if (pointer.row === row.k && pointer.at >= at && pointer.at < room) pointer.at++
+      if (row.size) row.cells.splice(room, 1)
+      row.cells.splice(at, 0, { id, text: words, as: 'plain' })
       const original = back < 0 && originalOf(state, row, at)
       if (original) state.copies.push({ id, of: original.id })
+      if (back >= 0) state.again.push('cell ' + id)
       touch(row.cells[at])
       return state
     }
     if (did === 'take' || did === 'pop') {
-      const at = did === 'take' ? row.cells.findIndex((cell) => cell) : endOf(row) - 1
-      if (at < 0) return before
+      const front = row.cells.findIndex((cell) => cell),
+        at = did === 'pop' ? endOf(row) - 1 : op.at == null ? front : placeIn(row, op.at),
+        side = did === 'pop' ? 'end' : at === front ? 'front' : ''
+      if (!row.cells[at]) return before
       const [cell] = row.cells.splice(at, 1)
       if (row.size) row.cells.push(null)
-      else if (did === 'take') row.first++ // a record keeps its number
-      state.left.push({ id: cell.id, text: cell.text, row: row.k, action: did })
+      else if (side === 'front') row.first++ // a record keeps its number
+      state.left.push({ id: cell.id, text: cell.text, row: row.k, at, side })
       // The others close up, and a pointer goes along with the cell it points at.
       if (did === 'take' || !row.size)
         for (const pointer of state.pointers) if (pointer.row === row.k && pointer.at > at) pointer.at--
@@ -509,13 +519,17 @@
       },
     }
 
-    /** Where a thing comes from that was not there yet: a new cell flies in, or comes out of its original. */
-    function entrance(key, at, state, isNew) {
+    /**
+     * Where a thing comes from that was not there yet. A new cell comes out of its original, or it flies in:
+     * from the right to the end of its row, and from above to a place between others.
+     */
+    function entrance(key, { at, row, slot }, state, isNew) {
       const copy = state.copies.find(({ id }) => 'cell ' + id === key),
         original = isNew && copy && things.get('cell ' + copy.of)
       if (original) return { ...original.goal }
-      if (isNew && key.startsWith('cell')) return { x: at.x + 120, y: at.y - 26, o: 0 }
-      return { ...at, y: at.y + 8, o: 0 }
+      if (!isNew || !key.startsWith('cell')) return { ...at, y: at.y + 8, o: 0 }
+      const isLast = slot === endOf(state.rows.find((one) => one.k === row)) - 1
+      return isLast ? { x: at.x + 120, y: at.y - 26, o: 0 } : { x: at.x, y: at.y - h * 0.7, o: 0 }
     }
 
     /**
@@ -539,13 +553,14 @@
         if (places.has(key) || !one.goal.o) continue
         // What was taken out goes off at its own side of the row. Everything else just fades.
         const out = next && state.left.find((cell) => 'cell ' + cell.id === key),
-          side = out?.action === 'take' ? -34 : 34
-        if (out) moveTo(moves, one, { x: one.goal.x + side, y: one.goal.y - h / 2, o: 0 }, time, motion.enter)
+          x = one.goal.x + ({ front: -34, end: 34 }[out?.side] || 0)
+        if (out) moveTo(moves, one, { x, y: one.goal.y - h / 2, o: 0 }, time, motion.enter)
         else moveTo(moves, one, { o: 0 }, time, motion.leave)
       }
 
-      for (const [key, { at, row, slot, w: width }] of places) {
-        const isCell = key.startsWith('cell'),
+      for (const [key, place] of places) {
+        const { at, row, slot, w: width } = place,
+          isCell = key.startsWith('cell'),
           hit = next && state.touched.includes(key)
         let one = things.get(key)
         if (one) {
@@ -555,7 +570,7 @@
             bend = hit && isCell ? around : 0
           moveTo(moves, one, { ...at, o: 1 }, time + (hit ? 0 : wait), motion.travel(far), bend)
         } else {
-          const from = entrance(key, at, state, hit),
+          const from = entrance(key, place, state, hit),
             far = Math.hypot(from.x - at.x, from.y - at.y)
           one = create[key.split(' ')[0]](key, from, width)
           things.set(key, one)
@@ -618,25 +633,32 @@
   }
 
   /**
-   * What a step leaves behind until the next one: an arc between two cells that changed places, the text of
-   * a cell that is gone or was written over, and the way that a pointer took.
+   * What a step leaves behind until the next one: an arc between two cells that changed places or to where a
+   * cell went, the text of a cell that is gone or was written over, and the way that a pointer took.
    */
   function leaveTraces(moves, traces, plan, before, after, on, time) {
-    const { u, pitch, band, rim } = plan
+    const { u, pitch, band, rim } = plan,
+      was = trackPlaces(plan, before, on),
+      is = trackPlaces(plan, after, on),
+      /** Where a key stood and where it stands, if that is in the same row but not at the same place. */
+      wayOf = (key) => {
+        const [from, to] = [was.get(key), is.get(key)]
+        return from && from.row === to?.row && Math.abs(to.at.x - from.at.x) > 40 ? [from, to] : []
+      }
     const line = (d) => drawLine(moves, traces.appendChild(trace(d)), time)
     for (const [k, { x, top }] of plan.rows) {
       if (!band || !on.has(k)) continue
-      const row = after.rows.find((one) => one.k === k),
-        gone = (action) => after.left.filter((cell) => cell.row === k && cell.action === action),
-        taken = gone('take').map((cell) => cell.text),
-        popped = gone('pop').map((cell) => cell.text)
-      const notes = after.was
-        .filter((one) => one.row === k)
-        .map((one) => ({ words: one.text, struck: true, want: x + (one.at + 0.5) * pitch }))
+      const middle = (place) => x + (place + 0.5) * pitch,
+        of = (some) => some.filter((one) => one.row === k),
+        gone = (side) => of(after.left).filter((cell) => cell.side === side)
+      const notes = of(after.was).map((one) => ({ words: one.text, struck: true, want: middle(one.at) }))
       // U+FE0E asks for the plain arrow instead of the coloured picture of one.
-      if (taken.length) notes.push({ words: '↖\uFE0E ' + taken.join(', '), want: x + pitch / 2 })
-      const end = x + (endOf(row) + 0.5) * pitch
-      if (popped.length) notes.push({ words: popped.reverse().join(', ') + ' ↗\uFE0E', want: end })
+      for (const { text: words, at } of gone('')) notes.push({ words: '↑\uFE0E ' + words, want: middle(at) })
+      const taken = gone('front').map((cell) => cell.text),
+        popped = gone('end').map((cell) => cell.text),
+        end = endOf(after.rows.find((row) => row.k === k))
+      if (taken.length) notes.push({ words: '↖\uFE0E ' + taken.join(', '), want: middle(0) })
+      if (popped.length) notes.push({ words: popped.reverse().join(', ') + ' ↗\uFE0E', want: middle(end) })
       for (const note of notes) note.w = bold(note.words) * 24 * u
       for (const { words, struck, x: left, w } of spread(notes, EDGE, W - EDGE)) {
         const at = { x: round(left + w / 2), y: round(top - rim - 8) },
@@ -644,26 +666,27 @@
         traces.append(label)
         fadeIn(moves, label, time)
       }
+
       // The same band cannot hold both, and what is gone can be seen nowhere else.
-      for (const { at } of notes.length ? [] : after.swaps.filter((swap) => swap.row === k)) {
-        const [a, b] = at.map((i) => x + (i + 0.5) * pitch),
-          y = top - rim - 3
+      if (notes.length) continue
+      const swaps = of(after.swaps).map(({ at }) => ({ at, heads: 2 })),
+        ways = after.again.map(wayOf).filter(([from]) => from?.row === k)
+      for (const { at, heads } of [...swaps, ...ways.map(([a, b]) => ({ at: [a.slot, b.slot], heads: 1 }))]) {
+        const [a, b] = at.map(middle),
+          y = top - rim - 3,
+          side = Math.sign(b - a)
         line(path('M', a, y, 'Q', (a + b) / 2, y - band * 1.4, b, y))
-        for (const [tip, side] of [[a, 1], [b, -1]]) {
-          const d = path('M', tip, y + 3, 'l', 4 * side, -15, 'l', 11 * side, 9, 'z')
+        for (const [tip, way] of [[b, -side], [a, side]].slice(0, heads)) {
+          const d = path('M', tip, y + 3, 'l', 4 * way, -15, 'l', 11 * way, 9, 'z')
           fadeIn(moves, traces.appendChild(shape('path', { class: 'sc-data-head', d })), time + 200)
         }
       }
     }
-    const was = trackPlaces(plan, before, on),
-      is = trackPlaces(plan, after, on)
     for (const key of after.touched) {
-      const from = was.get(key),
-        to = is.get(key)
-      if (!key.startsWith('pointer') || !from || from.row !== to?.row) continue
-      const side = Math.sign(to.at.x - from.at.x),
-        { x, y } = from.at
-      if (Math.abs(to.at.x - x) < 40) continue
+      const [from, to] = key.startsWith('pointer') ? wayOf(key) : []
+      if (!from) continue
+      const { x, y } = from.at,
+        side = Math.sign(to.at.x - x)
       line(tipAt(x, y, u))
       line(path('M', x + 16 * u * side, y + 8 * u, 'H', to.at.x - 18 * u * side))
     }
@@ -837,10 +860,12 @@
     view.stage.style.setProperty('--sc-u', u)
     view.stage.classList.toggle('sc-data-dense', h < 66)
 
-    const board = make('div', 'sc-grid-board')
+    // A name has the same colour as in the rest of the lesson. But more than four only make a gaudy table.
+    const board = make('div', 'sc-grid-board'),
+      tones = new Set([...rows, ...columns].map((name) => view.tone(name)).filter(Boolean))
     view.stage.append(board)
     const heading = (name, className, box) => {
-      const element = put(make('div', className + view.tone(name)), box)
+      const element = put(make('div', className + (tones.size > 4 ? '' : view.tone(name))), box)
       element.append(make('span', '', name))
       board.append(element)
       return element
@@ -1045,7 +1070,7 @@
 
   /** Cuts a line of code at its spaces and around these names, where they are not a part of a longer name. */
   function aroundNames(names) {
-    // The longest comes first, or "self.dead" would be found as "self". `plain` is for signs such as its dot.
+    // The longest comes first, or "self.dead" would be found as "self". `plain` takes care of its dot.
     const plain = (name) => name.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&'),
       any = [...names].sort((a, b) => b.length - a.length).map(plain),
       letter = '[\\p{L}\\p{N}_$]'

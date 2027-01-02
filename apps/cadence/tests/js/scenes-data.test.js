@@ -42,6 +42,7 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
     )
   const abc = { cells: ['a', 'b', 'c'] },
     ring = { ...abc, size: 4 },
+    gap = { cells: ['a', null, 'c'], size: 4 },
     log = { ...abc, numbered: true, start: 40 }
   for (const [row, at, action, expected] of [
     [abc, 1, { add: 'r', text: 'd' }, 'a b c d @1'],
@@ -63,13 +64,34 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
     [ring, 1, { swap: 'r', at: [0, 3] }, '. b c a @1'],
     [ring, 1, { write: 'r', at: 3, text: 'x' }, 'a b c x @1'],
     [ring, 1, { write: 'r', at: 0, text: '' }, '. b c . @1'],
+    // At a place between others, those that stand there make room, and pointers go along with their cells.
+    [abc, 1, { add: 'r', text: 'x', at: 1 }, 'a x b c @2'],
+    [abc, 0, { add: 'r', text: 'x', at: 1 }, 'a x b c @0'],
+    [abc, 2, { add: 'r', text: 'x', at: 0 }, 'x a b c @3'],
+    [abc, 3, { add: 'r', text: 'x', at: 0 }, 'x a b c @3'],
+    [abc, 3, { add: 'r', text: 'x', at: 3 }, 'a b c x @3'],
+    [abc, 2, { take: 'r', at: 1 }, 'a c @1'],
+    [abc, 0, { take: 'r', at: 2 }, 'a b @0'],
+    [ring, 3, { add: 'r', text: 'x', at: 1 }, 'a x b c @3'],
+    [ring, 2, { take: 'r', at: 1 }, 'a c . . @1'],
+    [{ ...abc, size: 5 }, 0, { add: 'r', text: 'x', at: 4 }, 'a b c . x @0'],
+    [gap, 2, { add: 'r', text: 'x', at: 0 }, 'x a c . @2'], // only as far as the next empty place
+    [gap, 2, { add: 'r', text: 'x', at: 1 }, 'a x c . @2'],
     // In a numbered row a place is called by its number.
     [log, 41, { write: 'r', at: 42, text: 'x' }, 'a b x @1'],
     [log, 41, { move: 'p', to: 43 }, 'a b c @3'],
+    [log, 41, { add: 'r', text: 'x', at: 42 }, 'a b x c @1'],
+    [{ ...log, start: -2 }, null, { move: 'p', to: 0 }, 'a b c'],
     // What cannot be done changes nothing.
     [{ cells: [] }, 0, { take: 'r' }, ' @0'],
     [{ cells: [] }, 0, { pop: 'r' }, ' @0'],
     [{ ...abc, size: 3 }, 0, { add: 'r', text: 'd' }, 'a b c @0'],
+    [{ ...abc, size: 3 }, 0, { add: 'r', text: 'd', at: 1 }, 'a b c @0'],
+    [abc, 1, { add: 'r', text: 'd', at: 4 }, 'a b c @1'],
+    [abc, 1, { add: 'r', text: 'd', at: -1 }, 'a b c @1'],
+    [abc, 1, { add: 'r', text: 'd', at: 'x' }, 'a b c @1'],
+    [abc, 1, { take: 'r', at: 3 }, 'a b c @1'],
+    [gap, 1, { take: 'r', at: 1 }, 'a . c . @1'],
     [abc, 1, { swap: 'r', at: [1, 1] }, 'a b c @1'],
     [abc, 1, { swap: 'r', at: [1, 3] }, 'a b c @1'],
     [abc, 1, { write: 'r', at: 7, text: 'x' }, 'a b c @1'],
@@ -80,6 +102,10 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
     [abc, 1, { dance: 'r' }, 'a b c @1'],
   ])
     assert.equal(short(after(row, at, action)), expected, JSON.stringify([row, at, action]))
+  // On a full shelf the last one makes room for a new one, and the pointer still shows which goes next.
+  const full = { ...abc, size: 3 }
+  assert.equal(short(after(full, 2, { pop: 'r' }, { add: 'r', text: 'x', at: 0 })), 'x a b @2')
+  assert.equal(short(after(full, 2, { take: 'r', at: 1 }, { add: 'r', text: 'b', at: 0 })), 'b a c @2')
   const many = after({ cells: Array(20).fill('x') }, null, { add: 'r', text: 'y' })
   assert.equal(short(many), Array(16).fill('x').join(' '), '16 at most')
   const twins = { rows: [{ k: 'r', cells: ['a'] }, { k: 'r', cells: ['b'] }, { cells: ['c'] }], pointers: [{ k: 'p', row: 'r' }, { k: 'p', row: 'r' }, { row: 'r' }] } // prettier-ignore
@@ -88,6 +114,7 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
   // After a record was taken from a log, the others keep their numbers.
   const taken = after(log, 41, { take: 'r' }, { mark: 'r', at: [41], as: 'good' })
   assert.deepEqual([taken.rows[0].first, taken.rows[0].cells[0].text, taken.rows[0].cells[0].as], [41, 'b', 'good'])
+  assert.equal(after(log, 41, { take: 'r', at: 41 }).rows[0].first, 40, 'the first one is still number 40')
 
   // A cell stays the same one when it moves, so that the page can move it instead of drawing another.
   const ids = (state) => state.rows.flatMap((row) => row.cells.map((cell) => cell.id))
@@ -96,8 +123,12 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
   assert.deepEqual(ids(after(abc, 0, { write: 'r', at: 1, text: 'x' })), [0, 1, 2])
   assert.deepEqual(ids(after(abc, 0, { take: 'r' }, { add: 'r', text: 'a' })), [1, 2, 0], 'it went to the end')
   assert.deepEqual(ids(after(abc, 0, { take: 'r' }, { add: 'r', text: 'z' })), [1, 2, 3], 'this is another one')
+  assert.deepEqual(ids(after(abc, 0, { take: 'r', at: 1 }, { add: 'r', text: 'b', at: 0 })), [1, 0, 2], 'to the front')
   const rows = [{ k: 'x', label: 'X', cells: ['job'] }, { k: 'y', label: 'Y', cells: [] }]
   const over = (...steps) => Scenes.trackState({ rows, steps: steps.map((actions) => ({ do: actions })) }, 9)
+  const pointers = ['x', 'y'].map((k) => ({ k, label: k, row: k, at: 0 })),
+    stands = Scenes.trackState({ rows, pointers, steps: [{ do: [{ add: 'x', text: 'z', at: 0 }] }] }, 0).pointers
+  assert.deepEqual(stands.map(({ at }) => at), [1, 0], 'only the pointers of that row go along') // prettier-ignore
   assert.deepEqual(ids(over([{ take: 'x' }, { add: 'y', text: 'job' }])), [0], 'from one row to the other')
   assert.deepEqual(ids(over([{ take: 'x' }], [{ add: 'y', text: 'job' }])), [1], 'but not a step later')
 
@@ -116,6 +147,8 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
   const copies = (text, rows = twice) => Scenes.trackState({ rows, steps: [{ do: [{ add: 'y', text }] }] }, 0).copies
   assert.deepEqual([copies('b'), copies('c')], [[{ id: 3, of: 1 }], []])
   assert.deepEqual(copies('b', twice.map((row) => ({ ...row, numbered: row.k === 'x' }))), [])
+  const again = { rows: [{ ...twice[0], cells: ['b', 'a'] }, twice[1]], steps: [{ do: [{ take: 'y' }, { add: 'y', text: 'a' }] }] } // prettier-ignore
+  assert.deepEqual(Scenes.trackState(again, 0).copies, [], 'what only went to the end is no copy')
 
   // What is not shown yet has no place. A number stands under each cell, and behind the last one only for a
   // pointer. Pointers at the same place stand side by side.
@@ -459,8 +492,9 @@ console.log('PASS forwards, backwards, by a jump, in a hurry and without motion 
 // ---- On the way: what a learner sees moving
 {
   const at = (element) => element.style.transform.match(/-?[\d.]+/g).map(Number),
-    cell = (view, text) => view.all('.sc-track-cell').filter((one) => one.querySelector('.sc-track-text').textContent === text),
-    place = (view, text) => at(cell(view, text)[0]) // prettier-ignore
+    textOf = (one) => one.querySelector('.sc-track-text').textContent,
+    cell = (view, text) => view.all('.sc-track-cell').filter((one) => textOf(one) === text),
+    place = (view, text) => at(cell(view, text)[0])
   const row = { k: 'r', label: 'R', cells: ['a', 'b', 'c'] }
   /** A track with everything on it. Its own steps begin with the third, apply(2). */
   const start = (scene) => {
@@ -495,6 +529,7 @@ console.log('PASS forwards, backwards, by a jump, in a hurry and without motion 
   queue.apply(2)
   page.later(112)
   assert.ok(place(queue, 'a')[1] < y && cell(queue, 'a')[0].style.opacity < 1, 'the front is leaving')
+  assert.ok(place(queue, 'a')[0] < front, 'to the left')
   assert.equal(place(queue, 'b')[0], second, 'the others still wait')
   page.later(2000)
   assert.equal(cell(queue, 'a').length, 0)
@@ -502,10 +537,44 @@ console.log('PASS forwards, backwards, by a jump, in a hurry and without motion 
   assert.deepEqual(left(queue), [0, 0, '↖\uFE0E a'])
   const other = start({ rows: [row], steps: [{ do: [{ pop: 'r' }, { write: 'r', at: 0, text: 'z' }] }, {}] })
   other.apply(2)
+  page.later(112)
+  assert.ok(place(other, 'c')[0] > third, 'the end leaves to the right')
   page.later(2400)
   assert.deepEqual(left(other), [0, 0, 'a,c ↗\uFE0E'], 'a text that was written over, and one that is gone')
   other.apply(3)
   assert.deepEqual(left(other), [0, 0, ''], 'the next step clears them away')
+
+  // From the middle to the front: over the others, which make room, and an arc shows where it was.
+  const used = start({ rows: [row], steps: [{ do: [{ take: 'r', at: 1 }, { add: 'r', text: 'b', at: 0 }] }] })
+  used.apply(2)
+  page.later(200)
+  assert.ok(place(used, 'b')[1] < y - 40 && place(used, 'a')[0] > front + 20)
+  page.later(2000)
+  assert.deepEqual(['b', 'a', 'c'].map((text) => place(used, text)[0]), [front, second, place(other, 'z')[0] + 2 * (second - front)]) // prettier-ignore
+  assert.deepEqual(left(used), [1, 1, ''])
+  // A cell that only had to make room has no arc, also when the step is about it.
+  const pushed = start({ rows: [row], steps: [{ do: [{ add: 'r', text: 'x', at: 0 }, { mark: 'r', at: [2] }] }, { do: [{ take: 'r' }] }] }) // prettier-ignore
+  pushed.apply(2)
+  page.later(2400)
+  assert.ok(place(pushed, 'b')[0] > second && left(pushed)[0] === 0)
+  // One that leaves from the middle goes straight up, and a new one comes from above.
+  const middle = start({ rows: [row], steps: [{ do: [{ take: 'r', at: 1 }] }, { do: [{ add: 'r', text: 'x', at: 1 }] }] }) // prettier-ignore
+  middle.apply(2)
+  page.later(112)
+  assert.ok(place(middle, 'b')[0] === second && place(middle, 'b')[1] < y)
+  page.later(2000)
+  assert.deepEqual(left(middle), [0, 0, '↑\uFE0E b'])
+  const gone = Number(middle.all('.sc-data-gone').at(-1).getAttribute('x'))
+  assert.ok(gone > second && gone < second + (second - front), 'it is named where it was')
+  middle.apply(3)
+  page.later(112)
+  assert.ok(place(middle, 'x')[0] === second && place(middle, 'x')[1] < y && place(middle, 'c')[0] > second)
+
+  // There is room for one kind of trace above a row, and what is gone can be seen nowhere else.
+  const both = start({ rows: [row], steps: [{ do: [{ swap: 'r', at: [0, 1] }, { write: 'r', at: 2, text: 'y' }] }] })
+  both.apply(2)
+  page.later(2400)
+  assert.deepEqual(left(both), [0, 0, 'c'])
 
   // What goes from one row to another flies there, as one and the same cell.
   const rows = [row, { k: 's', label: 'S', cells: ['x'] }],
@@ -518,6 +587,10 @@ console.log('PASS forwards, backwards, by a jump, in a hurry and without motion 
   assert.equal(from.style.opacity, 1, 'which can be seen all the way')
   page.later(2000)
   assert.ok(at(from)[1] > above + 100 && at(from)[0] > place(moved, 'x')[0], 'it stands behind x in the other row')
+  const forward = start({ rows, steps: [{ do: [{ take: 'r', at: 1 }, { add: 'r', text: 'b', at: 0 }] }] })
+  forward.apply(2)
+  page.later(2400)
+  assert.deepEqual(left(forward), [1, 1, ''], 'only the row it moved in has an arc')
 
   // A copy comes out of its original in the other log.
   const logs = [{ ...row, numbered: true }, { k: 's', label: 'S', cells: ['a', 'b'], numbered: true }],
@@ -545,9 +618,9 @@ console.log('PASS forwards, backwards, by a jump, in a hurry and without motion 
 
   // A record is added at the end, and a pointer glides there.
   const log = start({
-    rows: [{ ...row, numbered: true }],
+    rows: [{ ...row, numbered: true }, { k: 's', label: 'S', cells: ['x'] }],
     pointers: [{ k: 'p', label: 'P', row: 'r', at: 0 }],
-    steps: [{ do: [{ add: 'r', text: 'd' }] }, { do: [{ move: 'p', to: 3 }] }],
+    steps: [{ do: [{ add: 'r', text: 'd' }] }, { do: [{ move: 'p', to: 3 }] }, { do: [{ move: 'p', to: 3 }] }, { do: [{ move: 'p', to: 0, row: 's' }] }], // prettier-ignore
   })
   log.apply(2)
   page.later(120)
@@ -555,19 +628,25 @@ console.log('PASS forwards, backwards, by a jump, in a hurry and without motion 
   page.later(2000)
   const [end] = place(log, 'd')
   assert.ok(flying[0] > end + 20, 'it comes from the right')
-  const middle = (selector) => {
+  const centre = (selector) => {
     const element = log.all(selector).at(-1)
     return Math.round(at(element)[0] + parseFloat(element.style.width) / 2)
   }
-  const before = middle('.sc-track-flag')
+  const before = centre('.sc-track-flag')
   log.apply(3)
   page.later(200)
-  const between = middle('.sc-track-flag')
+  const between = centre('.sc-track-flag')
   page.later(2000)
-  assert.equal(middle('.sc-track-flag'), middle('.sc-track-cell'), 'it stands below the new record')
-  assert.ok(between > before + 20 && between < middle('.sc-track-cell') - 20, 'and it went there')
+  const record = Math.round(place(log, 'd')[0] + parseFloat(cell(log, 'd')[0].style.width) / 2)
+  assert.equal(centre('.sc-track-flag'), record, 'it stands below the new record')
+  assert.ok(between > before + 20 && between < record - 20, 'and it went there')
   assert.deepEqual(log.all('.sc-track-number').filter((n) => n.classes.has('sc-hit')).map((n) => n.textContent), ['3']) // prettier-ignore
   assert.deepEqual(left(log), [2, 0, ''], 'where it was, and the way that it took')
+  for (const [n, why] of [[4, 'it stays where it is'], [5, 'it goes to another row']]) {
+    log.apply(n)
+    page.later(2400)
+    assert.deepEqual(left(log), [0, 0, ''], why)
+  }
 
   // Nothing that can be seen ever jumps, also when Next comes in the middle of a movement.
   for (const scene of [...busy, ...samples].filter((one) => one.kind === 'track')) {
@@ -680,6 +759,15 @@ console.log('PASS cells pass each other, a queue moves up, a record flies in, an
   assert.equal(lit(grid, '.sc-grid-name'), 'two,z')
   assert.equal(seen(grid, '.sc-grid-band').length, 2)
 
+  // Headings have the colours of the lesson, as long as these are few enough to mean something.
+  const coloured = (count) => {
+    const columns = range(1, count).map((n) => 'name ' + n),
+      tones = new Map(columns.map((name, i) => [name, i + 1]))
+    const table = draw({ kind: 'grid', title: 't', rows: ['r'], columns, cells: [columns], steps: [{}] }, { tones })
+    return table.all('.sc-grid-name').filter((name) => /sc-tone/.test(name.className)).length
+  }
+  assert.deepEqual([coloured(4), coloured(5)], [4, 0])
+
   // A program: the line that runs, the way to it, and a line from there to everything that changes.
   const opened = [],
     job = draw(sample('A failed job'), { open: (place) => opened.push(place) }),
@@ -704,6 +792,7 @@ console.log('PASS cells pass each other, a queue moves up, a record flies in, an
   const long = draw(busy[2])
   const { h, lead, rows } = Scenes.traceLayout(busy[2])
   assert.ok(rows.length * lead > h, 'this code does not fit')
+  const lowest = h - 28 - rows.length * lead // where the block stands when its last line is in view
   for (const n of range(0, 7)) {
     long.apply(n, true)
     const slid = Number(long.all('.sc-trace-block')[0].style.transform.match(/-?[\d.]+/)[0]),
@@ -711,6 +800,7 @@ console.log('PASS cells pass each other, a queue moves up, a record flies in, an
       own = rows.filter((row) => row.line === busy[2].steps[n].line - 1).length
     assert.equal(parseFloat(band.height), own * lead)
     assert.ok(slid % lead === 0 && (h - 28) % lead === 0, 'no half lines at the edges')
+    assert.ok(slid <= 0 && slid >= lowest, 'no empty lines above or below the code')
     assert.ok(slid + parseFloat(band.top) >= -1, 'not above the frame')
     assert.ok(slid + parseFloat(band.top) + own * lead <= h - 27, 'not below it')
   }
