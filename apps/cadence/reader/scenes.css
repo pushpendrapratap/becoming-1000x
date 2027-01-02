@@ -5,20 +5,54 @@
    Two classes do all the animation. scenes.js adds "sc-on" to an element once a step has shown it,
    and "sc-now" while it belongs to the current step. */
 .sc-frame {
-  --sc-bg: #0e332d;
-  --sc-box: #174a41;
+  --sc-bg: #0c2622;
+  --sc-box: #16433b;
   --sc-ink: #faf9f4;
   --sc-soft: #c4d6ce;
   --sc-faint: rgba(250, 249, 244, 0.14);
   --sc-mint: #bfead0;
+  /* Gold always means "this is what is being said now". Nothing else may use it. */
   --sc-gold: #ffc688;
+  /* Six colours for things. A lesson gives a thing one of them and keeps it in every scene. They were
+     chosen to stay apart from each other and from the gold for people who see red and green alike, and
+     each has a contrast of at least 4.5 to 1 on both greens above. The first ones differ the most. */
+  --sc-c1: #86cff5;
+  --sc-c2: #fb8371;
+  --sc-c3: #bdf7db;
+  --sc-c4: #a79df8;
+  --sc-c5: #f1e344;
+  --sc-c6: #dca5ba;
+  /* One set of speeds for all scenes. Scenes.kit.motion has the same numbers for what a script moves. */
+  --sc-mark: 0.2s;
+  --sc-enter: 0.3s;
+  --sc-leave: 0.18s;
+  --sc-travel: 0.6s;
   --sc-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --sc-glide: cubic-bezier(0.45, 0, 0.25, 1);
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
   border-radius: 14px;
-  background: radial-gradient(120% 130% at 28% 12%, #17483f 0%, var(--sc-bg) 55%, #0a2924 100%);
+  background: radial-gradient(120% 130% at 28% 12%, #143f37 0%, var(--sc-bg) 55%, #091f1b 100%);
+}
+.sc-tone1 {
+  --sc-tone: var(--sc-c1);
+}
+.sc-tone2 {
+  --sc-tone: var(--sc-c2);
+}
+.sc-tone3 {
+  --sc-tone: var(--sc-c3);
+}
+.sc-tone4 {
+  --sc-tone: var(--sc-c4);
+}
+.sc-tone5 {
+  --sc-tone: var(--sc-c5);
+}
+.sc-tone6 {
+  --sc-tone: var(--sc-c6);
 }
 .sc-stage {
   position: absolute;

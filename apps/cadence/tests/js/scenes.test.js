@@ -611,6 +611,42 @@ for (const scene of [
 }
 console.log('PASS empty and broken scenes do not throw')
 
+// ---- The same thing has the same colour in every scene
+{
+  const box = (k, label) => ({ k, label })
+  const lesson = {
+    scenes: [
+      { kind: 'diagram', nodes: [box('a', 'Producer'), box('b', 'The broker'), box('c', 'Once only')] },
+      { kind: 'sequence', actors: [box('a', 'Brokers'), box('b', 'Producers')] },
+      { kind: 'compare', columns: ['Broker', 'Queue'], rows: [] },
+      { kind: 'terms', terms: [{ k: 't', term: 'producer', meaning: '…' }, null] },
+      { kind: 'chart', series: [{ k: 's', label: 'broker' }] },
+    ],
+  }
+  assert.deepEqual(
+    [...Scenes.tones(lesson)],
+    [
+      ['broker', 1],
+      ['producer', 2],
+    ],
+    'counted by scene under one spelling, the most frequent first, and a name that never returns has none',
+  )
+  assert.equal(Scenes.tones(null).size, 0)
+  const many = { scenes: [0, 1].map(() => ({ nodes: [...'abcdefgh'].map((k) => box(k, 'Part ' + k)) })) }
+  assert.deepEqual([...Scenes.tones(many).values()], [1, 2, 3, 4, 5, 6], 'there are six colours, never more')
+}
+console.log('PASS a thing that a lesson returns to keeps one colour')
+
+// ---- Moving: how long, and how
+{
+  const { motion, glide } = Scenes.kit
+  assert.ok(motion.travel(10) < motion.travel(500), 'further takes longer')
+  assert.equal(motion.travel(5000), 900, 'but nothing takes so long that the learner has to wait for it')
+  assert.deepEqual([glide(0), glide(0.5), glide(1)], [0, 0.5, 1])
+  assert.ok(glide(0.1) < 0.1 && glide(0.9) > 0.9, 'slow at both ends')
+}
+console.log('PASS movement takes a time that fits its distance')
+
 // ---- The file keeps to itself: one name, no page needed, nothing run as code
 {
   const source = fs.readFileSync(path.join(root, 'reader', 'scenes.js'), 'utf8')

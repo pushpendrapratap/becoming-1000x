@@ -213,7 +213,8 @@ if (document.createElement) {
     document.head.appendChild(script)
   }
   const named = (file) => !!document.querySelector('script[src="../../' + file + '.js"]')
-  const missing = ['scenes', 'scenes-data', 'scenes-math', 'scenes-ideas', 'lesson'].filter((name) => !named(name))
+  const wanted = ['scenes', 'scenes-data', 'scenes-math', 'scenes-amounts', 'scenes-ideas', 'lesson'],
+    missing = wanted.filter((name) => !named(name))
   for (const name of missing)
     document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="../../' + name + '.css" />')
   if (book.code && !window.walkShelf) missing.push('walkthrough')

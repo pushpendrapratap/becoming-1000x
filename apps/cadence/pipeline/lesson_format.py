@@ -30,6 +30,7 @@ import math
 import re
 
 import discovery
+import scene_amounts
 import scene_data
 import scene_ideas
 import scene_math
@@ -42,7 +43,7 @@ from voice import audio_id
 
 # Modules that check further kinds of scene, each together with the words that describe them to a
 # tutor. Their kinds are drawn by the file of the same name in reader/.
-PICTURES = (scene_data, scene_math, scene_ideas)
+PICTURES = (scene_data, scene_math, scene_amounts, scene_ideas)
 
 KINDS = (
     "points",

@@ -10,11 +10,13 @@
 //   Scenes.evaluate(expr, values)       the value of a lab formula
 //   Scenes.layout(scene)                where a diagram, sequence or system map puts its boxes
 //   Scenes.state(scene, step)           which elements are visible and which are highlighted
+//   Scenes.tones(lesson)                the colour of each thing that a lesson keeps coming back to
 //   Scenes.add(kind, {elements, draw})  a kind of scene that lives in a file of its own
 //   Scenes.kit                          the helpers such a file draws with
 //
-// scenes-data.js, scenes-math.js and scenes-ideas.js add the pictures that change from step to step:
-// a log that fills up, a curve that bends, a timeline. They load after this file.
+// scenes-data.js, scenes-math.js, scenes-amounts.js and scenes-ideas.js add the pictures that change
+// from step to step: a log that fills up, a curve that bends, a tank that runs dry, a timeline. They
+// load after this file.
 //
 // A lesson is written by a language model, so two rules hold everywhere below:
 //   - Its text is data. It reaches the page through textContent and attributes, never as HTML, and a
@@ -1963,9 +1965,76 @@ const Scenes = (() => {
     ELEMENTS[kind] = elements
     KINDS[kind] = fill
   }
+
+  // ---- Colours that mean something
+
+  /** The fields whose entries are things with a name, in any kind of scene. */
+  const NAMED = ['nodes', 'actors', 'columns', 'series', 'terms', 'rows', 'pointers', 'curves', 'stocks', 'lanes', 'levels']
+  /** One spelling for "Producer", "producers" and "The producer", so that they count as one thing. */
+  const nameOf = (label) =>
+    text(label)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/^(the|an?) /, '')
+      .replace(/([^su])s$/, '$1')
+
+  /**
+   * The things that a lesson keeps coming back to, each with a colour from 1 to 6. A thing then has the
+   * same colour in every scene, and the eye finds it before the label is read. A name that stands in one
+   * scene only gets none, because a colour that never returns tells the learner nothing.
+   */
+  function tones(lesson) {
+    const scenes = new Map()
+    for (const scene of list(lesson?.scenes)) {
+      const names = NAMED.flatMap((field) => list(scene?.[field])).map((entry) =>
+        nameOf(entry && typeof entry === 'object' ? (entry.label ?? entry.name ?? entry.term) : entry),
+      )
+      for (const name of new Set(names)) if (name) scenes.set(name, (scenes.get(name) || 0) + 1)
+    }
+    const often = [...scenes].filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1])
+    return new Map(often.slice(0, 6).map(([name], i) => [name, i + 1]))
+  }
+
+  // ---- Moving
+
   /** True when nothing may move: the learner asked macOS for less motion. */
   const still = () =>
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  /**
+   * How long things take, in milliseconds. Every kind of scene uses these, so a whole lesson moves like
+   * one thing. What arrives is quick, and what travels takes longer the further it has to go.
+   */
+  const motion = {
+    mark: 200, // a highlight or another colour
+    enter: 300,
+    leave: 180,
+    morph: 900, // one picture turns into another
+    camera: 1000, // the view moves, and nothing else does
+    apart: 60, // between the entries of a list that arrive together
+    travel: (distance) => Math.min(900, 400 + Math.abs(distance) / 2),
+  }
+  /** From 0 to 1, slow at both ends, like a thing that is carried from one place to another. */
+  const glide = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2)
+
+  /**
+   * Call paint(0 to 1) on every frame for `ms` milliseconds. A scene has one such run at a time, and a
+   * new one takes over from the last, so paint has to start from what is on the screen now. A jump, or
+   * a learner who asked for less motion, goes straight to paint(1).
+   */
+  function animate(view, ms, instant, paint) {
+    cancelAnimationFrame(view.frame)
+    if (instant || still() || !(ms > 0)) return paint(1)
+    let start
+    const tick = (now) => {
+      start ??= now
+      const t = Math.min(1, (now - start) / ms)
+      paint(glide(t))
+      if (t < 1) view.frame = requestAnimationFrame(tick)
+    }
+    view.frame = requestAnimationFrame(tick)
+  }
 
   /**
    * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
@@ -1988,6 +2057,20 @@ const Scenes = (() => {
         if (!isKey(key)) return
         if (!elements.has(element)) elements.set(element, [])
         elements.get(element).push(String(key))
+      },
+      /**
+       * The class that gives an element its colour, as --sc-tone. A thing that the lesson keeps coming
+       * back to has the colour that `tones` gave it. Another gets number i of those that are left, or no
+       * colour at all without an i.
+       */
+      tone(label, i) {
+        const given = view.options.tones instanceof Map ? view.options.tones : new Map(),
+          own = given.get(nameOf(label))
+        if (own) return ' sc-tone' + own
+        if (!Number.isInteger(i)) return ''
+        const used = new Set(given.values()),
+          free = [1, 2, 3, 4, 5, 6].filter((n) => !used.has(n))
+        return ' sc-tone' + [...free, ...used][i % 6]
       },
     }
     try {
@@ -2060,8 +2143,8 @@ const Scenes = (() => {
 
   const kit = {
     list, text, isKey, limit, round, make, shape, place, centre, arrowHead, axis, compact, plain, decimalsOf,
-    shrinkToFit, sourceButton, hasSource, widthOf, still,
+    shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate,
   }
-  return { draw, flatten, evaluate, layout, state, add, kit, width: W, height: H }
+  return { draw, flatten, evaluate, layout, state, tones, add, kit, width: W, height: H }
 })()
 if (typeof module === 'object') module.exports = Scenes
