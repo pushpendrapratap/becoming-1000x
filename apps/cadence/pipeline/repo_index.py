@@ -259,12 +259,31 @@ CAPITALIZED = re.compile(r"\b[A-Z]\w{2,}\b")
 ROOT_AREA = "Project root"
 
 
+def _used_as_packages(folders, files, source):
+    """Those of the folders with an empty __init__.py that some import takes for a package.
+
+    Python looks for what a script imports in the folder of the script, and an empty file there changes nothing.
+    """
+    used = set()  # names, and the paths of folders with relative imports
+    for file, text in zip(files, source) if folders else ():
+        if not file["path"].endswith(".py"):
+            continue
+        home = file["path"].split("/")[:-1]
+        for module, names in PYTHON_FROM.findall(text):
+            used.update(re.findall(r"\w+", f"{module} {names}"))
+            dots = len(module) - len(module.lstrip("."))
+            used.update("/".join(home[: len(home) - above]) for above in range(min(dots, len(home))))
+        for match in PYTHON_IMPORT.finditer(text):
+            used.update(re.findall(r"\w+", match[1]))
+    return {folder for folder in folders if folder in used or folder.rpartition("/")[2] in used}
+
+
 class _Repository:
     """What the import rules look things up in."""
 
     def __init__(self, files, source, numbers, packages):
         self.numbers = numbers
-        self.packages = packages
+        self.packages = _used_as_packages(packages, files, source)
         self.endings = defaultdict(list)  # "b/c.py" -> the files that end with it
         self.folders = defaultdict(list)  # "a/b" -> its files
         self.go_modules = {}  # module name -> the folder of its go.mod

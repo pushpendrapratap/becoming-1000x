@@ -193,6 +193,31 @@ class ImportRepoTests(unittest.TestCase):
         linked = {f["path"]: [files[i]["path"] for i in f.get("imports", [])] for f in files}
         self.assertEqual(linked["shop/train.py"], ["shop/stock.py"])
 
+    def test_scripts_find_each_other_beside_an_empty_init(self):
+        """Python looks for what a script imports in the folder of the script. An empty __init__.py there says
+        nothing, unless something uses the folder as a package."""
+        torch = "def fused():\n    return 1\n"
+        for path, text in {
+            "src/__init__.py": "",
+            "src/config.py": "def rate():\n    return 1\n",
+            "src/train.py": "import config\nimport torch\n",
+            "core/__init__.py": "",
+            "core/model.py": "from . import parts\nimport torch\n",
+            "core/parts.py": "def first():\n    return 1\n",
+            "core/torch.py": torch,
+            "core/kernels/__init__.py": "",
+            "core/kernels/fused.py": "import torch\n",
+            "core/kernels/torch.py": torch,
+            "run.py": "from core import model, kernels\n",
+        }.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        files = read_script(self.install() / "pages.js")
+        linked = {f["path"]: [files[i]["path"] for i in f.get("imports", [])] for f in files}
+        self.assertEqual(linked["src/train.py"], ["src/config.py"])
+        self.assertEqual(linked["core/model.py"], ["core/parts.py"])
+        self.assertEqual(linked["core/kernels/fused.py"], [])
+
     def test_git_failure_is_not_a_reason_to_read_everything(self):
         self.make_checkout()
         with (
