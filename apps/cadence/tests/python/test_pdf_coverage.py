@@ -24,10 +24,13 @@ class PDFCoverageTests(unittest.TestCase):
         self.assertEqual(matches(lines, "A long-term sea-wall"), [0, 1, 2])
         self.assertEqual(matches(lines, "A long-term sea-walls"), [])
         self.assertEqual(matches(lines, "A long-term deep sea-wall"), [])
-        # Reading joins a word broken before a lowercase letter, but not "High-" and "Risk".
+        # Reading joins a broken word, or keeps its hyphen when the book writes it with one. That
+        # can also be a name such as "ZooKeeper", but never a number.
         self.assertEqual(matches(["engi-", "neering"], "engineering"), [0, 1])
         self.assertEqual(matches(["engi-", "neering"], "engi-neering"), [0, 1])
-        self.assertEqual(matches(["High-", "Risk"], "HighRisk"), [])
+        self.assertEqual(matches(["Zoo-", "Keeper"], "ZooKeeper"), [0, 1])
+        self.assertEqual(matches(["Zoo-", "Keeper"], "Zoo-Keeper"), [0, 1])
+        self.assertEqual(matches(["GPT-", "4"], "GPT4"), [])
         self.assertEqual(matches(["co‐", "operate"], "cooperate"), [0, 1])
         self.assertEqual(matches(["co-", "operate"], "co- operate"), [0, 1])
         self.assertEqual(matches(["x -", "1"], "x -1"), [])
