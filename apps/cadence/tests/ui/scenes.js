@@ -3,7 +3,7 @@
 // words end up, so tests/js cannot check this. run.sh puts the lessons into window.sampleLessons.
 // To look at the same scenes yourself, open tests/lessons/demo.html as it describes.
 ;(async () => {
-  const { turn, wait } = window.sheetTest
+  const { wait } = window.sheetTest
   const tell = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const SMALLEST = 10.4 // pixels. Below this, words in a picture are hard to read.
   const WIDTHS = [800, 1200] // of the picture, in the smallest window and in a large one
@@ -115,7 +115,7 @@
           for (let step = 0; step < Math.max(1, (scene.steps || []).length); step++) {
             drawing.apply(step, true)
             drawing.reveal?.()
-            await turn()
+            await wait(0)
             pictures++
             if (host.querySelector('.sc-empty')) wrong.push(`${name}.json scene ${i} (${scene.kind}) could not be drawn`)
             for (const fault of faults(host)) wrong.push(`${name}.json scene ${i} (${scene.kind}) step ${step}, ${fault}`)

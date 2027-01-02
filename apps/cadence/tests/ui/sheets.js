@@ -1,19 +1,7 @@
 // What the tests share: how to wait, and for setup, settings and import-options how to use the app's own sheets.
 // src/TestHooks.swift loads this before every test.
 window.sheetTest = (() => {
-  /** Lets the page finish what it is doing. */
-  const turn = () =>
-    new Promise((resolve) => {
-      const { port1, port2 } = new MessageChannel()
-      port1.onmessage = resolve
-      port2.postMessage('')
-    })
-  // In a silent page that nobody sees, because the screen is locked or another window covers it, a timer that
-  // was started by a timer takes seconds. One that was started by a message is hardly late.
-  const wait = async (ms) => {
-    await turn()
-    await new Promise((resolve) => setTimeout(resolve, ms))
-  }
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const tell = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const assert = (ok, what) => {
     if (!ok) throw Error(what)
@@ -46,5 +34,5 @@ window.sheetTest = (() => {
     sheetWhen((sheet) => sheet?.menus.Model?.titles.includes(model), 'the menu does not offer ' + model)
   const closed = () => sheetWhen((sheet) => !sheet, 'the sheet stayed open')
   const says = (sheet, text) => !!sheet?.texts.some((line) => line.includes(text))
-  return { turn, wait, tell, assert, reply, readSheet, sheetWhen, offering, closed, says }
+  return { wait, tell, assert, reply, readSheet, sheetWhen, offering, closed, says }
 })()

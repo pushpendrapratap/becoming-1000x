@@ -7,11 +7,14 @@
     /// CADENCE_TEST names a script in tests/ui/. It is injected into every page after sheets.js and drives the
     /// real interface. It prints with `report` and ends the program with `done`.
     extension ReaderWindow {
-        func addTestScript(to config: WKWebViewConfiguration) {
+        func prepareTest(_ web: WKWebView) {
+            // While the screen is locked or another window lies on top, WebKit hardly draws a page or runs its timers.
+            // Here every page counts as seen, so that a test does not depend on what is on your screen.
+            web.setValue(false, forKey: "windowOcclusionDetectionEnabled")
             let name = ProcessInfo.processInfo.environment["CADENCE_TEST"]!
             for script in ["sheets", name] {
                 let file = Locations.home.appendingPathComponent("tests/ui/" + script + ".js")
-                config.userContentController.addUserScript(
+                web.configuration.userContentController.addUserScript(
                     WKUserScript(
                         source: try! String(contentsOf: file, encoding: .utf8), injectionTime: .atDocumentEnd,
                         forMainFrameOnly: true))

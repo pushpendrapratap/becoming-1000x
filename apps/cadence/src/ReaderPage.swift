@@ -26,11 +26,11 @@ extension ReaderWindow {
         config.userContentController.add(self, name: "cadence")
         config.userContentController.addUserScript(
             WKUserScript(source: start.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        #if UITEST
-            addTestScript(to: config)
-        #endif
 
         let web = DropReader(frame: .zero, configuration: config)
+        #if UITEST
+            prepareTest(web)
+        #endif
         web.registerForDraggedTypes([.fileURL])
         web.receive = { [weak self] url in self?.importSource(url) }
         view = web
