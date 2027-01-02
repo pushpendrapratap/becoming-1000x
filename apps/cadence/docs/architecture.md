@@ -62,7 +62,9 @@ A passage in `book.items`:
 | `oral` | Unfinished spoken answers |
 | `discovery` | Interactive practice, version 1. `records` maps an activity key to the prediction, control position, study date, deferral, first choice result, hint use and explanation (draft, grading attempts and feedback) |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
-| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks` (the option you chose in each question scene) |
+| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks`, your first answer to each question scene. `again` holds the answers while a finished lesson is watched once more. `text` is a mark of what the lesson says. When it no longer fits, the place and the answers are forgotten and everything else in the entry stays. `back` is the lesson an answer was asked from |
+| `captions` | `false` hides the text below the picture of a lesson. Absence means shown |
+| `field` | The way of teaching you chose instead of the suggested one, a key of `fields` in `lessons/index.js` |
 | `walked` | Which walkthrough the places in `w0`, `w1` … belong to. They are cleared when another one replaces it |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
 
@@ -120,7 +122,7 @@ The map prioritizes next-day recall, unfinished work and then unseen activities.
 A lesson is a short animated explanation: scenes that build up step by step while a voice explains each step. Lessons are optional. They are written by a *tutor*, which is the Claude or ChatGPT account you chose in Tutor Settings, through the same command-line helpers that grade answers.
 
 ```
- lessons/index.js     lessonIndex({version, plan, ready, walk?})
+ lessons/index.js     lessonIndex({version, plan, ready, walk?, field?, fields?})
  lessons/<id>.js      lessonData("<id>", lesson)
  lessons/answers/     what the tutor answered for a walkthrough, one file per question
 ```
@@ -136,7 +138,7 @@ Both are scripts for the same reason as the other data files. The page loads the
 
 Only a newly installed PDF sets `window.newPDF` for the opening reader. After any import warning, the reader offers a single confirmation naming the tutor and counting missing chapter lessons and deep dives. Choosing a tutor alone never starts writing. The combined request lists each overview followed by its numbered parts. It includes real prefaces and skips generated opening cues.
 
-The bridge accepts at most 400 ids per job. Larger requests continue in the open reader after each successful batch while the tutor stays the same. The writer recovers unindexed book lessons from disk, skips saved ids and publishes each new book lesson without replacing an existing file. Progress remains keyed by lesson id. The player updates the topic buttons as lessons arrive. A checked passage or a resolved figure identifies the part for the current scene independently of the listening position.
+The bridge accepts at most 400 ids per job. Larger requests continue in the open reader after each successful batch while the tutor stays the same. The writer recovers unindexed book lessons from disk, skips saved ids and publishes each new book lesson without replacing an existing file. Progress remains keyed by lesson id. The player updates its menu of deep dives as lessons arrive. A checked passage or a resolved figure identifies the part for the current scene independently of the listening position.
 
 **Opening a lesson or exercise.** Both share one selection counter per reader. Selecting another item, closing the dialog or changing panels invalidates an outstanding read. A dismissed read can still fill the cache, but it cannot open a panel, start narration or change progress. A newer read of the same id or a replacement lesson retires the old script so it cannot overwrite the new content. Refreshing the same lesson list, deep dive list or practice map keeps the selection. The counter is independent of the tutor job, so dismissing a selection leaves generation running.
 
@@ -229,14 +231,14 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Function | Purpose |
 |---|---|
-| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`) |
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`), and `tones` (from `Scenes.tones(lesson)`, so that a thing keeps its colour in every scene) |
 | `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
 | `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests |
 | `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests |
 | `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
 
-`reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place. `reader/walkthrough.js` adds what only a walkthrough has: its chapters in the list, starting one, the exact details, the card of a part, and the account of what was read. Only repositories load it.
+`reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place. `lessonShow(id, scene, back)` opens a lesson, paused, at the scene that explains a question asked elsewhere. It changes nothing that is kept, and its first button, Escape and its end call `back()`. At the end of a lesson, lesson.js makes an empty `<div id="lessonRecall">` and calls `Recall.atLessonEnd(element, id, picks)`. `picks` are the answers of this time when the lesson was watched once more. `reader/walkthrough.js` adds what only a walkthrough has: its chapters in the list, starting one, the exact details, the card of a part, and the account of what was read. Only repositories load it.
 
 ## Windows
 
@@ -315,7 +317,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
 | `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs. A toast is shown inside an open dialog, announced to VoiceOver, and stays 3 to 12 seconds. `updateExaminer` and `updateTutor` go to every window, because the settings are shared |
 | `lessonProgress(text)` | A status line while lessons are written |
-| `lessonPlanFailed()` | The local plan could not be built. A new import offers a retry |
+| `lessonPlanFailed()` | The local plan could not be built. The list of lessons and a new import say so and offer to try again |
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
 | `lessonDone(error)` | Writing ended. `error` is `''` or what went wrong |
 | `lessonAudio(lesson, step, kind)` | The recording of one step of a lesson exists as `m4a` or `wav`. Without `kind` it is a `wav` |
