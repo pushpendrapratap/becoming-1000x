@@ -711,6 +711,7 @@ async function main() {
     course({ c1p1: 2, c2p1: 1 })
     met('c1p1', {})
     S.recall[keys('c1p1')[1]] = { level: 0, due: day, miss: 1 }
+    lessonShow = undefined
     await Recall.open()
     Recall.reveal()
     Recall.pick(0)
