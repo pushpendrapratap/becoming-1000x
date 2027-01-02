@@ -11,6 +11,7 @@ A test always has four questions, because the reader and the saved scores count 
 """
 
 import re
+import sys
 import time
 from collections import Counter
 from typing import NamedTuple
@@ -68,6 +69,8 @@ def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
             _ask_model(questions, quarters)
         except NoReply as problem:
             print(f"Using the words of the book: Apple Intelligence {problem}.", flush=True)
+            if problem.__cause__:
+                print(problem.__cause__, file=sys.stderr)
     by_ai = questions != list(keep)
     _fill_from_text(questions, quarters, askable, TextQuestions(passages))
     return questions, by_ai
@@ -237,11 +240,15 @@ def _fill_from_text(questions, quarters, passages, writer):
             continue
         asked = [f"{other.prompt} {other.answer} {other.reason}" for other in questions if other]
         here, anywhere = _without(quarter, asked), _without(by_worth, asked)
+        # A text of two or three sentences is asked about each of them in turn.
+        times = Counter(other.reason for other in questions if other)
+        rest = here or sorted(by_worth, key=lambda passage: times[passage.sentence])
         # A question about an idea from elsewhere in the chapter beats a missing word from here.
         questions[number] = (
             writer.about_idea(here)
             or writer.about_idea(anywhere)
             or writer.missing_word(here)
             or writer.missing_word(anywhere)
-            or writer.any_word((here or quarter)[0])
+            or writer.missing_word([*here, *anywhere], from_anywhere=True)
+            or writer.any_word(rest[0])
         )

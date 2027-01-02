@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -30,8 +31,9 @@ from question_rules import (
     quotes,
     same_wording,
     says,
+    stem,
 )
-from text_questions import halves
+from text_questions import TextQuestions, halves
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
 MARSH = "Salt marshes store more carbon than most forests when the tide leaves fresh mud behind."
@@ -231,6 +233,43 @@ class TextTests(unittest.TestCase):
         # Finding 3 of the review: a pair that returns shows that the new word is the answer.
         self.assertEqual(len({word for q in questions for word in (q.answer, q.wrong, q.other)}), 12)
 
+    def test_a_word_for_a_change_is_offered_with_its_opposite(self):
+        for sentence, word, wrong in (
+            ("The fog reduces the speed of every ship in the harbour by a half.", "reduces", "increases"),
+            ("The pilot can increase the speed of the ship outside the harbour.", "increase", "reduce"),
+        ):
+            questions = self.ask((1, sentence), (2, FOREST), (3, MARSH), (4, FOOTER))
+            q = next(q for q in questions if q.reason == sentence)
+            self.assertEqual((q.answer, q.wrong), (word, wrong))
+
+    def test_in_a_short_text_grammar_does_not_give_the_missing_word_away(self):
+        """Nothing is explained here, and the nouns are used up after one or two questions."""
+        nouns = set("lock boat canal keeper gate wheel water chamber barge engine".split())
+        for q in self.ask(
+            (1, "A lock lifts a boat from the lower canal to the upper one."),
+            (1, "The keeper closes the gate behind the boat and turns a wheel."),
+            (1, "Water from the upper canal then fills the chamber slowly."),
+            (2, "The boat rises with the water until both sides stand exactly as high."),
+            (2, "The keeper opens the other gate and the boat leaves the chamber quickly."),
+            (2, "A bell rings, a red light blinks, and the next barge enters the lock."),
+        ):
+            with self.subTest(q.prompt, answers=(q.answer, q.wrong, q.other)):
+                self.assertIn("____", q.prompt)
+                words = {q.answer, q.wrong, q.other}
+                endings = {re.search("(?:ly|s|)$", word)[0] for word in words}
+                self.assertTrue(words <= nouns or len(endings - {""}) == len(endings) == 1)
+
+    def test_no_sentence_is_asked_about_twice_while_others_are_left(self):
+        questions = self.ask(
+            (1, "Everybody laughs loudly when Tom sings badly, and everybody jumps when Tom stops."),
+            (2, "Nobody waits quietly when Anna speaks slowly, and nobody leaves when Anna stops."),
+            # This one is used for the first quarter, which has no noun to hide. So its own has none left.
+            (3, "The river fills the basin of the harbour when it rains, and nobody leaves when it stops."),
+            (4, "Somebody walks outside when Tom works inside, and somebody sleeps when Tom rests."),
+            (5, "The boat of the keeper and the barge of the miller are painted in the spring."),
+        )
+        self.assertEqual(len({q.reason for q in questions}), 4)
+
     def test_a_missing_word_of_another_language_has_wrong_words_written_alike(self):
         for q in self.ask(*STOCK):
             self.assertNotEqual(q.reason, "Der Winter")
@@ -246,7 +285,7 @@ class TextTests(unittest.TestCase):
     def test_two_and_three_sentences(self):
         questions = self.ask((3, FOREST), (4, MARSH))
         self.assertEqual(len({q.prompt for q in questions}), 4)
-        self.assertEqual([q.reason for q in questions], [FOREST, FOREST, MARSH, MARSH])
+        self.assertEqual(Counter(q.reason for q in questions), {FOREST: 2, MARSH: 2})
         questions = self.ask((3, FOREST), (4, f"{MARSH} {FOOTER}"))
         self.assertEqual(len({q.prompt for q in questions}), 4)
         self.assertEqual({q.reason for q in questions}, {FOREST, MARSH, FOOTER})
@@ -282,6 +321,43 @@ class WordingTests(unittest.TestCase):
             "Why do 50 transfers share one write?",
         ):
             self.assertFalse(same_wording(asked, other), other)
+
+
+class MissingWordTests(unittest.TestCase):
+    """Which word is hidden where a text has few of them, and what stands beside it."""
+
+    def words(self, method, *texts, used=(), **options):
+        """The hidden word and the two wrong ones for the first of these sentences, or None."""
+        passages = pdf_questions.find_passages([(1, text) for text in texts])
+        writer = TextQuestions(passages)
+        writer.hidden.update(map(stem, used))
+        first = passages[0] if method == "any_word" else passages[:1]
+        q = getattr(writer, method)(first, **options)
+        return q and (q.answer, {q.wrong, q.other})
+
+    def test_a_noun_from_anywhere_still_fits(self):
+        animals = "We saw the apples, the heron, the otter, the iguana and the oyster."
+        ask = lambda **options: self.words("missing_word", "At noon they fed an eagle.", animals, **options)
+        self.assertIsNone(ask())  # no other noun stands after "an"
+        # The heron and the apples would show that they are wrong, because the gap follows "an".
+        self.assertLess(ask(from_anywhere=True)[1], {"otter", "iguana", "oyster"})
+        # A word from an earlier question comes last.
+        self.assertEqual(ask(from_anywhere=True, used=["otter"])[1], {"iguana", "oyster"})
+        self.assertIn("oyster", ask(from_anywhere=True, used=["otter", "iguana"])[1])
+
+    def test_a_noun_is_not_offered_twice_while_there_are_others(self):
+        animals = "We saw the heron, the otter, the iguana and the oyster."
+        ask = lambda *used: self.words("missing_word", "At noon they fed the eagle.", animals, used=used)
+        self.assertEqual(ask("otter", "heron")[1], {"iguana", "oyster"})
+        self.assertIsNone(ask("otter", "heron", "iguana"))
+
+    def test_the_last_resort_hides_a_word_that_has_others_of_its_form(self):
+        ask = lambda *texts: self.words("any_word", "The children wait quietly.", *texts)
+        self.assertEqual(ask("She sings loudly, badly and often."), ("quietly", {"loudly", "badly"}))
+        self.assertEqual(ask("She sings loudly and often.")[0], "children")
+        # These endings only mean something in English.
+        german = "Im Hafen liegt ein Fischerboot ohne rotes Segel.", "Ein altes und ein neues Haus."
+        self.assertEqual(self.words("any_word", *german)[0], "Fischerboot")
 
 
 class RuleTests(unittest.TestCase):
@@ -818,7 +894,7 @@ class ModelTests(unittest.TestCase):
             self.assertEqual(question.misconception, expected)
 
     def test_a_text_that_is_declined_costs_one_question(self):
-        model = Model(instead={CLUSTER["answer"]: Refused("declined (guardrailViolation)")})
+        model = Model(instead={CLUSTER["answer"]: Refused("gave no answer")})
         questions, by_ai, printed = self.ask(model)
         self.assert_asks(questions, NO_HONEY, QUEEN, DRONES, COMBS)
         self.assertEqual((by_ai, printed), (True, ""))
@@ -897,9 +973,13 @@ class HelperTests(unittest.TestCase):
         self.helper.chmod(0o755)
 
     def ask(self):
-        """The questions, whether AI wrote any, and what was printed."""
-        printed = io.StringIO()
-        with mock.patch.object(paths, "HELPER", self.helper), contextlib.redirect_stdout(printed):
+        """The questions, whether AI wrote any, and what was printed. self.cause has the cause."""
+        printed, self.cause = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(paths, "HELPER", self.helper),
+            contextlib.redirect_stdout(printed),
+            contextlib.redirect_stderr(self.cause),
+        ):
             questions, by_ai = write_questions(HIVE, use_ai=True)
         self.assertEqual(len(questions), 4)
         return questions, by_ai, printed.getvalue()
@@ -913,13 +993,14 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(questions[0].prompt, CLUSTER["question"])
 
     def test_a_silent_model_is_explained(self):
-        for message, program in (
-            ("is not available at the moment", "exit 2"),
-            ("declined (guardrailViolation)", "echo guardrailViolation >&2; exit 1"),
-            ("gave a reply that cannot be read", "echo Sorry"),
+        """The app shows what is printed. The cause in technical words is for a terminal."""
+        for message, program, cause in (
+            ("is not available at the moment", "exit 2", ""),
+            ("gave no answer", "echo ModelManagerError 1013 >&2; exit 1", "ModelManagerError 1013"),
+            ("gave a reply that cannot be read", "echo Sorry", "Expecting value"),
             # The helper of an older version, which wrote four questions at once.
-            ("needs Cadence to be built again", """echo '{"item1": {"question": "Why?"}}'"""),
-            ("could not start", None),
+            ("needs Cadence to be built again", """echo '{"item1": {"question": "Why?"}}'""", ""),
+            ("could not start", None, "No such file"),
         ):
             with self.subTest(message):
                 self.helper.unlink(missing_ok=True)
@@ -927,8 +1008,9 @@ class HelperTests(unittest.TestCase):
                     self.program(program)
                 questions, by_ai, printed = self.ask()
                 self.assertFalse(by_ai)
-                self.assertIn(f"Apple Intelligence {message}", printed)
-                self.assertEqual(len(printed.splitlines()), 1)
+                self.assertEqual(printed, f"Using the words of the book: Apple Intelligence {message}.\n")
+                self.assertIn(cause, self.cause.getvalue())
+                self.assertEqual(len(self.cause.getvalue().splitlines()), bool(cause))
                 self.assertTrue(all(q.reason in sentences(HIVE) for q in questions))
 
     def test_a_slow_model_is_stopped(self):

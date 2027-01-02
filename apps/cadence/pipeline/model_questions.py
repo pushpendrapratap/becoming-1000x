@@ -63,11 +63,14 @@ LONGEST_PART = 300  # characters of a question or an answer, which the practice 
 
 
 class NoReply(Exception):
-    """Apple Intelligence wrote nothing. The text completes "Apple Intelligence ..."."""
+    """Apple Intelligence wrote nothing. The text completes "Apple Intelligence ...".
+
+    The app shows it, so what it was caused by in technical words is only its __cause__.
+    """
 
 
 class Refused(NoReply):
-    """The same, but because of the text it was given. It may still write about another."""
+    """The same, but maybe because of the text it was given. It may still write about another."""
 
 
 def skip_requested():
@@ -89,7 +92,7 @@ def find_halves(passages):
     answer that contradicts the right one is surely false. Nearly half of the other questions were
     unusable: a wrong answer was true as well, or said the same in other words. Where the reason comes
     first, as in "It was cold, so they left", the model mostly asks why it was cold. Steps, and
-    sentences that do not name everything, come last, because they rarely gave a good question.
+    sentences that do not name everything, come last, because they gave fewer good questions.
 
     The halves are None in a book that is not in English. Nothing here can take its sentences apart,
     so its questions are only judged by their form.
@@ -181,7 +184,7 @@ def _run_helper(request, deadline):
             text=True,
         )
     except OSError as error:
-        raise NoReply(f"could not start ({error})") from error
+        raise NoReply("could not start") from error
     text = json.dumps(request)
     with process:
         try:
@@ -196,7 +199,7 @@ def _run_helper(request, deadline):
                 if process.returncode == 2:
                     raise NoReply("is not available at the moment")
                 if process.returncode:
-                    raise Refused(f"declined ({error.strip()[:120]})")
+                    raise Refused("gave no answer") from RuntimeError(error.strip())
                 return _read_reply(output)
             raise NoReply("was skipped")
         finally:

@@ -34,6 +34,7 @@ from question_rules import (
     flaw,
     has_loose_pronoun,
     ideas,
+    is_english,
     points_back,
     stem,
 )
@@ -52,6 +53,7 @@ class TextQuestions:
         self.words = _long_words(passages)
         # A word that the chapter also writes small is not a name.
         self.small = {word for passage in passages for word in WORD.findall(passage.sentence)}
+        self.english = is_english(" ".join(passage.sentence for passage in passages))
         self.offered = set()  # answers, right and wrong
         self.hidden = set()  # the same for single words, by their stem
 
@@ -65,30 +67,72 @@ class TextQuestions:
                 return question
         return None
 
-    def missing_word(self, passages):
-        """A question that hides a word carrying the idea, or None when no other words fit."""
+    def missing_word(self, passages, from_anywhere=False):
+        """A question that hides a word carrying the idea, or None when no other words fit.
+
+        A short text runs out of nouns. From anywhere, a wrong word may have stood in another kind
+        of place, and in an earlier question.
+        """
         for passage in passages:
             if has_loose_pronoun(passage.sentence):
                 continue
             for gap in _gaps(passage.sentence, self.familiar):
-                wrong = _fitting(gap, passage.sentence, self.nouns, self.familiar, self.hidden)
+                wrong = self._fitting(gap, passage.sentence, from_anywhere)
                 if stem(gap["word"]) not in self.hidden and len(wrong) == 2:
                     return self._hide(passage, gap["word"], wrong)
         return None
 
-    def any_word(self, passage):
-        """The last resort, for a text too short for the others: hide a long word. Never None."""
-        words = re.findall(r"\b[^\W\d_]+\b", passage.sentence) or passage.sentence.split()
-        fresh = [word for word in words if stem(word) not in self.hidden]
-        word = max(fresh or words, key=lambda word: (word.lower() not in COMMON, len(word)))
-        taken = set(map(stem, words)) | self.hidden
+    def _fitting(self, gap, sentence, from_anywhere):
+        """Two wrong words that fit the gap as well as the right one does, or fewer."""
+        word = gap["word"]
+        if "helper" in gap.groupdict():
+            if word.endswith("s"):
+                return [OPPOSITE[word], "does not change"]
+            return [OPPOSITE[word], "measure" if gap["helper"] else "do not change"]
+        taken = set(map(stem, WORD.findall(sentence)))
+        if from_anywhere:
+            nouns = _of_one_number(gap, self.nouns)
+        else:
+            nouns = self.nouns[_place(gap)]
+            taken |= self.hidden
+        fitting = [other for other in nouns if other in self.familiar and stem(other) not in taken]
 
         def distance(other):
-            # In German a capital shows a noun, and everywhere it shows a name.
-            alike = other[0].isupper() == word[0].isupper()
-            return not alike, abs(len(other) - len(word)) // 3, -self.words[other]
+            length = abs(len(other) - len(word)) // 3
+            return stem(other) in self.hidden, length, -self.familiar[other], other
 
-        wrong = sorted((other for other in self.words if stem(other) not in taken), key=distance)
+        fitting.sort(key=distance)
+        # One as long as the right word, so that the longest is not always right.
+        long = next((other for other in fitting if len(other) >= len(word)), "")
+        fitting.sort(key=lambda other: other != long)
+        return fitting[:2]
+
+    def any_word(self, passage):
+        """The last resort, for a text without other nouns: hide a long word. Never None.
+
+        Rather one that has other words of its form in the text, as "opens" has "closes" and "exactly"
+        has "nearly", because those fit the gap.
+        """
+        words = re.findall(r"\b[^\W\d_]+\b", passage.sentence) or passage.sentence.split()
+        fresh = [word for word in words if stem(word) not in self.hidden]
+        taken = set(map(stem, words)) | self.hidden
+        others = [other for other in self.words if stem(other) not in taken]
+
+        def form(word):
+            # In German a capital shows a noun, and everywhere it shows a name.
+            return word[0].isupper(), self.english and ENDING.search(word)[0]
+
+        forms = Counter(map(form, others))
+
+        def fitness(word):
+            return word.lower() not in COMMON, bool(form(word)[1]) and forms[form(word)] > 1, len(word)
+
+        word = max(fresh or words, key=fitness)
+
+        def distance(other):
+            return form(other) != form(word), abs(len(other) - len(word)) // 3, -self.words[other]
+
+        wrong = sorted(others, key=distance)
         wrong += [other for other in FILLERS if other != word.lower()]
         return self._hide(passage, word, list(dict.fromkeys(wrong)))
 
@@ -539,6 +583,7 @@ CHANGE = re.compile(
       (?=\ (?!(?:in|of|by|to|as|with|from|when|if|and|or|is|are|was|were)\b)\w)""",
     re.X,
 )
+ENDING = re.compile(r"(?:ly|ing|ed|s|)$")  # what shows the form of an English word, or nothing
 ENOUGH_NOUNS = 12  # to choose wrong answers from
 FILLERS = ("context", "process", "outcome", "example")
 
@@ -549,6 +594,18 @@ def _place(match):
     if before not in ("a", "an"):
         before = "the" if before in ("the", "its", "their", "your", "each", "every", "no") else ""
     return before, word.endswith("s")
+
+
+def _of_one_number(gap, nouns):
+    """All nouns that are singular or plural like the right one, and fit an "a" or "an" before it."""
+    before, several = _place(gap)
+    return {
+        noun
+        for (_, also_several), own in nouns.items()
+        if also_several == several
+        for noun in own
+        if before not in ("a", "an") or (noun[0] in "aeiou") == (before == "an")
+    }
 
 
 def _nouns(passages):
@@ -590,19 +647,3 @@ def _gaps(sentence, familiar):
     nouns.sort(key=lambda match: familiar[match["word"]], reverse=True)
     stems = Counter(map(stem, WORD.findall(sentence)))
     return [gap for gap in [*CHANGE.finditer(sentence), *nouns] if stems[stem(gap["word"])] == 1]
-
-
-def _fitting(gap, sentence, nouns, familiar, hidden):
-    """Two wrong words that fit the gap as well as the right one does."""
-    word = gap["word"]
-    if "helper" in gap.groupdict():
-        if word.endswith("s"):
-            return [OPPOSITE[word], "does not change"]
-        return [OPPOSITE[word], "measure" if gap["helper"] else "do not change"]
-    taken = set(map(stem, WORD.findall(sentence))) | hidden
-    fitting = [other for other in nouns[_place(gap)] & familiar.keys() if stem(other) not in taken]
-    fitting.sort(key=lambda other: (abs(len(other) - len(word)) // 3, -familiar[other], other))
-    # One as long as the right word, so that the longest is not always right.
-    long = next((other for other in fitting if len(other) >= len(word)), "")
-    fitting.sort(key=lambda other: other != long)
-    return fitting[:2]
