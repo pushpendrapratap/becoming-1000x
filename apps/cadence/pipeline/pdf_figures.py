@@ -45,8 +45,9 @@ MANY = 2000  # lines and shapes, as in a map. The time to sort them grows with t
 class Piece:
     """Something printed on the page: a paragraph, a heading, a label, code or a drawing."""
 
-    def __init__(self, rect, kind, text="", size=0):
+    def __init__(self, rect, kind, text="", size=0, number=None):
         self.rect, self.kind, self.text, self.size = pymupdf.Rect(rect), kind, text, size
+        self.numbers = {number}  # of its paragraphs, as read_blocks counts them
         self.strokes = 0  # how many lines and shapes a drawing has. A photo counts as many.
         self.is_formula = False
 
@@ -61,6 +62,30 @@ def find_regions(page, titles, about):
     share = pymupdf.Matrix(1 / page.rect.width, 1 / page.rect.height)
     places = _find_places(page, titles, _pieces(page, about), about.body)
     return [place and [round(edge, 3) for edge in place * share] for place in places]
+
+
+def find_shown(page, about, table_goes_on):
+    """What an import need not read aloud, because the visual pauses of a page show it.
+
+    Returns the cells of its tables, and everything that is to be seen, or None for the whole page.
+    Both are numbers of paragraphs, as read_blocks counts them. table_goes_on says that the page
+    before ends with a table. The rest of it has no caption.
+    """
+    pieces = _pieces(page, about)
+    captions = [piece for piece in pieces if piece.kind == "caption"]
+    tables = [piece for piece in captions if piece.text.casefold().startswith("table")]
+    if table_goes_on and not captions:
+        tables = [None]
+    tables = [_place(page, caption, pieces, about.body) for caption in tables]
+    titles = [caption.text for caption in captions] or [""]
+    places = _find_places(page, titles, pieces, about.body)
+
+    def inside(places, *kinds):
+        shown = [piece for piece in pieces if piece.kind in kinds and _is_shown(piece, places)]
+        return {number for piece in shown for number in piece.numbers}
+
+    everything = inside(places, "caption", "code", "label", "text") if all(places) else None
+    return inside(tables, "code", "label"), everything
 
 
 def _find_places(page, titles, pieces, body):
@@ -190,7 +215,8 @@ def _pieces(page, about):
     # The same paragraphs, captions and running titles as in the narration. See read_blocks.
     code = [not about.is_typewritten and _is_code(lines) for lines in layout]
     running = [_is_running(page, lines, about, len(layout)) for lines in layout]
-    for lines, number, _ in join_paragraphs(layout, map(max, code, running)):
+    paragraphs = join_paragraphs(layout, map(max, code, running))
+    for position, (lines, number, _) in enumerate(paragraphs):
         rect = pymupdf.Rect(lines[0]["bbox"])
         for line in lines:
             rect |= pymupdf.Rect(line["bbox"])
@@ -217,9 +243,10 @@ def _pieces(page, about):
             # The next line of a long caption can be a block of its own.
             if abs(before.size - size) < 0.3 and -2 < rect.y0 - before.rect.y1 < 0.45 * size:
                 before.rect |= rect
+                before.numbers.add(position)
                 continue
         for part in _parts(lines) if kind == "text" else [rect]:
-            pieces.append(Piece(part, kind, text, size))
+            pieces.append(Piece(part, kind, text, size, position))
             pieces[-1].is_formula = not code[number] and _is_formula(lines)
     return sorted(pieces, key=lambda piece: (piece.rect.y0, piece.rect.x0))
 

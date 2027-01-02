@@ -40,7 +40,7 @@ from edition import (
     write_script,
 )
 from pdf_coverage import audit
-from pdf_figures import write_regions
+from pdf_figures import find_shown, write_regions
 from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
 from pdf_paragraphs import CAPTION, HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
@@ -425,7 +425,7 @@ def _narrate_page(narration, number, page):
     # Each figure or listing gets its own stop, with what belongs to it: the code, labels and
     # formulas up to the next caption, and for the first one also what is above it.
     starts = [0, *captions[1:], len(blocks)]
-    labels = _diagram_labels(blocks) if captions or page.has_visual else set()
+    labels = _shown_words(blocks, captions) if captions or page.has_visual else set()
     code = {i for i, block in enumerate(blocks) if block.is_code and len(block.text) > 12}
     formulas = {i for i, block in enumerate(blocks) if block.is_formula}
     equation = find_equation(blocks)
@@ -549,6 +549,18 @@ def _is_prose(text):
     if len(words) >= 12 and sum(word[0].islower() for word in words) >= 0.8 * len(words):
         return True
     return len(text) >= 100 and not REFERENCE.search(text)
+
+
+def _shown_words(blocks, captions):
+    """The labels of diagrams and the cells of tables, as indexes. A visual pause shows them."""
+    labels = {i for i in _diagram_labels(blocks) if not blocks[i].is_hidden}
+    cells = {i for i, block in enumerate(blocks) if block.is_cell}
+    # Half a table in words is worse than none or all of it. When it is not clear where a table
+    # is, its short cells are read too.
+    for start, end in zip(captions, [*captions[1:], len(blocks)]):
+        if blocks[start].text.casefold().startswith("table") and not cells & {*range(start, end)}:
+            labels -= {*range(start, end)}
+    return labels | cells
 
 
 def _diagram_labels(blocks):
@@ -705,7 +717,7 @@ def find_problems(narration, pages):
         text[number] = sum(
             len(block.text)
             for block in page.blocks
-            if not (block.is_running or block.is_code or _is_reference(block))
+            if not (block.is_running or block.is_code or block.is_cell or _is_reference(block))
             and _is_prose(block.text)
         )
         if len(narration.spoken_on(number)) < 0.2 * text[number]:
@@ -900,17 +912,35 @@ def _read_pages(document, folder, about):
         if len(saving) > 6:  # Each waiting image takes several megabytes.
             saving.pop(0).result()
 
+    table_goes_on = False
     try:
         for number, page in enumerate(document, 1):
             if number == 1 or number % 5 == 0:
                 print(f"Reading page {number} of {len(document)}", flush=True)
-            pages.append(read_page(page, folder, number, about, save))
+            read = read_page(page, folder, number, about, save)
+            pages.append(_with_shown(read, page, about, table_goes_on))
+            # The lowest block, as some PDFs store a table after the text below it.
+            text = [block for block in pages[-1].blocks if not block.is_running]
+            table_goes_on = bool(text) and max(text, key=lambda block: block.top).is_cell
         for image in saving:
             image.result()  # A full disk must still stop the import.
     finally:
         # Also when cancelled: nothing may write into the folder while it is removed.
         encoders.shutdown(cancel_futures=True)
     return pages
+
+
+def _with_shown(read, page, about, table_goes_on):
+    """Mark the blocks of a page that are cells of a table, and those that no visual pause shows."""
+    has_caption = any(CAPTION.match(block.text) for block in read.blocks)
+    if read.used_ocr or not (read.has_visual or has_caption):
+        return read
+    cells, shown = find_shown(page, about, table_goes_on)
+    blocks = [
+        block._replace(is_cell=i in cells, is_hidden=shown is not None and i not in shown)
+        for i, block in enumerate(read.blocks)
+    ]
+    return read._replace(blocks=blocks)
 
 
 def file_hash(path):

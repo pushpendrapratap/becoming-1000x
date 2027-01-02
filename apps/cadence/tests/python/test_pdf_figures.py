@@ -1,6 +1,8 @@
 """Tests for pdf_figures.py: where on its page the figure of a visual pause is."""
 
+import contextlib
 import fcntl
+import io
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ import support  # noqa: F401
 import narrate
 import pdf_figures
 from edition import read_script, write_script
+from import_pdf import compile_book
 from pdf_figures import find_regions, write_regions
 from pdf_pages import survey
 
@@ -374,6 +377,85 @@ class RegionTests(PageTests):
             self.assertEqual(list(read_script(folder / "regions.js")), ["0"])
             with patch("narrate.subprocess.Popen", side_effect=AssertionError("once is enough")):
                 narrate.find_figures(folder)
+
+
+class NarrationTests(PageTests):
+    """What a new import reads aloud, and what it leaves to the visual pauses."""
+
+    def read(self):
+        """The spoken passages and the visual pauses of this document, and the cut-outs."""
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            folder = Path(folder)
+            self.document.save(folder / "tides.pdf")
+            compile_book(folder / "tides.pdf", folder, use_ai=False)
+            items = read_script(folder / "book.js")["items"]
+            regions = read_script(folder / "regions.js")
+        spoken = [item["t"] for item in items if not item.get("focus") and not item.get("quiz")]
+        return spoken, [item for item in items if item.get("focus")], regions
+
+    HEADER = ("Day", "Height", "Wind", "What to do")
+
+    def test_no_cell_of_a_table_is_read_when_a_pause_shows_it(self):
+        """Short cells in a row look like the labels of a diagram, and longer ones like text."""
+        monday = ("Monday", "2.5 m", "weak", "Open the gate, close it in the evening.")
+        tuesday = ("Tuesday", "3.5 m", "strong", "Close it and look at the wall.")
+        friday = ("Friday", "1.5 m", "weak", "Open the gate for most of the day.")
+        self.prose(60)
+        self.text(60, 190, "Table 2.1 Tides of a harbour")
+        self.table(200, self.HEADER, monday, tuesday)
+        self.prose(290)
+        self.text(60, 700, "Table 2.2 Tides of a river")
+        self.table(710, self.HEADER, monday, tuesday)
+        # It goes on without a caption.
+        self.page = self.document.new_page(width=600, height=800)
+        self.table(60, self.HEADER, friday, monday, tuesday, has_lines=True)
+        self.prose(290)
+        spoken, pauses, regions = self.read()
+        for cell in self.HEADER + monday + tuesday + friday:
+            self.assertNotIn(cell, " ".join(spoken))
+        self.assertEqual(" ".join(spoken).count("Coastal forests protect"), 12)
+        self.assertEqual(len(regions), 3)
+        shown = [sorted(pause["excerpt"].split("\n")) for pause in pauses]
+        cells = self.HEADER + monday + tuesday
+        self.assertEqual(shown, [sorted(cells), sorted(cells), sorted(cells + friday)])
+
+    def test_notes_of_a_picture_on_the_page_after_a_table_are_read(self):
+        self.prose(60)
+        self.prose(290)
+        # Some PDFs store a table after the text below it, as if the page ended with it.
+        self.text(60, 190, "Table 2.1 Tides of a harbour")
+        self.table(200, self.HEADER, ("Monday", "2.5 m", "weak", "Open the gate."))
+        self.page = self.document.new_page(width=600, height=800)
+        for top in (60, 130, 200):
+            self.boxes(60, top, 400, top + 50)
+        note = "A guard looks after each of the three parts."
+        self.text(410, 150, note, size=6)
+        self.prose(290)
+        spoken, _, regions = self.read()
+        self.assertEqual(len(regions), 2)
+        self.assertIn(note, spoken)
+
+    def test_whole_table_is_read_when_it_is_not_clear_where_it_is(self):
+        cells = self.HEADER + ("Monday", "2.5 m", "weak", "Close it, and look at the wall again.")
+        self.text(60, 70, "Table 2.1 Tides of a harbour")
+        self.prose(80)
+        self.table(190, cells[:4], cells[4:])
+        spoken, _, regions = self.read()
+        self.assertEqual(regions, {})
+        self.assertEqual(sorted(text for text in spoken if text in cells), sorted(cells))
+
+    def test_short_lines_that_no_cut_out_shows_are_read(self):
+        """A list without bullets looks like the labels of a diagram."""
+        self.boxes(100, 60, 500, 160)
+        self.text(100, 185, "Figure 2.1 Three parts of a harbour")
+        self.prose(220)
+        plants = ["salt marshes", "mangroves", "sea grass", "dunes"]
+        for n, plant in enumerate(plants):
+            self.text(60, 340 + 40 * n, plant, size=10)
+        self.prose(520)
+        spoken, _, regions = self.read()
+        self.assertEqual(len(regions), 1)
+        self.assertEqual([text for text in spoken if text in plants], plants)
 
 
 if __name__ == "__main__":

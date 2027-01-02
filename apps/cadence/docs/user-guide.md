@@ -55,7 +55,7 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 | ⌘+ ⌘− | Make everything larger or smaller, in every window. ⌘0 goes back to the actual size |
 | ⌃⌘F | Full screen |
 
-When Cadence names a page, it stops and waits, and shows the figure, listing or table large. **Zoom** and **Full page** show more of the page. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
+When Cadence names a page, it stops and waits, and shows the figure, listing or table large. Code, formulas and the cells of a table are shown and not read aloud. **Zoom** and **Full page** show more of the page. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
 
 Some editions include **listening notes**. You hear the explanation during normal playback. If you jumped directly to a visual stop, choose **Hear explanation** or press **R**. **Read example** opens the extracted source and reads it with a system voice. The original PDF is the best reference for indentation, math symbols and clipped code. On a figure with a spoken description, **P → Read page** reads the description.
 
