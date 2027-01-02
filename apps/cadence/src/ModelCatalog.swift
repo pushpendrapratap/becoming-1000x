@@ -35,7 +35,7 @@ enum ModelCatalog {
     static func list(_ provider: Provider, helper: URL, limit: Duration = .seconds(30)) async throws -> ModelList {
         let (arguments, messages) = try question(for: provider)
         let process = Process()
-        let input = Pipe()
+        let input = Pipe.toScript()
         let output = Pipe()
         process.executableURL = helper
         process.arguments = arguments
@@ -51,8 +51,6 @@ enum ModelCatalog {
             if process.isRunning { process.terminate() }
         }
         let writer = input.fileHandleForWriting
-        // Writing to a helper that has already quit must be an error here, not the end of the app.
-        _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
         for message in messages {
             try? writer.write(contentsOf: JSONSerialization.data(withJSONObject: message) + Data([10]))
         }
@@ -136,9 +134,9 @@ enum ModelCatalog {
 
     static func list(_ provider: Provider, key: String) async throws -> ModelList {
         let answer: Data
-        // Gemini and Grok refuse a wrong key as a bad request, which elsewhere means a wrong model.
-        do { answer = try await CloudExaminer.send(request(provider, key: key)) } catch GradeFailure.model {
-            throw GradeFailure.key
+        do { answer = try await CloudExaminer.send(request(provider, key: key), to: provider) } catch {
+            // This request names no model, so only the key can be wrong.
+            throw [.model, .keyOrModel].contains(error as? GradeFailure) ? GradeFailure.key : error
         }
         let list = try parse(provider, answer)
         guard !list.models.isEmpty else { throw GradeFailure.invalid }

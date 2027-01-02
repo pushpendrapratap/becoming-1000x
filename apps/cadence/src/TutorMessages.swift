@@ -15,6 +15,14 @@ enum TutorMessages {
         case walk(depth: String, large: Bool)
     }
 
+    /// How a `lessonMake` message wants it written.
+    struct Manner: Equatable {
+        /// How the book is taught, such as "computer-systems". Nil leaves it to tutor.py.
+        var field: String?
+        /// Write lessons that are there already anew.
+        var again = false
+    }
+
     /// One line printed by `tutor.py make`.
     enum Line: Equatable {
         case ready(String)
@@ -23,10 +31,18 @@ enum TutorMessages {
         case progress(String)
     }
 
-    /// One line printed by narrate.py.
-    enum Narrated: Equatable {
+    /// What narrate.py makes a recording of: a passage, or one step of a lesson.
+    enum Spoken: Hashable {
         case passage(Int)
         case step(lesson: String, Int)
+    }
+
+    /// One line printed by narrate.py.
+    enum Narrated: Equatable {
+        case ready(Spoken)
+        /// Only this one cannot be spoken.
+        case unspeakable(Spoken)
+        /// The voice itself does not work.
         case failed
     }
 
@@ -92,6 +108,24 @@ enum TutorMessages {
         }
     }
 
+    /// The manner in a `lessonMake` message, or nil if anything about it is unexpected. A page that
+    /// does not know about it sends neither `field` nor `again`.
+    static func manner(_ data: [String: Any]) -> Manner? {
+        func isGiven(_ name: String) -> Bool { data[name] != nil && !(data[name] is NSNull) }
+        var manner = Manner()
+        if isGiven("field") {
+            guard let field = data["field"] as? String, matches(field, "[a-z][a-z-]{0,39}") else { return nil }
+            manner.field = field
+        }
+        if isGiven("again") {
+            guard isBoolean(data["again"]) else { return nil }
+            manner.again = data["again"] as? Bool == true
+            // tutor.py refuses the two together. A walkthrough keeps what it has and writes the rest.
+            if manner.again && isGiven("walk") { return nil }
+        }
+        return manner
+    }
+
     /// A model name that is safe as a command-line argument. The same characters as for the
     /// graders (CloudExaminer.request), and a first character that cannot start an option.
     static func validModel(_ name: String) -> Bool {
@@ -101,10 +135,13 @@ enum TutorMessages {
     /// The arguments of `tutor.py make`. `provider` is "claude" or "codex". An empty or odd
     /// model name is left out, and the helper then uses its own default.
     static func arguments(
-        for request: Request, edition: String, provider: String, helper: String, model: String
+        for request: Request, _ manner: Manner = Manner(), edition: String, provider: String, helper: String,
+        model: String
     ) -> [String] {
         var arguments = ["make", edition, "--provider", provider, "--helper", helper]
         if validModel(model) { arguments += ["--model", model] }
+        if let field = manner.field { arguments += ["--field", field] }
+        if manner.again { arguments.append("--again") }
         switch request {
         case .lessons(let ids): arguments += ids
         case .file(let number): arguments += ["--file", String(number)]
@@ -145,10 +182,15 @@ enum TutorMessages {
         return (lesson, steps, keys)
     }
 
-    /// What one output line of narrate.py means: a passage number, "<lesson id>:<step>" or "error".
-    static func narrated(_ line: Substring) -> Narrated? {
+    /// What one output line of narrate.py means: an entry, "failed <entry>" or "error".
+    static func narrated(_ line: String) -> Narrated? {
         if line == "error" { return .failed }
-        let text = String(line)
+        if line.hasPrefix("failed ") { return spoken(String(line.dropFirst(7))).map(Narrated.unspeakable) }
+        return spoken(line).map(Narrated.ready)
+    }
+
+    /// An entry: a passage number or "<lesson id>:<step>".
+    private static func spoken(_ text: String) -> Spoken? {
         if matches(text, "[0-9]{1,9}"), let item = Int(text) { return .passage(item) }
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, matches(String(parts[0]), lessonID), matches(String(parts[1]), "[0-9]{1,6}"),

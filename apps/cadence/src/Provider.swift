@@ -188,7 +188,28 @@ extension Provider {
 }
 
 enum GradeFailure: Error {
-    case missingCLI, invalid, key, connection, model, limit, signIn
+    case missingCLI, invalid, key, connection, model, keyOrModel, limit, signIn, busy, billing, slow, declined
+
+    // What the helpers print in those cases, in lower case. pipeline/tutor.py looks for the same.
+    private static let signsOfNoSignIn = [
+        "not logged in", "/login", "please log in", "failed to authenticate", "authentication failed",
+        "authentication_error", "log in again", "sign in again", "log out and sign in", "unauthorized",
+    ]
+    /// A server that is slow for a moment says "(not your usage limit)", so these are looked for first.
+    private static let signsOfABusyProvider = ["temporarily limiting requests", "overloaded", "high demand"]
+    private static let signsOfALimit = [
+        "usage limit", "session limit", "weekly limit", "spend limit", "rate limit", "rate_limit",
+        "hit your", "limit reached", "usage credits", "out of usage", "quota",
+    ]
+    /// Why a helper failed, by what it said about that.
+    init(helperSaid text: String) {
+        let text = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        func has(_ signs: [String]) -> Bool { signs.contains { text.contains($0) } }
+        self =
+            has(Self.signsOfNoSignIn)
+            ? .signIn : has(Self.signsOfABusyProvider) ? .busy : has(Self.signsOfALimit) ? .limit : .connection
+    }
+
     var message: String {
         switch self {
         case .signIn: return "Open Examiner Settings and choose Sign in via Terminal for this provider."
@@ -198,7 +219,13 @@ enum GradeFailure: Error {
         case .key: return "Check the provider’s API key and Keychain access in Examiner Settings."
         case .connection: return "Check your connection, account sign-in, chosen model and usage limits."
         case .model: return "Choose a model in Examiner Settings. The one used is not offered to this account."
-        case .limit: return "The provider’s rate or usage limit was reached."
+        case .keyOrModel: return "Check the API key and the chosen model in Examiner Settings."
+        case .limit: return "The provider’s rate or usage limit was reached. Try again later."
+        case .busy: return "The provider is busy. Try again in a minute."
+        case .billing: return "Your account with the provider has no credit left."
+        case .slow:
+            return "No answer within 90 seconds. Check your connection, or choose a faster model in Examiner Settings."
+        case .declined: return "The provider declined to grade this answer."
         }
     }
 }
