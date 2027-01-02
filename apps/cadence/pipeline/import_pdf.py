@@ -41,6 +41,7 @@ from pdf_figures import write_regions
 from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
 from pdf_paragraphs import CAPTION, HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
+from question_rules import RULES
 from voice import audio_id
 
 FRONT_AND_BACK_MATTER = re.compile(
@@ -749,6 +750,7 @@ def compile_book(pdf, folder, use_ai=True):
     summary = dict(title=title, author=author, pages=len(document))
     origin = dict(
         generated=written_by_ai,
+        questionRules=RULES,
         ocr=sum(page.used_ocr for page in pages),
         problems=find_problems(narration.items, pages),
     )

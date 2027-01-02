@@ -41,6 +41,7 @@ struct PageStart {
         window.localVoices = \(encoded(voices));
         window.canAuditPDF = true;
         window.canChooseField = true;
+        window.canRewriteQuestions = true;
         window.savedState = null;
         window.progressUnreadable = \(progress == .unreadable);
         \(readProgress)

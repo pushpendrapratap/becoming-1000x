@@ -97,9 +97,9 @@ import JavaScriptCore
             ).script)
         precondition(
             page.evaluateScript(
-                "const voice = localVoices[0]; JSON.stringify([newPDF, examinerLabel, tutorLabel, voice.name, voice.id, voice.lang, canAuditPDF, canChooseField, savedState, progressUnreadable])"
+                "const voice = localVoices[0]; JSON.stringify([newPDF, examinerLabel, tutorLabel, voice.name, voice.id, voice.lang, canAuditPDF, canChooseField, canRewriteQuestions, savedState, progressUnreadable])"
             ).toString()
-                == #"[true,"On this Mac","it's \"Claude\"","Tara","x.tara","en-IN",true,true,null,false]"#)
+                == #"[true,"On this Mac","it's \"Claude\"","Tara","x.tara","en-IN",true,true,true,null,false]"#)
         print("PASS start of a page")
     }
 

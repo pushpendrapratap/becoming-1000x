@@ -381,7 +381,7 @@ function side(t = tab) {
         })
         .join('') || '<div class="empty">Press B to save a passage or diagram here, or N to write a note about it.</div>'
   if (tab === 2)
-    list = tests
+    list = offerQuestions() + tests
       .slice(1)
       .map(
         (_, i) =>

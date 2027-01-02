@@ -194,6 +194,8 @@ Practicing again before a question is due does not postpone it. **Review tomorro
 
 If Cadence cannot turn a recording into text, it keeps the recording until you leave the question. **Transcribe again** tries once more.
 
+**Better questions for a book you already have.** Books from an earlier version of Cadence keep the questions they came with. Above their tests, **Write better questions** replaces the weak ones in every test you haven’t begun. You can go on reading meanwhile. Tests with an answer, an explanation or a review stay as they are.
+
 **Try an offline case** replaces grading with choices. It needs no microphone or AI. The result counts it apart from explanations in your own words.
 
 ## Repositories

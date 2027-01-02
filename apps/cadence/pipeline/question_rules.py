@@ -10,6 +10,9 @@ import re
 
 from pdf_paragraphs import split_sentences
 
+# Stored with a book as book.questionRules. Its page offers better questions while that is missing.
+RULES = 1
+
 # ---- Words
 
 # Words that say nothing about the subject. Two texts that share only these have nothing in common.

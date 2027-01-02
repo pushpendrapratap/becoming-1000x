@@ -53,32 +53,38 @@ function importGithub() {
 
 // The app reports each step of an import here. Only the first one opens the panel. After that it belongs to
 // you: close it or open something else, and the import goes on behind it. ⌘O brings it back.
-let importIsCode = false,
+const imports = {
+  book: { title: 'Adding a book', heading: 'Preparing your listening plan', goesOn: 'The import goes on.' },
+  repository: { title: 'Codebase Cadence', heading: 'Building your source tour', goesOn: 'The import goes on.' },
+  questions: { title: 'Tests', heading: 'Writing better questions', goesOn: 'The questions are still being written.' },
+}
+let importKind = 'book',
   importNoted = false
-function importing(status, code) {
-  // The app names the kind of source (code) while it imports. It leaves it out when you ask for the panel.
-  const show = code === undefined || /^(Opening PDF|Reading repository)/.test(status)
-  importIsCode = code ?? importIsCode
+function importing(status, kind) {
+  // The app names the kind while it works. It leaves it out when you ask for the panel.
+  const show = kind === undefined || /^(Opening PDF|Reading repository|Reading the questions)/.test(status)
+  importKind = kind ?? importKind
+  const { title, heading, goesOn } = imports[importKind]
   if (!dlg.open || !$('importStatus')) {
     if (!show) {
-      if (!importNoted) toast('The import goes on. Press ⌘O to see it.')
+      if (!importNoted) toast(goesOn + ' Press ⌘O to see it.')
       importNoted = true
       return
     }
     importNoted = false
     cancelOral() // this panel replaces the recording controls, so the microphone must be off
     panel(
-      importIsCode ? 'Codebase Cadence' : 'Adding a book',
-      '<h2>' +
-        (importIsCode ? 'Building your source tour' : 'Preparing your listening plan') +
-        '</h2><p id="importStatus" class="summary"></p><div class="actions">' +
-        (importIsCode
+      title,
+      '<h2>' + heading + '</h2><p id="importStatus" class="summary" role="status"></p>' +
+        (importKind === 'questions' ? '<p>You can close this and go on reading.</p>' : '') +
+        '<div class="actions">' +
+        (importKind === 'repository'
           ? ''
           : btn(
               'Use text recall for remaining tests',
               "send('quick');this.disabled=true;this.textContent='Text recall selected'",
             )) +
-        btn('Cancel import', "send('cancelImport')") +
+        btn(importKind === 'questions' ? 'Stop' : 'Cancel import', "send('cancelImport')") +
         '</div>',
     )
   }
