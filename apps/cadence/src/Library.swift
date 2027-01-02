@@ -77,7 +77,7 @@ extension ReaderWindow {
     }
 
     private static let cannotOpen =
-        "That edition can’t be opened. Its file meta.json is missing or damaged. Get it back from a backup, or import the book or repository again."
+        "That edition can’t be opened. Its file meta.json is missing or damaged. Get it back from a backup. If it is a PDF, importing the same file again also repairs it."
 
     /// One window per edition: two pages would overwrite each other's progress.json. If another
     /// window shows `id`, bring it forward and return true.
