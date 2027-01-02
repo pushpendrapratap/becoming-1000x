@@ -144,6 +144,31 @@ class FormulaTest(Case):
                     found = evaluate(plain_formula(written, names), {**names, "x": x})
                     self.assertAlmostEqual(found, evaluate(meant, {**names, "x": x}))
 
+    def test_every_power_of_an_exponent_stays_in_it(self):
+        names = dict(k=0.5)
+        for written, meant in {
+            "e^-x^2": "exp(-x^2)",
+            "e^-x^2/2": "exp(-x^2)/2",
+            "3 e^x^(k)": "3*exp(x^k)",
+            "e^-k*x": "exp(-k)*x",
+        }.items():
+            with self.subTest(written):
+                for x in (0.5, 2):
+                    found = evaluate(plain_formula(written, names), {**names, "x": x})
+                    self.assertAlmostEqual(found, evaluate(meant, {**names, "x": x}))
+
+    def test_a_number_after_a_slash_that_runs_into_a_name(self):
+        for written in ("x^2/2g", "x/2g", "g/2x", "(x + 1)/2(g)", "x^2 / 4pi"):
+            with self.subTest(written), self.assertRaisesRegex(ValueError, "two ways"):
+                plain_formula(written, dict(g=10))
+        # Half of something can only be read one way, and so can what has its brackets or its *.
+        for written, meant in {"1/2x": 0.5 * 4, "x*1/2g": 20, "x/2 * g": 20, "x/2e1": 0.2, "x/(2g)": 0.2}.items():
+            with self.subTest(written):
+                self.assertAlmostEqual(evaluate(plain_formula(written, dict(g=10)), dict(g=10, x=4)), meant)
+        curves = [dict(k="fall", label="falling stone", expr="x^2/2g"), dict(k="t", expr="x")]
+        _, problems = checked(plot(curves=curves, steps=[dict(say="So.")]))
+        self.assertTrue(any("x^2/2g" in p and "Write a/(2*g) or (a/2)*g." in p for p in problems), problems)
+
     def test_a_formula_that_is_right_stays_as_it_is(self):
         for formula in ("g/2 * x^2", "max(x,g)", " 1 + x"):
             self.assertEqual(plain_formula(formula, {"g": 1}), formula.strip())
@@ -177,6 +202,15 @@ class FormulaTest(Case):
 
 class PlotRepairTest(Case):
     """Slips that lose nothing. The tutor never hears of them."""
+
+    def test_the_dot_of_a_measured_curve_stands_on_a_point(self):
+        points = [[1, 1], [2, 2], [4, 3]]
+        curve = dict(k="m", label="measured", shape="dots", points=points)
+        for asked, found in ((1.4, 1), (1.5, 2), (3.4, 4), (4, 4)):
+            with self.subTest(asked):
+                steps = [dict(say="Here.", show=["m"], at=dict(curve="m", x=asked))]
+                scene = self.silent(plot(curves=[curve], vars=[], steps=steps), [4])
+                self.assertEqual(scene["steps"][0]["at"]["x"], found)
 
     def test_axes(self):
         measured = [dict(k="fall", label="measured", points=[[3, 1], [1, 2], [2, 5]])]

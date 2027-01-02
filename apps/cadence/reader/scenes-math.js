@@ -22,6 +22,8 @@
   //   x + 3 = 7          a single letter is a quantity, a longer name is a word: speed = distance/time
   //   m a, 2 x, 2*x      a product. * is drawn as a dot, and × or ÷ may be written as they are
   //   x^2  e^(-k t)      a power            x_1  v_max   an index
+  //   half-life  max_len  one name each, and x-y is a subtraction
+  //   8e-9               a number with its power of ten
   //   1/2  (a + b)/c     a fraction. The brackets around its halves disappear
   //   sqrt(x)  abs(x)    a root, and the distance from zero
   //   sum_(i=1)^n  int_a^b  lim_(x->0)
@@ -77,27 +79,47 @@
     LOWERED = '₀₁₂₃₄₅₆₇₈₉',
     PLAIN = '0123456789+−n'
   const LONGEST = 300 // a longer text is no formula, and deep nesting could not be drawn
+  // In code, max_tokens is a name. In max_x or sum_i the same words are operators with an index.
+  const CODE = namesIn('max min log sum int prod')
 
   const TOKEN =
-    /(\s+)|"([^"]+)"|“([^”]+)”|([⁰¹²³⁴-⁹⁺⁻ⁿ]+)|([₀-₉]+)|(\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)|(\p{L}[\p{L}\p{M}]*)|(<=>|<->|->|=>|<=|>=|!=|~=|\+-|\.{3}|.)/suy
+    /(\s+)|"([^"]+)"|“([^”]+)”|([⁰¹²³⁴-⁹⁺⁻ⁿ]+)|([₀-₉]+)|(\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)|((?=[\p{sc=Arabic}\p{sc=Hebrew}])\p{L}[\p{L}\p{M}]*(?:\s+(?=[\p{sc=Arabic}\p{sc=Hebrew}])\p{L}[\p{L}\p{M}]*)*|\p{L}[\p{L}\p{M}]*(?:[-_]\p{L}[\p{L}\p{M}]*)*)|(<=>|<->|->|=>|<=|>=|!=|~=|\+-|\.{3}|.)/suy
   const SENTENCE = /^\p{L}+(?:['’-]\p{L}+)*[,.;:?!]?(?:\s+\p{L}+(?:['’-]\p{L}+)*[,.;:?!]?){2,}$/u
 
   const own = (table, name) => (Object.hasOwn(table, name) ? table[name] : undefined)
+  // Arabic and Hebrew run from right to left. Set one by one, their words would stand in reverse order, so a
+  // run of them is one piece.
+  const PIECES = /\S*[\p{sc=Arabic}\p{sc=Hebrew}]\S*(?:\s+\S*[\p{sc=Arabic}\p{sc=Hebrew}]\S*)*|\S+/gu
   const words = (content) => {
-    const row = (content.match(/\S+/g) || [content]).map((word) => ({
+    const row = (content.match(PIECES) || [content]).map((word) => ({
       is: 'words',
       text: word,
       spaced: true,
     }))
     return row.length === 1 ? row[0] : { row }
   }
-  /** mc, dx and nRT are letters side by side. So are three consonants, as in mgh. */
+  /** mc, dx and nRT are letters side by side. So are three consonants, as in mgh. Other scripts have words. */
   const isProduct = (name) =>
     !SHORT.has(name) &&
     !SHORT.has(name.toLowerCase()) &&
     !FUNCTIONS.has(name) &&
     !own(GREEK, name) &&
+    /^[\p{sc=Latin}\p{sc=Greek}]+$/u.test(name) &&
     (name.length === 2 || (name.length === 3 && /[a-z][A-Z]|^[b-df-hj-np-tv-xz]{3}$/.test(name)))
+
+  /**
+   * How much of x-axis, max_tokens or x-y is one name: all of it, or only what stands before its first hyphen
+   * or underscore. A hyphen joins where a word stands beside it, and between single letters it is a minus.
+   */
+  function wholeName(found) {
+    const [first, ...rest] = found.split(/[-_]/),
+      isWord = (part) =>
+        part.length > 2 && !isProduct(part) && !own(GREEK, part) && !FUNCTIONS.has(part) && !own(BIG, part) &&
+        !own(MARKS, part) && !own(FENCES, part) && part !== 'sqrt' // prettier-ignore
+    const isHyphenated = !found.includes('_') && [first, ...rest].some(isWord),
+      isCode = !found.includes('-') && CODE.has(first) && /^\p{L}{3}/u.test(rest[0]) && !own(GREEK, rest[0])
+    return rest.length && (isHyphenated || isCode) ? found : first
+  }
 
   function tokensOf(line) {
     const tokens = []
@@ -105,10 +127,15 @@
       found
     TOKEN.lastIndex = 0
     while (TOKEN.lastIndex < line.length && (found = TOKEN.exec(line))) {
-      const [all, space, quoted, curly, raised, lowered, number, name] = found
+      let [all, space, quoted, curly, raised, lowered, number, name] = found
       if (space) {
         spaced = true
         continue
+      }
+      if (name) {
+        // After ^ or _ the name is a power or an index, and what follows its hyphen is not part of that.
+        name = /[_^]/.test(line[found.index - 1]) ? name.split(/[-_]/)[0] : wholeName(name)
+        TOKEN.lastIndex = found.index + name.length
       }
       const add = (is, shown, more) => tokens.push({ is, text: shown, spaced, ...more })
       if (quoted || curly) add('words', quoted || curly)
@@ -186,6 +213,9 @@
     const goesOn = (end) => at < end && (isOperand(tokens[at]) || tokens[at].raw === '√')
     const touches = (end) => goesOn(end) && !tokens[at].spaced
     const leaf = ({ is, text: shown, spaced }) => ({ is, text: shown, spaced })
+    const isWord = (node) => /^(name|words)$/.test((node?.base || node)?.is) && (node.base || node).text.length > 1
+    const isFactor = (node) =>
+      isOperand(node) && !isWord(node) && !node.over && !node.limits && !isOperator(node)
     /** The brackets around the halves of a fraction or around a power only said where it ends. */
     const bare = (node) => (node.group && /[({]/.test(node.open) ? node.group : node)
     const joined = (nodes) => (nodes.length === 1 ? nodes[0] : { row: nodes, spaced: nodes[0]?.spaced })
@@ -199,7 +229,9 @@
     /**
      * Turn the last of `nodes` and what follows the slash into a fraction. In 2x/3 all that touches the
      * slash belongs to it. After the slash that could be read in two ways, as in a/2g, and then the line
-     * stays as it was written. Only 1/2mv^2 is clear. Returns whether there is a fraction.
+     * stays as it was written. Only 1/2mv^2 is clear. It stays, too, where a half goes on beyond what would
+     * stand over or under the bar, as in net income/total revenue or 240 km / 3 h. With spaces around the
+     * slash, all of a product such as G m M stands over it. Returns whether there is a fraction.
      */
     function fraction(nodes, end) {
       const slash = at
@@ -209,10 +241,15 @@
       at++
       const under = goesOn(end) ? factor(end) : null,
         numbers = under?.is === 'number' && first === nodes.length - 1 && nodes[first].is === 'number'
-      if (!under || (touches(end) && !numbers)) {
+      const { spaced } = tokens[slash],
+        isCut =
+          (isWord(nodes[first]) && isWord(nodes[first - 1])) ||
+          (isWord(under) && goesOn(end) && isWord(tokens[at]))
+      if (!under || (!numbers && (isCut || touches(end) || (spaced && goesOn(end))))) {
         at = slash
         return false
       }
+      if (spaced && !numbers) while (first && isFactor(nodes[first - 1])) first--
       const over = joined(nodes.splice(first))
       nodes.push({ over: bare(over), under: bare(under), spaced: over.spaced })
       return true
@@ -277,10 +314,18 @@
     function script(end) {
       const nodes = tokens[at].is === 'sign' && tokens[at].raw !== '√' ? [leaf(tokens[at++])] : [],
         { word } = tokens[at]
-      do nodes.push(bare(atom(end)))
+      // In n^log_b(a) the logarithm takes its base and its brackets up into the power with it.
+      const head = tokens[at],
+        next = tokens[at + 1],
+        applies =
+          FUNCTIONS.has(head.text) &&
+          next &&
+          !next.spaced &&
+          (next.partner || next.raw === '_' || (next.is === 'number' && tokens[at + 2]?.partner))
+      do nodes.push(bare(applies ? unit(end) : atom(end)))
       while (word !== undefined && at < end && tokens[at].word === word)
       const { is, text: name } = nodes.at(-1)
-      if (is === 'name' && (FUNCTIONS.has(name) || /^[fg]$/.test(name)) && touches(end) && tokens[at].partner)
+      if (is === 'name' && /^[fg]$/.test(name) && touches(end) && tokens[at].partner)
         nodes.push(atom(end))
       return joined(nodes)
     }
@@ -384,7 +429,7 @@
     if (!node) return ''
     // The slash in 25 m/s is not that of a fraction.
     if (node.is === 'words') return node.text === '/' ? 'per' : own(SAID, node.text) || node.text
-    if (node.is) return own(SAID, node.text) || node.text
+    if (node.is) return own(SAID, node.text) || node.text.replaceAll('_', ' ')
     if (node.row) return inTurnOf(node)
     if (node.group) {
       const fenced = own(FENCED, node.open)
@@ -1222,6 +1267,12 @@
     return x2 === x1 ? y2 : y1 + ((y2 - y1) * (x - x1)) / (x2 - x1)
   }
 
+  /** A curve of dots was measured only at its points, so the dot stands on the one that is nearest to x. */
+  const pointNear = (curve, x) =>
+    curve?.shape === 'dots' && !curve.expr
+      ? curve.points.reduce((near, [at]) => (Math.abs(at - x) <= Math.abs(near - x) ? at : near), Infinity)
+      : x
+
   /**
    * The picture after a step, replayed from the start: what is shown, where the sliders and the dot stand,
    * and where they stood before this step, if it moved them.
@@ -1244,7 +1295,7 @@
         if (at && plot.curve(at.curve) && Number.isFinite(number(at.x)))
           return {
             curve: String(at.curve),
-            x: limit(number(at.x), plot.x.low, plot.x.high),
+            x: pointNear(plot.curve(at.curve), limit(number(at.x), plot.x.low, plot.x.high)),
             tangent: at.tangent === true,
             step: i,
           }
@@ -1417,8 +1468,8 @@
   /** How steep a curve is, in three digits. A slope that nobody could see is none. */
   const slopeText = (slope, flat) =>
     'slope ' +
-    (Math.abs(slope) < flat ? 0 : Number(slope.toPrecision(3)))
-      .toLocaleString('en-US', { maximumFractionDigits: 6 })
+    (Math.abs(slope) < flat ? 0 : slope)
+      .toLocaleString('en-US', { maximumSignificantDigits: 3 })
       .replace('-', '−')
 
   /**
@@ -2118,7 +2169,17 @@
     input.setAttribute('aria-label', 'Move the dot along the curve' + (xName ? ': ' + sayLabel(xName) : ''))
     input.addEventListener('input', () => {
       const x = number(input.value)
-      take(() => seen.dot && (seen.dot.x = x))
+      take(() => seen.dot && (seen.dot.x = pointNear(plot.curve(seen.dot.curve), x)))
+    })
+    // A step of the slider is shorter than the way to the next measured point, and would snap straight back.
+    const KEYS = { ArrowLeft: -1, ArrowDown: -1, PageDown: -1, ArrowRight: 1, ArrowUp: 1, PageUp: 1 }
+    input.addEventListener('keydown', (event) => {
+      const way = own(KEYS, event.key),
+        curve = plot.curve(seen.dot?.curve)
+      if (!way || curve?.shape !== 'dots') return
+      event.preventDefault()
+      const beyond = curve.points.map(([x]) => x).filter((x) => way * (x - seen.dot.x) > 0)
+      if (beyond.length) take(() => seen.dot && (seen.dot.x = way > 0 ? beyond[0] : beyond.at(-1)))
     })
     const zone = draw(svg, 'rect', {
       x: round(box.left),
@@ -2131,7 +2192,8 @@
     const pull = (event) => {
       const edge = zone.getBoundingClientRect(),
         x = across.low + ((event.clientX - edge.left) / edge.width) * wide
-      take(() => seen.dot && (seen.dot.x = snap(x, across.low, across.high, exact(wide / 100))))
+      const near = (curve) => pointNear(curve, snap(x, across.low, across.high, exact(wide / 100)))
+      take(() => seen.dot && (seen.dot.x = near(plot.curve(seen.dot.curve))))
     }
     zone.addEventListener('pointerdown', (event) => {
       if (!seen.dot) return
@@ -2146,6 +2208,9 @@
       const low = number(v.min),
         high = number(v.max),
         step = number(v.step) > 0 ? number(v.step) : (high - low) / 100
+      // A start or a step of the lesson may lie between two positions of the slider, as 3.7 in steps of 0.2.
+      const set = list(scene.steps).map((entry) => number(entry?.set?.[v.k])),
+        digits = Math.max(...[step, low, number(v.value), ...set].map(decimalsOf))
       const control = make('label', 'sc-control'),
         head = make('div', 'sc-control-head'),
         shown = make('b'),
@@ -2158,7 +2223,7 @@
         take(() => (seen.values[v.k] = value))
       })
       control.append(head, slider)
-      return { v, control, shown, slider, step }
+      return { v, control, shown, slider, step, digits }
     })
     if (sliders.length) {
       const controls = make('div', 'sc-plot-controls')
@@ -2167,9 +2232,12 @@
       view.stage.append(controls)
     }
     function setSliders() {
-      for (const { v, shown, slider, step } of sliders) {
+      for (const { v, shown, slider, step, digits } of sliders) {
         slider.value = seen.values[v.k]
-        shown.textContent = plain(Number(slider.value), decimalsOf(step)).replace('-', '−')
+        // The slider rounds to its steps. The number that the picture is calculated with is shown and said.
+        const value = Number(seen.values[v.k].toFixed(digits))
+        shown.textContent = plain(value, Math.max(decimalsOf(step), decimalsOf(value))).replace('-', '−')
+        slider.setAttribute('aria-valuetext', shown.textContent)
       }
     }
     view.stage.append(input)
@@ -2253,7 +2321,7 @@
               const done = glide(t)
               Object.assign(seen.dot, {
                 mix: done,
-                x: blend(start.x, next.x, done),
+                x: pointNear(plot.curve(next.curve), blend(start.x, next.x, done)),
                 tangent: blend(start.tangent, next.tangent, done),
               })
               if (t >= 1) seen.dot.leaves = null

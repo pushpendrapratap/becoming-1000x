@@ -239,8 +239,8 @@ def _curve(raw, start, scene, notes):
     if raw.get("expr"):
         if raw.get("points"):
             notes.add(f"{called} has “expr” and “points”. Make two curves of them.")
-        curve["expr"] = plain_formula(raw["expr"], start)
         try:
+            curve["expr"] = plain_formula(raw["expr"], start)
             evaluate(curve["expr"], {**start, "x": low})
         except ValueError as reason:
             notes.add(f"{called} cannot use “{clean_text(raw['expr'], 80)}”. {reason}")
@@ -338,6 +338,9 @@ def _dot(raw, values, scene, notes):
         place = f"between {low:g} and {high:g} where the curve has a height"
         notes.add(f"A step moves the dot to x = {x:g} on “{curve['k']}”. Choose an x {place}.")
         return None
+    if curve.get("shape") == "dots":
+        # Nobody measured anything between two points, so the dot goes to the nearest one, as in height_at.
+        x = min((point[0] for point in reversed(curve["points"])), key=lambda at: abs(at - x))
     dot = dict(curve=curve["k"], x=x)
     if raw.get("tangent") in (True, "true", "yes"):
         if curve.get("shape"):
@@ -364,10 +367,16 @@ _SPELLINGS = (
     (r"^\s*(?:y|[A-Za-z]\w*\s*\(\s*x\s*\))\s*=", ""),  # y = …, f(x) = …
 )
 _FORMULA_PIECE = re.compile(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])|\d+(?:\.\d+)?|\.\d+|[A-Za-z_]\w*|\S")
+# A number after a slash that runs into a name or a bracket. 2e3 is only a number.
+_SLASHED_NUMBER = re.compile(r"/\s*\d+(?:\.\d+)?(?![eE][+-]?\d)(?=[A-Za-z_(])")
+_NUMBER_ABOVE = re.compile(r"(?<![\w.)^])\d+(?:\.\d+)?\s*$")
 
 
 def plain_formula(raw, names):
-    """A formula in x and these names, as lab writes it. 2x, x² and e^x are only other habits."""
+    """A formula in x and these names, as lab writes it. 2x, x² and e^x are only other habits.
+
+    Raises ValueError for a formula such as x^2/2g, which can be read in two ways.
+    """
     text = clean_text(raw, 200)
     known = {*names, "x", "pi"}
     try:
@@ -379,7 +388,14 @@ def plain_formula(raw, names):
         text = re.sub(other, usual, text)
     if "e" not in known:
         text = re.sub(r"(?<![A-Za-z_])e\s*\^\s*\(", "exp(", text)
-        text = re.sub(r"(?<![A-Za-z_])e\s*\^\s*(-?[\w.]+)", r"exp(\1)", text)
+        # In e^-x^2 the second power belongs to the exponent, so it goes into the brackets as well.
+        exponent = r"(-?[\w.]+(?:\s*\^\s*(?:-?[\w.]+|\([^()]*\)))*)"
+        text = re.sub(r"(?<![A-Za-z_])e\s*\^\s*" + exponent, r"exp(\1)", text)
+    for found in _SLASHED_NUMBER.finditer(text):
+        # 1/2x is half of x, as the page sets it. In x^2/2g the g may stand above the bar or below it.
+        if not _NUMBER_ABOVE.search(text[: found.start()]):
+            rest = text[found.start() :].replace(" ", "")[:12]
+            raise ValueError(f"“{rest}” can be read in two ways. Write a/(2*g) or (a/2)*g.")
     pieces = []
     for piece in _FORMULA_PIECE.findall(text):
         # ax is a times x, unless something is called ax.

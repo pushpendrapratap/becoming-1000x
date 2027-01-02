@@ -111,6 +111,61 @@ const trees = {
 for (const [line, tree] of Object.entries(trees)) assert.equal(flat(mathTree(line)), tree, line)
 console.log('PASS ' + Object.keys(trees).length + ' formulas are understood, from powers to units')
 
+// Each of these was once drawn as something that the text does not say.
+const faithful = (rule, cases) => {
+  for (const [line, tree] of Object.entries(cases)) assert.equal(flat(mathTree(line)), tree, line)
+  console.log('PASS ' + rule)
+}
+faithful('a slash stays in the line where a name or a quantity goes on beyond it', {
+  'margin = net income / total revenue': 'margin = net income / total revenue',
+  'ROI = net profit/cost of investment': 'ROI = net profit / cost of investment',
+  'v = 240 km / 3 h': 'v = 240 [km] / 3 [h]',
+  '100 MB / 4 s': '100 [MB] / 4 [s]',
+  'speed = distance / time': 'speed = {distance / time}',
+  'net/total': '{net / total}',
+})
+faithful('with spaces around the slash, all of a product stands over it', {
+  'F = G m M / r^2': 'F = {G m M / r^{2}}',
+  'P = n R T / V': 'P = {n R T / V}',
+  '60 beats / min': '{60 beats / min}',
+  'x = y - m c / d': 'x = y − {m c / d}',
+  'a b/c': 'a {b / c}',
+  '1 / 2 m v^2': '{1 / 2} m v^{2}',
+})
+faithful('a hyphen that touches a word is a hyphen, and between letters it is a minus', {
+  'half-life = ln(2)/k': 'half-life = {ln (2) / k}',
+  'year-over-year': 'year-over-year',
+  'x-axis': 'x-axis',
+  'x-y': 'x − y',
+  'mc-mr': 'm c − m r',
+  'x_i-mean': 'x_{i} − mean',
+  'gain - cost': 'gain − cost',
+})
+faithful('max_tokens is a name, and max_x is an operator with an index', {
+  'room = max_tokens - used': 'room = max_tokens − used',
+  'log_file_path': 'log_file_path',
+  'sum_total / n': '{sum_total / n}',
+  'int_max - 1': 'int_max − 1',
+  'log_b x': 'log_{b} x',
+  'max_(x in S) f(x)': 'max_{x in S} f (x)',
+  'max_theta L': 'max_{θ} L',
+})
+faithful('a number may have a power of ten, and a logarithm takes its base into a power', {
+  '8e-9 * n': '8e-9 · n',
+  '2.5E+6': '2.5E+6',
+  '2 e^x': '2 e^{x}',
+  'n^log_2(3)': 'n^{log_{2} (3)}',
+  'n ^ log2(3)': 'n^{log_{2} (3)}',
+  'n^log_b(a)': 'n^{log_{b} (a)}',
+})
+faithful('only Latin and Greek letters are multiplied, and words from right to left keep their order', {
+  'का बल': 'का बल',
+  '速度 = 距離': '速度 = 距離',
+  'السرعة = المسافة الكلية / الزمن': 'السرعة = {المسافة الكلية / الزمن}',
+  'كل إنسان فان': '[كل إنسان فان]',
+  '"قوة الجذب" = F': '[قوة الجذب] = F',
+})
+
 // Whatever a tutor writes, no letter, no number and no sign may get lost on the way. Brackets, slashes and ^
 // can turn into a fraction or a power, so they are not counted.
 {
@@ -169,6 +224,8 @@ const spoken = {
   'v = 25 m/s': 'v equals 25 m per s',
   'A = pi r^2': 'A equals pi r squared',
   'All humans are mortal': 'All humans are mortal',
+  'margin = net income / total revenue': 'margin equals net income over total revenue',
+  'half-life = max_tokens': 'half-life equals max tokens',
 }
 for (const [line, said] of Object.entries(spoken)) assert.equal(mathWords(line), said, line)
 console.log('PASS a formula becomes one MathML element, whatever it is, and can be read aloud')
@@ -474,6 +531,65 @@ console.log('PASS with less motion, a trace takes the place of the movement')
   assert.ok(host.querySelectorAll('input').every((input) => input.getAttribute('aria-label')))
 }
 console.log('PASS the learner can take over the dot and the sliders, and a step takes them back')
+
+// ---- The number that a picture is calculated with is the one that it shows
+{
+  const { all, apply } = draw({
+    kind: 'plot',
+    x: { label: 'seconds', min: 0, max: 4 },
+    curves: [{ k: 'fall', expr: 'g/2 * x^2' }],
+    vars: [{ k: 'g', label: 'gravity', min: 1, max: 12, value: 9.8, step: 0.2 }],
+    steps: [{ say: 'Earth.' }, { say: 'Mars.', set: { g: 3.7 } }],
+  })
+  const slider = all('input').find((input) => !input.className.includes('sc-plot-x')),
+    shown = () => [all('.sc-control-head')[0].children[1].textContent, slider.getAttribute('aria-valuetext')]
+  apply(0, true)
+  assert.deepEqual(shown(), ['9.8', '9.8'])
+  // A browser would put the thumb at 3.8, the next position of the slider.
+  Object.defineProperty(slider, 'value', { get: () => 3.8, set() {} })
+  apply(1, true)
+  assert.deepEqual(shown(), ['3.7', '3.7'])
+}
+console.log('PASS a slider shows and says the number in use, also between two of its steps')
+
+{
+  const { all, apply } = draw({
+    kind: 'plot',
+    x: { label: 'hours', min: 0, max: 8 },
+    y: { label: 'points' },
+    curves: [{ k: 'm', shape: 'dots', points: [[1, 40], [2, 52], [5, 71], [8, 90]] }],
+    steps: [{ say: 'x', show: ['m'] }, { say: 'x', at: { curve: 'm', x: 3.4 } }],
+  })
+  const dot = all('.sc-plot-x')[0],
+    said = () => dot.getAttribute('aria-valuetext'),
+    move = (x) => ((dot.value = String(x)), dot.fire('input'))
+  apply(1, true)
+  assert.equal(said(), '2, height 52', 'a step points between two measurements')
+  move(3.6)
+  assert.equal(said(), '5, height 71')
+  move(0)
+  assert.equal(said(), '1, height 40', 'before the first point there is nothing')
+  dot.fire('keydown', { key: 'ArrowRight' })
+  assert.equal(said(), '2, height 52', 'an arrow key goes to the next point')
+  dot.fire('keydown', { key: 'ArrowRight' })
+  dot.fire('keydown', { key: 'ArrowLeft' })
+  assert.equal(said(), '2, height 52')
+  Object.assign(all('.sc-plot-zone')[0], { setPointerCapture() {} }).fire('pointerdown', { clientX: 80 })
+  assert.equal(said(), '5, height 71', 'and so does a pull along the curve')
+}
+console.log('PASS the dot of a measured curve stands only where something was measured')
+
+{
+  const { all, apply } = draw({
+    kind: 'plot',
+    x: { label: 'bytes', min: 0, max: 1e9 },
+    curves: [{ k: 't', expr: 'x / 1e8' }],
+    steps: [{ say: 'x', at: { curve: 't', x: 5e8, tangent: true } }],
+  })
+  apply(0, true)
+  assert.equal(all('.sc-plot-slope')[0].textContent, 'slope 0.00000001')
+}
+console.log('PASS a rising line never has the slope 0')
 
 // ---- People who hear a scene get what it shows so far, and no more
 {
