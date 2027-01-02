@@ -76,6 +76,9 @@ const trees = {
   'abs(x - 1)': '|x − 1|',
   'sum_(i=1)^n i': '∑_{i = 1}^{n} i',
   'sum = 12': 'sum = 12',
+  'sum x_i + log sum_i x_i': '∑ x_{i} + log ∑_{i} x_{i}',
+  'real sum for n = 1: 1': 'real sum for n = 1 : 1',
+  'sum of x = total sum': 'sum of x = total sum',
   'int_a^b f(x) dx': '∫_{a}^{b} f (x) d x',
   'lim_(x->0) 1/x': 'lim_{x → 0} {1 / x}',
   'vec(v) + hat(x) + bar(y) + dot(z)': '→{v} + ^{x} + ‾{y} + ˙{z}',
@@ -130,6 +133,9 @@ console.log('PASS 4000 random lines keep every letter, number and sign')
     const inside = element.children.filter((child) => child.tagName !== '#text').map(tags)
     return element.tagName + (inside.length ? '(' + inside.join(' ') + ')' : '')
   }
+  // "Case: value" keeps its space, and the ratio 3:1 has none.
+  assert.equal(tags(math('n = 1: 2')), 'math(mrow(mi mo mn mo mspace mn))')
+  assert.equal(tags(math('3:1')), 'math(mrow(mn mo mn))')
   const formula = math('x^2 + 1/2')
   assert.equal(tags(formula), 'math(mrow(msup(mi mn) mo mfrac(mn mn)))')
   assert.deepEqual(

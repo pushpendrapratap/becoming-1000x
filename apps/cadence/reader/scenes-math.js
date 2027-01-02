@@ -65,6 +65,7 @@
     'is in of to at or if we so no an as by it on up do be vs km cm mm nm kg mg lb oz ml mL kW MW GW Hz kB KB ' +
       'MB GB TB ms ns hr Pa eV kJ MJ dB pH Wh kWh kN kPa keV MeV kHz MHz GHz',
   )
+  const LINKS = namesIn('of for over from and is in to at by so as or if') // they join words, not quantities
   const UNITS = namesIn(
     'm s h g N J W V A K C L km cm mm nm kg mg kJ MJ kW MW kWh Hz kHz MHz GHz min ms Pa kPa mol ml mL eV keV ' +
       'MeV GeV KB MB GB TB',
@@ -304,9 +305,13 @@
       // Delta v is one quantity: the change of v.
       if (/^[Δ∂]$/.test(token.text) && at < end && next.is === 'name')
         return { row: [leaf(token), unit(end)] }
-      // "sum = 12" is about a word. A sum sign has limits or something to add up.
-      if (own(BIG, head) && at < end && (isOperand(next) || /[_^]/.test(next.text) || next.is === 'sub'))
-        return { is: 'name', text: BIG[head], spaced: token.spaced }
+      // "sum = 12", "real sum" and "sum of" are about a word. A sum sign has limits or something to add up.
+      if (own(BIG, head) && at < end) {
+        const before = tokens[at - 2]?.raw || '',
+          isSaid = (/^\p{L}{3,}$/u.test(before) && !FUNCTIONS.has(before) && !own(GREEK, before)) || LINKS.has(next.raw)
+        if (/[_^]/.test(next.text) || next.is === 'sub' || (isOperand(next) && !isSaid))
+          return { is: 'name', text: BIG[head], spaced: token.spaced }
+      }
       return leaf(token)
     }
 
@@ -457,6 +462,8 @@
 
   /** The space between two factors, as a multiple of the letter size. Signs bring their own. */
   function gapBetween(a, b) {
+    // A colon between words or cases keeps the space that was written. In 3:1 there is none.
+    if (a.text === ':' || b.text === ':') return b.spaced ? 0.22 : 0
     if (a.is === 'sign' || b.is === 'sign') return 0
     const last = leavesOf(a).at(-1),
       first = leavesOf(b)[0]
