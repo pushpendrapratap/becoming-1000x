@@ -195,6 +195,21 @@ window.Discovery = (() => {
     open(row, { ...d, ref })
   }
 
+  // Saved tutor activities mostly list the right answer in the same place. Their
+  // choices are shown in a mixed order that is fixed for each question. Answers
+  // are still stored, and read, as places in the saved list.
+  function displayOrder(text, length) {
+    let seed = 0
+    for (const char of text) seed = (Math.imul(seed, 31) + char.codePointAt(0)) >>> 0
+    const order = Array.from({ length }, (_, i) => i)
+    for (let i = length - 1; i > 0; i--) {
+      seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 1) >>> 0
+      const j = (seed >>> 16) % (i + 1)
+      ;[order[i], order[j]] = [order[j], order[i]]
+    }
+    return order
+  }
+
   function open(row, activity) {
     const records = S.discovery?.records || {}
     const r = row.sample ? {} : records[row.key] || {}
@@ -207,8 +222,11 @@ window.Discovery = (() => {
     const missed = () => r.helped || r.reason?.first === false ||
       (q ? r.applied === false : (r.recalled ?? r.prediction) !== a.predict.answer)
     const schedule = passed => { if (!row.sample) plan.schedule(r, passed, today()) }
-    const choice = test => test.options.map((option, i) =>
-      '<button class="answer"><b>' + (i + 1) + '</b>' + esc(option) + '</button>').join('')
+    // Local exercises and the sample are already mixed when they are built.
+    const places = test => row.id ? displayOrder(row.key + test.question, test.options.length)
+      : test.options.map((_, i) => i)
+    const choice = test => places(test).map((index, i) =>
+      '<button class="answer"><b>' + (i + 1) + '</b>' + esc(test.options[index]) + '</button>').join('')
     const hear = '<button class="dc-link" id="dcHear">Listen</button>'
     const forward = label => '<button class="solid" id="dcNext">' + label + ' →</button>'
     function render(step) {
@@ -231,7 +249,7 @@ window.Discovery = (() => {
       let body, speech
       if (test) {
         const race = a.visual.kind === 'latency'
-        speech = (race && applying && q ? a.predict.question + ' ' : '') + question.question + ' ' + question.options.join('. ')
+        speech = (race && applying && q ? a.predict.question + ' ' : '') + question.question + ' ' + places(question).map(i => question.options[i]).join('. ')
         const prompt = race && prediction ? 'Two servers start together. Who finishes 13 tokens first?' : question.question
         body = (race ? '<div class="dc-lanes"><span>A <b>0.2 s</b> to start · 5 tokens/s</span><span>B <b>1 s</b> to start · 10 tokens/s</span></div>' : '') +
           '<h2>' + esc(prompt) + '</h2>' + choice(question) +
@@ -303,8 +321,10 @@ window.Discovery = (() => {
           persist()
           render('explore')
         }
-        dlg.querySelectorAll('.answer').forEach((button, index) => {
+        const order = places(question)
+        dlg.querySelectorAll('.answer').forEach((button, place) => {
           button.onclick = () => {
+            const index = order[place]
             if (prediction) {
               if (!row.sample) {
                 S.discovery ??= { version: 1, records }

@@ -25,7 +25,7 @@ function reader(saved = {}, options = {}) {
   const elements = {}
   let answers = []
   const context = {
-    book, A: book.items, C: book.chapters, S: { i: 0, ...saved }, L: { index: { ready: {}, plan: [] }, data: {} },
+    book, A: book.items, C: book.chapters, S: { i: 0, ...saved }, L: { index: { ready: {}, plan: [] }, data: {}, navigation: 0 },
     bridge: false, tests: options.tests || [], day: 100, saves: 0, html: '', title: '', builds: 0,
     $: id => (elements[id] ??= element()),
     dlg: { querySelectorAll: () => answers },
@@ -204,3 +204,39 @@ if (require.main === module) {
   assert.equal(shown.split(why).length, 2, 'the passage appears once')
   console.log('PASS explore makes the learner say why first')
 }
+
+// A saved activity keeps its stored answer, and only the order on screen is mixed.
+if (require.main === module) (async () => {
+  const options = ['Right', 'Wrong', 'Also wrong']
+  const question = text => ({ question: text, options: [...options], answer: 0, why: 'Because.', repair: 'Look again.' })
+  const saved = { scene: 0, title: 'Saved', prerequisite: 'None', visual: { kind: 'sequence' }, explain: 'So.',
+    teach: 'Why?', criteria: ['A'], predict: question('First?'), apply: question('Second?') }
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'].map(x => x.repeat(24))
+  const shownOrder = html => [...html.matchAll(/<\/b>([^<]+)<\/button>/g)].map(m => m[1])
+  async function openSaved(digest, progress) {
+    const page = reader(progress)
+    page.L.index = { plan: [], ready: { q1: { title: 'Saved', discovery: true, discoveryId: digest, discoveryGraded: true } } }
+    page.L.data.q1 = { discovery: saved, discoveryId: digest, scenes: [{ ref: { checked: true, p: 1 } }] }
+    await page.run("Discovery.tutor('q1')")
+    return page
+  }
+  const places = new Set()
+  for (const digest of ids) {
+    const page = await openSaved(digest, {})
+    const order = shownOrder(page.html)
+    assert.deepEqual(order.slice().sort(), options.slice().sort())
+    assert.deepEqual(shownOrder((await openSaved(digest, {})).html), order, 'the same order every time')
+    places.add(order.indexOf('Right'))
+    page.choose(order.indexOf('Right'))
+    const record = page.S.discovery.records['g' + digest]
+    assert.equal(record.prediction, 0, 'the stored index, not the place on screen')
+    assert.match(page.html, /Your prediction was right/)
+    page.click('dcNext')
+    page.choose(shownOrder(page.html).indexOf('Right'))
+    assert.equal(record.applied, true)
+    assert.equal(record.last, 0)
+  }
+  assert.ok(places.size > 1, 'the right answer is not always in one place')
+  assert.deepEqual(saved.predict.options, options, 'saved data is not reordered')
+  console.log('PASS saved activities show their choices in a fixed mixed order')
+})()
