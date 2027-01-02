@@ -170,6 +170,9 @@
   margin: 6px 0 10px;
   font-size: 28px;
 }
+.sc-sim-alone .sc-sim-short {
+  display: flex;
+}
 .sc-sim-alone .sc-sim-number b {
   display: block;
   font-size: 74px;
@@ -546,7 +549,8 @@
   justify-content: flex-end;
 }
 .sc-dist-head,
-.sc-dist-result {
+.sc-dist-result,
+.sc-dist-share {
   position: absolute;
   visibility: hidden;
   opacity: 0;
@@ -555,10 +559,36 @@
     visibility var(--sc-leave);
 }
 .sc-dist-head.sc-dist-seen,
-.sc-dist-result.sc-dist-seen {
+.sc-dist-result.sc-dist-seen,
+.sc-dist-share.sc-dist-seen {
   visibility: visible;
   opacity: 1;
   transition-duration: var(--sc-enter), 0s;
+}
+.sc-dist-share {
+  display: flex;
+  gap: 0.3em;
+  align-items: baseline;
+  justify-content: center;
+  color: var(--sc-soft);
+  font-size: 38px;
+  font-variant-numeric: tabular-nums;
+  line-height: 64px;
+  white-space: pre;
+}
+.sc-dist-share b {
+  color: var(--sc-tone, var(--sc-ink));
+  font-size: 56px;
+}
+.sc-dist-share .sc-dist-percent {
+  color: var(--sc-ink);
+}
+.sc-dist-signs {
+  display: flex;
+  gap: 4px;
+}
+.sc-dist-signs .sc-dist-unused {
+  display: none;
 }
 .sc-dist-count {
   display: flex;

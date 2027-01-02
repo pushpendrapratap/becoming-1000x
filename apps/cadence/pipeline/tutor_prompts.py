@@ -50,21 +50,24 @@ HOW TO TEACH
    name the idea only then. A second case shows what both share and where the idea stops working.
 3. One idea per step, in at most 30 spoken words and with at most three new things in the
    picture. Show the change instead of announcing it, and say why it matters at this point.
-4. Every three or four scenes, stop before an answer is shown: set the situation up, let a quiz
-   ask what will happen, and show it in the next scene. The last quiz is a fresh case in which
-   the tempting rule fails.
-5. The wrong options of a quiz are mistakes that people really make, and "why" names the thought
-   behind them. Never ask for wording, names or numbers. Make the three options equally long, and
-   vary the place of the right one.
-6. Make it one explanation, not a deck of cards. A scene picks up where the one before it ended:
-   a consequence, a doubt, the next question.
-7. "say" is read aloud by a voice. Talk to the learner as "you", in short plain sentences without
+4. The picture never contradicts the voice. The number or result that a scene leads to stands in
+   it at the end, and a name or note that is no longer true is changed.
+5. Every three or four scenes, stop before an answer is shown: set the situation up, let a quiz
+   ask what will happen, and show it in the next scene. A quiz needs only what was explained
+   before. The last one is a fresh case in which the tempting rule fails.
+6. The wrong options of a quiz are mistakes that people really make, and "why" says where each
+   goes wrong. Never ask for wording, names or numbers. Nothing gives the right option away: all
+   three are equally long and equally careful, none repeats the question, and its place varies.
+7. Make it one explanation, not a deck of cards. A scene picks up where the one before it ended:
+   a consequence, a doubt, the next question. A thing keeps its name, and so its colour, through
+   the whole lesson. The last scene answers the question of the first, and nothing else.
+8. "say" is read aloud by a voice. Talk to the learner as "you", in short plain sentences without
    markdown, lists, brackets, abbreviations or symbols. Write numbers and signs the way they are
    said: "70 percent", "x squared", "at least". Call things by name ("the queue"), never "on the
-   left" or "this diagram".
-8. Text in the picture is short: one to five words in a label, up to ten in a note, and up to
+   left" or "this diagram". Explain a technical word or a sign when it first comes up.
+9. Text in the picture is short: one to five words in a label, up to ten in a note, and up to
    five there in a diagram with more than five boxes. The sentence belongs in "say".
-9. No decoration. Leave out asides, jokes and recaps of what was just shown.
+10. No decoration. Leave out asides, jokes and recaps of what was just shown.
 """
 
 # What changes in a picture, and the kinds of scene that can show such a change, best first.
@@ -109,7 +112,7 @@ TEACHING += "\n" + choosing(KINDS)
 FORMAT = """\
 ANSWER FORMAT
 
-Answer with one JSON object and nothing else: no markdown fence, no words before or after it.
+Answer with one JSON object and nothing else, also without a markdown fence.
 
 {"title": "what the lesson is about, up to 8 words", "summary": "one sentence", "scenes": [scene, …]}
 
@@ -127,21 +130,21 @@ points: one to six short statements.
   {"kind": "points", "points": [{"k": "q", "text": "Why do answers get worse as the prompt grows?", "note": "optional, a few words"}]}
 
 diagram: two to nine boxes and the arrows between them. "layout" is "flow" (left to right), "down"
-(layers, a hierarchy), "cycle" (a loop), "hub" (the first node in the middle) or "states" (nodes
-are states, edges say what moves between them). A step shows a node by its key and an edge by
-"from>to", which also shows the two nodes it joins.
+(layers, a hierarchy), "cycle" (a loop), "hub" (the first node in the middle) or "states" (edges
+say what moves between them). A step shows a node by its key and an edge by "from>to", which also
+shows the two nodes it joins. Its "note" replaces that of a node whose state has changed.
   {"kind": "diagram", "layout": "flow",
    "nodes": [{"k": "client", "label": "Client", "note": "sends requests"}, {"k": "queue", "label": "Queue"}],
    "edges": [{"from": "client", "to": "queue", "label": "adds"}],
-   "steps": [{"say": "…", "show": ["client"]}, {"say": "…", "show": ["client>queue"]}]}
+   "steps": [{"say": "…", "show": ["client"]}, {"say": "…", "show": ["client>queue"], "note": {"queue": "one job waits"}}]}
 
 compare: a table with two or three columns and one to six rows. A row has a label and one cell
 for each column. Steps show rows.
   {"kind": "compare", "columns": ["Fine-tuning", "Retrieval"],
    "rows": [{"k": "update", "label": "To add new facts", "cells": ["Train again", "Index the documents"]}]}
 
-sequence: two to five actors and one to nine messages between them, in time order. Steps show
-messages.
+sequence: two to five actors and one to nine messages between them, in time order. What an actor
+does alone is a message to itself. Steps show messages.
   {"kind": "sequence", "actors": [{"k": "user", "label": "User"}, {"k": "server", "label": "Server"}],
    "messages": [{"k": "ask", "from": "user", "to": "server", "label": "request"}]}
 
@@ -156,11 +159,11 @@ says what it stands for. Steps show parts.
   {"kind": "formula", "parts": [{"k": "p", "text": "precision", "note": "how much of what was returned is relevant"},
    {"k": "eq", "text": "="}, {"k": "hits", "text": "relevant results"}, {"k": "by", "text": "÷"}, {"k": "k", "text": "results returned"}]}
 
-lab: a formula with one to four sliders in realistic ranges. "expr" may use the variables' keys
-(plain names such as rate), numbers, pi, + - * / ^, parentheses and min max sqrt abs exp ln log
-log2 round floor ceil sin cos tan (of radians). "plot" names the variable for the x axis of a curve,
-and "ask" is a question to think about before touching a slider. Steps have no "show" but may move
-sliders with "set".
+lab: a formula with one to four sliders in realistic ranges. "expr" may use the variables' keys,
+numbers, pi, + - * / ^, parentheses and min max sqrt abs exp ln log log2 round floor ceil sin cos
+tan (of radians). "plot" names the variable for the x axis of a curve, and "ask" is a question to
+think about before touching a slider: no "say" answers it before they move. Steps have no "show" but
+may move sliders with "set".
   {"kind": "lab", "expr": "hits / k",
    "vars": [{"k": "hits", "label": "Relevant results", "min": 0, "max": 10, "value": 3, "step": 1},
             {"k": "k", "label": "Results returned", "min": 1, "max": 20, "value": 5, "step": 1}],
@@ -169,10 +172,10 @@ sliders with "set".
    "steps": [{"say": "…"}, {"say": "Watch precision fall as the list grows to ten.", "set": {"k": 10}}]}
 
 quiz: one question, exactly three options, "answer" is the position of the right one (0, 1 or
-2), and "why" explains it in one to three sentences that can be read aloud. A quiz has no steps.
+2), and "why" explains it in one to three spoken sentences. A quiz has no steps.
   {"kind": "quiz", "question": "Requests now arrive twice as fast as workers finish them. What happens to the queue?",
    "options": ["It stays as long as it was", "It empties", "It keeps growing"], "answer": 2,
-   "why": "More requests arrive each second than leave, so the backlog grows for as long as that lasts."}
+   "why": "More requests arrive each second than leave, so the backlog grows. It could stay or shrink only if the workers kept up."}
 """ + "".join("\n" + module.FORMAT for module in PICTURES if module.FORMAT)
 
 BOOK_FORMAT = """\
@@ -220,8 +223,8 @@ STAY TRUE TO THE BOOK
 Teach only what the source says. Do not add facts, numbers, names, studies or code from
 elsewhere, even when you know them. An everyday analogy or a small made-up example may make an
 idea concrete: introduce it as one ("Imagine…", "Suppose…"), and never put made-up numbers in a
-chart. Keep definitions, units, signs, assumptions, exceptions and doubts as they are. Name the
-strongest competing explanation. Never invent a motive, and never turn "goes together with" into
+chart. Keep definitions, units, signs, assumptions, exceptions and doubts as they are, also in
+titles and labels. Name the strongest competing explanation. Never invent a motive, and never turn "goes together with" into
 "causes". Say what is left out or cannot be known. Do not judge the book or mention that you are
 working from a text."""
 
@@ -264,7 +267,7 @@ the same object as "discovery", in short plain text without markup:
   "tradeoff":"why this design helps and where it fails","use":"a real decision to make today"}}
 
 "scene" is the position, counted from 0, of the scene with the strongest source: a real line, or a
-quote from a single passage, never a figure or a guess.
+quote from a single passage, never a figure.
 
 Set up one vivid decision with stakes, and ask for a prediction before any clue. Change one thing
 in the visual and keep the rest fixed. At most two short sentences per field. Options are three
@@ -275,8 +278,7 @@ tiny counterexample to that very mistake, a harder challenge for the right one, 
 
 "apply" is a fresh case where remembering does not help, or null. "teach" tests where the tempting
 rule fails, with two or three criteria that can be checked. Repeat no quiz of the scenes. Argue
-"decision" from first principles, not as the author's motive. Introduce inventions with "Suppose".
-Only when the source records how the idea evolved, add "history": the whole cited passage or code
+"decision" from first principles, not as the author's motive. Only when the source records how the idea evolved, add "history": the whole cited passage or code
 line, word for word (16 to 280 characters). Omit the activity if the source cannot support it.
 
 In a sequence or trace, add "fork" inside "visual" to let the learner change one assumption:

@@ -168,10 +168,50 @@
   const SAID = { good: ', right', bad: ', wrong', old: ', old', plain: '' } // how a mark is read out
   const markOf = (as) => (typeof as === 'string' && Object.hasOwn(SAID, as) ? as : 'plain')
 
+  // ---- The key: what the signs of a track or a grid stand for, once a lesson has said it
+
+  const KEYED = ['good', 'bad', 'old'] // the marks that can be seen, in the order of the key
+
+  /** What the marks stand for after one more action. Of two meanings for a mark, the last one counts. */
+  const meant = (means, { as, means: words }) =>
+    KEYED.includes(as) && text(words) ? { ...means, [as]: text(words) } : means
+  const said = (means, as) => (means?.[as] ? ', ' + means[as] : SAID[as])
+
+  /** The entries of the key and the height it needs, from everything the scene will ever say. */
+  function keyLayout(states) {
+    const entries = KEYED.map((as) => {
+      const all = states.map((state) => state.means[as]).filter(Boolean)
+      return all.length && { as, w: 42 + most(all.map(bold)) * 24 }
+    }).filter(Boolean)
+    if (!entries.length) return { entries, h: 0 }
+    const wide = sum(entries.map((entry) => entry.w + 36)) - 36
+    return { entries, h: (wide > W - 2 * EDGE ? 80 : 40) + 16 }
+  }
+
+  /** Make the key. Returns how to say which marks are in the picture now, and what they mean. */
+  function makeKey(view, { entries, h }, y) {
+    if (!entries.length) return () => {}
+    const key = put(make('div', 'sc-data-key'), { x: EDGE, y, w: W - 2 * EDGE, h: h - 16 })
+    const made = entries.map(({ as }) => {
+      const entry = make('span', 'sc-as-' + as + ' sc-off'),
+        words = make('span', '')
+      entry.append(make('i', 'sc-data-badge'), words)
+      key.append(entry)
+      return { as, entry, words }
+    })
+    view.stage.append(key)
+    return (shown, means) => {
+      for (const { as, entry, words } of made) {
+        words.textContent = means[as] || ''
+        entry.classList.toggle('sc-off', !means[as] || !shown.has(as))
+      }
+    }
+  }
+
   // ---- track: cells in a row, with pointers
 
   const MOST_CELLS = 16, // in a row at one time
-    ACTIONS = ['add', 'take', 'pop', 'write', 'swap', 'mark', 'move']
+    ACTIONS = ['add', 'take', 'pop', 'write', 'swap', 'mark', 'move', 'name']
 
   // What the current step has done so far. The drawing shows it until the next step.
   const NO_NEWS = {
@@ -217,7 +257,7 @@
       const at = reach(row, pointer.at)
       pointers.push({ k: String(pointer.k), label: text(pointer.label), row: row.k, at })
     }
-    return { rows, pointers, made, ...NO_NEWS }
+    return { rows, pointers, made, means: {}, ...NO_NEWS }
   }
 
   /** The state after one more action. What cannot be done changes nothing. */
@@ -237,6 +277,11 @@
     }
     if (!row) return before
 
+    if (did === 'name') {
+      if (!text(op.text)) return before
+      row.label = text(op.text)
+      return state
+    }
     if (did === 'add') {
       const at = op.at == null ? endOf(row) : placeIn(row, op.at),
         words = text(op.text),
@@ -292,6 +337,7 @@
       touch(row.cells[j])
       return state
     }
+    state.means = meant(state.means, op)
     for (const at of [op.at].flat()) {
       const cell = row.cells[placeIn(row, at)]
       if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
@@ -353,11 +399,16 @@
       // With more than two rows there is no height left for names above them.
       beside = rows.length > 2,
       pointed = new Set(states.flatMap((state) => state.pointers.map((pointer) => pointer.row))),
-      leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length)
+      leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length),
+      key = keyLayout(states),
+      // A row that is renamed has room for the longest name it ever has.
+      longest = most(states.flatMap((state) => state.rows.map((row) => narrowest(row.label))), 1)
     // A pointer may stand behind the last cell, so it needs a place there too.
     const ends = states.flatMap((state) => state.pointers.map((pointer) => pointer.at + 1)),
       slots = most([...ends, ...states.flatMap((state) => state.rows.map((row) => row.cells.length))], 1),
-      widest = rows.length === 1 && slots < 5 ? 240 : 200 // a single short row is drawn larger
+      widest = rows.length === 1 && slots < 5 ? 240 : 200, // a single short row is drawn larger
+      // Names beside the rows may take what the cells leave. They stand on two lines, in smaller letters if need be.
+      room = Math.max(250, W - 2 * EDGE - 30 - slots * widest)
     const flags = sum(pointers.map((pointer) => flagWidth(pointer, 1) + 10)),
       numbers = states.flatMap((state) => state.rows.map((row) => (row.numbered ? row.first + slots : ''))),
       digits = most(numbers.map((number) => bold(String(number)))) * 24
@@ -371,10 +422,10 @@
         number: row.numbered ? 30 * u : 4,
         pointer: pointed.has(row.k) ? (stem + 36) * u : 0,
       }))
-      names = beside ? Math.min(250, most(rows.map((row) => narrowest(row.label))) * 28 * u) + 30 : 0
+      names = beside ? Math.min(room, longest * 28 * u) + 30 : 0
       pitch = Math.min(widest, (W - 2 * EDGE - names) / slots)
       const taken = sum(parts.flatMap(Object.values)) + (rows.length - 1) * gap
-      h = (H - 2 * (band ? EDGE : 38) - taken) / rows.length
+      h = (H - 2 * (band ? EDGE : 38) - taken - key.h) / rows.length
       if (h >= least && (u === 1 || (flags * u < W - 40 && digits * u < pitch - 8))) break
     }
     const { u, gap, rim } = plan
@@ -382,11 +433,11 @@
 
     const cells = states.flatMap((state) => state.rows.flatMap((row) => row.cells)),
       heights = parts.map((part) => sum(Object.values(part)) + h),
-      spare = H - 2 * EDGE - sum(heights),
+      spare = H - 2 * EDGE - sum(heights) - key.h,
       between = rows.length > 1 ? limit(spare / (rows.length - 1), gap, 70) : 0,
       left = (W - names - slots * pitch) / 2,
       placed = new Map()
-    let y = (H - sum(heights) - (rows.length - 1) * between) / 2
+    let y = (H - sum(heights) - (rows.length - 1) * between - key.h) / 2
     rows.forEach((row, i) => {
       const top = y + parts[i].name + parts[i].band,
         number = top + h + rim - 1
@@ -395,7 +446,9 @@
     })
     return {
       ...{ u, rim, beside, left, names, slots, pitch, h, rows: placed },
+      key: { ...key, y: y - between + 16 },
       w: pitch - 6,
+      name: beside ? Math.max(20, (names - 30) / longest) : 28 * u,
       size: cellText(cells.map((cell) => cell?.text || ''), pitch - 22, h, 64),
       band: leaves ? plan.band * u : 0,
       stem: plan.stem * u,
@@ -446,6 +499,7 @@
       { u, rim, pitch, w, h } = plan
     if (!rows.length) return nothing(view, 'There is nothing to draw.')
     view.stage.style.setProperty('--sc-size', round(plan.size) + 'px')
+    view.stage.style.setProperty('--sc-name', round(plan.name) + 'px')
     view.stage.style.setProperty('--sc-u', u)
     view.stage.classList.toggle('sc-data-dense', h < 66)
 
@@ -455,10 +509,14 @@
       toneOf = new Map(rows.map((row, i) => [row.k, view.tone(row.label, few ? i : null)])),
       pointerTones = pointers.map((pointer, i) => view.tone(pointer.label, few ? rows.length + i : i))
 
+    const titles = new Map() // the name of each row, which a step can change
     for (const row of rows) {
       const { x, top, name } = plan.rows.get(row.k),
         back = make('div', 'sc-track-row' + toneOf.get(row.k)),
-        label = make('div', 'sc-track-name' + (plan.beside ? ' sc-track-beside' : ''), row.label)
+        label = make('div', 'sc-track-name' + (plan.beside ? ' sc-track-beside' : '')),
+        title = label.appendChild(make('span', 'sc-track-title', row.label))
+      const moving = thing({ x: 0, y: 0, o: 1 }, onStage(title))
+      titles.set(row.k, Object.assign(moving, { element: title, text: row.label }))
       if (plan.beside) put(label, { x: plan.left, y: top + h / 2 - 50, w: plan.names - 30, h: 100 })
       else put(label, { x, y: name, w: W - x - EDGE, h: 46 * u })
       // The tray shows how long a row can get. Without a fixed size it is open at its end.
@@ -474,6 +532,7 @@
       board = make('div', 'sc-track-board'),
       tips = sheet('sc-track-tips')
     view.stage.append(traces, board, tips)
+    const showKey = makeKey(view, plan.key, plan.key.y)
 
     // Everything that can move, by the keys of trackPlaces. Each is made when it first appears. Its `look`
     // gives it the colours of a state: whether the step is about it, the row it is in, and the cell.
@@ -581,6 +640,17 @@
         one.row = row
       }
 
+      for (const { k, label } of state.rows) {
+        const title = titles.get(k),
+          rename = () => (title.element.textContent = label)
+        if (next && title.text !== label) replace(moves, title, time + 130, rename)
+        else {
+          doAt(moves, time, rename)
+          moveTo(moves, title, { o: 1, y: 0 }, time, motion.mark)
+        }
+        title.text = label
+      }
+
       // Colours and marks change when the step begins, and a new text takes the place of the old one.
       let change = time
       for (const [key, { ink }] of things) {
@@ -607,6 +677,7 @@
         said = pointers.filter((pointer) => now.has(pointer.k)).map((pointer) => 'pointer ' + pointer.k),
         moves = []
       shown = n
+      for (const one of titles.values()) rest(one)
       for (const one of things.values()) {
         rest(one)
         if (one.ink) rest(one.ink)
@@ -625,6 +696,8 @@
           things.delete(key)
         }
       })
+      const visible = last.rows.filter((row) => n >= 0 && view.on.has(row.k))
+      showKey(new Set(visible.flatMap((row) => row.cells.map((cell) => cell?.as))), last.means)
       play(view, moves, instant)
       describe(view, n < 0 ? [] : trackWords(last, view.on))
     }
@@ -697,7 +770,7 @@
     const words = []
     for (const row of state.rows) {
       if (!on.has(row.k)) continue
-      const cells = row.cells.filter((cell) => cell?.text).map((cell) => cell.text + SAID[cell.as])
+      const cells = row.cells.filter((cell) => cell?.text).map((cell) => cell.text + said(state.means, cell.as))
       words.push(row.label + ': ' + (cells.join(', ') || 'empty'))
       for (const pointer of state.pointers) {
         if (pointer.row !== row.k || !on.has(pointer.k)) continue
@@ -733,7 +806,7 @@
       columns = list(scene?.columns).slice(0, MOST_LINES).map(text),
       given = list(scene?.cells)
     const cells = rows.map((_, r) => columns.map((_, c) => ({ text: text(list(given[r])[c]), as: 'plain' }))),
-      state = { rows, columns, cells, lit: { rows: [], columns: [] }, spots: [], wrote: [] }
+      state = { rows, columns, cells, lit: { rows: [], columns: [] }, spots: [], wrote: [], means: {} }
     /** Make the step about this cell. Returns it, or nothing if the table has no such place. */
     const spot = (r, c) => {
       if (!cells[r]?.[c]) return null
@@ -758,11 +831,13 @@
           if (!cell) continue
           state.wrote.push({ r: r - 1, c: c - 1, was: cell.text })
           Object.assign(cell, { text: text(op.value), as: 'plain' })
-        } else
-          for (const [r, c] of list(op?.mark).filter(Array.isArray)) {
+        } else if (op?.mark) {
+          state.means = meant(state.means, op)
+          for (const [r, c] of list(op.mark).filter(Array.isArray)) {
             const cell = spot(r - 1, c - 1)
             if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
           }
+        }
       }
     }
     return state
@@ -795,17 +870,23 @@
       twoLines = [corner, ...columns].some((name) => name.includes(' ')),
       headH = (twoLines ? 70 : 42) * u,
       legend = shade ? 64 : 0,
-      h = Math.min(170, (H - 80 - headH - legend) / Math.max(1, rows.length)),
+      key = keyLayout(states),
+      h = Math.min(170, (H - 80 - headH - legend - key.h) / Math.max(1, rows.length)),
       // Only a high row has space for a name in two lines.
       nameWidth = most(rows.map(h < 66 ? bold : narrowest)) * 28,
       headW = limit((Math.max(nameWidth, narrowest(corner) * SMALLEST) + 22) * u, 40, 290 * u),
-      w = Math.min(290, h * 2.6, (W - 2 * EDGE - headW) / Math.max(1, columns.length))
+      widest = Math.min(290, h * 2.6, (W - 2 * EDGE - headW) / Math.max(1, columns.length)),
+      size = cellText(words, widest - 26, h, 64),
+      head = limit((widest - 10) / most(columns.map(narrowest), 0.6), SMALLEST, 28 * u),
+      // A cell is hardly wider than it is high, so that a square of dots looks like one. It is wider where a
+      // text would otherwise get smaller or be broken.
+      needed = most([most(words.map(bold)) * size + 26, most(columns.map(bold)) * head + 10]),
+      w = Math.min(widest, Math.max((h - 6) * 1.25 + 6, needed)),
+      y = (H - headH - h * rows.length - legend - key.h) / 2 + headH
     return {
-      ...{ u, w, h, headW, headH, shade, scale, corner },
+      ...{ u, w, h, headW, headH, shade, scale, corner, size, head, y },
       x: (W - headW - w * columns.length) / 2 + headW,
-      y: (H - headH - h * rows.length - legend) / 2 + headH,
-      size: cellText(words, w - 26, h, 64),
-      head: limit((w - 10) / most(columns.map(narrowest), 0.6), SMALLEST, 28 * u),
+      key: { ...key, y: y + h * rows.length + legend + 16 },
     }
   }
 
@@ -893,6 +974,7 @@
       }),
     )
     if (plan.shade) board.append(gridLegend(plan, rows.length, columns.length))
+    const showKey = makeKey(view, plan.key, plan.key.y)
 
     /** Give a cell its text and its colours. */
     function dress({ element, words, old }, cell, classes, was = '') {
@@ -974,6 +1056,7 @@
           replace(moves, one.ink, Math.max(arrived, 220) + 160 * order, change)
         }),
       )
+      showKey(new Set(n < 0 ? [] : state.cells.flat().map((cell) => cell.as)), state.means)
       play(view, moves, instant)
       describe(view, n < 0 ? [] : gridWords(state))
     }
@@ -981,7 +1064,10 @@
 
   /** The scale of the colours, with the numbers at its two ends. */
   function gridLegend({ x, y, w, h, scale }, rows, columns) {
-    const legend = put(make('div', 'sc-grid-legend'), { x, y: y + rows * h + 22, w: w * columns, h: 32 }),
+    // Narrow columns would leave the scale no length.
+    const wide = Math.max(w * columns, 260),
+      box = { x: x + (w * columns - wide) / 2, y: y + rows * h + 22, w: wide, h: 32 },
+      legend = put(make('div', 'sc-grid-legend'), box),
       below = scale.bottom < 0
     legend.append(
       make('span', '', below ? scale.bottom : scale.from),
@@ -992,8 +1078,8 @@
   }
 
   /** What the step is about, in words: "Row Mia: fed 0.7, cat 0.1" or "it, cat: 0.6". */
-  function gridWords({ rows, columns, cells, lit, spots }) {
-    const say = (r, c) => (cells[r][c].text || 'empty') + SAID[cells[r][c].as],
+  function gridWords({ rows, columns, cells, lit, spots, means }) {
+    const say = (r, c) => (cells[r][c].text || 'empty') + said(means, cells[r][c].as),
       inRow = (r) => columns.map((name, c) => name + ' ' + say(r, c)).join(', '),
       inColumn = (c) => rows.map((name, r) => name + ' ' + say(r, c)).join(', ')
     // If every row is lit, they have said it all.
@@ -1018,12 +1104,13 @@
   /**
    * After step n: the line that has just run, counted from 0 in the code that is shown, and the one before
    * it; what each variable holds, with its earlier values, the newest first; and all that was printed.
+   * `same` names the variables that hold one object, and `sameBefore` those that did before this step.
    */
   function traceState(scene, n) {
     const count = Math.min(list(scene?.code).length, MOST_CODE),
       names = [...new Set(list(scene?.vars).filter(isKey).map(String))].slice(0, MOST_VARS)
     const vars = names.map((name) => ({ name, value: '', before: [], changed: false, asked: false })),
-      state = { line: -1, last: -1, vars, out: [], printed: false }
+      state = { line: -1, last: -1, vars, out: [], printed: false, same: [], sameBefore: [] }
     for (const step of list(scene?.steps).slice(0, n + 1)) {
       state.last = state.line
       if (Number.isInteger(step?.line) && step.line > 0 && step.line <= count) state.line = step.line - 1
@@ -1038,8 +1125,24 @@
       }
       state.printed = !!text(step?.out)
       if (state.printed) state.out.push(text(step.out))
+      state.sameBefore = state.same
+      state.same = oneObject(vars, state.same, list(step?.same).map(String))
     }
     return state
+  }
+
+  /**
+   * The variables that hold one object after a step: those that the step names, or else those that did
+   * before, without the ones that were set to something else. Equal values alone never say this.
+   */
+  function oneObject(vars, before, named) {
+    const valueOf = (name) => vars.find((one) => one.name === name)?.value,
+      sharing = (names, value) => names.filter((name) => value && valueOf(name) === value),
+      claimed = vars.map((one) => one.name).filter((name) => named.includes(name))
+    if (claimed.length > 1 && sharing(claimed, valueOf(claimed[0])).length === claimed.length) return claimed
+    const untouched = before.find((name) => !vars.find((one) => one.name === name).changed),
+      left = sharing(before, valueOf(untouched ?? before[0]))
+    return left.length > 1 ? left : []
   }
 
   /** The lines as they are shown: a tab is four spaces, and what all lines are set in by is left out. */
@@ -1083,6 +1186,20 @@
     return new RegExp('(\\s+' + any.map((name) => `|(?<!${letter})${name}(?!${letter})`).join('') + ')', 'u')
   }
 
+  /**
+   * The order in which the variables stand: as the lesson names them, except that those which hold one object
+   * at some step stand together, so that the line between their boxes crosses no other box.
+   */
+  function standing(names, groups) {
+    const order = [...names]
+    for (const [first, ...others] of groups)
+      for (const [i, name] of others.entries()) {
+        order.splice(order.indexOf(name), 1)
+        order.splice(order.indexOf(first) + i + 1, 0, name)
+      }
+    return order
+  }
+
   /** Where the code and the variables of a trace stand and how large they are, for the whole scene. */
   function traceLayout(scene) {
     const lines = codeLines(scene),
@@ -1119,26 +1236,41 @@
       w = Math.min(widest, gutter + longest * MONO * size + 34),
       // If not all of the code fits, its frame is as high as some whole lines.
       h = Math.min(rows.length, Math.floor((tallest - 28) / lead)) * lead + 28,
-      x = (W - w - gap - side) / 2,
+      // What stands beside the name of a joined box reaches further right, so the picture stands further left.
+      groups = list(scene?.steps)
+        .map((_, i) => traceState(scene, i).same)
+        .filter((names) => names.length),
+      x = (W - w - gap - side - (groups.length ? 36 : 0)) / 2,
       y = top + (tallest - h) / 2,
       left = x + w + gap
 
     // Each variable has its name above its value. What was printed stands below them.
+    // Boxes that hold one object are joined by a line, and `band` is the room below the upper one for the
+    // words. Where there are too many variables for that, the words stand beside the box instead.
+    const names = vars.map((one) => one.name),
+      order = standing(names, groups),
+      room = (H - 72 - (out.length ? 130 : 0)) / Math.max(1, vars.length),
+      band = groups.length && room >= 124 ? 30 : 0,
+      crowded = groups.length > 0 && !band
+
     const printed = out.length ? 130 : 0,
-      each = Math.min(160, (H - 72 - printed) / Math.max(1, vars.length)),
-      box = Math.min(84, each - 38),
-      big = limit(Math.min((side - 120) / (letters * MONO), box * 0.6), SMALLEST, 50),
-      wide = limit(letters * MONO * big + 36, 110, side),
+      each = Math.min(160 + band, room),
+      box = Math.min(84, each - 38 - band),
+      big = limit(Math.min((side - (crowded ? 174 : 120)) / (letters * MONO), box * 0.6), SMALLEST, 50),
+      wide = limit(letters * MONO * big + 36, 110, crowded ? side - 130 : side),
       tall = vars.length * each + printed,
-      first = (H - tall) / 2
+      first = (H - tall) / 2,
+      slots = names.map((name) => first + order.indexOf(name) * each)
     return {
       ...{ x, y, w, h, size, lead, gutter, rows, lines, start, side, left, big },
-      boxes: vars.map((_, i) => ({ x: left, y: first + i * each + 32, w: wide, h: box })),
+      band,
+      order,
+      boxes: slots.map((at) => ({ x: left, y: at + 32, w: wide, h: box })),
       // Earlier values stand beside the value, or beside the name if the value takes all the width.
       past: vars.map(({ name }, i) => {
-        const free = Math.min(beforeAt(name), side * 0.6),
-          at = first + i * each
-        if (side - wide >= 110) return { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box }
+        const at = slots[i],
+          free = Math.min(beforeAt(name), side * 0.6)
+        if (!crowded && side - wide >= 110) return { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box }
         return { x: left + free, y: at - 2, w: side - free, h: 32 }
       }),
       out: printed ? { x: left, y: first + tall - 106, w: side, h: 106 } : null,
@@ -1223,9 +1355,32 @@
       board.append(put(label, { x: plan.left, y: plan.boxes[i].y - 34, w: plan.side }), box, past)
       const ink = thing({ x: 0, y: 0, o: 1 }, onStage(value)),
         old = thing({ x: 0, y: 0, o: 1 }, onStage(past))
-      return { box, value, past, ink, old, room: plan.past[i].w }
+      return { box, value, label, past, ink, old, room: plan.past[i].w }
     })
     const output = plan.out && board.appendChild(put(make('div', 'sc-trace-out'), plan.out))
+    // The line lies under the boxes, so that it never runs over what one of them holds.
+    const joint = make('div', 'sc-trace-same'),
+      bracket = thing({ x: 0, y: 0, o: 1 }, onStage(joint))
+    board.prepend(joint)
+    let tied = '' // the names that the line joins on the screen
+
+    /** Join the boxes of these variables with a line, and say what it means. */
+    function tie(names) {
+      joint.replaceChildren()
+      if (names.length < 2) return
+      const boxes = names
+          .map((name) => plan.boxes[vars.findIndex((one) => one.name === name)])
+          .sort((a, b) => a.y - b.y),
+        [upper] = boxes,
+        x = upper.x + 18,
+        lines = sheet('sc-trace-bracket')
+      const parts = boxes.slice(1).flatMap((box, i) => ['M', x, boxes[i].y + boxes[i].h, 'V', box.y])
+      lines.append(shape('path', { d: path(...parts) }))
+      const place = plan.band
+        ? { x: x + 14, y: upper.y + upper.h, w: 160, h: plan.band }
+        : { x: upper.x + upper.w + 12, y: upper.y + upper.h / 2 - 30, w: 90, h: 60 }
+      joint.append(lines, put(make('div', 'sc-trace-one', 'one object'), place))
+    }
 
     // A question stays answered once its "?" was clicked, also when the learner comes back to it.
     const answered = new Set()
@@ -1280,7 +1435,7 @@
         moves = []
       shown = n
       questions = []
-      for (const one of [cursor, slide, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
+      for (const one of [cursor, slide, bracket, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
       board.classList.toggle('sc-on', n >= 0)
       rows.forEach((row) => row.element.classList.toggle('sc-hit', row.line === line))
       wires.replaceChildren()
@@ -1350,8 +1505,30 @@
         }
       })
       if (output) doAt(moves, next && state.printed ? arrival : 0, () => print(state))
+      // While a value of theirs is asked for, the bracket stays as it was, or it would give the answer away.
+      const isAnswered = (i) => answered.has(n + ' ' + vars[i].name),
+        secret = state.vars.some(
+          (one, i) => one.asked && !isAnswered(i) && [...state.same, ...state.sameBefore].includes(one.name),
+        ),
+        same = secret ? state.sameBefore : state.same,
+        join = () => tie(same)
+      // The line runs through the names of the lower boxes, which therefore step to the right. So does what
+      // stands beside such a name, into the margin, so that it keeps its room.
+      const lower = plan.order.filter((name) => same.includes(name)).slice(1)
+      places.forEach(({ label, past }, i) => {
+        const indent = lower.includes(vars[i].name) ? 36 : 0,
+          beside = plan.past[i].y < plan.boxes[i].y
+        label.style.left = round(plan.left + indent) + 'px'
+        past.style.left = round(plan.past[i].x + (beside ? indent : 0)) + 'px'
+      })
+      if (next && tied !== same.join('\n')) replace(moves, bracket, arrival, join)
+      else {
+        doAt(moves, 0, join)
+        moveTo(moves, bracket, { o: 1, y: 0 }, 0, motion.mark)
+      }
+      tied = same.join('\n')
       play(view, moves, instant)
-      describe(view, n < 0 ? [] : traceWords(state, plan, (i) => answered.has(n + ' ' + vars[i].name)))
+      describe(view, n < 0 ? [] : traceWords({ ...state, same }, plan, isAnswered))
     }
   }
 
@@ -1359,13 +1536,14 @@
    * What has just happened, in words: "Line 3: b = a % b. a is 48. b is 12, before 18". A value that the
    * learner is asked for is not given away before `isAnswered(its place)`.
    */
-  function traceWords({ line, vars, out, printed }, { lines, start }, isAnswered = () => false) {
+  function traceWords({ line, vars, out, printed, same = [] }, { lines, start }, isAnswered = () => false) {
     const said = [line < 0 ? '' : 'Line ' + (start + line) + ': ' + lines[line].trim()]
     vars.forEach(({ name, value, before, changed, asked }, i) => {
       if (!value) return
       const now = asked && !isAnswered(i) ? 'asked for' : value
       said.push(name + ' is ' + now + (changed && before.length ? ', before ' + before[0] : ''))
     })
+    if (same.length) said.push(same.slice(0, -1).join(', ') + ' and ' + same.at(-1) + ' are one object')
     if (printed) said.push('It prints ' + out.at(-1))
     return said
   }

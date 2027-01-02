@@ -1099,6 +1099,11 @@
   font-style: italic;
 }
 /* Code with long lines over the whole width, and its notes in a row below it. */
+/* A few lines need no high board. */
+.sc-code:not(.sc-code-wide) .sc-code-pane {
+  align-self: start;
+  max-height: 100%;
+}
 .sc-code-wide {
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -1123,6 +1128,8 @@
 .sc-notes {
   display: flex;
   flex-direction: column;
+  align-self: start;
+  max-height: 100%;
   gap: 14px;
   min-height: 0;
   overflow: hidden;
@@ -1138,6 +1145,10 @@
 }
 .sc-note.sc-on {
   transform: none;
+}
+.sc-measured .sc-note {
+  transform: none;
+  transition: none;
 }
 .sc-note.sc-now {
   border-left-color: var(--sc-gold);

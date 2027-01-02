@@ -467,7 +467,8 @@
       const name = make('div', 'sc-sim-name')
       if (stocks.length > 1) name.append(badge(outlines[i], 26))
       name.append(make('span', '', stock.label))
-      const line = make('div', 'sc-sim-number')
+      // "%" or "kg" stands beside the number, also where a longer unit has a line of its own.
+      const line = make('div', 'sc-sim-number' + ([...stock.unit].length < 3 ? ' sc-sim-short' : ''))
       part.number = make('b')
       line.append(part.number, make('span', '', isMoney(stock.unit) ? '' : stock.unit))
       part.before = make('div', 'sc-sim-before')
@@ -1304,23 +1305,39 @@
     const caught = groups.length === 2 ? groups.findIndex((group) => group.k === text(scene?.catch)) : -1,
       middle = (group) => group.at.reduce((sum, bin) => sum + bin, 0) / group.at.length,
       left = Boolean(line) && caught >= 0 && middle(groups[caught]) < middle(groups[1 - caught])
-    return { groups, line, caught: line ? caught : -1, left }
+    const worth = number(scene?.worth, 1)
+    return { groups, line, caught: line ? caught : -1, left, worth: worth > 0 && worth <= 1e9 ? worth : 1 }
+  }
+
+  /**
+   * What so many dots stand for, as it is written on the picture: a dot may stand for five people. From ten
+   * thousand on it is 65K, because the heads of four groups have no room for more figures.
+   */
+  function standsFor(dots, worth) {
+    const n = Number((dots * worth).toPrecision(12))
+    return n < 1e4 ? plain(n, Math.min(2, decimalsOf(n))) : compact(n)
   }
 
   /**
    * After step n: how the dots are arranged, which groups have been shown, where the line stands (counted
-   * in parts of the axis from its start, or null) and whether the mean and the median are marked. The line
-   * and the marks belong to the histogram. They are gone when the dots walk into another order.
+   * in parts of the axis from its start, or null), whether the mean and the median are marked, and of which
+   * group the share is asked for. The line and the marks belong to the histogram. They are gone when the
+   * dots walk into another order, and so is a share that the same step does not ask for.
    */
   function distState(scene, n) {
-    const { line } = crowdOf(scene),
+    const { groups, line } = crowdOf(scene),
       { on, now } = Scenes.state(scene, n)
     let arrange = 'crowd',
       cut = null,
-      marks = []
+      marks = [],
+      share = null
     for (const step of list(scene?.steps).slice(0, Math.max(0, n + 1))) {
+      const before = arrange
       if (ARRANGEMENTS.includes(step?.arrange) && (line || step.arrange !== 'histogram'))
         arrange = step.arrange
+      if (arrange !== before) share = null
+      if (step?.share !== undefined)
+        share = groups.find((group) => group.k && group.k === String(step.share))?.k ?? null
       if (arrange !== 'histogram') {
         cut = null
         marks = []
@@ -1331,7 +1348,7 @@
         cut = limit(Math.round(((value - line.min) / (line.max - line.min)) * line.bins), 0, line.bins)
       marks = ['mean', 'median'].filter((name) => marks.includes(name) || [step?.mark].flat().includes(name))
     }
-    return { arrange, cut, marks, on: [...on], now: [...now] }
+    return { arrange, cut, marks, on: [...on], now: [...now], share }
   }
 
   /** The mean and the median of all dots, as if those in one part of the axis were spread evenly. */
@@ -1364,7 +1381,7 @@
    * always in order from left to right, so that hardly any two of them cross when the crowd walks.
    */
   function distLayout(scene) {
-    const { groups, line, caught } = crowdOf(scene),
+    const { groups, line, caught, worth } = crowdOf(scene),
       n = groups.length,
       inner = W - 2 * EDGE,
       total = groups.reduce((sum, group) => sum + group.count, 0)
@@ -1376,18 +1393,29 @@
       between = 16,
       column = Math.min(346, (inner - (n - 1) * between) / n),
       heads = groups.map((group) => {
-        const taken = (many ? 42 : 54) + String(group.count).length * (many ? 30 : 36)
+        const taken = (many ? 42 : 54) + standsFor(group.count, worth).length * (many ? 30 : 36)
         for (const lines of [1, 2])
           for (let width = 90; width <= column - taken; width += 8)
             if (linesOf(group.label, many ? 25 : 28, width) <= lines && (lines > 1 || width < 200))
               return taken + width
         return column
       }),
-      result = line && (n < 2 || caught >= 0) ? { x: W - EDGE - 384, y: 26, w: 384, h: 110 } : null
+      result = line && (n < 2 || caught >= 0) ? { x: W - EDGE - 384, y: 26, w: 384, h: 110 } : null,
+      // What the line counts of the group that it should find is the longest line under a head. Where it is
+      // wider than the column, the next head stands further to the right.
+      widest = groups.map((group, i) =>
+        i === caught ? widthOf(`✓ ${standsFor(group.count, worth)} found  ✗ ${standsFor(group.count, worth)} missed`) * 28 : 0, // prettier-ignore
+      ),
+      starts = groups.map((_, i) =>
+        widest.slice(0, i).reduce((x, wide) => x + Math.max(column, wide) + between, EDGE),
+      )
     const headTop = 28,
       headHeight = 86,
       underHead = line ? 36 : 0, // for what the line counts
-      top = headTop + headHeight + underHead + 14,
+      // A strip for the share, from the beginning, so that no dot has to move when it comes.
+      asked = list(scene?.steps).some((step) => groups.some((g) => g.k && g.k === String(step?.share))),
+      shareAt = asked ? { x: EDGE, y: headTop + headHeight + underHead, w: inner, h: 64 } : null,
+      top = headTop + headHeight + underHead + (asked ? shareAt.h : 0) + 14,
       field = { x: EDGE, y: top, w: inner, h: 560 - top }
 
     // The crowd: more places than dots, in a loose grid, so that it has gaps but no two dots touch.
@@ -1476,10 +1504,11 @@
         w: column,
         taken: heads[i], // by the mark, the count and the name, which is all there is above a block
         h: headHeight + underHead,
-        row: EDGE + i * (column + between),
+        row: starts[i],
         groups: lefts[i],
       })),
       result,
+      share: shareAt,
       field,
       axis: axisAt,
       crowd: { dots: crowd, size: crowdSize },
@@ -1499,7 +1528,8 @@
 
   function drawDist(view, scene) {
     const crowd = crowdOf(scene),
-      { groups, line, caught, left } = crowd,
+      { groups, line, caught, left, worth } = crowd,
+      of = (dots) => standsFor(dots, worth),
       side = left ? 'left' : 'right',
       rest = line && !left ? line.bins : 0, // where the line waits: nothing is on the side that it counts
       steps = list(scene.steps),
@@ -1593,7 +1623,7 @@
         first = make('div', 'sc-dist-count'),
         counted = make('div', 'sc-dist-counted')
       first.style.width = at.heads[i].taken + 'px'
-      first.append(badge(outlines[i], 30), make('b', '', String(group.count)), make('span', '', group.label))
+      first.append(badge(outlines[i], 30), make('b', '', of(group.count)), make('span', '', group.label))
       if (groups.length > 3) head.classList.add('sc-dist-many')
       head.append(first, counted)
       if (group.label) view.stage.append(head)
@@ -1606,10 +1636,29 @@
       result.append(resultNumber, resultText)
       view.stage.append(result)
     }
-    if (text(scene.each)) {
-      const caption = place(make('div', 'sc-dist-each'), at.caption)
-      caption.append(badge(0, 24), make('span', '', '= ' + text(scene.each)))
+    // The key has one sign for each shape that the dots have at the time.
+    const each = text(scene.each) || (worth === 1 ? '' : of(1)),
+      signs = [0, 1, 2, 3].map((shape) => badge(shape, 22))
+    if (each) {
+      const caption = place(make('div', 'sc-dist-each'), at.caption),
+        row = make('span', 'sc-dist-signs')
+      row.append(...signs)
+      caption.append(row, make('span', '', '= ' + each))
       view.stage.append(caption)
+    }
+    // "9 of 59 = 15%": the part in the colour of its group, then the whole, then the share in large.
+    let shareBox = null,
+      sharePart,
+      shareWhole,
+      sharePercent,
+      shareWords = ''
+    if (at.share) {
+      shareBox = place(make('div', 'sc-dist-share'), at.share)
+      sharePart = make('b')
+      shareWhole = make('span')
+      sharePercent = make('b', 'sc-dist-percent')
+      shareBox.append(sharePart, shareWhole, sharePercent)
+      view.stage.append(shareBox)
     }
     const speak = listener(view)
 
@@ -1631,11 +1680,31 @@
       heads.forEach(({ head }, i) => (head.style.transform = `translateX(${round(headsAt[i])}px)`))
     }
 
+    const counts = (bin) => (left ? bin + 0.5 < cut : bin + 0.5 > cut)
+
+    /** The share of one group among the dots of the groups shown so far: with a line, among those it counts. */
+    function paintShare() {
+      if (!shareBox) return
+      const i = groups.findIndex((group) => group.k === state.share),
+        seen = groups.map((group) =>
+          !state.on.includes(group.k) ? 0 : withCut ? group.at.filter(counts).length : group.count,
+        ),
+        all = seen.reduce((sum, n) => sum + n, 0),
+        has = i >= 0 && state.on.includes(state.share) && all > 0
+      shareBox.classList.toggle('sc-dist-seen', has)
+      shareWords = has ? `${of(seen[i])} of ${of(all)} are “${groups[i].label}”: ${share(seen[i], all)}` : ''
+      if (!has) return
+      set(sharePart, { class: view.tone(groups[i].label, i).trim() })
+      say(sharePart, of(seen[i]))
+      say(shareWhole, ` of ${of(all)} = `)
+      say(sharePercent, share(seen[i], all))
+    }
+
     /** The line, and everything that is counted on its side. */
     function paint() {
+      paintShare()
       if (!line) return
-      const counts = (bin) => (left ? bin + 0.5 < cut : bin + 0.5 > cut),
-        counted = groups.map((group) => group.at.filter(counts).length)
+      const counted = groups.map((group) => group.at.filter(counts).length)
       bins.forEach((bin, i) => dots[i].classList.toggle('sc-dist-out', withCut && !counts(bin)))
       // Names that would touch are pushed apart. Each keeps its line, which ends at the place it means.
       const places = {
@@ -1678,25 +1747,26 @@
       }
       groups.forEach((group, i) => {
         const n = counted[i]
-        let words = n + ' right of the line' + (groups.length < 4 ? ', ' + share(n, group.count) : '')
-        if (caught === i) words = `✓ ${n} found  ✗ ${group.count - n} missed`
-        else if (caught >= 0) words = `✗ ${n} false ${n === 1 ? 'alarm' : 'alarms'}`
+        let words = of(n) + ' right of the line' + (groups.length < 4 ? ', ' + share(n, group.count) : '')
+        if (caught === i) words = `✓ ${of(n)} found  ✗ ${of(group.count - n)} missed`
+        else if (caught >= 0) words = `✗ ${of(n)} false ${of(n) === '1' ? 'alarm' : 'alarms'}`
         say(heads[i].counted, withCut && groups.length + (caught >= 0) > 1 ? words : '')
       })
       if (result) {
         const all = counted.reduce((sum, n) => sum + n, 0)
-        result.classList.toggle('sc-dist-seen', withCut)
+        // The share of what the line should find is the same number. It stands there once.
+        result.classList.toggle('sc-dist-seen', withCut && !(shareWords && groups[caught]?.k === state.share))
         if (caught >= 0) {
           say(resultNumber, all ? share(counted[caught], all) : '–')
           say(
             resultText,
             all
-              ? `of the ${all} ${side} of the line are “${groups[caught].label}”`
+              ? `of the ${of(all)} ${side} of the line are “${groups[caught].label}”`
               : `nothing is ${side} of the line`,
           )
         } else {
           say(resultNumber, share(all, dots.length))
-          say(resultText, `are right of the line: ${all} of ${dots.length}`)
+          say(resultText, `are right of the line: ${of(all)} of ${of(dots.length)}`)
         }
       }
       // While the lesson moves the line, the thumb may stand between two parts of the axis.
@@ -1739,9 +1809,10 @@
       groups.forEach((group, i) => {
         if (state.on.includes(group.k))
           words.push(
-            [group.count + ' ' + group.label, heads[i].counted.textContent].filter(Boolean).join(': '),
+            [of(group.count) + ' ' + group.label, heads[i].counted.textContent].filter(Boolean).join(': '),
           )
       })
+      if (shareWords) words.push(shareWords)
       if (withCut && result) words.push(resultNumber.textContent + ' ' + resultText.textContent)
       set(svg, { 'aria-label': words.join('. ') })
       speak(words.join('. '), aloud)
@@ -1777,9 +1848,9 @@
         heads[i].head.classList.toggle('sc-dist-seen', on)
         heads[i].head.classList.toggle('sc-now', wanted.now.includes(group.k))
       })
-      dots.forEach((dot, i) =>
-        set(dot, { d: mark(layers[groupOf[i]].classList.contains('sc-dist-known') ? outlines[groupOf[i]] : 0, 10) }),
-      )
+      const shapeOf = groups.map((_, i) => (layers[i].classList.contains('sc-dist-known') ? outlines[i] : 0))
+      dots.forEach((dot, i) => set(dot, { d: mark(shapeOf[groupOf[i]], 10) }))
+      signs.forEach((sign, shape) => sign.classList.toggle('sc-dist-unused', !shapeOf.includes(shape)))
       withCut = piled && (withCut || wanted.cut != null)
 
       // First the dots walk, then the line comes in from its end and counts what it passes.

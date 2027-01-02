@@ -76,6 +76,9 @@ const trees = {
   'abs(x - 1)': '|x − 1|',
   'sum_(i=1)^n i': '∑_{i = 1}^{n} i',
   'sum = 12': 'sum = 12',
+  'sum x_i + log sum_i x_i': '∑ x_{i} + log ∑_{i} x_{i}',
+  'real sum for n = 1: 1': 'real sum for n = 1 : 1',
+  'sum of x = total sum': 'sum of x = total sum',
   'int_a^b f(x) dx': '∫_{a}^{b} f (x) d x',
   'lim_(x->0) 1/x': 'lim_{x → 0} {1 / x}',
   'vec(v) + hat(x) + bar(y) + dot(z)': '→{v} + ^{x} + ‾{y} + ˙{z}',
@@ -130,6 +133,9 @@ console.log('PASS 4000 random lines keep every letter, number and sign')
     const inside = element.children.filter((child) => child.tagName !== '#text').map(tags)
     return element.tagName + (inside.length ? '(' + inside.join(' ') + ')' : '')
   }
+  // "Case: value" keeps its space, and the ratio 3:1 has none.
+  assert.equal(tags(math('n = 1: 2')), 'math(mrow(mi mo mn mo mspace mn))')
+  assert.equal(tags(math('3:1')), 'math(mrow(mn mo mn))')
   const formula = math('x^2 + 1/2')
   assert.equal(tags(formula), 'math(mrow(msup(mi mn) mo mfrac(mn mn)))')
   assert.deepEqual(
@@ -225,6 +231,53 @@ console.log('PASS a formula becomes one MathML element, whatever it is, and can 
   assert.equal(reasonOf('x = 1', 'because x^2 = 1'), 'because x² = 1')
   assert.equal(reasonOf('d = v_0^2/(2 mu g)', 'divide by mu g, and v_0 stays'), 'divide by μ g, and v₀ stays')
   assert.equal(reasonOf('x = 1', 'not one iota is left, nor mu, v_max or snake_case'), 'not one iota is left, nor mu, v_max or snake_case') // prettier-ignore
+}
+{
+  // What is supposed or observed starts anew: nothing leads to it, glides into it or is taken for it.
+  const linesOf = (...lines) => Scenes.derivation({ lines })
+  const after = (second) => linesOf({ text: 'x + 1 = 5' }, { text: 'x = 5 - 1', ...second })[1]
+  for (const second of [{ given: true }, ...['suppose so', 'Assume it', 'given x', 'Let x be four', 'now test the start'].map((why) => ({ why }))]) {
+    const line = after(second)
+    assert.equal(line.starts, true, JSON.stringify(second))
+    assert.deepEqual([line.leaves.filter((leaf) => leaf.from || leaf.changed), line.used, line.moves], [[], [], []])
+  } // prettier-ignore
+  for (const why of ['let us take one away', 'letting go of one', 'assumed no more', 'take one from both sides'])
+    assert.equal(after({ why }).starts, false, why)
+  assert.equal(after({ given: 'no' }).starts, false)
+
+  // Whole terms light up, and only whole terms get an arrow.
+  const lit = (line) => line.leaves.filter((leaf) => leaf.lit).map((leaf) => leaf.text).join(' ') // prettier-ignore
+  const used = (lines, n) => lines[n].used.map(([at, i]) => lines[at].leaves[i].text).join(' ')
+  const odd = linesOf(...['S_k = k^2', 'S_(k+1) = k^2 + 2k + 1', 'S_(k+1) = (k + 1)^2'].map((text) => ({ text })))
+  assert.equal(lit(odd[1]), 'S k + 1 + 2 k + 1', 'the k of 2k lights up with its 2, and the index with its S')
+  assert.equal(lit(odd[2]), '( k + 1 ) 2', 'a bracket lights up with its exponent')
+  assert.equal(used(odd, 2), 'k 2 + 2 k', 'k^2 and 2k are taken whole')
+  const exponent = odd[2].leaves.at(-1)
+  assert.equal(exponent.from, null, 'the 2 of k^2 does not fly over to the 2 of (k + 1)^2')
+  for (const line of odd) assert.deepEqual(line.moves, [])
+  const moves = (a, b) => linesOf({ text: a }, { text: b })[1].moves.map(({ to }) => to)
+  assert.deepEqual(moves('x + 5 = 7', 'x = 7 - 5'), [], 'a lone number gets no arrow of its own')
+  assert.deepEqual(moves('y + 2a = 7', 'y = 7 - 2a'), [[4, 5]], 'a product keeps its arrow')
+  const power = linesOf({ text: 'y + a^2 = 7' }, { text: 'y = 7 - a^2' })[1]
+  assert.deepEqual([power.moves.map(({ to }) => to), power.leaves.at(-1).from], [[[4, 5]], [0, 3]], 'a power moves with its exponent') // prettier-ignore
+
+  // On the page: no arrow leads to a given line, and the words say that it starts anew.
+  const view = draw({
+    kind: 'derive',
+    lines: [
+      { k: 'a', text: 'x = 1', why: 'one fact' },
+      { k: 'b', text: 'x = 2', why: 'another', given: true },
+      { k: 'c', text: 'x = 3', why: 'suppose so' },
+      { k: 'd', text: 'x = 4', why: 'and then' },
+    ],
+    steps: [{ show: ['a', 'b', 'c', 'd'] }],
+  })
+  view.apply(0, true)
+  assert.equal(view.all('.sc-derived-bend').length, 1)
+  const heard = view.all('.sc-hidden').map((p) => p.textContent).join(' ') // prettier-ignore
+  assert.match(heard, /New start: x equals 2, another/)
+  assert.doesNotMatch(heard, /New start: x equals [134]/)
+  view.destroy()
 }
 {
   const at = (scene, step) => Object.values(Scenes.deriveState(scene, step))
@@ -508,6 +561,21 @@ console.log('PASS a scene can be heard, step by step')
     together.apply(0, true)
     assert.equal(checkNames(together.all, expr), 3)
   }
+  // A saw drops to zero at the very end. Its name stands where its last tooth arrives, and not down there.
+  for (const shape of [{ expr: 'x - gap * floor(x / gap)' }, { points: [[0, 0], [500, 500], [500, 0], [1000, 500], [1000, 0]] }]) {
+    const saw = draw({
+      kind: 'plot',
+      x: { min: 0, max: 1000 },
+      y: { min: 0, max: 1000 },
+      curves: [{ k: 'read', label: 'read after a crash', ...shape }],
+      vars: shape.expr ? [{ k: 'gap', min: 100, max: 1200, value: 1000 }] : [],
+      steps: [{ show: ['read'] }],
+    })
+    saw.apply(0, true)
+    const name = saw.all('.sc-plot-name')[0],
+      arrives = shape.expr ? 120 : 300
+    assert.ok(parseFloat(name.style.top) < arrives, `the name stands at ${name.style.top}, ${JSON.stringify(shape)}`)
+  } // prettier-ignore
   // Seven lines with fractions and roots, and reasons of 70 letters. Their sizes need a browser to be seen.
   const lines = Scenes.derivation(fullDerivation)
   assert.equal(lines.length, 7)
