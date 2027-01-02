@@ -177,6 +177,16 @@ class SimTests(AmountsTest):
             (dict(label="h", until=5, step=7), ("hours", 5, 0.05)),
             (dict(until=10, step=3), ("steps", 9, 3)),
             (60, ("steps", 60, 1)),
+            # A number or a number word belongs to the unit: 30 of these are not 30 years.
+            (dict(label="thousand years", until=30, step=1), ("thousand years", 30, 1)),
+            (dict(label="time (millions of years)", until=30, step=1), ("million years", 30, 1)),
+            (dict(label="100 million years", until=30, step=1), ("100 million years", 30, 1)),
+            (dict(label="half-hours", until=30, step=1), ("half-hours", 30, 1)),
+            (dict(label="10-minute steps", until=30, step=1), ("10-minute steps", 30, 1)),
+            (dict(label="Time in thousands of years", until=30, step=1), ("thousand years", 30, 1)),
+            (dict(label="1000s of years", until=30, step=1), ("1000s of years", 30, 1)),
+            (dict(label="Years after 2020", until=30, step=1), ("years", 30, 1)),
+            (dict(label="Days since day 0", until=30, step=1), ("days", 30, 1)),
         ):
             with self.subTest(raw):
                 self.assertEqual(tuple(self.good(sim(time=raw))["time"].values()), stored)
@@ -215,6 +225,20 @@ class SimTests(AmountsTest):
         self.assertNotIn("max", self.noted("smaller than its “max”", stock(min=5, max=5))["stocks"][0])
         self.noted("“max” of “Waiting” must be a number", stock(max="a lot"))
 
+    def test_a_comma_is_a_thousands_sign_only_before_three_digits(self):
+        for written, number in (
+            ("2,5", 2.5),
+            ("0,125", 0.125),
+            ("12,50", 12.5),
+            ("2,500", 2500),
+            ("1,000,000.5", 1000000.5),
+            ("1,23,456", 123456),
+        ):
+            with self.subTest(written):
+                made = self.good(stock(start=written))
+                self.assertEqual(made["stocks"][0]["start"], number)
+        self.noted("cannot start at “1.000,5”", stock(start="1.000,5"))
+
     def test_a_start_may_depend_on_sliders(self):
         slider = dict(k="dose", label="Dose", min=0, max=500, value=100)
         drug = dict(k="a", label="A", start="2 × dose", change="-a / 4")
@@ -226,6 +250,7 @@ class SimTests(AmountsTest):
     def test_keys(self):
         made = self.noted("has the key “messages waiting”", stock(k="messages waiting"))
         self.assertEqual(made["stocks"][0]["k"], "e1")
+        self.noted("has the key “länge”. Use the letters a to z", stock(k="länge"))
         twice = [dict(k="a", start=1, change="1"), dict(k="a", start=2, change="a")]
         self.refused("two stocks or sliders have the key “a”".capitalize(), sim(stocks=twice, vars=[]))
         self.refused("have the key “come”", sim(stocks=[dict(k="come", start=1, change="read")]))
@@ -335,7 +360,6 @@ class DistTests(AmountsTest):
             (crowd(4, 196), [4, 196]),
             (crowd(0.02, 0.98), [2, 98]),
             (crowd(0.02, 0.98, units=200), [4, 196]),
-            (crowd(0.1, 99.9, units=200), [1, 199]),
             (crowd(33.3, 33.3, 33.3), [33, 34, 33]),
             (crowd(4, 195, units=200), [4, 196]),
             (crowd(4, 60, units=200), [4, 60]),
@@ -345,8 +369,20 @@ class DistTests(AmountsTest):
                 self.assertEqual(self.counts(self.good(raw)), stored)
         made = self.noted("add up to 1,000 dots. Use at most 400", crowd(20, 980))
         self.assertEqual(self.counts(made), [4, 196])
+        made = self.noted("1 of 200 dots is 0.5%", crowd(0.1, 99.9, units=200))
+        self.assertEqual(self.counts(made), [1, 199])
         self.refused("needs a “count”", crowd(0, 0))
         self.refused("needs at least 1", crowd())
+
+    def test_a_share_that_whole_dots_cannot_show_is_reported(self):
+        made = self.noted("“Group 1” is 0.1% of all, but 1 of 100 dots is 1%", crowd(0.1, 99.9))
+        self.assertEqual(self.counts(made), [1, 99])
+        self.noted("“Group 1” is 33.3% of all, but 8 of 20 dots is 40%", crowd(6, 6, 6, units=20))
+        _, problems = checked(crowd(1, 999))
+        self.assertIn("“Group 1” is 0.1% of all, but 1 of 200 dots is 0.5%", problems[-1])
+        # Half a dot in a hundred is near enough.
+        self.good(crowd(2.5, 97.5))
+        self.good(crowd(33.3, 33.3, 33.3))
 
     def test_what_a_dot_is(self):
         self.assertEqual(self.good(crowd(5, 5, each="One dot is one person"))["each"], "one person")

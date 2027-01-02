@@ -1230,6 +1230,9 @@ const Scenes = (() => {
       formats.set(decimals, new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })) // prettier-ignore
     return formats.get(decimals).format(n)
   }
+  /** The number of a slider as the result is worked out with it, also when it lies between two steps. */
+  const setting = (value, step) =>
+    plain(value, Math.max(decimalsOf(step), decimalsOf(Number(value.toPrecision(12)))))
   /** A number as it is in the book, without the noise that binary fractions leave: 0.1 + 0.2 is 0.3. */
   const exact = (n) => n.toLocaleString('en-US', { maximumSignificantDigits: 12 })
   /** A number for an axis or a label: in full when small, 12.5K, 3M or 5B when large. */
@@ -2175,7 +2178,7 @@ const Scenes = (() => {
     function nameShadow(shadow, samples, px, py) {
       const moved = vars.filter((v) => v !== plotted && before?.[v.k] !== values[v.k])
       if (!shadow.length || !moved.length) return
-      const was = moved.length === 1 ? ': ' + plain(before[moved[0].k], decimalsOf(stepOf(moved[0]))) : '',
+      const was = moved.length === 1 ? ': ' + setting(before[moved[0].k], stepOf(moved[0])) : '',
         half = (widthOf('before' + was) * 24) / 2 + 6,
         on = ([at, value]) => value != null && [px(at), py(value)],
         lines = [...shadow, ...samples].map(on).filter(Boolean)
@@ -2196,7 +2199,7 @@ const Scenes = (() => {
     function refresh() {
       for (const v of vars) {
         inputs[v.k].value = values[v.k]
-        readouts[v.k].textContent = plain(values[v.k], decimalsOf(stepOf(v)))
+        readouts[v.k].textContent = setting(values[v.k], stepOf(v))
       }
       const value = compute(values)
       figure.textContent = value == null ? '—' : plain(value, digits)
@@ -2991,7 +2994,7 @@ const Scenes = (() => {
 
   const kit = {
     list, text, isKey, limit, round, make, shape, place, centre, arrowHead, axis, compact, plain, decimalsOf,
-    shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate, grammar, turnsOf,
+    setting, shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate, grammar, turnsOf,
   }
   return { draw, flatten, evaluate, layout, state, tones, add, slidersOf, kit, width: W, height: H }
 })()

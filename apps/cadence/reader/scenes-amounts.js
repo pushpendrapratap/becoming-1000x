@@ -10,7 +10,7 @@
 // pipeline/scene_amounts.py checks these scenes before they are saved.
 ;(() => {
   const { list, text, isKey, limit, round, make, shape, place, axis, plain, compact, decimalsOf } = Scenes.kit
-  const { widthOf, motion, glide, still } = Scenes.kit
+  const { widthOf, motion, glide, still, setting } = Scenes.kit
   const W = Scenes.width,
     H = Scenes.height,
     EDGE = 48 // nothing but a background comes closer to the edge of the stage
@@ -276,7 +276,9 @@
 
   /** "12.5 minutes", "1 minute", "1 ms". The label of the time is in the plural. */
   function spanOf(n, digits, label) {
-    const one = label.replace(/ies$/, 'y').replace(/(\w\w[^\Ws])s$/, '$1')
+    // One of “thousand years” or of “100 million years” is still years.
+    const many = /^(\d[\d.,]* |(ten|dozen|hundred|thousand|million|billion)\b)/i.test(label),
+      one = many ? label : label.replace(/ies$/, 'y').replace(/(\w\w[^\Ws])s$/, '$1')
     return (plain(n, Number.isInteger(n) ? 0 : digits) + ' ' + (n === 1 ? one : label)).trim()
   }
 
@@ -647,7 +649,9 @@
           zero = yOf(c, limit(0, scale.low, scale.high)),
           // Small numbers keep decimals, unless this amount only comes in wholes.
           most = Math.max(-scale.low, scale.high),
-          digits = run.levels[i].every(Number.isInteger) || most >= 100 ? 0 : most >= 10 ? 1 : 2,
+          // An axis up to 0.004 needs the digits of that, or its amounts read as nothing.
+          small = most > 0 && most < 0.1 ? Math.min(12, 1 - Math.floor(Math.log10(most))) : 2,
+          digits = run.levels[i].every(Number.isInteger) || most >= 100 ? 0 : most >= 10 ? 1 : small,
           written = (n) =>
             brief(n, digits).replace(/^-?/, (sign) => sign + (isMoney(stock.unit) ? stock.unit : ''))
         set(part.curve, { d: curve.d })
@@ -707,7 +711,7 @@
       })
       vars.forEach((v, i) => {
         const { control, value, input } = sliders[i],
-          shownValue = plain(values[v.k], decimalsOf(v.step))
+          shownValue = setting(values[v.k], v.step)
         if (Number(input.value) !== values[v.k]) input.value = values[v.k]
         input.setAttribute('aria-valuetext', shownValue)
         say(value, shownValue)
@@ -1359,10 +1363,15 @@
     for (const group of groups) for (const bin of group.at) bins[bin]++
     const all = bins.reduce((sum, n) => sum + n, 0),
       mean = bins.reduce((sum, n, i) => sum + n * (line.min + (i + 0.5) * wide), 0) / all
-    let before = 0,
-      i = 0
-    while (before + bins[i] < all / 2) before += bins[i++]
-    return { mean, median: line.min + (i + (all / 2 - before) / bins[i]) * wide }
+    // Where half of the dots lie below, counted in parts of the axis. Between two piles of the same size
+    // that holds for the whole gap, so the median is found from both ends and lies in the middle.
+    const half = (counts) => {
+      let before = 0,
+        i = 0
+      while (before + counts[i] < all / 2) before += counts[i++]
+      return i + (all / 2 - before) / counts[i]
+    }
+    return { mean, median: line.min + ((half(bins) + line.bins - half([...bins].reverse())) / 2) * wide }
   }
 
   // ---- dist: where everything stands
@@ -1523,8 +1532,10 @@
   // ---- dist: the drawing
 
   const share = (part, all) => {
-    const percent = (100 * part) / all
-    return (percent < 10 && percent % 1 > 0.05 ? percent.toFixed(1) : Math.round(percent)) + '%'
+    const percent = (100 * part) / all,
+      // 199 of 200 are not all of them.
+      finer = (percent < 10 && percent % 1 > 0.05) || (part < all && Math.round(percent) === 100)
+    return (finer ? percent.toFixed(1) : Math.round(percent)) + '%'
   }
 
   function drawDist(view, scene) {

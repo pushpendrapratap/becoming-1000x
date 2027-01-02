@@ -88,11 +88,18 @@ def _kept_steps(raw):
     return [step for step in steps if isinstance(step, dict) and clean_text(step.get("say"), 10)]
 
 
+# A comma is a thousands sign only before exactly three digits, as in 1,000,000 or the Indian 1,23,456.
+_THOUSANDS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d\d)*(,\d{3})+(\.\d*)?([eE][+-]?\d+)?")
+
+
 def _number(raw):
-    """A number, also when it is written as a text: "12", "1,000" or "3e-9"."""
+    """A number, also when it is written as a text: "12", "1,000", "2,5" or "3e-9"."""
     if isinstance(raw, str):
+        raw = raw.strip()
+        # Any other comma is a decimal one: “2,5” is not 25.
+        raw = raw.replace(",", "") if _THOUSANDS.fullmatch(raw) else raw.replace(",", ".", 1)
         try:
-            raw = float(raw.replace(",", ""))
+            raw = float(raw)
         except ValueError:
             return None
     return finite_number(raw)
@@ -111,6 +118,12 @@ TIME_UNITS = dict(
     s="seconds", sec="seconds", min="minutes", h="hours", hr="hours", d="days", wk="weeks", yr="years",
     t="steps", time="steps", tick="steps",
 )  # fmt: skip
+# “thousand years”, “half-hours” and “10-minute steps” are units of their own.
+_LONGER_UNIT = re.compile(
+    r"(?<![\w.,])(?:(?:\d[\d.,]*|half|quarter|ten|dozen|hundred|thousand|million|billion)s?(?: of |[- ]))+"
+    r"(?:second|minute|hour|day|week|month|year)s?(?: steps?)?\b",
+    re.I,
+)
 
 
 def simulate(scene, values):
@@ -238,6 +251,10 @@ def _time(raw, slider_step, notes):
 def _plural(raw):
     """The name of a unit of time as the page counts it: “time (day)” becomes days."""
     label = clean_text(raw, 60)
+    # The plain word alone would make 30 thousand years into 30 years.
+    longer = _LONGER_UNIT.search(label)
+    if longer:  # “millions of years” are counted as 30 million years
+        return re.sub(r"(?i)\b(ten|dozen|hundred|thousand|million|billion)s(?: of)?\b", r"\1", longer[0])
     usual = re.search(r"\b(second|minute|hour|day|week|month|year)s?\b", label, re.I)
     if usual:  # “Days since the first case” as well
         return usual[1].lower() + "s"
@@ -258,8 +275,10 @@ def _stock(raw, values, notes):
     label, unit = _name(raw, notes)
     label = label or clean_text(key, STOCK) or "Amount"
     called = f"“{label}”"
-    if key and not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
-        notes.add(f"{called} has the key “{clean_text(key, 30)}”. Use letters only, such as waiting.")
+    if key and not re.fullmatch(r"[A-Za-z_]\w{0,23}", key, re.ASCII):
+        notes.add(
+            f"{called} has the key “{clean_text(key, 30)}”. Use the letters a to z only, such as waiting."
+        )
         key = ""
     start = _number(raw.get("start"))
     if start is None:
@@ -585,7 +604,7 @@ def _dots(raw):
 def _count(groups, units, notes):
     """Give every group a whole number of dots. Shares such as 0.02 or 2.5 percent become dots too."""
     counts = [group["count"] for group in groups]
-    total = sum(counts)
+    written, total = list(counts), sum(counts)
     if not total:
         raise Unusable("Every group needs a “count”: how many dots it has.")
     possible = units if units and 20 <= units <= MOST_DOTS and units == int(units) else None
@@ -608,6 +627,21 @@ def _count(groups, units, notes):
         if not group["count"]:  # somebody is in it, or it would not have been named
             max(groups, key=lambda other: other["count"])["count"] -= 1
             group["count"] = 1
+    _report_shares(groups, written, notes)
+
+
+def _report_shares(groups, written, notes):
+    """Say when whole dots change a share a lot: by half of its own size, or by a few percent of all."""
+    total, dots = sum(written), sum(group["count"] for group in groups)
+    for group, count in zip(groups, written):
+        asked, drawn = count / total, group["count"] / dots
+        if count and abs(drawn - asked) > min(0.03, asked / 2):
+            notes.add(
+                f"“{group['label']}” is {100 * asked:.3g}% of all, but {group['count']} of {dots} dots is"
+                f" {100 * drawn:.3g}%. Give counts that whole dots can show, at most {MOST_DOTS} in all, or"
+                " say the share in words."
+            )
+            return
 
 
 def _shared(weights, count):

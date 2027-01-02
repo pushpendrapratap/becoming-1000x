@@ -1,6 +1,15 @@
 {
-  "about": "Formulas for a lab scene. lesson_format.py (Python) and Scenes.evaluate (JavaScript) must agree on every case. A case has a value, or error: true when the formula must be refused.",
+  "about": "Formulas for a lab scene. lesson_format.py (Python) and Scenes.evaluate (JavaScript) must agree on every case. A case has a value, or error: true when the formula must be refused, or nan: true when it has no value.",
   "cases": [
+    { "expr": "min(c, c / c)", "vars": { "c": 0 }, "nan": true },
+    { "expr": "max(c / c, 1)", "vars": { "c": 0 }, "nan": true },
+    { "expr": "max(ln(x), -5) + max(log(x), -3) + max(log2(x), -1)", "vars": { "x": 0 }, "value": -9 },
+    { "expr": "min(x ^ -1, 7) + min(x ^ -2, 5)", "vars": { "x": 0 }, "value": 12 },
+    { "expr": "max(floor(ln(x)), 1) + max(ceil(ln(x)), 2) + max(round(ln(x)), 4)", "vars": { "x": 0 }, "value": 7 },
+    { "expr": "max(1 / -x, -9)", "vars": { "x": 0 }, "value": -9 },
+    { "expr": "min((x / x) / x, 1)", "vars": { "x": 0 }, "nan": true },
+    { "expr": "1 ^ (x / x)", "vars": { "x": 0 }, "nan": true },
+    { "expr": "größe * 2", "vars": { "größe": 1 }, "error": true },
     { "expr": "1 + 2 * 3", "vars": {}, "value": 7 },
     { "expr": "(1 + 2) * 3", "vars": {}, "value": 9 },
     { "expr": "2 ^ 3 ^ 2", "vars": {}, "value": 512 },

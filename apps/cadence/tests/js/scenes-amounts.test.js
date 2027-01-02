@@ -523,6 +523,66 @@ function fit(name, boxes) {
   console.log('PASS a run that explodes or has no value says so')
 }
 
+// ---- A number is not rounded into a statement that is false
+{
+  // Only all of them are 100%.
+  const sick = (well) => {
+    const drawn = draw({ kind: 'dist', title: 'T', groups: [{ k: 'well', label: 'Healthy', count: well }, { k: 'ill', label: 'Ill', count: 1 }], steps: steps({ show: ['well', 'ill'], share: 'well' }) }) // prettier-ignore
+    drawn.go(0, true)
+    return [drawn.words('.sc-dist-share')[0], drawn.host.textContent.match(/are “Healthy”: [\d.]+%/)[0]]
+  }
+  assert.deepEqual(sick(199), ['199 of 200 = 99.5%', 'are “Healthy”: 99.5%'])
+  assert.deepEqual(sick(399), ['399 of 400 = 99.8%', 'are “Healthy”: 99.8%'])
+  assert.equal(sick(98)[0], '98 of 99 = 99%')
+  // A small amount beside an axis up to 0.004 is not nothing.
+  const dose = draw({ ...queue, vars: [], stocks: [{ k: 'd', label: 'Dose', unit: 'g', start: 0.004, change: '-0.01 * d' }], steps: steps({}) }) // prettier-ignore
+  dose.go(0, true)
+  assert.equal(dose.words('.sc-sim-number')[0], '0.0040g')
+  const nothing = draw({ ...queue, vars: [], stocks: [{ k: 'd', label: 'Dose', start: 0, change: '0 * d' }], steps: steps({}) }) // prettier-ignore
+  nothing.go(0, true)
+  assert.equal(nothing.words('.sc-sim-number')[0], '0')
+  console.log('PASS a share and an amount are not rounded to all or to nothing')
+}
+
+// ---- A slider shows the number that the run is worked out with
+{
+  const growth = draw({
+    ...queue,
+    stocks: [{ k: 's', label: 'Stock', start: 100, change: 'g * s' }],
+    vars: [{ k: 'g', label: 'growth', min: 0, max: 1, value: 0.25, step: 0.1 }],
+    steps: steps({ run: true }, { set: { g: 0.55 }, run: true }),
+  })
+  const shown = () => [growth.find('.sc-control-head')[0].children[1].textContent, growth.control('growth').getAttribute('aria-valuetext')] // prettier-ignore
+  growth.go(0, true)
+  assert.deepEqual(shown(), ['0.25', '0.25'])
+  growth.go(1, true)
+  assert.deepEqual(shown(), ['0.55', '0.55'])
+  growth.pull('growth', 0.3)
+  assert.deepEqual(shown(), ['0.3', '0.3'])
+  console.log('PASS a slider between two steps shows its number')
+}
+
+// ---- A long unit of time keeps its number word
+{
+  const carbon = draw({ ...queue, time: { label: 'thousand years', until: 30, step: 1 }, steps: steps({ run: 1 }) })
+  carbon.go(0, true)
+  assert.match(carbon.words('.sc-sim-clock')[0], /^after 1 thousand years/)
+  console.log('PASS one thousand years are not one thousand year')
+}
+
+// ---- dist: half of an even number of dots lies on each side of the median
+{
+  const two = (bins) => {
+    const drawn = draw({ kind: 'dist', title: 'T', groups: [{ k: 'a', label: 'A', count: bins.reduce((sum, n) => sum + n), bins }], axis: { label: 'age', min: 0, max: 100, bins: bins.length }, steps: steps({ arrange: 'histogram', mark: ['mean', 'median'] }) }) // prettier-ignore
+    drawn.go(0, true)
+    return drawn.words('.sc-dist-flag').filter((flag) => /^me/.test(flag)).sort()
+  }
+  assert.deepEqual(two([0, 10, 0, 0, 0, 0, 0, 0, 10, 0]), ['mean 50', 'median 50'])
+  assert.deepEqual(two([10, 10, 0, 0, 0, 0, 0, 0, 0, 0]), ['mean 10', 'median 10'])
+  assert.deepEqual(two([0, 11, 0, 0, 0, 0, 0, 0, 9, 0]), ['mean 47', 'median 19'])
+  console.log('PASS the median of two equal piles is the middle between them')
+}
+
 // ---- scale: the learner compares any two
 {
   const scale = draw(samples[3]),

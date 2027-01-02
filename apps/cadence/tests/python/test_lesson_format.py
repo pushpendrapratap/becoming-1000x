@@ -114,7 +114,9 @@ class FormulaTests(unittest.TestCase):
         self.assertGreater(len(cases), 30)
         for case in cases:
             with self.subTest(case["expr"]):
-                if case.get("error"):
+                if case.get("nan"):
+                    self.assertTrue(math.isnan(evaluate(case["expr"], case["vars"])))
+                elif case.get("error"):
                     with self.assertRaises(ValueError):
                         evaluate(case["expr"], case["vars"])
                 else:
@@ -126,6 +128,42 @@ class FormulaTests(unittest.TestCase):
         for span, step in ((1e-9, 1e-11), (0.7, 0.01), (1, 0.01), (30, 0.5), (1500, 20), (1e9, 1e7)):
             with self.subTest(span):
                 self.assertEqual(slider_step(span), step)
+
+    def test_slider_step_fits_every_number_that_the_lesson_sets(self):
+        gravity = dict(k="g", label="Gravity", min=1, max=25, value=9.8, step=0.5)
+        scene = dict(
+            kind="lab",
+            title="T",
+            expr="g * 2",
+            vars=[gravity],
+            result=dict(label="Weight"),
+            steps=[dict(say="Look.", set=dict(g=3.7))],
+        )
+        context = BookContext([(1, "Gravity is 9.8 and on Mars 3.7, twice that.", 1, "G")], minimum=1)
+        made, _ = check(dict(title="T", scenes=[scene]), context)
+        step = made["scenes"][0]["vars"][0]["step"]
+        for value in (9.8, 3.7):
+            self.assertAlmostEqual((value - 1) / step, round((value - 1) / step), msg=step)
+        # A value that no step of use could reach keeps the step, and the page shows the number as it is.
+        made, _ = check(
+            dict(title="T", scenes=[scene | dict(vars=[gravity | dict(value=10 / 3)], steps=[dict(say="x")])]),
+            context,
+        )
+        self.assertEqual(made["scenes"][0]["vars"][0]["step"], 0.5)
+
+    def test_slider_name_that_the_page_cannot_read_is_reported(self):
+        size = dict(k="größe", label="Size", min=0, max=9, value=1)
+        for scene in (
+            dict(kind="lab", expr="größe * 2", vars=[size], result=dict(label="R")),
+            dict(kind="plot", vars=[size], curves=[dict(k="c", label="c", expr="größe * x")], x=dict(min=0, max=1)),
+        ):
+            with self.subTest(scene["kind"]):
+                context = BookContext([(1, "A size.", 1, "S")], minimum=1)
+                made, problems = check(
+                    dict(title="T", scenes=[scene | dict(title="T", steps=[dict(say="Look.")])]), context
+                )
+                self.assertFalse(made and made["scenes"])
+                self.assertTrue(any("letters a to z" in problem for problem in problems), problems)
 
     def test_formula_without_a_value_is_not_an_error(self):
         self.assertEqual(evaluate("1 / x", dict(x=0)), math.inf)

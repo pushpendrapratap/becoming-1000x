@@ -8,6 +8,7 @@ a problem is reported in the same way everywhere.
 import ast
 import math
 import re
+from fractions import Fraction
 
 # Longer text is cut, because the page has a fixed amount of room for each of these.
 TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
@@ -25,32 +26,62 @@ SIGNS = "\u3040-\u30ff\u3400-\u9fff"
 # ---- Lab formulas
 
 # A number may not run straight into a name, or 0x10 and 1_000 would pass as two tokens.
+# The page knows only ASCII letters and digits, so \w and \d must not mean more here.
 _FORMULA_TOKEN = re.compile(
-    r"\s*(?:(\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])|[A-Za-z_]\w*|[-+*/^(),])"
+    r"\s*(?a:(\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])|[A-Za-z_]\w*|[-+*/^(),])"
 )
+
+
+# Where Python's functions stop or answer differently, these do what the page's do.
+
+
+def _log(log):
+    return lambda x: -math.inf if x == 0 else log(x)
+
+
+def _whole(function):
+    return lambda x: float(function(x)) if math.isfinite(x) else x
+
+
+def _power(a, b):
+    if math.isnan(b) or (abs(a) == 1 and math.isinf(b)):
+        return math.nan
+    odd = b % 2 == 1
+    if a == 0 and b < 0:
+        return math.copysign(math.inf, a) if odd else math.inf
+    try:
+        return math.pow(a, b)
+    except OverflowError:
+        return -math.inf if a < 0 and odd else math.inf
+
+
+def _of_all(pick):
+    return lambda numbers: math.nan if any(map(math.isnan, numbers)) else pick(numbers)
+
+
 _ONE_ARGUMENT = {
     "sqrt": math.sqrt,
     "abs": abs,
     "exp": math.exp,
-    "ln": math.log,
-    "log": math.log10,
-    "log2": math.log2,
+    "ln": _log(math.log),
+    "log": _log(math.log10),
+    "log2": _log(math.log2),
     # Python rounds halves to the even neighbour and JavaScript rounds them up. This is the same
     # in both.
-    "round": lambda x: math.floor(x + 0.5),
-    "floor": math.floor,
-    "ceil": math.ceil,
+    "round": _whole(lambda x: math.floor(x + 0.5)),
+    "floor": _whole(math.floor),
+    "ceil": _whole(math.ceil),
     "sin": math.sin,  # of an angle in radians, as in any programming language
     "cos": math.cos,
     "tan": math.tan,
 }
-_ANY_ARGUMENTS = {"min": min, "max": max}
+_ANY_ARGUMENTS = {"min": _of_all(min), "max": _of_all(max)}
 _OPERATORS = {
     ast.Add: lambda a, b: a + b,
     ast.Sub: lambda a, b: a - b,
     ast.Mult: lambda a, b: a * b,
     ast.Div: lambda a, b: a / b,
-    ast.Pow: math.pow,
+    ast.Pow: _power,
 }
 
 
@@ -123,8 +154,9 @@ def _computed(function, *arguments):
     """Apply function. Where Python would stop with an error, JavaScript gives one of these."""
     try:
         return function(*arguments)
-    except ZeroDivisionError:
-        return math.nan if arguments[0] == 0 else math.copysign(math.inf, arguments[0])
+    except ZeroDivisionError:  # of a division, whose divisor may be -0
+        a, b = arguments
+        return math.nan if a == 0 or math.isnan(a) else math.copysign(math.inf, a) * math.copysign(1, b)
     except OverflowError:
         return math.inf
     except ValueError:  # outside the function's domain, such as sqrt(-1)
@@ -158,9 +190,10 @@ def slider(raw, notes, longest=LABEL):
         return None
     key = str(raw.get("k") or "").strip()
     low, high, value = (finite_number(raw.get(name)) for name in ("min", "max", "value"))
-    if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
+    if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key, re.ASCII):
         notes.add(
-            f"A variable is called “{clean_text(key, 30)}”. Use a short name made of letters, such as rate."
+            f"A variable is called “{clean_text(key, 30)}”. Use a short name made of the letters a to z,"
+            " such as rate."
         )
         return None
     if low is None or high is None or not low < high:
@@ -173,7 +206,24 @@ def slider(raw, notes, longest=LABEL):
     if step is None or not 0 < step <= high - low:
         step = slider_step(high - low)
     label = short_text(raw.get("label"), longest, notes, "The label") or key
-    return dict(k=key, label=label, min=low, max=high, value=value, step=step)
+    variable = dict(k=key, label=label, min=low, max=high, value=value, step=step)
+    _fit_step(variable, value)
+    return variable
+
+
+def _fit_step(variable, number):
+    """Make the step finer until the slider can stand on this number.
+
+    Between two steps the thumb would stand beside the number that the voice says. A number that only very
+    many positions could reach keeps the step, and the page writes it as it is.
+    """
+    if "step" not in variable:  # written by hand: the page then takes a hundredth of the range
+        return
+    step, offset = (Fraction(f"{n:.12g}") for n in (variable["step"], number - variable["min"]))
+    both = step.denominator * offset.denominator
+    finer = Fraction(math.gcd(step.numerator * offset.denominator, offset.numerator * step.denominator), both)
+    if finer < step and (variable["max"] - variable["min"]) / finer <= 10_000:
+        variable["step"] = tidy_number(float(finer))
 
 
 def slider_step(span):
@@ -193,6 +243,7 @@ def slider_moves(raw, variables, notes):
             notes.add(f"A step sets “{clean_text(key, 30)}”, which is not a variable with a number.")
         else:
             moved[variable["k"]] = min(max(number, variable["min"]), variable["max"])
+            _fit_step(variable, moved[variable["k"]])
     return moved
 
 

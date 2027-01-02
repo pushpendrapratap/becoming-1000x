@@ -23,7 +23,8 @@ const cases = read('expressions.json').cases
 let refused = 0
 for (const one of cases) {
   const name = JSON.stringify(one.expr) + ' with ' + JSON.stringify(one.vars)
-  if (one.error) {
+  if (one.nan) assert.ok(Number.isNaN(Scenes.evaluate(one.expr, one.vars)), name + ' has no value')
+  else if (one.error) {
     assert.throws(() => Scenes.evaluate(one.expr, one.vars), name + ' should be refused')
     refused++
   } else {
@@ -811,3 +812,15 @@ console.log('PASS code keeps every letter when it gets its colours')
 console.log(
   'PASS scenes.js loads without a page, declares only Scenes and never turns text into code or HTML',
 )
+
+// ---- A slider of a lab shows the number that the result is worked out with, also between two steps
+{
+  const page = require('./fake-page').fakePage()
+  const host = document.createElement('div')
+  page.body.replaceChildren(host)
+  const rate = { k: 'r', label: 'Rate', min: 0.05, max: 1.05, value: 0.15, step: 0.1 }
+  Scenes.draw(host, { kind: 'lab', expr: 'r * 100', vars: [rate], result: { label: 'R', digits: 0 }, steps: [] })
+  assert.equal(host.querySelectorAll('.sc-control-head')[0].children[1].textContent, '0.15')
+  assert.equal(host.querySelectorAll('.sc-result-value')[0].textContent, '15')
+}
+console.log('PASS a slider of a lab shows its number between two steps')
