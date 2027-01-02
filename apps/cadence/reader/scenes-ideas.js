@@ -213,7 +213,7 @@
       link.leaves = link.back || effect.at >= cause.end ? cause.end : Math.max(cause.at, effect.at)
       link.arrives = link.back ? cause.end : effect.at
     }
-    return { lanes, events, links: keyed(links), from: low, to, unit, title: text(scene?.title) }
+    return { lanes, events, links: keyed(links), from: low, to, unit, dates: scene?.dates !== false }
   }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -237,16 +237,13 @@
    * How moments and lengths are written. A year before our era is a negative number. `moment` and `stretch`
    * give [before, number, after], because a large number may have a small word beside it: "Day" 14, 44 "BCE".
    */
-  function clockOf({ unit, from, to, events, title }) {
+  function clockOf({ unit, from, to, events, dates: areDates }) {
     const ago = AGO.test(unit)
     unit = unit.replace(AGO, '') || 'year'
     const plural = (word) => (/s$/i.test(word) ? word : word.replace(/([^aeiou])y$/i, '$1ie') + 's'),
       digits = Math.min(2, most(events.flatMap((event) => [event.at, lastOf(event)]).map((n) => decimalsOf(n)))),
-      // Small numbers are years of something, such as a plan or a life, unless something says they are dates.
-      dated =
-        /\b(CE|AD) ?\d|\d ?(BCE?|CE|AD)\b|[Cc]entur/.test([title, ...events.map(({ label }) => label)].join(' ')) ||
-        events.some(({ at }) => decimalsOf(at) > 2), // a month or a day
-      calendar = !ago && /^years?$/i.test(unit) && !(from >= 0 && to <= 120 && !dated),
+      // The years of a life or of a loan count from its start. Then the scene has "dates": false.
+      calendar = !ago && areDates && /^years?$/i.test(unit),
       deep = ago || /^(thousand|million|billion)s? years?$/i.test(unit),
       // "Day 14", but "14 ms".
       named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs)$/i.test(unit),

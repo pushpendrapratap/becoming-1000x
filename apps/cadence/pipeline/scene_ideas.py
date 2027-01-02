@@ -211,6 +211,27 @@ def _written(moment, in_years):
     return " ".join(date)
 
 
+# The number beside "AD" or "CE". Only capital letters, because "14 ad clicks" are no date.
+ERA = re.compile(r"\b(?:AD|CE|A\.D\.|C\.E\.)\s?(\d+)\b|\b(\d+)\s?(?:AD\b|CE\b|A\.D\.|C\.E\.)")
+
+
+def _are_dates(raw, scene, context):
+    """Whether years are those of a calendar. The years of a life, a loan or a forest count from its start.
+
+    Small numbers can be either. They are dates where one of them is a day, or where the tutor or the book names
+    its era. A year 0 is no date, because there was none.
+    """
+    moments = [moment for made in scene["events"] for moment in (made["at"], _end(made))]
+    if min(moments) < 0 or (scene["to"] > 120 and 0 not in moments):
+        return True
+    events = [entry for entry in _entries(raw.get("events")) if isinstance(entry, dict)]
+    if any(_date(str(entry.get(key, ""))) is not None for entry in events for key in ("at", "from", "until", "to")):
+        return True
+    text = str(raw) + (context.source_text() if context.kind == "book" else "")
+    named = {int(number) for found in ERA.finditer(text) for number in found.groups() if number}
+    return any(math.floor(moment) in named for moment in moments)
+
+
 def _timeline(raw, scene, context, notes):
     """Moments and stretches of time on one true scale, and what led to what."""
     scene["unit"] = unit = clean_text(raw.get("unit"), UNIT) or "year"
@@ -275,6 +296,8 @@ def _timeline(raw, scene, context, notes):
     events = scene["events"] = elements(raw.get("events"), notes, "events", 1, 10, event)
     _keep_lanes(scene, lanes, notes)
     _set_scale(raw, scene, in_years, notes)
+    if in_years and not _are_dates(raw, scene, context):
+        scene["dates"] = False
     moments = [made["at"] for made in events]
     if re.fullmatch(r"(thousand|million|billion)s? years?", unit, re.I) and min(moments) >= 0 < max(moments):
         later = next(made for made in events if made["at"] > 0)

@@ -244,6 +244,22 @@ class TimelineTests(Case):
         self.assertEqual(ends("1902-05"), (1902.375, None))
         self.assertEqual(ends("1914-18", until=1920), (1914, 1920))
 
+    def test_small_years_are_dates_where_somebody_says_so(self):
+        def dates(*moments, context=None, **fields):
+            return self.kept(self.line(*[dict(at=at) for at in moments], **fields), context=context).get("dates")
+
+        # The years of a life, a loan or a forest count from its start. There was no year 0.
+        for moments in ((2, 6, 12), (0, 30), (1, 120), (0, 150, 300), (0, 5.271, 10.542)):
+            self.assertIs(dates(*moments), False, moments)
+        self.assertIs(dates(0, 100, title="A century of growth"), False)
+        self.assertIs(dates(14, 70, title="How AD patients live"), False, "here AD is a disease")
+        for moments in (("AD 14", 70), (14, "70 CE"), ("A.D. 14", 37), (14, "079-08-24"), (-27, 14), (30, 476)):
+            self.assertIsNone(dates(*moments), moments)
+        self.assertIsNone(dates(14, 70, steps=says(dict(say="Augustus dies in 14 CE.", show=[]))))
+        for text, found in (("He died in AD\u00a014. The temple fell in 70.", None), ("In year 14 the loan is paid, and in 70 AD.", None),
+                            ("In year 14 half is paid, and all of it in year 70. AD 9 was long before.", False)):
+            self.assertEqual(dates(14, 70, context=book(SENTENCE, text)), found, text)
+
     def test_units_that_count_backwards(self):
         def made(unit, *events, **fields):
             return self.kept(self.line(*[dict(at=at) for at in events], unit=unit, **fields))

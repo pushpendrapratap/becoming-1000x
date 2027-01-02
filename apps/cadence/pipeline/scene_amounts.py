@@ -251,11 +251,11 @@ def _time(raw, slider_step, notes):
 def _plural(raw):
     """The name of a unit of time as the page counts it: “time (day)” becomes days."""
     label = clean_text(raw, 60)
-    # The plain word alone would make 30 thousand years into 30 years.
-    longer = _LONGER_UNIT.search(label)
-    if longer:  # “millions of years” are counted as 30 million years
-        return re.sub(r"(?i)\b(ten|dozen|hundred|thousand|million|billion)s(?: of)?\b", r"\1", longer[0])
     usual = re.search(r"\b(second|minute|hour|day|week|month|year)s?\b", label, re.I)
+    longer = _LONGER_UNIT.search(label)
+    # The plain word alone would make 30 thousand years into 30 years. But “years of a 10-year loan” are years.
+    if longer and longer.start() <= usual.start():  # “millions of years” are counted as 30 million years
+        return re.sub(r"(?i)\b(ten|dozen|hundred|thousand|million|billion)s(?: of)?\b", r"\1", longer[0])
     if usual:  # “Days since the first case” as well
         return usual[1].lower() + "s"
     inside = re.search(r"\((.+)\)|\bin (\w+)$", label)

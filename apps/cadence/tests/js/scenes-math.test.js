@@ -123,6 +123,7 @@ faithful('a slash stays in the line where a name or a quantity goes on beyond it
   '100 MB / 4 s': '100 [MB] / 4 [s]',
   'speed = distance / time': 'speed = {distance / time}',
   'net/total': '{net / total}',
+  'cost/speed exp(-t)': '{cost / speed} exp (− t)', // a function is no second word of a name
 })
 faithful('with spaces around the slash, all of a product stands over it', {
   'F = G m M / r^2': 'F = {G m M / r^{2}}',
@@ -131,7 +132,31 @@ faithful('with spaces around the slash, all of a product stands over it', {
   'x = y - m c / d': 'x = y − {m c / d}',
   'a b/c': 'a {b / c}',
   '1 / 2 m v^2': '{1 / 2} m v^{2}',
-  'memory = 2 x layers x batch / 1e9': 'memory = 2 x layers x {batch / 1e9}', // here x is a times sign
+  // What stands in brackets, a sum, an integral and the d of dx say where the product under the bar ends.
+  '1 / n sum_(i=1)^n x_i': '{1 / n} ∑_{i = 1}^{n} x_{i}',
+  'int 1 / x dx': '∫ {1 / x} d x',
+  'd / dx (x^2) = 2 x': '{d / d x} (x^{2}) = 2 x',
+  'dy / du du / dx': '{d y / d u} {d u / d x}',
+  'E = 1 / (4 pi epsilon_0) q / r^2': 'E = {1 / 4 π ε_{0}} {q / r^{2}}',
+  '1 / (n - 1) sum_i x_i': '{1 / n − 1} ∑_{i} x_{i}',
+  'G M / (R + h)^2 m': '{G M / (R + h)^{2}} m',
+  'a / b c / d': 'a / b c / d', // could be read in many ways
+})
+faithful('an x between amounts is a times sign', {
+  'memory = 2 x layers x batch / 1e9': 'memory = 2 × layers × {batch / 1e9}',
+  'score = part x 100 / total': 'score = part × {100 / total}',
+  'heat = 100 g x 4.18 J/g x 10 K': 'heat = 100 [g] × 4.18 [J] [/] [g] × 10 [K]',
+  // One that is certain settles the others.
+  'PPV = sens x prev / (sens x prev + (1 - spec) x (1 - prev))':
+    'PPV = sens × {prev / sens × prev + (1 − spec) × (1 − prev)}',
+  '(140 - age) x weight / (72 x Cr)': '(140 − age) × {weight / 72 × C r}',
+  '2 x (x + 1)': '2 x (x + 1)',
+  'f(x) = x 2^x': 'f (x) = x 2^{x}',
+  '2 x + 3 x y': '2 x + 3 x y',
+  '3 x sin(x)': '3 x sin (x)',
+  '2 x alpha': '2 x α',
+  'work = 5 N x distance': 'work = 5 [N] × distance',
+  'ratio for x over time = 2': 'ratio for x over time = 2',
 })
 faithful('a hyphen that touches a word is a hyphen, and between letters it is a minus', {
   'half-life = ln(2)/k': 'half-life = {ln (2) / k}',
@@ -151,11 +176,19 @@ faithful('after a number a hyphen joins a measure, and F1-score is one name', {
   'error = 1-score': 'error = 1 − score',
   '2 * 1-score': '2 · 1 − score',
   '5 - year': '5 − year',
+  // No name ends with a function. And a slash behind a name could divide only its last part, so it stays.
+  'mean-sqrt(var)': 'mean − √{var}',
+  'loss = mean-log(p)': 'loss = mean − log (p)',
+  'p = soft-max(z)': 'p = soft-max (z)', // this is a name, and arg-max as well
+  'half-life/2': 'half-life / 2',
+  'half-life / 2': '{half-life / 2}',
+  't/half-life': '{t / half-life}',
 })
 faithful('brackets that hold two words and are divided or multiplied hold a difference', {
   '(new-old)/old': '{new − old / old}',
   'margin = (price-cost) / price': 'margin = {price − cost / price}',
   'rate * (new-old)': 'rate · (new − old)',
+  '(price-cost)(units-returns)': '(price − cost) (units − returns)',
   '(cross-entropy)': '(cross-entropy)',
   'H (cross-entropy) = 2': 'H (cross-entropy) = 2',
 })
@@ -164,6 +197,8 @@ faithful('a remark in brackets stays with its name', {
   'revenue (pre-tax)/sales': '{revenue (pre-tax) / sales}',
   'net profit (before tax) / revenue': 'net profit (before tax) / revenue',
   'area = height (a + b)/2': 'area = height {a + b / 2}',
+  'max_x (2 x)/(1 + x)': 'max_{x} {2 x / 1 + x}', // no remark, because max_x is no name
+  'lim_(x -> 0) (sin x)/x': 'lim_{x → 0} {sin x / x}',
 })
 faithful('max_tokens is a name, and max_x is an operator with an index', {
   'room = max_tokens - used': 'room = max_tokens − used',
@@ -175,6 +210,18 @@ faithful('max_tokens is a name, and max_x is an operator with an index', {
   'log_b x': 'log_{b} x',
   'max_(x in S) f(x)': 'max_{x in S} f (x)',
   'max_theta L': 'max_{θ} L',
+  // What stands behind it can only be what the operator is for.
+  '1 - sum_classes p^2': '1 − ∑_{classes} p^{2}',
+  'V = max_action Q(s, action)': 'V = max_{action} Q (s , action)',
+  'int_start^end v(t) dt': '∫_{start}^{end} v (t) d t',
+  'max_tokens per request': 'max_tokens per request',
+  'memory = max_len^2 * heads': 'memory = max_len^{2} · heads',
+  '2 * max_tokens': '2 · max_tokens',
+})
+faithful('a unit has no index', {
+  'F = 3 m_1 + 2 m₂': 'F = 3 m_{1} + 2 m_{2}',
+  'a = 4 N/m_1': 'a = 4 {N / m_{1}}',
+  'V = 5 m^3': 'V = 5 [m]^{3}',
 })
 faithful('a number may have a power of ten, and a logarithm takes its base into a power', {
   '8e-9 * n': '8e-9 · n',
@@ -196,16 +243,140 @@ faithful('only Latin and Greek letters are multiplied, and words from right to l
 // can turn into a fraction or a power, so they are not counted.
 {
   const next = numbersFrom(7),
-    parts = ['a', 'b', 'x', 'yz', 'K', '7', '42', '0.5', ' ', ' ', '+', '<', '!', ',', '%', '^', '_', '/', '(', ')', '[', '{', '}', '√', '²', '₁'] // prettier-ignore
-  const usual = { '²': '2', '₁': '1' },
+    parts = ['a', 'b', 'x', ' x ', 'yz', 'speed', 'K', '7', '42', '0.5', ' ', ' ', '+', '<', '!', ',', '%', '^', '_', '/', '(', ')', '[', '{', '}', '√', '²', '₁'] // prettier-ignore
+  const usual = { '²': '2', '₁': '1', '×': 'x' },
     counted = (line) => [...line].map((c) => usual[c] || c).filter((c) => /[a-zK\d.+<!,%]/.test(c)).sort().join('') // prettier-ignore
   for (let i = 0; i < 4000; i++) {
     const line = Array.from({ length: 1 + next(14) }, () => parts[next(parts.length)]).join('')
     const pieces = math(line).textContent
     assert.equal(counted(pieces), counted(line), JSON.stringify(line) + ' became ' + JSON.stringify(pieces))
+    // A formula that could not be read comes back as plain words, and then its signs are no signs.
+    if (line.includes('+')) assert.match(JSON.stringify(mathTree(line)), /"sign"/, 'not read: ' + line)
   }
 }
 console.log('PASS 4000 random lines keep every letter, number and sign')
+
+// And no picture may say something else than the text. Each of these formulas is made together with its value.
+// Then the value is read off the tree, as a person reads it off the picture: a bar divides all that stands over
+// it by all that stands under it, and a sum or a limit is taken of all that follows up to the next + or −.
+{
+  const next = numbersFrom(11),
+    pick = (from) => from[next(from.length)]
+  // A name as it is written, and as it stands in the tree. Each has a value of its own.
+  const letters = { ...Object.fromEntries([...'abcknpqrtvwyzBGMPQRT'].map((letter) => [letter, letter])), x_1: 'x_{1}', v_0: 'v_{0}', m_1: 'm_{1}', alpha: 'α', theta: 'θ' }, // prettier-ignore
+    long = ['price', 'cost', 'speed', 'income', 'half-life', 'break-even', 'max_tokens', 'log_size'],
+    values = new Map([...Object.values(letters), ...long].map((name, i) => [name, 1.3 + ((i * 41) % 97) / 13]))
+  // What a function or a sum makes of a value. None of them is linear, so a factor on the wrong side shows.
+  const functions = { sin: 2, cos: 3, ln: 5, exp: 7 },
+    operators = { '∑': 11, '∏': 13, '∫': 17, lim: 19, max: 23, argmin: 29 },
+    written = ['sum_(i=1)^n', 'sum_i', 'prod_(i=1)^n', 'int_0^1', 'lim_(x->0)', 'max_x', 'max_(theta)', 'argmin_w'],
+    symbols = { sum: '∑', prod: '∏', int: '∫' },
+    change = (size, value) => size + size * Math.cbrt(value)
+
+  // ---- Making one: { t: its text, v: its value }
+  const amount = () => {
+    const kind = next(7)
+    if (!kind) return { ...pick([{ t: '2', v: 2 }, { t: '100', v: 100 }, { t: '0.5', v: 0.5 }]), isNumber: true } // prettier-ignore
+    if (kind < 3) return ((name) => ({ t: name, v: values.get(name), isWord: true }))(pick(long))
+    return ((name) => ({ t: name, v: values.get(letters[name]) }))(pick(Object.keys(letters)))
+  }
+  // A name with a hyphen does not stand in brackets alone, because (new-old)/old is a difference.
+  const inBrackets = (made) => (/^[a-z]+-[a-z]+$/.test(made.t) ? made : { t: '(' + made.t + ')', v: made.v })
+  const factor = (depth) => {
+    const kind = next(9)
+    if (kind === 0 && depth) return inBrackets(sumOf(depth - 1))
+    if (kind === 1) {
+      const name = pick(Object.keys(functions)),
+        of = depth ? sumOf(depth - 1) : amount()
+      return { t: name + '(' + of.t + ')', v: change(functions[name], of.v) }
+    }
+    const made = amount()
+    return kind === 2 ? { ...made, t: made.t + '^2', v: made.v ** 2 } : made
+  }
+  /** One after the other. Before a number, between two words and behind max_tokens people write a times sign. */
+  const times = (a, b) => {
+    if (!a) return b
+    const isWritten = b.isNumber || (a.isWord && b.isWord) || /[a-z]{3}_[a-z]+$/.test(a.t) || !next(5)
+    return { ...b, t: a.t + (isWritten ? ' * ' : ' ') + b.t, v: a.v * b.v }
+  }
+  function product(depth) {
+    let made = null
+    for (let i = next(3); i >= 0; i--) made = times(made, factor(depth))
+    return made
+  }
+  /** A half in brackets has any number of factors, and one without them has one. */
+  const half = (depth) => {
+    const made = next(2) ? factor(0) : depth && next(2) ? sumOf(depth - 1) : product(0)
+    return next(2) || /[ /]/.test(made.t) ? inBrackets(made) : made
+  }
+  function term(depth) {
+    let made = next(2) ? product(depth) : null,
+      isOpen = false // after "a / b" with spaces, another factor could stand under the bar as well
+    for (let i = next(3); i > 0 && !isOpen; i--) {
+      const over = half(depth),
+        under = half(depth),
+        isWide = next(2)
+      made = times(made, { ...under, isNumber: over.isNumber, isWord: over.isWord, t: over.t + (isWide ? ' / ' : '/') + under.t, v: over.v / under.v }) // prettier-ignore
+      // The next one starts with a times sign where this one ends with a word.
+      isOpen = isWide && !under.t.startsWith('(')
+      made.isWord = under.isWord
+      // "half-life/2" could mean only half of the life.
+      if (!isWide && over.t.includes('-') && !over.t.startsWith('(')) return term(depth)
+    }
+    if (made && next(4)) return made
+    const operator = pick(written),
+      name = operator.split('_')[0],
+      of = term(Math.max(0, depth - 1))
+    const applied = { t: operator + ' ' + of.t, v: change(operators[symbols[name] || name], of.v) }
+    return made ? times(made, applied) : applied
+  }
+  function sumOf(depth) {
+    let made = term(depth)
+    for (let i = [0, 0, 1, 2][next(4)]; i > 0; i--) {
+      const other = term(depth),
+        isLess = next(2)
+      made = { t: made.t + (isLess ? ' - ' : ' + ') + other.t, v: made.v + (isLess ? -other.v : other.v) }
+    }
+    return made
+  }
+
+  // ---- Reading one. Whatever this does not know has no value, such as a slash that was left in the line.
+  const nameOf = (node) => (node.base || node).text,
+    isOperator = (node) => Object.hasOwn(operators, nameOf(node) || '') && (!!node.base || !/^\p{L}/u.test(node.text))
+  function read(node) {
+    if (node.is === 'number') return Number(node.text)
+    if (node.is) return values.get(node.text) ?? NaN
+    if (node.group) return read(node.group)
+    if (node.over) return read(node.over) / read(node.under)
+    if (node.sup) return read({ ...node, sup: undefined }) ** read(node.sup)
+    if (node.base) return node.sub ? (values.get(flat(node)) ?? NaN) : read(node.base)
+    if (node.call) return change(functions[nameOf(node.row[0])], read(node.row[1]))
+    return readRow(node.row)
+  }
+  function readRow(row) {
+    const at = row.findLastIndex((node) => /^[+−]$/.test(node.text))
+    if (at > 0) return readRow(row.slice(0, at)) + (row[at].text === '+' ? 1 : -1) * readRow(row.slice(at + 1))
+    let value = 1
+    for (const [i, node] of row.entries()) {
+      if (isOperator(node)) return value * change(operators[nameOf(node)], readRow(row.slice(i + 1)))
+      if (node.text !== '·') value *= read(node)
+    }
+    return value
+  }
+
+  const wrong = []
+  let count = 0
+  while (count < 4000) {
+    const { t, v } = sumOf(1)
+    // A lesson has no longer lines, and words without any sign are a sentence.
+    if (t.length > 80 || /^[\p{L}\s-]+$/u.test(t)) continue
+    count++
+    const found = read(mathTree(t))
+    if (!(Math.abs(found - v) <= 1e-9 * Math.max(1, Math.abs(v)))) wrong.push(t + '   became   ' + flat(mathTree(t)))
+  }
+  assert.equal(wrong.length, 0, wrong.length + ' formulas say something else:\n' + wrong.sort((a, b) => a.length - b.length).slice(0, 12).join('\n')) // prettier-ignore
+}
+console.log('PASS 4000 random formulas keep their value')
 
 // ---- A formula on the page, and read aloud
 {
@@ -217,6 +388,9 @@ console.log('PASS 4000 random lines keep every letter, number and sign')
   // "Case: value" keeps its space, and the ratio 3:1 has none.
   assert.equal(tags(math('n = 1: 2')), 'math(mrow(mi mo mn mo mspace mn))')
   assert.equal(tags(math('3:1')), 'math(mrow(mn mo mn))')
+  // Two bars with hardly anything between them would look like one.
+  const between = [...math('dy/du du/dx').children[0].children].find(({ tagName }) => tagName === 'mspace')
+  assert.ok(parseFloat(between.getAttribute('width')) >= 0.25)
   const formula = math('x^2 + 1/2')
   assert.equal(tags(formula), 'math(mrow(msup(mi mn) mo mfrac(mn mn)))')
   assert.deepEqual(

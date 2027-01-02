@@ -184,6 +184,10 @@ class SimTests(AmountsTest):
             (dict(label="half-hours", until=30, step=1), ("half-hours", 30, 1)),
             (dict(label="10-minute steps", until=30, step=1), ("10-minute steps", 30, 1)),
             (dict(label="Time in thousands of years", until=30, step=1), ("thousand years", 30, 1)),
+            # The unit that is named first is counted, and not one of what it is about.
+            (dict(label="years of a 10-year loan", until=10, step=1), ("years", 10, 1)),
+            (dict(label="hours, over 10 days", until=30, step=1), ("hours", 30, 1)),
+            (dict(label="weeks (1 week = 7 days)", until=30, step=1), ("weeks", 30, 1)),
             (dict(label="1000s of years", until=30, step=1), ("1000s of years", 30, 1)),
             (dict(label="Years after 2020", until=30, step=1), ("years", 30, 1)),
             (dict(label="Days since day 0", until=30, step=1), ("days", 30, 1)),

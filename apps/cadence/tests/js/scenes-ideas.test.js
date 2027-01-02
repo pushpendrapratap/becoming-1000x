@@ -107,7 +107,6 @@ function look(element) {
     ['year', [[800]], '800 CE'],
     ['year', [[1967, 1977]], '1967 – 1977, for 10 years'],
     ['year', [[1914, 1915]], '1914 – 1915, for 1 year'],
-    ['year', [[0, 12]], 'Year 0 – 12, for 12 years'], // of a plan, and not of our era
     // A month is a part of its year. These are the numbers of 1815-04, 1816-06, 1816-10 and -044-03.
     ['year', [[1815.2917]], 'Apr 1815'],
     ['year', [[1815.2917, 1816.4583]], 'Apr 1815 – Jun 1816, for 14 months'],
@@ -154,22 +153,23 @@ function look(element) {
   }
 }
 {
-  /** The date of one event, and of the scale of a timeline with this title. */
-  const said = (unit, events, title, label = 'E') => {
-    const scene = { title, unit, events: events.map(([at, until], i) => ({ k: 'e' + i, at, until, label: label + i })) }
+  /** The date of the first event, and how far it is from there to the last. */
+  const said = (unit, events, more) => {
+    const scene = { ...more, unit, events: events.map(([at, until], i) => ({ k: 'e' + i, at, until, label: 'E' + i })) }
     const steps = [{ show: ['e0'] }, { show: scene.events.map(({ k }) => k) }],
       { date, since } = Scenes.timelineLayout({ ...scene, steps }).captions[1]
     return date.filter(Boolean).join(' ') + (since && ', ' + since)
   }
-  // The years of a life or of a loan are no dates, unless the timeline says that they are.
-  assert.equal(said('year', [[2], [6], [12]]), 'Year 2')
-  assert.equal(said('year', [[5, 30]]), 'Year 5 – 30, for 25 years')
-  assert.equal(said('year', [[79], [96]], 'Rome in the 1st century'), '79 CE')
-  assert.equal(said('year', [[14]], undefined, 'Died AD '), '14 CE')
-  assert.equal(said('year', [[14]], 'The emperor'), 'Year 14')
-  assert.equal(said('year', [[14]], 'How AD patients live'), 'Year 14', 'here AD is a disease')
-  assert.equal(said('year', [[14]], 'From 30 BCE on'), '14 CE')
-  assert.equal(said('year', [[79.6452]]), '23 Aug 79 CE', 'a month or a day is a date')
+  // The years of a life or of a loan are no dates. scene_ideas.py finds out which they are.
+  for (const [events, words] of [
+    [[[0, 12]], 'Year 0 – 12, for 12 years'],
+    [[[2], [6], [12]], 'Year 2'],
+    [[[0], [150], [300]], 'Year 0'],
+    [[[5.271], [10.542]], 'Year 5.27'],
+  ])
+    assert.equal(said('year', events, { dates: false }), words)
+  assert.equal(said('year', [[14]]), '14 CE')
+  assert.equal(said('year', [[79.6452]]), '23 Aug 79 CE')
 
   // A unit that ends in “ago” counts backwards, whether its numbers have a minus or not.
   for (const sign of [1, -1]) {
