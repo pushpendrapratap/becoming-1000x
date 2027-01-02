@@ -49,7 +49,14 @@ function colouring(path = '') {
       .map(([look, piece]) => (look ? '<span class="cb-' + look + '">' + esc(piece) + '</span>' : esc(piece)))
       .join('')
 }
-/** colour comes from colouring(), already past the lines before start. reveal: offer the rest of long lines. */
+/** colouring() for lines from `start` on. A comment or a long string may have opened above them. */
+function colouringFrom(path, lines, start) {
+  const colour = colouring(path)
+  // Far down a large file, starting fresh is enough.
+  if (start < 3000) for (const text of lines.slice(0, start - 1)) colour(text.slice(0, LONG_LINE))
+  return colour
+}
+/** colour comes from colouringFrom(). reveal: offer the rest of long lines. */
 function listing(lines, start, at, mask = false, colour = esc, reveal = false) {
   return (
     '<div class="listing">' +
@@ -103,7 +110,8 @@ function drawCode(q, c, tag) {
   const choices = q.options,
     picked = S.predictions[S.i]
   const label = first ? 'Codebase Cadence' : tag + ' · ' + (c.authored ? 'Request trace' : 'Source tour')
-  let html = ''
+  let html = '',
+    drawListing = null // the listing, in the colours that it is given
   if (first) {
     html =
       '<section class="intro">' +
@@ -167,6 +175,7 @@ function drawCode(q, c, tag) {
       const shown = excerpt.slice()
       if (q.focus && picked == null && !c.authored && !q.branch)
         shown[ln - start] = q.focus.split('\n').at(-1)
+      drawListing = (colour) => listing(shown, start, ln, q.focus && picked == null && (c.authored || q.branch), colour)
       html +=
         '<div class="sourceBar"><button onclick="page()">' +
         esc(path) +
@@ -176,10 +185,11 @@ function drawCode(q, c, tag) {
         (bridge ? btn('Share', 'shareMoment()') : '') +
         (q.lab ? btn('Cache lab', 'cacheLab()', 'solid') : '') +
         '</div>' +
-        listing(shown, start, ln, q.focus && picked == null && (c.authored || q.branch), colouring(path))
+        drawListing(colouring(path))
     }
   }
   $('stage').innerHTML = html
+  recolour(drawListing, file, start)
   $('trackName').textContent = first ? 'Orientation' : tag + '  ·  ' + c.name
   $('nextLook').innerHTML = icon('eye', 16) + ' Source stops'
   $('seek').min = c.at
@@ -189,6 +199,19 @@ function drawCode(q, c, tag) {
   side()
   controls()
   tick()
+}
+/** A listing that begins inside a comment or a long string has other colours, which the lines above tell. */
+async function recolour(drawListing, file, start) {
+  const box = drawListing && start > 1 && $('stage').querySelector('.listing')
+  if (!box) return
+  let lines
+  try {
+    lines = await sourceLines(file)
+  } catch {
+    return // the listing came with the book and is complete; "↗" above it says that the file is missing
+  }
+  const better = drawListing(colouringFrom(files[file].path, lines, start))
+  if (box.isConnected && better !== drawListing(colouring(files[file].path))) box.outerHTML = better
 }
 function predict(k) {
   S.predictions[S.i] = k
@@ -651,9 +674,7 @@ function renderLines() {
   const { i, n, lines } = showing
   const begin = Math.max(1, n - 45),
     end = Math.min(files[i].size, n + 105)
-  const colour = colouring(files[i].path)
-  // A comment or long string may have opened above. Far down a large file, starting fresh is enough.
-  if (begin < 3000) for (const text of lines.slice(0, begin - 1)) colour(text.slice(0, LONG_LINE))
+  const colour = colouringFrom(files[i].path, lines, begin)
   $('sourceView').innerHTML =
     (begin > 1 ? btn('↑ Earlier lines', 'goLine(' + (begin - 1) + ', true)') : '') +
     listing(lines.slice(begin - 1, end), begin, n, false, colour, true) +
@@ -765,7 +786,7 @@ async function practice(i) {
       .slice(0, 2),
   ]
   const order = [0, 1, 2].sort((a, b) => Math.sin(i + attempts + a) - Math.sin(i + attempts + b))
-  drill = { i, n, attempts, options, cursor, start, excerpt }
+  drill = { i, n, attempts, options, cursor, start, excerpt, lines }
   const masked = excerpt.map((l) => l.replaceAll(gap, '____'))
   target.innerHTML =
     '<div class="sourcePath">' +
@@ -773,7 +794,7 @@ async function practice(i) {
     '</div><p class="question">' +
     question +
     '</p>' +
-    listing(masked, start, n, false, colouring(f.path)) +
+    listing(masked, start, n, false, colouringFrom(f.path, lines, start)) +
     order.map((k) => btn(esc(options[k]), 'scoreFile(' + k + ')', 'answer')).join('') +
     '<div class="actions">' +
     btn('Files', 'backToIndex()') +
@@ -819,7 +840,7 @@ function scoreFile(k) {
       (k === 0 ? 'Answer · ' : 'You chose ' + esc(options[k]) + ' · Correct answer · ') +
       esc(options[0]) +
       '</p>' +
-      listing(drill.excerpt, drill.start, n, false, colouring(files[i].path)) +
+      listing(drill.excerpt, drill.start, n, false, colouringFrom(files[i].path, drill.lines, drill.start)) +
       '<p>What changes here, and what depends on it?</p><div class="actions">' +
       btn('Inspect source', 'viewFile(drill.i,drill.n,backToIndex)') +
       btn('Files', 'backToIndex()') +

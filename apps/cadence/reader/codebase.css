@@ -106,17 +106,20 @@
   overflow-wrap: anywhere;
 }
 .predict button:hover {
-  background: var(--line);
+  background: var(--well);
 }
 .predict button:disabled {
   opacity: 0.7;
 }
 .predict .right:disabled {
-  background: var(--mint);
+  border-color: var(--right-line);
+  background: var(--right);
   opacity: 1;
 }
 .predict .miss:disabled {
-  background: var(--gold);
+  border-color: var(--wrong-line);
+  background: var(--wrong);
+  opacity: 1;
 }
 .listing {
   overflow: auto;
@@ -211,8 +214,11 @@
   background: var(--forest);
   border-radius: 14px;
 }
+#sourceView,
 #sourceView button {
   color: var(--on-dark);
+}
+#sourceView button {
   margin: 10px;
 }
 #related {
@@ -220,6 +226,7 @@
 }
 #related button {
   max-width: 230px;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 #blocks {

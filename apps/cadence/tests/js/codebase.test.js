@@ -140,6 +140,27 @@ async function main() {
   )
 
   await check(
+    'a listing that begins inside a long string has the colours of the whole file',
+    `
+    const text = ['def f():', '  """Says', '  return nothing', '  """', '  return 1', '', 'def g():'].join('\\n')
+    use([['a.py', { symbols: [['g', 7]] }]], [text])
+    const code = '<span class="cb-word">return</span> <span class="cb-number">1</span>'
+    await practice(0) // from line 4, the end of the string
+    assert.ok($('practice').innerHTML.includes(code), $('practice').innerHTML)
+    scoreFile(0)
+    assert.ok($('panel').innerHTML.includes(code))
+    // A stop of the tour came with the book. Its colours are put right once the file is there.
+    const box = { isConnected: true }, asked = text.split('\\n').slice(3)
+    $('stage').querySelector = () => box
+    await recolour((colour) => listing(asked, 4, 5, false, colour), 0, 4)
+    assert.ok(box.outerHTML.includes(code))
+    delete box.outerHTML
+    await recolour((colour) => listing(asked.slice(1), 5, 5, false, colour), 0, 5)
+    assert.equal(box.outerHTML, undefined, 'and left alone when they are right')
+  `,
+  )
+
+  await check(
     'moving within a file does not draw the panel again',
     `
     use([['a.py', {}]], [Array.from({ length: 400 }, (_, i) => 'line' + (i + 1)).join('\\n')])

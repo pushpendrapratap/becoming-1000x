@@ -97,6 +97,12 @@ for (const name of sheets)
   for (const [, used] of sheet(name).matchAll(/var\((--[\w-]+)\)/g))
     assert.ok(named.has(used), `${name} uses ${used}, which nothing sets`)
 
+// These two are as bright by night as by day. Text on them needs a colour that does not change either.
+for (const name of sheets)
+  for (const [, chosen, block] of sheet(name).matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    if (/background(-color)?: var\(--(mint|gold)\)/.test(block))
+      assert.ok(/[;\s]color:/.test(block) || / i$/.test(chosen.trim()), `${name}: ${chosen.trim()} can be read at night`)
+
 // One place for colours. Sheets whose pictures are dark by day and by night have their own names.
 const ordinary = ['style', 'codebase', 'lesson', 'discovery', 'discovery-reason', 'recall', 'today']
 for (const name of ordinary.map((sheet) => sheet + '.css')) {
