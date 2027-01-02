@@ -21,7 +21,7 @@ The voice that reads books aloud is not part of this. It always runs on this Mac
 - **Your code:** drop a project folder, or press ⇧⌘O. Cadence copies the readable files and never changes or runs the project. In a Git checkout, or a folder inside one, it leaves out the files that Git ignores.
 - **Public GitHub repository:** open **Library → GitHub URL**. The address works with or without `https://`.
 
-The first window shows the same three ways in, your library, and how far a running import has come.
+The first window shows the same three ways in, your library, and how far a running import has come. Inside a book you can close the panel of a running import or open something else. The import goes on, and ⌘O shows it again.
 
 For code, a sheet asks two things. **Branch** is `main` or `master` unless you pick another, and **Files on disk now** includes changes you have not committed, but not a new file that was never added to Git. Your working copy and the branch you are on stay as they are. **Explained by** is who writes a [walkthrough](#a-walkthrough-of-the-whole-project). With **Nobody**, nothing is sent and you get the tour that Cadence makes on this Mac.
 
@@ -37,7 +37,7 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 
 - A new window offers an import and your library. Import, test and take notes in each window as usual. Imports can run in several windows at once.
 - A book or repository is open in one window at a time. If you choose one that is already open, Cadence brings that window to the front. The library marks these **In another window**.
-- One window speaks at a time. Starting the voice in one window pauses the others. Media keys and headphone buttons control the window that is playing, else the one you used last.
+- One window speaks at a time. Starting the voice in one window pauses the others. Media keys and headphone buttons control the window that is playing, else the one you used last. An open lesson takes them first: play, pause, previous and next step.
 - The **Window** menu lists the open windows. Closing a window stops its voice and its import. Lessons that are being written continue, and they are there when you open that book again.
 - Cadence reopens the book you looked at last, in one window.
 
@@ -59,7 +59,9 @@ Some editions include **listening notes**. You hear the explanation during norma
 
 Reopen the book after notes are added. An existing mid-passage recording resumes at its saved time. Replay from the beginning to hear the new version. Bookmarks, scores, shared links and the listening plan keep their original passage numbers. Time estimates still use the original script.
 
-The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one. If the neural voice is slow to start, **Use Mac voice now** switches for this session only.
+The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one.
+
+The voice takes a short breath between passages, and a longer one before a new section. If Heart, the neural voice, is slow to start, **Use Mac voice now** switches for this session only. If Heart does not answer, a Mac voice reads until it is ready. A passage that Heart cannot read is also read by a Mac voice. Cadence then takes the best American English voice on your Mac. You can add better ones in **System Settings → Accessibility**.
 
 ## Interactive lessons
 
@@ -231,6 +233,10 @@ Your place, notes and answers for each book are in `progress.json`. If that file
 
 - **Try again** after you have put back a copy from a backup such as Time Machine. **Show file** opens the right folder.
 - **Start over** renames the old file and begins with empty progress.
+
+## If a book is incomplete
+
+If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Your progress is in a file of its own and stays as it is.
 
 ## Privacy
 

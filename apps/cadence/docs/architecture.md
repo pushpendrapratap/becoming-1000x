@@ -70,6 +70,8 @@ Dates are whole days since 1 January 1970, local time. A miss or a coached answe
 
 If `progress.json` exists but cannot be read, the app sets `window.progressUnreadable` and refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. **Start over** renames the file to `progress-unreadable-<date>.json`.
 
+An edition that was made again can have fewer passages than before. The page then opens at its last passage and says so. Bookmarks of passages that are gone stay in the file but are not listed.
+
 Adding a field is safe if the reader handles it being absent (`S.newField ??= {}`). Renaming one loses that part of everyone's saved progress.
 
 ## Listening notes
@@ -267,9 +269,9 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 
 | `op` | Data | Effect |
 |---|---|---|
-| `save` | `value`, `retry` | Write `progress.json` |
+| `save` | `value`, `retry` | Write `progress.json`. The page sends it at once for what you do, and at most every 15 seconds for the place while the voice reads |
 | `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside |
-| `warm` | `ids`, `keys` | Generate audio for up to 8 recording slots, including listening notes. Replaces the previous request |
+| `warm` | `ids`, `keys` | Generate audio for up to 8 recording slots, including listening notes. Replaces the previous request. The page asks for this passage and the next five, also beyond a stop, and during a chapter test for the start of the next chapter |
 | `speak`, `stop` | `t`, `token`, `voice`, `rate` | Mac system voice |
 | `speaking` | | This window starts to speak, in the course or in a lesson. The app pauses the other windows |
 | `playing` | `title`, `active` | Update Control Center |
@@ -293,17 +295,20 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 
 | Function | When |
 |---|---|
-| `ready(i)`, `fallback()` | Audio for passage `i` exists, or the neural voice failed |
+| `ready(i, kind)` | The recording of passage `i` exists as `m4a` or `wav`. Without `kind` it is a `wav` |
+| `unspeakable(i)` | The neural voice cannot read passage `i`. A Mac voice reads only that one |
+| `fallback()` | The neural voice does not work. A Mac voice stands in until the next `ready`. If it fails again before that, it is not asked until you choose **Retry Heart** |
+| `toggle()`, `remotePlay()`, `pause()`, `step(n)` | Media keys and headphone buttons. An open lesson takes them first, through `lessonMedia(action)` and `lessonStep(n)` |
 | `spoken(token)` | The system voice finished |
 | `oralEvent(token, kind, value)` | `recording`, `transcribing`, `text`, `online`, `graded`, `unscored` or `error` |
 | `saveFailed()`, `saveRecovered()` | Result of a save, reported only when it changes |
 | `progressReset(name)` | The unreadable `progress.json` was renamed to `name`, and saving works again |
 | `shelf(books, current)` | Reply to `library`. Each book has `key`, `title` and `detail`, which starts with "In another window" for an edition that another window shows |
 | `SourceAudit.receive(report)` | JSON string for the requesting edition, or null on failure |
-| `quietForOtherWindow()` | Another window started to speak. Pause the course or the lesson |
-| `importing(status, isCode)` | Import progress |
+| `quietForOtherWindow()` | Another window started to speak. Pause the course or the lesson, and stop exact details that are being read |
+| `importing(status, isCode)` | Import progress. The first status opens the panel. After that the import goes on behind whatever you open. Without `isCode`, as after ⌘O, the panel opens in any case. The page knows the start by the words `Opening PDF` and `Reading repository` |
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
-| `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs. `updateExaminer` and `updateTutor` go to every window, because the settings are shared |
+| `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs. A toast is shown inside an open dialog, announced to VoiceOver, and stays 3 to 12 seconds. `updateExaminer` and `updateTutor` go to every window, because the settings are shared |
 | `lessonProgress(text)` | A status line while lessons are written |
 | `lessonPlanFailed()` | The local plan could not be built. A new import offers a retry |
 | `lessonsChanged(id)` | `lessons/index.js` changed. `id` is the lesson that was just saved, or `''` |
@@ -338,6 +343,7 @@ Imports are built in a hidden `.building-…` folder and renamed when complete, 
 
 ## Rules worth keeping
 
+- **A missing file is never taken for an empty one.** Without `book.js`, `pages.js` or `tests.js` the page stops before it can save, names the file and offers your other books. Without `rubrics.js`, `repairs.js` or `cases.js` the book can still be heard, and a panel names the file.
 - **Imported code is never run.** It is read as text, and shown escaped with `esc()`. That includes programs named in the settings of a Git repository. A branch is read with `git ls-tree` and `git cat-file`, never with `git archive` or `git checkout`, which start such programs, and the working copy is not touched. Branches and history are only offered when the Git data belongs to the folder: a `.git` file could otherwise name a private repository elsewhere.
 - **The page is locked in.** WebKit can read `reader/` only, and navigation elsewhere is refused.
 - **Late replies are dropped.** Audio and grading carry a token. If you have moved on, the token no longer matches.

@@ -42,13 +42,13 @@ repository=$(.venv/bin/python3 "$work/pipeline/import_repo.py" "$work/fixture-re
 check import-problems node tests/js/import-problems.test.js "$work/reader/library/$pdf"
 check codebase node tests/js/codebase.test.js "$work/reader/library/$repository"
 for kind in pdf repository; do
-    for name in discovery lesson completion shared-moments study-progress study-tools recall today; do
+    for name in discovery lesson completion listening shared-moments study-progress study-tools recall today; do
         check $name-$kind node tests/js/$name.test.js "$work/reader/library/${(P)kind}"
     done
 done
 # The Evals edition is optional because it needs your own copy of the book.
 if [[ -f reader/library/evals/book.js ]]; then
-    for name in completion shared-moments study-progress study-tools; do
+    for name in completion listening shared-moments study-progress study-tools; do
         check $name-evals node tests/js/$name.test.js reader/library/evals
     done
 fi
