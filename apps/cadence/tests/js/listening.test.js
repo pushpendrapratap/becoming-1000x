@@ -117,6 +117,429 @@ async function check(name, code, globals) {
 }
 
 async function main() {
+  // ---- What is asked for
+  await check(
+    'recordings are prepared past a stop, and during a chapter test for the next chapter',
+    `
+    stopAt(first)
+    go()
+    const asked = last('warm')
+    same(asked.ids.slice(0, 3), [first, first + 1, first + 2], 'what comes after the stop is prepared while you look')
+    same(asked.keys, asked.ids.map((i) => A[i].id))
+
+    const quiz = A.findIndex((q, i) => q.quiz && A[i + 1])
+    if (quiz < 0) return // a repository so small that it has one chapter
+    jump(quiz - 1, true)
+    same(last('warm').ids, [quiz - 1], 'the passage that opens a test is never read')
+    sent.length = 0
+    jump(quiz)
+    toggle()
+    assert.ok(dlg.open, 'the test is open')
+    assert.equal(last('warm').ids[0], quiz + 1, 'the next chapter is prepared during the test')
+    assert.ok(last('warm').ids.length <= 8, 'the app ignores longer lists')
+  `,
+  )
+  await check(
+    'a recording is played in the format that the app names',
+    `
+    go()
+    assert.ok(loading)
+    ready(first, 'm4a')
+    assert.equal(au.src, file(first, 'm4a'))
+    ready(first + 1) // an app from before M4A names none
+    au.end()
+    await pass(1000)
+    assert.equal(au.src, file(first + 1))
+  `,
+  )
+  await check(
+    'a paused recording goes on in place instead of being loaded again',
+    `
+    ready(first, 'm4a')
+    go()
+    au.hear(3.25)
+    au.currentTime = 3.3 // the voice gets a little further than the last report
+    pause()
+    assert.equal(S.at, 3.3)
+    toggle()
+    assert.equal(au.loads.length, 1, 'the file stayed in the audio element')
+    assert.equal(au.currentTime, 3.3)
+    assert.ok(!au.paused)
+    restart()
+    assert.equal(au.currentTime, 0, 'Replay begins again')
+    assert.equal(au.loads.length, 1)
+  `,
+  )
+  await check(
+    'another speed is heard at once, also in the middle of a passage',
+    `
+    ready(first)
+    go()
+    assert.equal(au.playbackRate, S.rate)
+    S.rate = 2
+    au.hear(1)
+    assert.equal(au.playbackRate, 2)
+  `,
+  )
+
+  // ---- The breath between two passages
+  await check(
+    'passages are separated by a breath, longer where the section changes',
+    `
+    S.rate = 1
+    for (const n of [0, 1, 2]) ready(first + n)
+    go()
+    au.end()
+    assert.equal(S.i, first + 1, 'the page moves on at once')
+    assert.ok(playing, 'and still shows Pause')
+    assert.equal(au.starts.length, 1)
+    await pass(250)
+    assert.equal(au.starts.length, 1, 'silence')
+    await pass(100)
+    assert.equal(au.starts.length, 2)
+    A[first + 2].sec = 'Two'
+    au.end()
+    await pass(700)
+    assert.equal(au.starts.length, 2, 'a new section takes longer')
+    await pass(200)
+    assert.equal(au.starts.length, 3)
+
+    // At twice the speed the breath is half as long.
+    S.rate = 2
+    jump(first, true)
+    au.end()
+    await pass(160)
+    assert.equal(au.starts.length, 5)
+
+    // A long sentence can be split over two passages. Nobody breathes in the middle of it.
+    A[first].t = 'This sentence goes on,'
+    A[first + 1].t = 'and ends here.'
+    jump(first, true)
+    au.end()
+    assert.equal(au.starts.length, 7)
+  `,
+  )
+  await check(
+    'pausing, moving on and another window end the breath',
+    `
+    for (const n of [0, 1, 2]) ready(first + n)
+    for (const stop of [() => toggle(), () => pause(), () => quietForOtherWindow(), () => week(), () => jump(first + 2)]) {
+      jump(first, true)
+      au.end()
+      const starts = au.starts.length
+      stop()
+      assert.ok(!playing, 'paused by ' + stop)
+      await pass(5000)
+      assert.equal(au.starts.length, starts, 'nothing starts later: ' + stop)
+      if (dlg.open) closePanel()
+    }
+    // Continue at a stop is a wish to go on now.
+    stopAt(first)
+    jump(first, true)
+    au.end()
+    await pass(1000)
+    assert.ok(!playing && S.wait && S.i === first, 'a stop waits')
+    const starts = au.starts.length
+    toggle()
+    assert.equal(S.i, first + 1)
+    assert.equal(au.starts.length, starts + 1)
+  `,
+  )
+
+  // ---- Waiting for a recording
+  await check(
+    'pausing or moving on while a recording is prepared',
+    `
+    jump(first)
+    S.at = 4
+    toggle()
+    assert.ok(loading)
+    toggle()
+    assert.ok(!playing && !loading)
+    ready(first)
+    await pass(60000)
+    assert.equal(au.starts.length, 0, 'a recording that arrives after Pause stays silent')
+    assert.equal(ops('speak').length, 0, 'and no other voice takes over')
+    toggle()
+    assert.equal(au.starts.length, 1, 'it is there at once when asked for')
+    assert.equal(au.currentTime, 4, 'at the saved place')
+
+    jump(first + 1, true)
+    ready(first + 2)
+    ready(first)
+    assert.equal(au.starts.length, 1, 'only the passage that is waited for starts')
+    quietForOtherWindow()
+    ready(first + 1)
+    await pass(60000)
+    assert.equal(au.starts.length, 1, 'another window speaks')
+
+    jump(0, true)
+    assert.ok(loading)
+    week()
+    ready(0)
+    await pass(60000)
+    assert.equal(au.starts.length, 1, 'a panel is open')
+    assert.equal(ops('speak').length, 0)
+  `,
+  )
+  await check(
+    'a request that got lost is repeated, and Heart takes over again when it was only late',
+    `
+    go()
+    await pass(3500)
+    assert.equal($('voiceOffer').hidden, false)
+    assert.equal(ops('warm').length, 1)
+    await pass(9000)
+    assert.equal(ops('warm').length, 2, 'the voice worker may have ended just then')
+    same(ops('warm')[1], ops('warm')[0])
+    await pass(30000)
+    assert.equal(last('speak').t, A[first].t, 'a Mac voice reads what was waited for')
+    assert.equal($('voiceOffer').hidden, true)
+    assert.equal(S.voice, 'heart', 'the preference is kept')
+    assert.ok(ops('warm').length > 2, 'Heart is still asked for')
+
+    ready(first)
+    ready(first + 1)
+    assert.equal(au.starts.length, 0, 'the Mac voice finishes its passage')
+    spoken(gen)
+    await pass(1000)
+    same(au.starts, [file(first + 1)], 'the next one is read by Heart')
+    assert.equal(ops('speak').length, 1)
+  `,
+  )
+  await check(
+    'while a Mac voice stands in, Heart still plays what exists, and a lesson can say that it works again',
+    `
+    ready(first + 1)
+    go()
+    await pass(41000)
+    assert.equal(last('speak').t, A[first].t)
+    spoken(gen)
+    await pass(1000)
+    same(au.starts, [file(first + 1)])
+    au.end()
+    await pass(1000)
+    assert.equal(last('speak').t, A[first + 2].t)
+    assert.ok(!loading, 'without another wait')
+
+    heartWorks() // lesson.js got a recording
+    jump(first, true)
+    assert.ok(loading)
+    assert.equal(voiceNow(), 'heart')
+  `,
+  )
+  await check(
+    'a voice that does not work is not asked again and again',
+    `
+    go()
+    fallback()
+    assert.equal(ops('speak').length, 1)
+    let asked = ops('warm').length
+    spoken(gen)
+    await pass(1000)
+    assert.ok(ops('warm').length > asked, 'the next passage tries once more')
+    fallback()
+    asked = ops('warm').length
+    spoken(gen)
+    await pass(1000)
+    assert.equal(ops('speak').length, 3, 'reading goes on')
+    assert.equal(ops('warm').length, asked)
+
+    // Audio settings → Retry Heart
+    sessionVoice = ''
+    start()
+    assert.ok(loading)
+    assert.equal(last('warm').ids[0], S.i)
+    ready(S.i)
+    assert.equal(au.src, file(S.i))
+  `,
+  )
+  await check(
+    'the learner’s own choice of the Mac voice lasts for the session',
+    `
+    go()
+    await pass(3500)
+    const press = $('voiceOffer').innerHTML.match(/onclick="([^"]+)"/)[1]
+    ;(0, eval)(press)
+    assert.equal(last('speak').t, A[first].t)
+    ready(first)
+    ready(first + 1)
+    spoken(gen)
+    await pass(1000)
+    assert.equal(last('speak').t, A[first + 1].t)
+    assert.equal(au.starts.length, 0)
+  `,
+  )
+
+  // ---- Recordings that fail
+  await check(
+    'one passage that Heart cannot read is read by a Mac voice, and only that one',
+    `
+    ready(first)
+    go()
+    unspeakable(first + 1)
+    assert.ok(playing && !au.paused, 'what is playing goes on')
+    assert.equal(voiceNow(), 'heart')
+    ready(first + 2)
+    au.end()
+    await pass(1000)
+    assert.equal(last('speak').t, A[first + 1].t)
+    assert.ok(!last('warm').ids.includes(first + 1), 'it is not asked for again')
+    spoken(gen)
+    await pass(1000)
+    assert.equal(au.src, file(first + 2), 'Heart reads on')
+
+    // The same while it is being waited for.
+    jump(0, true)
+    assert.ok(loading)
+    unspeakable(0)
+    assert.equal(last('speak').t, A[0].t)
+  `,
+  )
+  await check(
+    'nothing but signs is skipped when Heart cannot read it',
+    `
+    A[first + 1].t = '>–'
+    unspeakable(first + 1)
+    ready(first)
+    ready(first + 2)
+    go()
+    au.end()
+    await pass(2000)
+    assert.equal(ops('speak').length, 0)
+    assert.equal(S.i, first + 2)
+    assert.equal(au.src, file(first + 2))
+  `,
+  )
+  await check(
+    'a recording that does not play is asked for again, and then read by a Mac voice',
+    `
+    // Cadence replaced the large file by a small one while this page was open.
+    au.broken = (name) => name.endsWith('.wav')
+    ready(first)
+    jump(first)
+    S.at = 2
+    start()
+    await pass(10)
+    assert.ok(loading, 'the app is asked where the recording is now')
+    assert.equal(last('warm').ids[0], first)
+    ready(first, 'm4a')
+    await pass(10)
+    same(au.starts, [file(first, 'm4a')])
+    assert.equal(au.currentTime, 2, 'at the same place')
+
+    au.broken = () => true
+    jump(first + 1, true)
+    ready(first + 1)
+    await pass(10)
+    ready(first + 1)
+    await pass(10)
+    assert.equal(last('speak').t, A[first + 1].t)
+    assert.equal(voiceNow(), 'heart')
+    au.broken = () => false
+    ready(first + 2)
+    spoken(gen)
+    await pass(1000)
+    assert.equal(au.src, file(first + 2))
+  `,
+  )
+
+  // ---- Stopped and started from outside the page
+  await check(
+    'sleep and the Mac’s own media controls pause and resume the course',
+    `
+    ready(first)
+    go()
+    au.hear(2)
+    sent.length = 0
+    au.pause() // not by this page: the Mac goes to sleep, or a headset is taken off
+    await pass(400)
+    assert.ok(!playing, 'the page knows that it is silent')
+    assert.equal(JSON.parse(last('save').value).at, 2)
+    assert.equal(last('playing').active, false)
+
+    au.paused = false // and starts it again
+    au.onplay?.()
+    await pass(400)
+    assert.ok(playing && !au.paused)
+    assert.equal(au.currentTime, 2)
+
+    // One press of a media key can reach both this element and the app, in either order.
+    au.pause()
+    toggle()
+    await pass(400)
+    assert.ok(!playing && au.paused, 'paused once')
+  `,
+  )
+  await check(
+    'a start that is interrupted is not a broken recording',
+    `
+    ready(first)
+    jump(first)
+    au.play = () => {
+      au.paused = false
+      return Promise.reject(Object.assign(Error('aborted'), { name: 'AbortError' }))
+    }
+    start()
+    au.pause()
+    await pass(1000)
+    assert.equal(ops('speak').length, 0)
+    assert.ok(!playing)
+    assert.equal(voiceNow(), 'heart')
+  `,
+  )
+  await check(
+    'media keys reach an open lesson first',
+    `
+    const asked = []
+    let open = true
+    lessonMedia = (key) => (asked.push(key), open)
+    lessonStep = (n) => asked.push(n)
+    jump(first)
+    dlg.open = true
+    L.view = 'player'
+    L.play = { playing: false }
+    sent.length = 0
+    toggle()
+    remotePlay()
+    pause()
+    step(1)
+    step(-1)
+    same(asked, ['toggle', 'play', 'pause', 1, -1])
+    assert.equal(sent.length, 0, 'the course is left alone')
+    assert.equal(S.i, first)
+
+    // No lesson: the same keys belong to the course.
+    open = false
+    L.play = null
+    L.view = ''
+    dlg.open = false
+    toggle()
+    assert.ok(playing)
+    remotePlay()
+    assert.ok(playing, 'Play does not pause')
+    pause()
+    assert.ok(!playing)
+    step(1)
+    assert.equal(S.i, first + 1)
+  `,
+  )
+  await check(
+    'another window silences exact details that are being read, and D works again afterwards',
+    `
+    let hushed = 0
+    lessonHush = () => {
+      hushed++
+      L.play.exact = false
+    }
+    lessonToggle = () => assert.fail('the lesson is paused already')
+    L.play = { playing: false, exact: true }
+    quietForOtherWindow()
+    assert.equal(hushed, 1)
+    L.play = null
+  `,
+  )
+
   // ---- Saving
   await check(
     'listening saves the place now and then, and at once when it matters',
@@ -176,6 +599,45 @@ async function main() {
     await pass(20000)
     assert.equal(ops('save').length, 5)
   `,
+  )
+
+  // ---- Text without a recording
+  await check(
+    'text without a recording gets the best Mac voice beside Heart',
+    `
+    sayText('A question')
+    assert.equal(last('speak').voice, '')
+    localVoices = [
+      { id: 'com.apple.voice.compact.en-US.Samantha', lang: 'en-US' },
+      { id: 'com.apple.voice.premium.en-GB.Serena', lang: 'en-GB' },
+      { id: 'com.apple.voice.enhanced.en-US.Evan', lang: 'en-US' },
+    ]
+    sayText('A question')
+    assert.equal(last('speak').voice, 'com.apple.voice.enhanced.en-US.Evan')
+    localVoices.push({ id: 'com.apple.voice.premium.en-US.Zoe', lang: 'en-US' })
+    sayText('A question')
+    assert.equal(last('speak').voice, 'com.apple.voice.premium.en-US.Zoe')
+    S.voice = 'com.apple.voice.compact.en-AU.Karen'
+    sayText('A question')
+    assert.equal(last('speak').voice, S.voice, 'a chosen narrator reads everything')
+  `,
+  )
+  await check(
+    'in a normal browser only a real failure of the voice is reported',
+    `
+    const utterances = []
+    speechSynthesis = { cancel() {}, speak: (utterance) => utterances.push(utterance) }
+    SpeechSynthesisUtterance = function (text) { this.text = text }
+    assert.ok(!bridge)
+    sayText('Something')
+    $('toast').textContent = ''
+    utterances[0].onerror({ error: 'interrupted' })
+    utterances[0].onerror({ error: 'canceled' })
+    assert.equal($('toast').textContent, '')
+    utterances[0].onerror({ error: 'synthesis-failed' })
+    assert.match($('toast').textContent, /Open Cadence.app/)
+  `,
+    { webkit: undefined, location: { pathname: '/' }, localStorage: { getItem: () => null, setItem() {} } },
   )
 }
 main()

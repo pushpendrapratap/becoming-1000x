@@ -105,9 +105,6 @@ if (S.returnTo && !A[S.returnTo.i]) delete S.returnTo
 let saveIssue = false,
   saveTimer,
   saveDue = 0 // when saveSoon will save, or 0 when everything is saved
-let sessionVoice = '',
-  offerTimer
-const voiceNow = () => sessionVoice || S.voice
 const cur = () => A[S.i],
   end = (c) => C[c + 1]?.at ?? A.length,
   save = () => {
@@ -135,19 +132,27 @@ function saveSoon(ms = 15000) {
 const saveNow = () => saveDue && save()
 document.addEventListener('visibilitychange', () => document.hidden && saveNow())
 window.addEventListener?.('pagehide', saveNow)
-let playing = false,
-  loading = false,
+let playing = false, // the learner wants to hear the course, also while it loads or takes a breath
+  loading = false, // it waits for a recording
   tab = 0,
-  gen = 0,
+  gen = 0, // changes whenever something stops or starts to speak, so that a late answer is ignored
   spokenCallback = null,
-  loaded = -1,
+  loaded = -1, // the passage whose recording plays or is paused, -1 when a Mac voice reads it
   alarm = 0,
   timeout,
   watchdog,
+  offerTimer,
+  breath,
   toastId,
   dragging = false,
   previous = -1
-const cached = new Set(),
+// The narrator of this session: '' is the one in S.voice, 'system' a Mac voice in its place.
+let sessionVoice = '',
+  heartLate = false // that Mac voice only stands in, until the next recording of Heart is ready
+const voiceNow = () => sessionVoice || S.voice
+const heartWanted = () => S.voice === 'heart' && (!sessionVoice || heartLate)
+const cached = new Map(), // recordings that exist, with their kind: 'm4a', or 'wav' from before
+  failures = new Map(), // how often Heart failed with a recording. After the second time a Mac voice reads it
   sec = [0]
 A.forEach((a, i) => sec.push(sec[i] + (a.w * 60) / 145))
 const stopIds = A.map((x, i) => (x.focus ? i : -1)).filter((i) => i >= 0)
@@ -595,24 +600,58 @@ function tick() {
       : 'End of book'
     : mins((total - pos) / S.rate) + ' left in ' + (q.ch ? 'chapter' : book.code ? 'orientation' : 'preface')
 }
-function warm() {
-  if (voiceNow() !== 'heart' || !bridge) return
-  let ids = []
-  for (let i = S.i; i < Math.min(A.length, S.i + 6); i++) {
+// ---- Reading aloud
+//
+// Heart, the neural voice, plays recordings. The app makes them a few passages ahead: warm() asks, ready()
+// answers. A Mac voice speaks at once through sayText(). It reads a passage only if the learner chose it,
+// or if Heart cannot: one passage (failures), or all of them for a while (sessionVoice).
+
+// Ask for the recordings of this passage and the next ones, also beyond a stop, where you take your time.
+function warm(from = S.i) {
+  if (!bridge || !heartWanted()) return
+  const ids = []
+  for (let i = from; i < Math.min(A.length, from + 6); i++) {
+    if (A[i].quiz) break // a test opens there, and nothing is read
     const slot = i === S.i ? activeRecording : recordingFor(i)
-    if (!cached.has(slot)) ids.push(slot)
-    if (A[i].focus || A[i].quiz) break
+    if (!cached.has(slot) && heartCan(slot)) ids.push(slot)
   }
   send('warm', { ids, keys: ids.map((i) => recordings[i].id) })
 }
-function ready(i) {
-  cached.add(i)
-  if (playing && loading && activeRecording === i && voiceNow() === 'heart') stream()
+const heartCan = (slot) => (failures.get(slot) || 0) < 2
+// Whether Heart reads this one. While a Mac voice stands in for it, what exists already is still played.
+const heartReads = (slot) =>
+  !!bridge && heartCan(slot) && (voiceNow() === 'heart' || (heartLate && cached.has(slot)))
+// The app: this recording exists. An older app does not name the kind.
+function ready(i, kind = 'wav') {
+  cached.set(i, kind)
+  heartWorks()
+  if (playing && loading && activeRecording === i) stream()
 }
-function fallback() {
-  if (voiceNow() !== 'heart') return
+// A recording has arrived, so nobody has to stand in any more. Lessons have recordings of their own.
+function heartWorks() {
+  if (!heartLate) return
+  heartLate = false
+  sessionVoice = ''
+}
+// The app: Heart cannot read this one. The others are not affected.
+function unspeakable(i) {
+  failures.set(i, 2)
+  if (playing && loading && activeRecording === i) start()
+}
+// Heart does not work, or not in time. `chosen` is true when the learner does not want to wait for it.
+// Otherwise a Mac voice stands in until the next recording is ready. Should Heart fail again before
+// that, asking once more for every passage would only waste time.
+function fallback(chosen = false) {
+  if (!heartWanted()) return
+  heartLate = !chosen && !sessionVoice
   sessionVoice = 'system'
-  toast('Using Mac voice for this session. Your narrator preference is unchanged.')
+  toast(
+    chosen
+      ? 'Using Mac voice for this session. Your narrator preference is unchanged.'
+      : heartLate
+        ? 'Heart isn’t ready. A Mac voice reads until it is.'
+        : 'Heart isn’t working. A Mac voice reads now. To try again, open the settings and choose Retry Heart.',
+  )
   if (playing && loading) start()
   window.lessonVoiceChanged?.() // lesson.js: a lesson may be waiting for the same voice
 }
@@ -621,18 +660,25 @@ function stopSpeech() {
   send('stop')
   if (!bridge) window.speechSynthesis?.cancel()
 }
+// The Mac voice for text that has no recording. Beside Heart it is the best one installed.
+function macVoice() {
+  if (S.voice !== 'heart') return S.voice
+  const good = (window.localVoices || []).filter((v) => v.lang === 'en-US' && /premium|enhanced/.test(v.id))
+  return (good.find((v) => v.id.includes('premium')) || good[0])?.id || ''
+}
 function sayText(t, cb) {
   stopSpeech()
   let token = ++gen
   spokenCallback = cb
-  if (bridge) send('speak', { t, token, voice: voiceNow() === 'heart' ? '' : voiceNow(), rate: S.rate })
+  if (bridge) send('speak', { t, token, voice: macVoice(), rate: S.rate })
   else if (window.speechSynthesis) {
     let u = new SpeechSynthesisUtterance(t)
     u.lang = 'en-US'
     u.rate = S.rate
     u.onend = () => spoken(token)
-    u.onerror = () => {
-      if (gen === token) {
+    u.onerror = (e) => {
+      // Stopping it on purpose arrives here too.
+      if (gen === token && !['interrupted', 'canceled'].includes(e?.error)) {
         pause()
         toast('Speech unavailable. Open Cadence.app.')
       }
@@ -652,15 +698,18 @@ function quiet() {
   playing = loading = false
   clearTimeout(watchdog)
   clearTimeout(offerTimer)
+  clearTimeout(breath)
   $('voiceOffer').hidden = true
   au.onended = au.onerror = null
   au.pause()
   stopSpeech()
 }
 function pause() {
-  if (playing && !loading && loaded === S.i && voiceNow() === 'heart' && au.currentTime > 0)
-    S.at = au.currentTime
+  // A media key. While the course plays no lesson is open.
+  if (!playing && window.lessonMedia?.('pause')) return
+  const place = playing && !loading && loaded === S.i
   quiet()
+  if (place && au.currentTime > 0) S.at = au.currentTime
   save()
   controls()
   send('playing', { active: false, title: cur().sec })
@@ -671,7 +720,8 @@ function quietForOtherWindow() {
   // A lesson that waits for an answer is silent already, and Space there would move it on.
   const lesson = typeof L === 'undefined' ? null : L.play
   if (lesson?.playing && !lesson.wait) lessonToggle()
-  // A page or a question that is being read aloud is neither of the two.
+  else if (lesson?.exact) lessonHush() // its exact details, which are read while the lesson is paused
+  // A page or a question that is being read aloud is none of these.
   stopSpeech()
 }
 function openTest() {
@@ -685,13 +735,16 @@ function openTest() {
     save()
   }
   if (atBookEnd()) return week()
+  if (quiz && !atFinalReview()) warm(S.i + 1) // the next chapter, while this one is tested
   test(atFinalReview() ? finalTest : cur().ch)
 }
 function start() {
   if (cur().quiz) return openTest()
   quiet()
   activeRecording = recordingFor(S.i)
-  if (activeRecording !== S.i && voiceNow() === 'heart') S.recording = recordings[activeRecording].id
+  const { id, t } = recordings[activeRecording]
+  const heart = heartReads(activeRecording)
+  if (activeRecording !== S.i && heart) S.recording = id
   else delete S.recording
   S.start ??= today()
   playing = true
@@ -699,47 +752,60 @@ function start() {
   saveSoon()
   send('playing', { active: true, title: cur().sec })
   send('speaking') // pauses the other windows
-  if (voiceNow() === 'heart' && bridge) {
+  if (heart) {
     loading = true
     if (cached.has(activeRecording)) stream()
-    else {
-      offerTimer = setTimeout(() => {
-        if (!loading) return
-        $('voiceOffer').hidden = false
-        $('voiceOffer').innerHTML =
-          'Still preparing Heart. <button onclick="fallback()">Use Mac voice now</button>'
-      }, 3000)
-      watchdog = setTimeout(() => {
-        if (loading) fallback()
-      }, 40000)
-    }
-    warm()
+    else waitForRecording()
   } else {
     S.at = 0
-    sayText(recordings[activeRecording].t, finish)
+    loaded = -1
+    // Heart failed with a lone sign such as “}”. A Mac voice would say its name, or nothing at all.
+    if (!/[\p{L}\p{N}]/u.test(t)) return finish()
+    if (voiceNow() === 'heart' && bridge) toast('Heart can’t read this passage, so a Mac voice does.')
+    sayText(t, finish)
   }
+  warm()
   controls()
+}
+function waitForRecording() {
+  offerTimer = setTimeout(() => {
+    $('voiceOffer').hidden = false
+    $('voiceOffer').innerHTML =
+      'Still preparing Heart. <button onclick="fallback(true)">Use Mac voice now</button>'
+    // The voice worker ends when it has had nothing to do for a while. A request that reached it just then
+    // is lost. Asking twice does no harm.
+    offerTimer = setTimeout(warm, 9000)
+  }, 3000)
+  watchdog = setTimeout(fallback, 40000)
+}
+// Put a recording into the audio element. One that is there already goes on at once after a pause.
+function load(slot) {
+  const file = 'audio/' + recordings[slot].id + '.' + cached.get(slot)
+  if (au.error || au.getAttribute?.('src') !== file) au.src = file
+  au.playbackRate = au.defaultPlaybackRate = S.rate // a new file begins with the default one
 }
 function stream() {
   clearTimeout(watchdog)
   clearTimeout(offerTimer)
   $('voiceOffer').hidden = true
-  const g = ++gen
+  const g = ++gen,
+    slot = activeRecording
   loading = false
   loaded = S.i
   au.onended = () => {
     if (gen === g) finish()
   }
-  const fail = () => {
-    if (gen === g) {
-      loading = true
-      fallback()
-    }
+  const fail = (error) => {
+    // Something outside the page paused it while it started, which is no fault of the file. See au.onpause.
+    if (gen !== g || error?.name === 'AbortError') return
+    // The file is damaged, or a smaller one has replaced it. Ask the app once more, which looks again.
+    cached.delete(slot)
+    failures.set(slot, (failures.get(slot) || 0) + 1)
+    start()
   }
   au.onerror = fail
-  au.src = 'audio/' + recordings[activeRecording].id + '.wav'
-  au.playbackRate = S.rate
-  if (S.at > 0) au.currentTime = S.at
+  load(slot)
+  if (au.currentTime !== S.at) au.currentTime = S.at
   au.play()
     .then(() => {
       if (g === gen) au.playbackRate = S.rate
@@ -758,10 +824,21 @@ function finish() {
     pause()
     return
   }
-  advance()
+  advance(true)
 }
-function advance() {
-  const d = dayOf(S.i)
+// Recordings have no silence of their own. Without a breath the next section would begin sooner than the
+// next sentence does. In milliseconds at normal speed.
+function breathAfter(q, next) {
+  if (next.quiz) return 0
+  if (next.ch !== q.ch || next.sec !== q.sec) return 800
+  // A long sentence can be split over two passages.
+  const split = !/[.!?:;…]["'”’)\]]*\s*$/.test(q.t) && /^[a-z]/.test(next.t)
+  return split ? 0 : 300
+}
+// Go on with the next passage: because you want to, or because this one has been read to its end.
+function advance(read = false) {
+  const q = cur(),
+    d = dayOf(S.i)
   S.seen[S.i] = true
   if (S.i === A.length - 1) {
     S.wait = true
@@ -785,13 +862,22 @@ function advance() {
     )
     return
   }
-  start()
+  const ms = read ? breathAfter(q, cur()) : 0
+  if (!ms) return start()
+  // Still playing for the listener, so that Space pauses here too. The next file loads meanwhile.
+  playing = true
+  const slot = recordingFor(S.i)
+  if (cached.has(slot) && heartReads(slot)) load(slot)
+  controls()
+  breath = setTimeout(start, ms / S.rate)
 }
+// Media keys and headphone buttons, through the app. An open lesson takes them first (lesson.js).
 function remotePlay() {
-  if (!playing && !dlg.open) toggle()
+  if (window.lessonMedia?.('play') || playing || dlg.open) return
+  toggle()
 }
 function toggle() {
-  if (dlg.open) return
+  if (window.lessonMedia?.('toggle') || dlg.open) return
   if (playing) return pause()
   if (S.wait && cur().focus) return advance()
   start()
@@ -817,6 +903,7 @@ function jump(i, go = false) {
 }
 function step(n) {
   if (!dlg.open) jump(S.i + n, playing)
+  else if (typeof L !== 'undefined' && L.play && L.view === 'player') lessonStep(n) // a headphone button
 }
 function mark() {
   if (S.marks[S.i]) {
@@ -833,9 +920,21 @@ function mark() {
 au.ontimeupdate = () => {
   if (!playing || loaded !== S.i) return
   S.at = au.currentTime
+  if (au.playbackRate !== S.rate) au.playbackRate = S.rate // changed while it plays
   saveSoon()
   tick()
 }
+// Sleep, a headset that is taken off and the Mac's own media controls pause or start the recording without
+// asking the page. Then do here what its buttons would have done. One press of a key can reach both the
+// app and this element, so let things settle first.
+au.onpause = au.onplay = () =>
+  setTimeout(() => {
+    if (playing && !loading && loaded === S.i && au.paused && !au.ended) pause()
+    else if (!playing && !au.paused) {
+      au.pause()
+      remotePlay()
+    }
+  }, 250)
 $('seek').oninput = (e) => {
   dragging = true
   let i = +e.target.value
