@@ -823,6 +823,12 @@ console.log('PASS cells pass each other, a queue moves up, a record flies in, an
   assert.ok(grid.all('.sc-grid-cell')[3].classes.has('sc-grid-empty'))
   assert.equal(grid.all('.sc-grid-corner')[0].textContent, 'from ↓ to →')
   assert.deepEqual(grid.all('.sc-grid-legend')[0].children.map((one) => one.textContent), ['-20', '', '20']) // prettier-ignore
+  const ends = (...cells) => {
+    const { all } = draw({ kind: 'grid', title: 't', shade: true, rows: ['one'], columns: ['x', 'y'], cells: [cells], steps: [{}] }) // prettier-ignore
+    return all('.sc-grid-legend')[0].children.map((one) => one.textContent).filter(Boolean)
+  }
+  assert.deepEqual(ends('2,800', '18,200'), ['0', '18,200'], 'its numbers are written as in the cells')
+  assert.deepEqual(ends('70 %', '90 %'), ['70 %', '90 %'])
   grid.apply(1, true)
   assert.deepEqual(table(grid), ['10+#', '-20+<#', '6*', '8*', '1-', '20-#'])
   assert.equal(grid.all('.sc-grid-was').map((one) => one.textContent).join(), ',,5,,,', 'it was 5 before') // prettier-ignore

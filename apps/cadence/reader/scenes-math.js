@@ -1652,17 +1652,22 @@
       })
 
     // ---- What a step can show. Each thing knows how much of it is drawn so far, from 0 to 1.
-    /** A window that hides what lies outside the axes. Its width uncovers a curve from left to right. */
-    const windowIn = (parent) => {
-      const frame = draw(parent, 'svg', { y: box.top - 5, height: box.bottom - box.top + 10 })
+    /**
+     * A window that hides what lies outside the axes, with `room` for the width of a line or of a dot at their
+     * ends. Its width uncovers a curve from left to right.
+     */
+    const windowIn = (parent, room = 5) => {
+      const top = box.top - room,
+        height = box.bottom - box.top + 2 * room,
+        frame = draw(parent, 'svg', { y: top, height })
+      frame.room = room
       frame.uncover = (from, to) => {
         const width = Math.max(0, to - from)
         frame.setAttribute('x', round(from))
         frame.setAttribute('width', round(width))
-        const inside = [round(from), box.top - 5, round(width), box.bottom - box.top + 10]
-        frame.setAttribute('viewBox', inside.join(' '))
+        frame.setAttribute('viewBox', [round(from), top, round(width), height].join(' '))
       }
-      frame.uncover(box.left - 5, box.right + 5)
+      frame.uncover(box.left - room, box.right + room)
       return frame
     }
     const layers = Object.fromEntries(
@@ -1687,7 +1692,7 @@
       const tone = tones.get(curve.k),
         group = draw(layers.curves, 'g', { class: 'sc-plot-curve sc-plot-' + curve.shape + tone }),
         ghost = draw(windowIn(group), 'path', { class: 'sc-plot-ghost' }),
-        frame = windowIn(group)
+        frame = windowIn(group, curve.shape === 'dots' ? 9 : 5)
       things.push({
         ...curve,
         is: 'curve',
@@ -1819,9 +1824,10 @@
       for (const thing of things) {
         if (thing.is === 'curve') {
           const pieces = piecesOf(thing, seen.values),
-            edge = box.left - 5 + (box.right - box.left + 10) * thing.drawn
+            { room } = thing.frame,
+            edge = box.left - room + (box.right - box.left + 2 * room) * thing.drawn
           thing.line.setAttribute('d', pathOf(pieces))
-          thing.frame.uncover(box.left - 5, edge)
+          thing.frame.uncover(box.left - room, edge)
           const ghosted = seen.ghost && thing.expr && thing.drawn === 1
           thing.ghost.setAttribute('d', ghosted ? pathOf(piecesOf(thing, seen.ghost)) : '')
           const at = across.low + ((edge - box.left) / (box.right - box.left)) * wide,

@@ -585,14 +585,18 @@ console.log('PASS a slider shows and says the number in use, also between two of
     x: { label: 'hours', min: 0, max: 8 },
     y: { label: 'points' },
     curves: [{ k: 'm', shape: 'dots', points: [[1, 40], [2, 52], [5, 71], [8, 90]] }],
-    marks: [{ k: 'here', label: 'here', on: 'm', x: 3.4 }, { k: 'there', label: 'there', on: 'm', x: 2 }],
-    steps: [{ say: 'x', show: ['m', 'here', 'there'] }, { say: 'x', at: { curve: 'm', x: 3.4 } }],
+    marks: [{ k: 'here', label: 'here', on: 'm', x: 3.4 }, { k: 'there', label: 'there', on: 'm', x: 2 }, { k: 'end', label: 'end', on: 'm', x: 8 }],
+    steps: [{ say: 'x', show: ['m', 'here', 'there', 'end'] }, { say: 'x', at: { curve: 'm', x: 3.4 } }],
   })
   apply(0, true)
   const [here, there] = all('.sc-plot-mark').map((mark) => mark.querySelectorAll('circle')[0]),
     place = (ring) => ['cx', 'cy'].map((name) => ring.getAttribute(name))
   assert.ok(place(there).every(Number.isFinite) || place(there).every(Boolean))
   assert.deepEqual(place(here), place(there), 'a mark of a saved lesson goes to the nearest measurement')
+  // The window around the curve leaves room for the whole dot where the axes end, here in the upper right corner.
+  const [x, y, w] = ['x', 'y', 'width'].map((name) => Number(all('.sc-plot-dots')[0].querySelectorAll('svg')[1].getAttribute(name))), // prettier-ignore
+    last = place(all('.sc-plot-mark')[2].querySelectorAll('circle')[0]).map(Number)
+  assert.ok(x + w - last[0] >= 8 && last[1] - y >= 8, [x + w - last[0], last[1] - y].join())
   const dot = all('.sc-plot-x')[0],
     said = () => dot.getAttribute('aria-valuetext'),
     move = (x) => ((dot.value = String(x)), dot.fire('input'))

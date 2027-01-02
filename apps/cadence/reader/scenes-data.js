@@ -926,7 +926,9 @@
       bottom = Math.min(0, ...numbers),
       least = Math.min(...numbers),
       from = least > 0.6 * top ? least : 0,
-      scale = { bottom, from, top, reach: Math.max(top - from, -bottom) || 1 }
+      scale = { bottom, from, top, reach: Math.max(top - from, -bottom) || 1 },
+      // The key has its numbers as they stand in the cells: 18,200 or 90 %.
+      ends = [bottom < 0 ? bottom : from, top].map((end) => words.find((one) => numberIn(one) === end) ?? String(end))
 
     // A small table is drawn larger.
     const u = rows.length < 4 && columns.length < 5 ? 1.35 : 1,
@@ -950,7 +952,7 @@
       headW = wide > 290 * u ? narrow : limit(wide, narrow, W - 2 * EDGE - w * columns.length),
       y = (H - headH - h * rows.length - legend - key.h) / 2 + headH
     return {
-      ...{ u, w, h, headW, headH, shade, scale, corner, size, head, y },
+      ...{ u, w, h, headW, headH, shade, scale, ends, corner, size, head, y },
       x: (W - headW - w * columns.length) / 2 + headW,
       key: { ...key, y: y + h * rows.length + legend + 16 },
     }
@@ -1132,17 +1134,12 @@
   }
 
   /** The scale of the colours, with the numbers at its two ends. */
-  function gridLegend({ x, y, w, h, scale }, rows, columns) {
+  function gridLegend({ x, y, w, h, scale, ends }, rows, columns) {
     // Narrow columns would leave the scale no length.
     const wide = Math.max(w * columns, 260),
       box = { x: x + (w * columns - wide) / 2, y: y + rows * h + 22, w: wide, h: 32 },
-      legend = put(make('div', 'sc-grid-legend'), box),
-      below = scale.bottom < 0
-    legend.append(
-      make('span', '', below ? scale.bottom : scale.from),
-      make('i', below ? 'sc-grid-both' : ''),
-      make('span', '', scale.top),
-    )
+      legend = put(make('div', 'sc-grid-legend'), box)
+    legend.append(make('span', '', ends[0]), make('i', scale.bottom < 0 ? 'sc-grid-both' : ''), make('span', '', ends[1]))
     return legend
   }
 
