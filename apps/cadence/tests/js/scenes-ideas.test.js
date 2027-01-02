@@ -142,6 +142,58 @@ function look(element) {
   assert.equal(numbers(1914.4907, 1914.5927, 1914.55), 'Jul 1914 Aug')
   assert.equal(numbers(1914.5016, 1914.5204, 1914.51), '1 Jul 1914 8 Jul', 'within one month the ends are named')
 }
+{
+  const marks = (unit, ...moments) =>
+    Scenes.timelineLayout({ unit, events: moments.map((at, i) => ({ k: 'e' + i, at, label: 'E' })), steps: [{}] })
+      .ticks.marks.map(({ label }) => label.split(' ')[0])
+      .filter(Boolean)
+  // A mark at 0.5 or 1.5 would be written as 1 or 2 where all events are whole numbers.
+  for (const [unit, moments] of [['week', [0, 4]], ['ms', [0, 1, 4]], ['day', [1, 2]]]) {
+    const written = marks(unit, ...moments)
+    assert.equal(new Set(written).size, written.length, `a number stands twice under ${unit}: ${written.join(' ')}`)
+  }
+}
+{
+  /** The date of one event, and of the scale of a timeline with this title. */
+  const said = (unit, events, title, label = 'E') => {
+    const scene = { title, unit, events: events.map(([at, until], i) => ({ k: 'e' + i, at, until, label: label + i })) }
+    const steps = [{ show: ['e0'] }, { show: scene.events.map(({ k }) => k) }],
+      { date, since } = Scenes.timelineLayout({ ...scene, steps }).captions[1]
+    return date.filter(Boolean).join(' ') + (since && ', ' + since)
+  }
+  // The years of a life or of a loan are no dates, unless the timeline says that they are.
+  assert.equal(said('year', [[2], [6], [12]]), 'Year 2')
+  assert.equal(said('year', [[5, 30]]), 'Year 5 – 30, for 25 years')
+  assert.equal(said('year', [[79], [96]], 'Rome in the 1st century'), '79 CE')
+  assert.equal(said('year', [[14]], undefined, 'Died AD '), '14 CE')
+  assert.equal(said('year', [[14]], 'The emperor'), 'Year 14')
+  assert.equal(said('year', [[79.6452]]), '23 Aug 79 CE', 'a month or a day is a date')
+
+  // A unit that ends in “ago” counts backwards, whether its numbers have a minus or not.
+  for (const sign of [1, -1]) {
+    assert.equal(said('million years ago', [[252 * sign], [66 * sign]]), '252 million years ago')
+    assert.equal(said('million years ago', [[252 * sign, 201 * sign]]), '252 – 201 million years ago, for 51 million years')
+  }
+  assert.equal(said('mya', [[66]]), '66 million years ago')
+  assert.equal(said('years ago', [[1]]), '1 year ago')
+  assert.equal(said('years ago', [[10000], [1]]), '10,000 years ago')
+  assert.equal(said('days ago', [[3, 1]]), '3 – 1 days ago, for 2 days')
+  const ago = { unit: 'million years ago', from: 0, to: 300, events: [{ k: 'p', at: 252, label: 'Permian extinction' }, { k: 'c', at: 66, label: 'Chalk ends' }], steps: [{ show: ['p'] }, { show: ['c'] }] } // prettier-ignore
+  const plan = Scenes.timelineLayout(ago)
+  assert.ok(plan.x(plan.parts.events[0].at) < plan.x(plan.parts.events[1].at), 'the older one stands first')
+  assert.equal(plan.captions[2].since, '186 million years after Permian extinction')
+  const heard = draw({ ...ago, kind: 'timeline', title: 'Ago' }).go(1).heard()
+  assert.match(heard, /252 million years ago, Permian extinction.*66 million years ago/)
+  assert.doesNotMatch(heard, /agos|from now/)
+
+  // A small number keeps what it needs, and at most two digits that are not zero.
+  for (const [at, words] of [[0.004, '0.004 s'], [0.00456, '0.0046 s'], [0.5, '0.5 s']])
+    assert.equal(said('s', [[at]]), words)
+  assert.equal(said('s', [[0.004, 0.012]]), '0.004 – 0.012 s, for 0.008 s')
+  const small = Scenes.timelineLayout({ unit: 's', events: [{ k: 'a', at: 0.004, label: 'A' }, { k: 'b', at: 0.012, label: 'B' }], steps: [{}] }) // prettier-ignore
+  const written = small.ticks.marks.map(({ label }) => parseFloat(label)).filter(Number.isFinite)
+  assert.ok(written.length > 1 && new Set(written).size === written.length, written.join(' '))
+}
 console.log('PASS dates and lengths of time read the way people write them')
 
 // ---- timeline: what goes on has no end on the scale
@@ -374,6 +426,9 @@ function checkTimeline(scene) {
   assert.deepEqual(stands(2), { close: 'whole', safe: 'whole', count: 'whole', shops: 'cut', vans: 'whole' })
   assert.deepEqual(stands(4), { close: 'whole', safe: 'whole', count: 'whole', shops: 'whole', vans: 'cut', early: 'whole' })
   assert.deepEqual([2, 3, 4].map((n) => Scenes.argumentState(street, n).verdicts), [{}, { shops: 'open' }, { shops: 'holds' }])
+  // A part that a later step refutes does not go on to hold. What was found weak stays so.
+  const refuted = { claim: { k: 'c', text: 'c' }, parts: [{ k: 'r', role: 'reason', of: 'c', text: 'r' }, { k: 'o', role: 'objection', of: 'r', text: 'o', strikes: true }], steps: [{ show: ['r'], weigh: 'r', as: 'holds' }, { weigh: 'c', as: 'weak' }, { show: ['o'] }] } // prettier-ignore
+  assert.deepEqual([0, 1, 2, 1].map((n) => Scenes.argumentState(refuted, n).verdicts), [{ r: 'holds' }, { r: 'holds', c: 'weak' }, { c: 'weak' }, { r: 'holds', c: 'weak' }])
   // A part is never there without what it belongs to, and whatever leads nowhere belongs to the claim.
   const loose = { claim: 'So it is.', parts: [{ k: 'a', role: 'reason', of: 'b' }, { k: 'b', role: 'reason', of: 'a' }, { k: 'x', role: 'reply', of: 'a' }, { k: 'y', role: 'chorus', of: 'a' }], steps: [{ show: ['x'] }] } // prettier-ignore
   assert.deepEqual(Scenes.argumentState(loose, 0).on, ['claim', 'a', 'b', 'x'])

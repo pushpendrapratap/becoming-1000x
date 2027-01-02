@@ -160,20 +160,27 @@
   /** The last moment of an event that is known. Of one that is still going on, that is its beginning. */
   const lastOf = (event) => (event.open ? event.at : event.end)
 
+  // "million years ago" counts backwards from today, and so does "mya". scene_ideas.py has the same rule.
+  const AGO = /\s+ago$/i
+
   /**
    * What can be used of a timeline. Its scale always reaches over all that is on it. An event with "until":
    * "open" goes on beyond it, so its `end` is the end of the scale, which leaves it room to be seen.
    */
   function timelineParts(scene) {
     const lanes = list(scene?.lanes).map(text),
-      events = []
+      events = [],
+      unit = text(scene?.unit).trim().replace(/^mya$/i, 'million years ago'),
+      // Where time counts backwards, 252 lies before 66, with or without a minus.
+      signed = (n) => (AGO.test(unit) ? -Math.abs(n) : n)
     for (const raw of keyed(scene?.events)) {
-      const at = number(raw.at)
-      if (at === undefined) continue
+      if (number(raw.at) === undefined) continue
+      const at = signed(number(raw.at)),
+        until = signed(number(raw.until, at))
       events.push({
         k: String(raw.k),
-        at,
-        end: Math.max(at, number(raw.until, at)),
+        at: AGO.test(unit) ? Math.min(at, until) : at,
+        end: Math.max(at, until),
         open: raw.until === 'open',
         label: text(raw.label),
         note: text(raw.note),
@@ -181,9 +188,10 @@
       })
     }
     const moments = events.flatMap((event) => [event.at, event.end]),
-      from = Math.min(number(scene?.from, Infinity), ...moments),
+      scale = [scene?.from, scene?.to].filter((end) => number(end) !== undefined).map((end) => signed(number(end))),
+      from = Math.min(...scale, ...moments),
       low = Number.isFinite(from) ? from : 0
-    let to = Math.max(number(scene?.to, -Infinity), ...moments)
+    let to = Math.max(...scale, ...moments)
     if (!(to > low)) to = low + 1
     const begun = events.filter((event) => event.open)
     if (begun.length) to = Math.max(to, most(begun.map(({ at }) => at)) + (to - low) * 0.18)
@@ -205,7 +213,7 @@
       link.leaves = link.back || effect.at >= cause.end ? cause.end : Math.max(cause.at, effect.at)
       link.arrives = link.back ? cause.end : effect.at
     }
-    return { lanes, events, links: keyed(links), from: low, to, unit: text(scene?.unit) }
+    return { lanes, events, links: keyed(links), from: low, to, unit, title: text(scene?.title) }
   }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -229,19 +237,35 @@
    * How moments and lengths are written. A year before our era is a negative number. `moment` and `stretch`
    * give [before, number, after], because a large number may have a small word beside it: "Day" 14, 44 "BCE".
    */
-  function clockOf({ unit, from, to, events }) {
-    unit = unit.trim() || 'year'
+  function clockOf({ unit, from, to, events, title }) {
+    const ago = AGO.test(unit)
+    unit = unit.replace(AGO, '') || 'year'
     const plural = (word) => (/s$/i.test(word) ? word : word.replace(/([^aeiou])y$/i, '$1ie') + 's'),
       digits = Math.min(2, most(events.flatMap((event) => [event.at, lastOf(event)]).map((n) => decimalsOf(n)))),
-      // Years from 0 or 1 to a small number are years of something, such as a plan or a life.
-      calendar = /^years?$/i.test(unit) && !(from >= 0 && from <= 1 && to <= 120),
-      deep = /^(thousand|million|billion)s? years?$/i.test(unit),
+      // Small numbers are years of something, such as a plan or a life, unless something says they are dates.
+      dated =
+        /\b(BCE?|CE|AD)\b|[Cc]entur/.test([title, ...events.map(({ label }) => label)].join(' ')) ||
+        events.some(({ at }) => decimalsOf(at) > 2), // a month or a day
+      calendar = !ago && /^years?$/i.test(unit) && !(from >= 0 && to <= 120 && !dated),
+      deep = ago || /^(thousand|million|billion)s? years?$/i.test(unit),
       // "Day 14", but "14 ms".
-      named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs|mya)$/i.test(unit),
+      named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs)$/i.test(unit),
       dates = calendar ? events.flatMap((event) => [event.at, lastOf(event)]).filter((value) => monthOf(value) >= 0) : [],
       monthly = dates.length > 0,
       daily = dates.some(dayOf)
-    const write = (n) => plain(n, Number.isInteger(n) ? 0 : digits)
+    /** The decimals of a number: below 1 as many as it needs, for at most two digits that are not zero. */
+    function places(n) {
+      if (Number.isInteger(n)) return 0
+      let own = 0
+      while (Math.abs(n) < 1 && own < 20 && Number(n.toFixed(own)) !== Number(n.toPrecision(2))) own++
+      return Math.max(digits, own)
+    }
+    const write = (n) => plain(n, places(n))
+    /** "1 year ago" and "3 days ago". */
+    const counted = (n) =>
+      ago && /^(second|minute|hour|day|week|month|year)s?$/i.test(unit)
+        ? unit.replace(/s$/i, '') + (n === 1 ? '' : 's')
+        : unit
 
     function moment(value) {
       if (calendar) {
@@ -251,7 +275,8 @@
           day = month && daily && dayOf(value)
         return [(day ? day + ' ' : '') + month, String(Math.abs(year)), year < 0 ? 'BCE' : from < 0 || to < 1000 ? 'CE' : '']
       }
-      if (deep) return value ? ['', write(Math.abs(value)), unit + (value < 0 ? ' ago' : ' from now')] : ['', 'Now', '']
+      const size = Math.abs(value)
+      if (deep) return value ? ['', write(size), counted(size) + (value < 0 ? ' ago' : ' from now')] : ['', 'Now', '']
       if (named) return [unit[0].toUpperCase() + unit.slice(1).replace(/s$/i, ''), write(value), '']
       return ['', write(value), unit]
     }
@@ -259,13 +284,14 @@
       const first = moment(a),
         last = moment(b)
       if (first.join() === last.join()) return last
-      const own = first[2] && first[2] !== last[2] ? ' ' + first[2] : ''
+      // "3 – 1 days ago" says the unit once, as the older end has it.
+      const own = !ago && first[2] && first[2] !== last[2] ? ' ' + first[2] : ''
       if (monthly && (first[0] || last[0])) {
         const inOne = first[0] && last[0] && Math.floor(a) === Math.floor(b), // "Jun – Oct 1816", "28 Jun – 4 Aug 1914"
           start = inOne ? first[0] : [first[0], first[1] + own].filter(Boolean).join(' ')
         return ['', start + ' – ' + [last[0], last[1]].filter(Boolean).join(' '), last[2]]
       }
-      return [last[0], first[1] + own + ' – ' + last[1], last[2]]
+      return [last[0], first[1] + own + ' – ' + last[1], (ago ? first : last)[2]]
     }
     /** What began at a and goes on: "since 1948", and "from 20 ms" where no calendar says when now is. */
     function onward(a) {
@@ -285,22 +311,27 @@
         if (Math.min(a, b) < 0 && Math.max(a, b) > 0) n--
       }
       if (!n) return ''
-      const word = deep || !/^\p{L}{3,}/u.test(unit) ? unit : n === 1 ? unit.replace(/s$/i, '') : plural(unit)
-      return write(Number(n.toFixed(digits))) + ' ' + word
+      const word = deep || !/^\p{L}{3,}/u.test(unit) ? counted(n) : n === 1 ? unit.replace(/s$/i, '') : plural(unit)
+      return write(Number(n.toFixed(places(n)))) + ' ' + word
     }
     /**
      * Where numbers may stand on the line. A year has its number where it begins. Between the years of a
      * short time there are months, if an event has one.
      */
     function marks(wanted) {
-      if (!calendar) return axis(from, to, wanted).ticks
+      // A mark at 1.5 would be written as 2 where every event is a whole number.
+      if (!calendar)
+        return axis(from, to, wanted).ticks.filter(
+          (tick) => Number(tick.toFixed(to - from < 1 ? places(tick) : digits)) === tick,
+        )
       const step = monthly && [1, 2, 3, 6].find((step) => ((to - from) * 12) / step <= wanted)
       if (!step) return axis(from, to, Math.min(wanted, Math.max(1, to - from))).ticks.filter(Number.isInteger)
       const first = Math.ceil((from * 12) / step - 1e-6)
       return Array.from({ length: Math.floor((to * 12) / step + 1e-6) - first + 1 }, (_, i) => ((first + i) * step) / 12)
     }
     return {
-      digits: monthly ? 4 : calendar ? 0 : digits,
+      /** A moment on the way from one date to another, no finer than a date is written. */
+      turn: (value) => Number(value.toFixed(monthly ? 4 : calendar ? 0 : places(value))),
       marks,
       moment,
       stretch,
@@ -904,8 +935,7 @@
         travel = way > 1 ? Math.min(700, motion.travel(way)) : 0,
         sweep = about && end > start ? limit(x(end) - x(start), 300, 600) : 0,
         total = travel + sweep || motion.enter,
-        segment = (a, b) => 'M' + round(x(a)) + ' ' + plan.y + 'H' + round(x(b)),
-        turn = (value) => Number(value.toFixed(clock.digits))
+        segment = (a, b) => 'M' + round(x(a)) + ' ' + plan.y + 'H' + round(x(b))
       animate(view, total, instant, (p) => {
         const time = p * total,
           done = p === 1,
@@ -925,7 +955,7 @@
         stretch.setAttribute('d', about && arrived ? segment(start, cursor) : '')
         wash.setAttribute('x', round(x(start)))
         wash.setAttribute('width', about && arrived ? round(x(cursor) - x(start)) : 0)
-        write(told.bare ? ['', '', ''] : done || !about || (arrived && state.open) ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
+        write(told.bare ? ['', '', ''] : done || !about || (arrived && state.open) ? told.date : arrived ? clock.stretch(start, clock.turn(cursor)) : clock.moment(clock.turn(cursor)))
         if (!arrived) return
         since.textContent = told.since
         place(notes, { x: told.bare ? 0 : plan.column, y: 0 })
@@ -998,6 +1028,9 @@
     for (const step of steps.slice(0, at))
       if (keys.includes(String(step?.weigh)) && Object.hasOwn(VERDICTS, step.as)) verdicts[step.weigh] = step.as
     const { on, now } = story[at]
+    // What has since been struck, or lost its support, does not go on to hold. It may still be open or weak.
+    for (const [k, verdict] of Object.entries(verdicts))
+      if (verdict === 'holds' && standing(parts, k, on) !== 'whole') delete verdicts[k]
     return {
       on: keys.filter((k) => on.has(k)),
       now: keys.filter((k) => now.has(k)),

@@ -9,6 +9,7 @@ has to decide. What is let through here has room on the page. Only an argument w
 parts hang on each other in a long row, and have long texts, can lose the end of a few there.
 """
 
+import datetime
 import math
 import re
 from calendar import month_abbr, month_name
@@ -117,6 +118,8 @@ def _end(made):
 
 
 BEFORE_OUR_ERA = r"\bb\.?\s?c\b|\bbce\b"
+# A unit that counts backwards from today. reader/scenes-ideas.js has the same rule.
+AGO = re.compile(r"\sago$|^mya$", re.I)
 MONTH = re.compile(r"\b(?:" + "|".join(f"{name[:3]}(?:{name[3:]})?" for name in month_name[1:]) + r"|sept)\b", re.I)
 
 
@@ -129,14 +132,46 @@ def _moment(value, in_years=False):
     number = finite_number(value)
     if number is not None or not isinstance(value, str):
         return number
-    text = re.sub(r"(?<=\d),(?=\d{3})", "", value.replace("−", "-"))
+    # A comma before exactly three digits separates thousands. Before one or two it is a decimal comma.
+    text = re.sub(r"(?<=\d)(?<!\b0),(?=\d{3}(?!\d))", "", value.replace("−", "-"))
     if in_years and (date := _date(text)) is not None:
         return date
+    if in_years and (year := _years_ago(text)) is not None:
+        return year
+    text = re.sub(r"(?<![\d.,])(\d+),(\d{1,2}|(?<=\b0,)\d+)(?![\d,])", r"\1.\2", text)
     found = re.search(r"(?<!\d)-?\d{1,15}(?:\.\d+)?", text)
     if not found or re.search(r"centur|millenn|decade|\d:\d", text, re.I):  # 14:05 is no number
         return None
     number = tidy_number(float(found.group()))
     return -abs(number) if re.search(BEFORE_OUR_ERA + r"|\bago\b", text, re.I) else number
+
+
+YEARS_AGO = re.compile(r"(\d+(?:\.\d+)?)\s*(thousand|million|billion)?\s+years?\s+ago\b", re.I)
+
+
+def _years_ago(text):
+    """On a scale of years "10,000 years ago" is counted from today, or None for a text that says no such thing."""
+    found = YEARS_AGO.search(text)
+    if not found:
+        return None
+    size = {None: 1, "thousand": 1e3, "million": 1e6, "billion": 1e9}[found[2] and found[2].lower()]
+    year = datetime.date.today().year - float(found[1]) * size
+    return tidy_number(year if year > 0 else year - 1)  # there was no year 0
+
+
+def _stretch(written, start):
+    """The end of a stretch that stands in one text, as in "1914-1918" or "1914-18", or None."""
+    found = re.fullmatch(r"\s*(\d{3,4})\s*(?:-|–|—|to)\s*(\d{2}|\d{3,4})(\s*(?:BCE|BC|CE|AD))?\s*", str(written))
+    if not found:
+        return None
+    first, last, era = found.groups()
+    if len(last) == 2:
+        # "1914-08" is a month, and so is every other number up to 12.
+        if len(first) != 4 or int(last) <= 12:
+            return None
+        last = first[:2] + last
+    end = _moment(last + (era or ""))
+    return end if end > start else None
 
 
 def _date(text):
@@ -180,6 +215,8 @@ def _timeline(raw, scene, context, notes):
     """Moments and stretches of time on one true scale, and what led to what."""
     scene["unit"] = unit = clean_text(raw.get("unit"), UNIT) or "year"
     in_years = bool(re.fullmatch(r"years?", unit, re.I))
+    ago = bool(AGO.search(unit))
+    counted = {}  # the moments counted back from today, each with the number that the tutor wrote
     listed = [lane if isinstance(lane, dict) else dict(label=lane) for lane in _entries(raw.get("lanes"))]
     lanes = [clean_text(lane.get("label"), 200) for lane in listed]
     by_key = {clean_key(lane.get("k")): i for i, lane in enumerate(listed) if clean_key(lane.get("k"))}
@@ -214,8 +251,16 @@ def _timeline(raw, scene, context, notes):
         written = entry.get("until", entry.get("to"))
         goes_on = isinstance(written, str) and bool(ONGOING.fullmatch(written.strip()))
         until = None if goes_on else _moment(written, in_years)
+        if written is None and in_years:
+            until = _stretch(entry.get("at"), at)
         if until is None and not goes_on and written not in (None, ""):
             notes.add(f"The “until” of “{label}” is no time. Give a number, or \"open\" if it goes on.")
+        if ago:  # 252 lies before 66
+            at, until = -abs(at), until if until is None else -abs(until)
+        for text, moment in ((entry.get("at"), at), (written, until)):
+            found = in_years and YEARS_AGO.search(re.sub(r"(?<=\d),(?=\d{3})", "", str(text)))
+            if found:
+                counted[moment] = tidy_number(float(found[1]))
         start, end = sorted([at, at if until is None else until])
         made = dict(k=clean_key(entry.get("k")), at=start, label=label, lane=lane_of(entry, label))
         if goes_on:
@@ -231,10 +276,16 @@ def _timeline(raw, scene, context, notes):
     _keep_lanes(scene, lanes, notes)
     _set_scale(raw, scene, in_years, notes)
     moments = [made["at"] for made in events]
+    if re.fullmatch(r"(thousand|million|billion)s? years?", unit, re.I) and min(moments) >= 0 < max(moments):
+        later = next(made for made in events if made["at"] > 0)
+        notes.add(
+            f"“{later['label']}” at {later['at']} {unit} lies after today. What lies before today is negative,"
+            f" such as -{later['at']}."
+        )
     if in_years and 0 in moments and min(moments) < 0:
         notes.add("There was no year 0. Write 1 BCE as -1 and 1 CE as 1.")
     if context.kind == "book":
-        not_in_the_source("dates" if in_years else "times", _untold(events, in_years, context), scene, notes)
+        not_in_the_source("dates" if in_years else "times", _untold(events, in_years, context, counted), scene, notes)
     links = _links(raw.get("links"), events, notes)
     if links:
         scene["links"] = links
@@ -252,7 +303,7 @@ def _timeline(raw, scene, context, notes):
     return [made["k"] for made in events + links], dict(is_diagram=True, extra=crowd)
 
 
-def _untold(events, in_years, context):
+def _untold(events, in_years, context, counted):
     """The moments that the book neither states nor lets its readers work out, in the words of a note.
 
     A book says "three years later", "1914-18", "in the 18th century" or "on the next day", and a tutor is right
@@ -281,7 +332,7 @@ def _untold(events, in_years, context):
             return False
         if day and day not in known:
             return False
-        size = size_of(moment)
+        size = counted.get(moment, size_of(moment))  # the book says how long ago, and not in which year
         # Small numbers are often counted and not printed: the days of a week, the years of a plan.
         if size in known or size in range(13):
             return True
@@ -318,6 +369,8 @@ def _set_scale(raw, scene, in_years, notes):
     first = min(made["at"] for made in scene["events"])
     last = max(map(_end, scene["events"]))
     asked = [_moment(raw.get(end), in_years) for end in ("from", "to")]
+    if AGO.search(scene["unit"]):
+        asked = [moment if moment is None else -abs(moment) for moment in asked]
     low, high = sorted([first if asked[0] is None else asked[0], last if asked[1] is None else asked[1]])
     beyond = [
         made

@@ -1,6 +1,7 @@
 """Pictures of ideas: what the checker repairs, what it reports and what it refuses."""
 
 import copy
+import datetime
 import json
 import random
 import unittest
@@ -223,6 +224,52 @@ class TimelineTests(Case):
         for written, number in forms.items():
             self.assertEqual(_moment(written), number, written)
         self.assertIsNone(_moment("14:05"))
+
+    def test_decimal_commas_and_thousands(self):
+        forms = {"1,5": 1.5, "0,25 ms": 0.25, "0,250": 0.25, "-2,5": -2.5, "1,500": 1500, "1,000,000": 1000000}
+        for written, number in forms.items():
+            self.assertEqual(_moment(written), number, written)
+        self.assertEqual(_moment("April 10, 1815", in_years=True), _moment("1815-04-10", in_years=True))
+
+    def test_a_stretch_in_one_text(self):
+        def ends(at, **fields):
+            event = self.kept(self.line(dict(at=at, **fields), dict(at=1)))["events"][0]
+            return event["at"], event.get("until")
+
+        for written in ("1914-1918", "1914–18", "1914 to 1918"):
+            self.assertEqual(ends(written), (1914, 1918), written)
+        self.assertEqual(ends("1914-15"), (1914, 1915))
+        self.assertEqual(ends("500-400 BCE"), (-500, -400))
+        self.assertEqual(ends("1914-08"), (1914.625, None))  # a month
+        self.assertEqual(ends("1902-05"), (1902.375, None))
+        self.assertEqual(ends("1914-18", until=1920), (1914, 1920))
+
+    def test_units_that_count_backwards(self):
+        def made(unit, *events, **fields):
+            return self.kept(self.line(*[dict(at=at) for at in events], unit=unit, **fields))
+
+        for unit in ("million years ago", "years ago", "mya"):
+            scene = made(unit, 252, "66", **{"from": 300, "to": 0})
+            self.assertEqual([event["at"] for event in scene["events"]], [-252, -66], unit)
+            self.assertEqual((scene["from"], scene["to"], scene["unit"]), (-300, 0, unit))
+        event = self.kept(self.line(dict(at=201, until=252), unit="million years ago"))["events"][0]
+        self.assertEqual((event["at"], event["until"]), (-252, -201))
+        # Without “ago” nobody knows on which side of today a number lies.
+        self.kept(
+            self.line(dict(at=252), dict(at=66), unit="million years"),
+            "such as -252",
+        )
+        made("million years", -252, -66)
+        made("million years", -4600, 0, 5000)
+
+    def test_years_ago_are_counted_from_today(self):
+        now = datetime.date.today().year
+        self.assertEqual(_moment("10,000 years ago", in_years=True), now - 10000 - 1)
+        self.assertEqual(_moment("200 years ago", in_years=True), now - 200)
+        self.assertEqual(_moment("2 thousand years ago", in_years=True), now - 2000)
+        self.assertEqual(_moment("3 million years ago"), -3)
+        told = self.line(dict(at="10,000 years ago"), dict(at=1900))
+        self.kept(told, context=book(SENTENCE, "It began 10,000 years ago, and in 1900 it was found."))
 
     def test_months_and_days_are_parts_of_a_year(self):
         april, tenth = 1815 + 3.5 / 12, 1815 + (3 + 9.6 / 31) / 12
@@ -563,6 +610,13 @@ class PassageTests(Case):
         self.assertEqual(len(self.kept(scene, "It has 6 marks")["marks"]), 5)
         scene["marks"] = [dict(words="spring", note="n " * 46)]
         self.kept(scene, "Use at most 90")
+
+    def test_who_says_it_in_chinese(self):
+        # Invented for this test.
+        page = "老园丁王明对学生说：果树要在冬天修剪，因为那时树在休息，伤口也容易在春天长好，新的枝条才会结实。"
+        scene = self.passage(page, "冬天修剪", by="王明")
+        self.assertEqual(self.kept(scene, context=book(page))["by"], "王明")
+        self.assertNotIn("by", self.kept(scene | dict(by="李华"), context=book(page)))
 
     def test_who_says_it(self):
         self.assertEqual(self.kept(self.passage(self.FERRY, by="The Ferry Year"))["by"], "The Ferry Year")
