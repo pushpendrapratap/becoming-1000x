@@ -213,6 +213,7 @@ ON_THE_PAGE = re.compile(
     r"""\b(?:listing|figure|fig|table|chapter|page|excerpt|example|equation)s?\.?\ [A-Z]?\d
       |\b(?:appendix|column|row)\ (?:\d|(?-i:[A-Z])\b)
       |\bsections?\ \d+\.\d
+      |\b(?:option|choice)\ (?:is\ )?\d
       |\b(?:this|the|next|last|previous|following|preceding)
         \ (?:listing|figure|diagram|chapter|excerpt|passage|paragraph|author)s?\b
         (?!\ (?:of|for|that|which|is|are|you|length)\b)
