@@ -2116,15 +2116,16 @@ const Scenes = (() => {
     }
     const [left, top, right, bottom, form] = source.region,
       tall = 1000,
-      wide = tall * form
-    const part = shape('svg', {
-        role: 'img',
-        'aria-label': name,
-        viewBox: [left * wide, top * tall, (right - left) * wide, (bottom - top) * tall].map(round).join(' '),
-      }),
+      wide = tall * form,
+      width = round((right - left) * wide),
+      height = round((bottom - top) * tall)
+    // The outer picture fits the room, and the inner one cuts off what lies beside the figure.
+    const picture = shape('svg', { role: 'img', 'aria-label': name, viewBox: '0 0 ' + width + ' ' + height }),
+      part = shape('svg', { width, height, viewBox: [round(left * wide), round(top * tall), width, height].join(' ') }),
       page = shape('image', { href: source.page, width: round(wide), height: tall })
     part.append(page)
-    return [part, page]
+    picture.append(part)
+    return [picture, page]
   }
 
   function drawFigure(view, scene) {

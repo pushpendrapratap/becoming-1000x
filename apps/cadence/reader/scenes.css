@@ -1164,7 +1164,7 @@
   justify-content: center;
 }
 .sc-figure img,
-.sc-figure svg {
+.sc-figure > svg {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -1176,7 +1176,7 @@
   transition: transform 1s var(--sc-glide);
 }
 /* A part of a page has no size of its own, so it takes all the room there is. */
-.sc-figure svg {
+.sc-figure > svg {
   flex: 1;
   height: 100%;
   background: none;

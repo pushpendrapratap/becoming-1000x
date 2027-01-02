@@ -87,6 +87,23 @@ class RegionTests(unittest.TestCase):
         self.prose(320)
         self.assertShows(self.found("Table 1.2 Tides"), 330, 162, 540, 260)
 
+    def test_paragraph_that_wraps_around_a_table(self):
+        """Its box covers the table, which must still be found."""
+        self.text(60, 30, "56", size=8)
+        self.text(220, 30, "Chapter 3", size=8)
+        self.text(330, 30, "Tides of the world", size=8)
+        lines = [(320, 70 + 14 * n) for n in range(8)] + [(60, 182 + 14 * n) for n in range(3)]
+        words = (PROSE * 9).split(" ")
+        for n, (x, y) in enumerate(lines):
+            # In one go, so that the page keeps them in one block.
+            self.page.insert_text((x, y), " ".join(words[5 * n : 5 * n + (7 if x > 60 else 16)]), fontsize=10)
+        self.text(60, 70, "Table 3.3 Tides", size=8)
+        self.page.draw_rect(pymupdf.Rect(60, 80, 260, 96), fill=(0.3, 0.4, 0.5))
+        for n in range(3):
+            self.text(65, 110 + 16 * n, f"Day {n}")
+            self.text(200, 110 + 16 * n, f"{n}.5 m")
+        self.assertShows(self.found("Table 3.3 Tides"), 60, 62, 260, 144)
+
     def test_caption_beside_the_lower_end_of_its_figure(self):
         self.prose(60)
         self.boxes(80, 200, 430, 300)

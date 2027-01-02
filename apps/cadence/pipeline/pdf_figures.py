@@ -108,7 +108,7 @@ def _pieces(page, body):
         text, size = clean("\n".join(map(line_text, lines))), lines[0]["spans"][0]["size"]
         if CAPTION.match(text):
             kind = "caption"
-        elif _in_margin(_top(page, lines)) and len(lines) == 1 and not _inside(rect, pictures):
+        elif _in_margin(_top(page, lines)) and rect.height < 2 * size and not _inside(rect, pictures):
             continue
         elif _inside(rect, pictures):
             kind = "label"
@@ -124,8 +124,21 @@ def _pieces(page, body):
             if abs(before.size - size) < 0.3 and -2 < rect.y0 - before.rect.y1 < 0.45 * size:
                 before.rect |= rect
                 continue
-        pieces.append(Piece(rect, kind, text, size))
+        for part in _parts(lines) if kind == "text" else [rect]:
+            pieces.append(Piece(part, kind, text, size))
     return sorted(pieces, key=lambda piece: (piece.rect.y0, piece.rect.x0))
+
+
+def _parts(lines):
+    """The boxes of a paragraph: more than one if it runs beside a table and then goes on below it."""
+    parts = []
+    for line in lines:
+        box = pymupdf.Rect(line["bbox"])
+        if parts and abs(box.x0 - parts[-1].x0) < 3 * line["spans"][0]["size"]:
+            parts[-1] |= box
+        else:
+            parts.append(box)
+    return parts
 
 
 def _inside(rect, pictures):
@@ -184,7 +197,8 @@ def _with_notes(rect, pieces):
     """Make room for what stands beside a figure at the same height: notes, and cells of a table."""
     wide = pymupdf.Rect(rect)
     for piece in pieces:
-        if piece.kind in ("label", "code", "drawing") and rect.y0 <= _middle(piece) <= rect.y1:
+        shared = min(piece.rect.y1, rect.y1) - max(piece.rect.y0, rect.y0)
+        if piece.kind in ("label", "code", "drawing") and shared > 0.2 * piece.rect.height:
             wide |= piece.rect
     # In a paper with two columns, what is beside the figure belongs to the other column.
     texts = [piece.rect for piece in pieces if piece.kind == "text" and piece.rect.width > 60]
