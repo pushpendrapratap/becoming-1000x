@@ -20,16 +20,25 @@ import signal
 import sys
 import tempfile
 import textwrap
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
 import pymupdf
 
 import paths
-from edition import QuestionBanks, edition_html, is_complete, write_script
+from edition import (
+    QuestionBanks,
+    edition_html,
+    is_complete,
+    repair,
+    sweep_abandoned,
+    write_script,
+)
 from pdf_coverage import audit
-from pdf_pages import clean, read_page, survey
-from pdf_paragraphs import HYPHEN, NEW_ITEM, SENTENCE_END
+from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
+from pdf_paragraphs import HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
 from voice import audio_id
 
@@ -37,17 +46,37 @@ FRONT_AND_BACK_MATTER = re.compile(
     r"cover|copyright|.*contents$|preface|foreword|index|bibliography|references|about the|colophon",
     re.I,
 )
-BACK_MATTER = re.compile(r"^(index|bibliography|references|about the author|colophon)\b", re.I)
-NUMBERED_CHAPTER = re.compile(r"^(?:chapter\s+)?\d{1,3}(?:[.:]?\s+|$)", re.I)
+# Back matter is not read, from its bookmark up to the next chapter or appendix.
+BACK_MATTER = re.compile(
+    r"(index|bibliography|references|about the (authors?|cover)|colophon|works cited|glossary"
+    r"|(recommended|further) reading|acknowledge?ments?|\w+ glossary)\b|notes$",
+    re.I,
+)
+APPENDIX = re.compile(r"^appendix(\s+(?:[A-Z]|\d{1,2})\b[.:]?)?\s*", re.I)
+LETTERED = re.compile(r"^[A-Z](\.\d+)?[.:]?\s+\S")  # "A Proofs", which follows the references
+NUMBERED_CHAPTER = re.compile(r"^(?:chapter\s+)?(\d{1,3})(?:[.:]?\s+|$)", re.I)
 PART_OR_TITLE = re.compile(
     r"(part|book|section)\b|[ivxlc]+[.:]\s|(half )?title|dedication|epigraph|praise|list of"
     r"|acknowledg",
     re.I,
 )
 CHAPTER_NUMBER = re.compile(r"^(?:Chapter )?\d+[.:]?\s+", re.I)
-# Not a sentence about a figure, such as "Figure 1-2 shows".
-CAPTION = re.compile(r"^(Figure|Table|Example|Listing|Fig\.)\s+\d+[.-]\d+([.:]|\s(?![a-z]))")
+# A caption, not a sentence about a figure such as "Figure 1-2 shows". The number is matched
+# possessively (++ and *+), so that "Figure 2.1 shows" cannot be read as "Figure 2" and ".".
+CAPTION = re.compile(
+    r"^(?i:Figure|Fig\.?|Table|Example|Listing|Algorithm)\s+"
+    r"(?:[A-Z]\.?)?\d++(?:[.-]\d+)*+(?:[.:|]|\s(?![a-z])|$)"
+)
 LIST_NUMBER = re.compile(r"\d+\.")
+NOTE_NUMBER = re.compile(r"\d{1,3}[.)]?")  # a footnote mark or note number stored on its own
+REFERENCES = re.compile(
+    r"(?:[\dA-Z]{1,2}(?:\.\d+)*\.?\s+)?"
+    r"(references|bibliography|further reading|works cited|literature cited)",
+    re.I,
+)
+REFERENCE_ENTRY = re.compile(r"https?:|www\.|\b(19|20)\d\d\b|\bdoi\b|^\[?\d{1,3}\]?[.)]?\s", re.I)
+LABEL = 30  # characters. Shorter text without a sentence end can be a label in a diagram
+LABEL_RUN = 4
 
 PAGES_PER_PART = 24  # for a PDF without recognizable chapters
 INTRODUCTION = re.compile(r"(introduction|prologue)\b", re.I)
@@ -58,6 +87,7 @@ PAUSE = re.compile(r"[:;：；][\"'”’)\]]*$")  # a place to stop inside a se
 # Signs that a PDF was read badly. See find_problems.
 BROKEN_SHARE = 0.1  # of all passages. PDFs that read well stay below 0.05
 UNREADABLE = re.compile("[\ufffd\uffff]")  # what PDFs give for a letter they cannot name
+DAMAGED = "This file is damaged or is not a PDF. Download it again."
 
 
 # ---- Finding the chapters
@@ -70,6 +100,8 @@ class Route(NamedTuple):
     preface: int | None  # its page, when it comes before the first chapter
     end: int  # first page after the last chapter
     sections: dict  # page -> bookmark name
+    skipped: frozenset = frozenset()  # back matter between chapters, such as references
+    preface_end: int | None = None  # first page after the preface, if before the first chapter
 
 
 def plan_route(document, title, pages):
@@ -79,44 +111,150 @@ def plan_route(document, title, pages):
         for level, name, page in document.get_toc()
         if 0 < page <= len(document)
     ]
-    chapters = (
-        {p: name for level, name, p in bookmarks if level <= 3 and NUMBERED_CHAPTER.match(name)}
-        or {
-            p: name
-            for level, name, p in bookmarks
-            if level == 1 and not FRONT_AND_BACK_MATTER.match(name)
-        }
-        or _chapter_headings(pages)
-    )
+    titles = {title.casefold().strip(), title.split(":")[0].casefold().strip()}
+    unnumbered = [
+        (page, name)
+        for level, name, page in bookmarks
+        if level == 1
+        and not FRONT_AND_BACK_MATTER.match(name)
+        and not BACK_MATTER.match(name)
+        and not APPENDIX.match(name)
+        and name.casefold() not in titles
+    ]
+    candidates = [entry for entry in unnumbered if not PART_OR_TITLE.match(entry[1])]
+    entries = _numbered_chapters(bookmarks, candidates)
+    chapters = _by_page(entries or unnumbered) or _chapter_headings(pages)
     end = len(document) + 1
-    chapters |= _opening_chapters(bookmarks, chapters)
+    skipped = set()
     if chapters:
-        back_matter = [
-            p
-            for level, name, p in bookmarks
-            if p > max(chapters) and level == 1 and BACK_MATTER.match(name)
-        ]
-        end = min([*back_matter, end])
+        chapters |= _opening_chapters(bookmarks, chapters, titles)
+        level = _chapter_level(bookmarks, chapters)
+        appendices, ranges = _back_matter(bookmarks, chapters, level, end, pages)
+        chapters |= appendices
+        for start, stop in ranges:
+            skipped.update(range(start, stop))
+        skipped -= set(chapters)
+        while end - 1 in skipped:
+            end -= 1
+        skipped = {page for page in skipped if page < end}
     elif len(document) <= PAGES_PER_PART:
         chapters = {1: title}
     else:
         for first in range(1, len(document) + 1, PAGES_PER_PART):
             last = min(first + PAGES_PER_PART - 1, len(document))
             chapters[first] = f"Pages {first}–{last}"
-    preface = next(
-        (p for _, name, p in bookmarks if name.lower() == "preface" and p < min(chapters)), None
+    preface, preface_end = None, None
+    for i, (level, name, page) in enumerate(bookmarks):
+        if name.lower() == "preface" and page < min(chapters):
+            preface = page
+            # Acknowledgments and "about this book" follow it in the front matter.
+            following = [p for other, _, p in bookmarks[i + 1 :] if other <= level and p > page]
+            preface_end = min([*following, min(chapters)])
+            break
+    sections = {p: name for _, name, p in bookmarks}
+    return Route(
+        sorted(chapters.items()), preface, end, sections, frozenset(skipped), preface_end
     )
-    return Route(sorted(chapters.items()), preface, end, {p: name for _, name, p in bookmarks})
 
 
-def _opening_chapters(bookmarks, chapters):
+def _numbered_chapters(bookmarks, unnumbered):
+    """Bookmarks that start with a number, if they are a list of chapters.
+
+    A book with unnumbered chapters can have a numbered list inside one of them, such as
+    "5 rules for focus" or "1. Cue", "2. Reward". Numbering that restarts, a single number or a
+    list under one chapter is not the list of chapters, unless there is nothing else to go by.
+    """
+    entries, numbers, parents = [], [], []
+    above = {}
+    for level, name, page in bookmarks:
+        above = {k: v for k, v in above.items() if k < level}
+        match = NUMBERED_CHAPTER.match(name)
+        if level <= 3 and match:
+            entries.append((page, name))
+            numbers.append(int(match[1]))
+            parents.append(above[max(above)] if above else None)
+        above[level] = (page, name)
+    if not entries or not unnumbered:
+        return entries
+    if any(name.lower().startswith("chapter") for _, name in entries):
+        return entries
+    rising = all(first < second for first, second in zip(numbers, numbers[1:]))
+    inside_one = len(set(parents)) == 1 and parents[0] in unnumbered
+    return entries if len(entries) > 1 and rising and not inside_one else []
+
+
+def _by_page(entries):
+    """Page -> name. Papers start several sections on one page, so their names are joined."""
+    names = {}
+    for page, name in entries:
+        names.setdefault(page, {})[name] = None
+    return {page: " · ".join(found) for page, found in names.items()}
+
+
+def _chapter_level(bookmarks, chapters):
+    # A part title can share a page with a chapter, so compare names too.
+    return min(
+        (level for level, name, page in bookmarks if name in chapters.get(page, "").split(" · ")),
+        default=0,
+    )
+
+
+def _back_matter(bookmarks, chapters, level, end, pages):
+    """Appendices that become chapters, and the (first, after last) pages of back matter."""
+    first = min(chapters)
+    appendices, ranges = [], []
+    skipping = None
+    for found, name, page in bookmarks:
+        if page <= first or found > max(level, 1):
+            continue
+        if skipping and found > skipping[1]:
+            continue  # part of the back matter, such as the letters of an index
+        topic = APPENDIX.sub("", name)
+        appendix = bool(APPENDIX.match(name))
+        if BACK_MATTER.match(topic):
+            if not skipping:
+                skipping = _starts_on(name, page, pages), found
+            continue
+        resumes = appendix or page in chapters or (skipping and LETTERED.match(name))
+        if skipping and resumes:
+            ranges.append((skipping[0], page))
+            skipping = None
+        if resumes and (appendix or LETTERED.match(name)) and page not in chapters:
+            appendices.append((page, name))
+    if skipping:
+        ranges.append((skipping[0], end))
+    return _by_page(appendices), ranges
+
+
+def _starts_on(name, page, pages):
+    """The first page that is all back matter.
+
+    When the heading is below some text, that page is still the end of the chapter before.
+    """
+    if page > len(pages):
+        return page
+    heading = re.sub(r"\W", "", APPENDIX.sub("", name)).casefold()
+    before = 0
+    for block in pages[page - 1].blocks:
+        if block.is_running:
+            continue
+        if len(block.text) < 100 and heading in re.sub(r"\W", "", block.text).casefold():
+            return page + (before > 200)
+        before += len(block.text)
+    return page
+
+
+def _opening_chapters(bookmarks, chapters, titles=frozenset()):
     """Unnumbered chapters before the first one, such as an Introduction before Chapter 1.
 
     Later ones, such as an Epilogue, are read as part of the chapter before them.
     """
     first = min(chapters, default=0)
-    # A part title can share a page with a chapter, so compare names too.
-    level = min((lvl for lvl, name, page in bookmarks if chapters.get(page) == name), default=0)
+    level = _chapter_level(bookmarks, chapters)
+    # A bookmark on page 1 followed by front matter names the book, not a chapter of it.
+    front = [
+        page for _, name, page in bookmarks if page < first and FRONT_AND_BACK_MATTER.match(name)
+    ]
     names = {
         page: name
         for lvl, name, page in bookmarks
@@ -124,6 +262,8 @@ def _opening_chapters(bookmarks, chapters):
         and lvl <= level
         and not FRONT_AND_BACK_MATTER.match(name)
         and not PART_OR_TITLE.match(name)
+        and name.casefold() not in titles
+        and not (page == 1 and any(other > 1 for other in front))
     }
     following = sorted([page for lvl, _, page in bookmarks if lvl <= level] + [first])
     return {
@@ -156,7 +296,9 @@ def _chapter_headings(pages):
 class Narration:
     """The passages and chapters of the course, collected in reading order."""
 
-    def __init__(self, opening, page):
+    def __init__(self, opening, page, about=Survey()):
+        self.about = about
+        self.references = None  # text size of the heading of a reference list that is being skipped
         self.chapters = [dict(name=opening, page=page, at=0)]
         self.section = opening
         self.items = []
@@ -167,6 +309,7 @@ class Narration:
         short_name = CHAPTER_NUMBER.sub("", name) or name
         self.chapters.append(dict(name=short_name, page=page, at=len(self.items)))
         self.unfinished = None
+        self.references = None
 
     def add(self, page, text, *, source=False, **extra):
         """Add a passage. extra marks it as a visual pause or the start of a test."""
@@ -203,7 +346,7 @@ class Narration:
         offset = len(start)
         if re.search(rf"\w[{HYPHEN}-]$", start):
             word, _, text = text.partition(" ")  # the second half of a broken word
-            if start.endswith(HYPHEN):
+            if start.endswith(HYPHEN) or not keeps_hyphen(start, word, self.about):
                 # The first new letter replaces the hyphen. Don't count it twice.
                 offset -= 1
                 spans = self._spoken[page - 1]
@@ -219,18 +362,20 @@ class Narration:
         return text
 
 
-def write_narration(title, pages, route):
+def write_narration(title, pages, route, about=Survey()):
     """Return the Narration and, for each chapter, its source text as (page, text) pairs."""
     first_page = route.chapters[0][0]
     if route.preface:
-        narration = Narration("Preface", route.preface)
+        narration = Narration("Preface", route.preface, about)
     else:
-        narration = Narration("Introduction", first_page)
+        narration = Narration("Introduction", first_page, about)
         narration.add(first_page, title + ". Listen for the main idea and how you could use it.")
 
     starts = [(route.preface, "Preface")] if route.preface else []
     starts += route.chapters
     ends = [page for page, _ in starts[1:]] + [route.end]
+    if route.preface and route.preface_end:
+        ends[0] = route.preface_end
     sources = []
     for (start, name), end in zip(starts, ends):
         is_preface = start == route.preface
@@ -238,12 +383,13 @@ def write_narration(title, pages, route):
             narration.start_chapter(name, start)
         narration.section = name
         source = []
-        for number in range(start, end):
+        numbers = [number for number in range(start, end) if number not in route.skipped]
+        for number in numbers:
             narration.section = route.sections.get(number, narration.section)
             source += _narrate_page(narration, number, pages[number - 1])
         if not is_preface:
             sources.append(source or [(start, name)])
-            narration.add(end - 1, "Time for a field test. Answer from memory.", quiz=True)
+            narration.add(numbers[-1], "Time for a field test. Answer from memory.", quiz=True)
         elif not narration.items:
             narration.add(start, title)
     return narration, sources
@@ -252,28 +398,56 @@ def write_narration(title, pages, route):
 def _narrate_page(narration, number, page):
     """Add a page to the narration. Returns the text that questions may be written about."""
     blocks = [block for block in page.blocks if not block.is_running]
-    caption = next((block for block in blocks if CAPTION.match(block.text)), None)
-    has_code = any(block.is_code and len(block.text) > 12 for block in blocks)
+    blocks = _without_references(narration, blocks)
+    captions = [i for i, block in enumerate(blocks) if CAPTION.match(block.text)]
+    # Each figure or listing gets its own stop, with what belongs to it: the code, labels and
+    # formulas up to the next caption, and for the first one also what is above it.
+    starts = [0, *captions[1:], len(blocks)]
+    labels = _diagram_labels(blocks) if captions or page.has_visual else set()
+    code = {i for i, block in enumerate(blocks) if block.is_code and len(block.text) > 12}
+    formulas = {i for i, block in enumerate(blocks) if block.is_formula}
     equation = find_equation(blocks)
-    has_pause = page.has_visual or has_code or caption or equation
-    excerpt = "\n".join(b.text for b in blocks if b.is_code and b is not caption) if has_code else ""
-    if has_pause and not caption:
-        _add_visual_pause(narration, number, None, has_code, equation, excerpt)
+
+    stops = {}  # block -> what its visual pause shows
+    for start, end in zip(starts, starts[1:]):
+        part = range(start, end)
+        has_code = any(i in code for i in part)
+        shown = [
+            blocks[i].text
+            for i in part
+            if i not in captions
+            and (i in labels or i in formulas or (has_code and blocks[i].is_code))
+        ]
+        at = next((i for i in captions if i in part), None)
+        stops[at] = dict(
+            has_code=has_code,
+            equation=equation if start == 0 else None,
+            excerpt="\n".join(shown),
+            formula=any(i in formulas for i in part),
+        )
+    # Without a caption, the stop is before the text of the page.
+    if not captions and (page.has_visual or code or formulas or equation):
+        _add_visual_pause(narration, number, None, **stops[None])
 
     unfinished, narration.unfinished = narration.unfinished, None
+    has_prose = any(len(block.text) > 40 for block in blocks if not block.is_code)
     source = []
-    for block in blocks:
+    for i, block in enumerate(blocks):
         text = block.text
-        if block is caption:
+        if i in captions:
             # Stop where the figure is described, so that nothing is read out of order.
-            _add_visual_pause(narration, number, text, has_code, equation, excerpt)
+            _add_visual_pause(narration, number, text, **stops[i])
             for passage in _split_caption(text)[1]:
                 narration.add(number, passage, source=True)
             continue
-        if block.is_code and has_code:
+        if (block.is_code and code) or i in labels or block.is_formula:
             continue  # Shown in the visual pause.
         if len(text) < 3 and LIST_NUMBER.fullmatch(text):
             continue
+        if has_prose and NOTE_NUMBER.fullmatch(text):
+            continue
+        if len(text) <= 3 and not any(map(str.isalnum, text)):
+            continue  # a bullet or ornament stored on its own
         if block.size >= 16 and len(text) < 100:
             narration.section = text
         source.append((number, text))
@@ -294,7 +468,63 @@ def _narrate_page(narration, number, page):
                 last["scan"] = True
         if block.is_unfinished and not PAUSE.search(text):
             narration.unfinished = (block.size, last)
+    if narration.references is not None:
+        narration.unfinished = None  # The heading of a list does not run on to the next page.
     return source
+
+
+def _without_references(narration, blocks):
+    """Leave out reference lists, which can continue for pages, up to the next heading.
+
+    A list is recognized by its heading and by an entry soon after it, because "References" can
+    also be a cell of a table.
+    """
+    kept = []
+    for i, block in enumerate(blocks):
+        if narration.references is not None:
+            heading = (
+                block.size >= narration.references - 0.5
+                and len(block.text) < 100
+                and not block.text.endswith((".", ","))
+                and block.text[:1].isupper()
+                and not REFERENCE_ENTRY.search(block.text)
+            )
+            if not heading:
+                continue
+            narration.references = None
+        kept.append(block)
+        following = blocks[i + 1 : i + 4]
+        if REFERENCES.fullmatch(block.text) and (
+            not following or any(REFERENCE_ENTRY.search(other.text) for other in following)
+        ):
+            narration.references = block.size
+    return kept
+
+
+def _diagram_labels(blocks):
+    """The blocks that are words inside a diagram or cells of a table, as indexes."""
+    sizes = Counter()
+    for block in blocks:
+        sizes[block.size] += len(block.text)
+    body = max(sizes, key=sizes.get, default=0)
+    labels, run = set(), []
+    for i, block in enumerate([*blocks, None]):
+        if (
+            block
+            and len(block.text) < LABEL
+            and block.size <= body + 0.5
+            and not (block.is_code or block.is_formula)
+            and not SENTENCE_END.search(block.text)
+            and not NEW_ITEM.match(block.text)
+            and not CAPTION.match(block.text)
+            and not (i and blocks[i - 1].text.endswith(":"))
+        ):
+            run.append(i)
+            continue
+        if len(run) >= LABEL_RUN:
+            labels.update(run)
+        run = []
+    return labels
 
 
 def _carries_on(size, block, page):
@@ -307,8 +537,8 @@ def _carries_on(size, block, page):
     return block.text[0].islower() or not page.used_ocr
 
 
-def _add_visual_pause(narration, number, caption, has_code, equation, excerpt):
-    label = "Worked example" if has_code else "Page detail"
+def _add_visual_pause(narration, number, caption, has_code, equation, excerpt, formula):
+    label = "Worked example" if has_code else "Formula" if formula else "Page detail"
     if equation:
         label = "Try the math"
     if caption:
@@ -317,6 +547,8 @@ def _add_visual_pause(narration, number, caption, has_code, equation, excerpt):
         focus = "Predict how the result changes if you double the first number."
     elif has_code:
         focus = "Trace the steps and predict the result before continuing."
+    elif formula:
+        focus = "Say what each symbol stands for before continuing."
     else:
         focus = "What does this show about " + narration.chapters[-1]["name"][:75] + "?"
     prefix = f"Look at page {number}. "
@@ -343,19 +575,35 @@ def _split_caption(caption):
 
 
 def split_into_passages(text):
-    """Split a paragraph into sentences, and long sentences at a space."""
-    for sentence in re.split(r'(?<=[.!?])\s+(?=[A-Z“"])', text):
+    """Split a paragraph into sentences, and long sentences at a pause."""
+    for sentence in split_sentences(text):
         while len(sentence) > LONGEST_PASSAGE:
-            cut = sentence.rfind(" ", 80, LONGEST_PASSAGE)
-            if cut < 0:
-                cut = 240
-            elif len(sentence) - cut < 48 and " " in sentence[90:195]:
-                # Cut earlier so that the last part is not just a few words.
-                cut = sentence.rfind(" ", 90, 195)
+            cut = _cut_at_pause(sentence)
             yield sentence[:cut]
             sentence = sentence[cut:].strip()
         if sentence and not LIST_NUMBER.fullmatch(sentence):
             yield sentence
+
+
+def _cut_at_pause(sentence):
+    """Where to cut a long sentence: after a comma or the like, else at a space.
+
+    Each part is recorded on its own, so the voice ends its phrase there.
+    """
+    pauses = [
+        match.end() - 1
+        for match in re.finditer(r"[,;:—]\s", sentence[:LONGEST_PASSAGE])
+        if match.end() - 1 >= 80 and len(sentence) - match.end() >= 48
+    ]
+    if pauses:
+        return pauses[-1]
+    cut = sentence.rfind(" ", 80, LONGEST_PASSAGE)
+    if cut < 0:
+        return 240
+    if len(sentence) - cut < 48 and " " in sentence[90:195]:
+        # Cut earlier so that the last part is not just a few words.
+        return sentence.rfind(" ", 90, 195)
+    return cut
 
 
 def find_equation(blocks):
@@ -398,6 +646,9 @@ def find_problems(items, pages):
         share = round(100 * broken / len(passages))
         problems.append(f"About {share}% of the passages break off in the middle of a sentence.")
 
+    failed = [number for number, page in enumerate(pages, 1) if page.ocr_failed]
+    if failed:
+        problems.append(f"Text could not be recognized on {_page_list(failed)}.")
     unread = [number for number, page in enumerate(pages, 1) if page.is_unread]
     if unread:
         problems.append(f"No text was found on the scanned {_page_list(unread)}.")
@@ -439,17 +690,37 @@ def _page_list(numbers):
 def write_tests(sources, use_ai):
     """One test per chapter and a final one. Also returns which of them AI wrote."""
     # The final test samples every chapter equally, however long it is.
-    final = [pair for source in sources for pair in source[:: max(1, len(source) // 20)][:20]]
+    sample = [pair for source in sources for pair in _spread(source, 20)]
     banks = QuestionBanks()
-    written_by_ai = []
-    for i, source in enumerate([*sources, final], 1):
+    written_by_ai, asked = [], []
+    for i, source in enumerate([*sources, None], 1):
         print(f"Building field test {i} of {len(sources) + 1}", flush=True)
-        questions, by_ai = write_questions(source, use_ai)
+        questions, by_ai = write_questions(source or _without(sample, asked), use_ai)
+        # Text recall gives the sentence it asked about as the reason.
+        asked += [question.reason for question in questions]
         banks.add_test(
             questions, "Teach these three points in your own words.", "Explain your answer."
         )
         written_by_ai.append(by_ai)
     return banks, written_by_ai
+
+
+def _spread(source, most):
+    """At most this many entries, evenly from the first to the last."""
+    if len(source) <= most:
+        return source
+    return [source[round(i * (len(source) - 1) / (most - 1))] for i in range(most)]
+
+
+def _without(source, asked):
+    """The source without the sentences that the chapter tests asked about, if any is left."""
+    fresh = []
+    for page, text in source:
+        for sentence in asked:
+            text = text.replace(sentence, " ")
+        if text.strip():
+            fresh.append((page, text.strip()))
+    return fresh or source
 
 
 # ---- Creating the edition
@@ -458,22 +729,24 @@ def write_tests(sources, use_ai):
 def compile_book(pdf, folder, use_ai=True):
     """Create all files of the edition in folder, which must exist."""
     shutil.copyfile(pdf, folder / "source.pdf")
-    document = pymupdf.open(folder / "source.pdf")
-    if not document.is_pdf or document.needs_pass or not len(document):
-        raise ValueError("Choose an unlocked, nonempty PDF.")
+    try:
+        document = pymupdf.open(folder / "source.pdf")
+    except pymupdf.FileDataError as error:  # also EmptyFileError
+        raise ValueError(DAMAGED) from error
+    if document.needs_pass:
+        raise ValueError("This PDF needs a password. Save an unlocked copy in Preview first.")
+    if not document.is_pdf or not len(document):
+        raise ValueError(DAMAGED)
     title = clean(document.metadata.get("title") or pdf.stem)[:200] or pdf.stem
     author = clean(document.metadata.get("author") or "")[:120]
 
     for name in ("pages", "figures", "audio"):
         (folder / name).mkdir()
-    pages = []
     about = survey(document)
-    for number, page in enumerate(document, 1):
-        if number == 1 or number % 5 == 0:
-            print(f"Reading page {number} of {len(document)}", flush=True)
-        pages.append(read_page(page, folder, number, about))
+    pages = _read_pages(document, folder, about)
 
-    narration, sources = write_narration(title, pages, plan_route(document, title, pages))
+    route = plan_route(document, title, pages)
+    narration, sources = write_narration(title, pages, route, about)
     if not any(page.blocks for page in pages):
         raise ValueError("No readable text found, including with local OCR.")
     banks, written_by_ai = write_tests(sources, use_ai)
@@ -497,6 +770,32 @@ def compile_book(pdf, folder, use_ai=True):
     (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")
 
 
+def _read_pages(document, folder, about):
+    """Read every page. Only the slow part, encoding the page images, runs on other threads,
+    because PyMuPDF must stay on one.
+    """
+    pages = []
+    saving = []
+    encoders = ThreadPoolExecutor(3)
+
+    def save(image, file):
+        saving.append(encoders.submit(save_page_image, image.copy(), file))
+        if len(saving) > 6:  # Each waiting image takes several megabytes.
+            saving.pop(0).result()
+
+    try:
+        for number, page in enumerate(document, 1):
+            if number == 1 or number % 5 == 0:
+                print(f"Reading page {number} of {len(document)}", flush=True)
+            pages.append(read_page(page, folder, number, about, save))
+        for image in saving:
+            image.result()  # A full disk must still stop the import.
+    finally:
+        # Also when cancelled: nothing may write into the folder while it is removed.
+        encoders.shutdown(cancel_futures=True)
+    return pages
+
+
 def file_hash(path):
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -505,6 +804,7 @@ def file_hash(path):
 def install(pdf):
     """Add the PDF to the library unless it is there already. Returns the edition to open."""
     paths.LIBRARY.mkdir(parents=True, exist_ok=True)
+    sweep_abandoned(paths.LIBRARY, ".building-")
     # Build under a name the app ignores, so a cancelled import leaves no half edition.
     with tempfile.TemporaryDirectory(dir=paths.LIBRARY, prefix=".building-") as folder:
         # Another program can replace the PDF at any time. Everything below uses this copy, so
@@ -517,13 +817,17 @@ def install(pdf):
         if is_complete(paths.EVALS) and hand_made.exists() and key == file_hash(hand_made):
             return "curated"
         destination = paths.LIBRARY / key
-        if not destination.exists():
+        exists = destination.exists()
+        if not exists or not is_complete(destination):
             edition = Path(folder) / "edition"
             edition.mkdir()
             compile_book(copy, edition)
-            edition.rename(destination)
-            # Only this import should offer the whole book. Reopening never repeats the prompt.
-            print("NEW PDF", flush=True)
+            if exists:
+                repair(edition, destination)
+            else:
+                edition.rename(destination)
+                # Only this import should offer the whole book. Reopening never repeats the prompt.
+                print("NEW PDF", flush=True)
     return key
 
 

@@ -64,7 +64,9 @@ class PronunciationTests(unittest.TestCase):
             ("if a != b", "if a  not equal to  b"),
             ("if x > 3 && y < 4", "if x greater than 3 && y less than 4"),
             ("f -> int", "f to int"),
-            ("O(N^2) and 10^-3", "O(N to the power 2) and 10 to the power -3"),
+            ("O(N^2) and 10^-3", "O(N squared) and 10 to the power -3"),
+            ("x² + y^3 = 2^10", "x squared + y cubed equals 2 to the power 10"),
+            ("e^2.5 and 2^32", "e to the power 2.5 and 2 to the power 32"),
         ):
             with self.subTest(written):
                 self.assertEqual(voice.speakable(written), spoken)

@@ -64,7 +64,9 @@ OPERATORS = [
     (re.compile(r"(?<= )<(?= )"), "less than"),
     (re.compile(r"(?<= )>(?= )"), "greater than"),
     (re.compile(r"(?<= )->(?= )"), "to"),
-    # Powers, but not the "^" that starts a pattern such as ^[a-z].
+    (re.compile(r"(?<=[\w)\]])(?:\^2(?![\d.])|²)"), " squared"),
+    (re.compile(r"(?<=[\w)\]])(?:\^3(?![\d.])|³)"), " cubed"),
+    # Other powers, but not the "^" that starts a pattern such as ^[a-z].
     (re.compile(r"(?<=[\w)\]])\^(?=[\w(−-])"), " to the power "),
 ]
 
