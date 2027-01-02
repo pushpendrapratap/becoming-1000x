@@ -616,7 +616,20 @@ def _chart(raw, scene, context, notes):
         _not_in_the_book("values", invented, scene, notes)
     if clean_text(raw.get("unit"), 24):
         scene["unit"] = clean_text(raw.get("unit"), 24)
-    return [made["k"] for made in scene["series"]], {}
+
+    def point(raw_step, step, notes):
+        """The columns that a step talks about: named by their labels, stored by their positions."""
+        named = raw_step.get("point")
+        named = named if isinstance(named, list) else [] if named is None else [named]
+        places = [label.casefold() for label in x]
+        for name in named:
+            name = clean_text(name, 24)
+            if name.casefold() not in places:
+                notes.add(f"A step points at “{name}”, which is not one of the labels in “x”.")
+            elif places.index(name.casefold()) not in step.get("point", []):
+                step.setdefault("point", []).append(places.index(name.casefold()))
+
+    return [made["k"] for made in scene["series"]], dict(extra=point)
 
 
 def _formula(raw, scene, context, notes):
@@ -793,7 +806,18 @@ def _figure(raw, scene, context, notes):
             else "There are no figures to show here."
         )
     scene["item"] = stops[label]
-    return None, {}
+
+    def look(raw_step, step, notes):
+        """The part of the picture that a step talks about, such as “top left” or “middle”."""
+        words = clean_text(raw_step.get("look"), 40).lower()
+        for other, usual in (("upper", "top"), ("lower", "bottom"), ("cent", "middle")):
+            words = words.replace(other, usual)
+        sides = [side for side in ("top", "bottom", "left", "right") if side in words]
+        place = " ".join(sides) or ("middle" if "middle" in words else "")
+        if place:
+            step["look"] = place
+
+    return None, dict(extra=look)
 
 
 def _quiz(raw, scene, context, notes):

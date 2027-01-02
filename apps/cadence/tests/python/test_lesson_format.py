@@ -462,6 +462,16 @@ class ProblemTests(unittest.TestCase):
         self.assertEqual(scene["series"][0]["values"], [1, 2.5])
         self.assertNotIn("unit", checked_scene(chart(["a", "b"], [1, 2]))[0])
 
+        pointing = chart([2021, "Two years later"], [1, 2])
+        pointing["steps"] = [
+            dict(say="Both."),
+            dict(say="The first.", point=2021),
+            dict(say="Both again.", point=["two years LATER", "2021", "2021"]),
+            dict(say="No such year.", point=["2050"]),
+        ]
+        scene = self.kept(pointing, "“2050”, which is not one of the labels")
+        self.assertEqual([step.get("point") for step in scene["steps"]], [None, [0], [1, 0], None])
+
     def test_formula(self):
         self.left_out(
             dict(
@@ -543,6 +553,10 @@ class ProblemTests(unittest.TestCase):
         scene, problems = checked_scene(figure)
         self.assertEqual((scene["item"], problems, "ref" in scene), (2, [], False))
         self.left_out({**figure, "stop": "F9"}, "not one of the figures listed")
+        words = ("top left", "Upper-right corner", "centre", "the lower half", "somewhere", None, 7)
+        figure["steps"] = [dict(say="Look.", look=word) for word in words]
+        looks = [step.get("look") for step in checked_scene(figure)[0]["steps"]]
+        self.assertEqual(looks, ["top left", "top right", "middle", "bottom", None, None, None])
         self.left_out(figure, "no figures to show", repo_context())
 
     def test_lab(self):
