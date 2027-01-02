@@ -25,13 +25,24 @@ This module does not read or write files, and it never runs anything from a less
 formula is computed by evaluate(), a small calculator.
 """
 
-import ast
 import json
 import math
 import re
 
 import discovery
+import scene_data
+import scene_ideas
+import scene_math
+from scene_tools import (
+    CELL, FIELD, LABEL, LINK_LABEL, MARK_NOTE, MEANING, NOTE, OPTION, POINT, PRECISE, QUESTION, QUOTE,
+    REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key, clean_text, elements, evaluate,
+    finite_number, labelled, tidy_number, whole_number, whole_sentences,
+)
 from voice import audio_id
+
+# Modules that check further kinds of scene, each together with the words that describe them to a
+# tutor. Their kinds are drawn by the file of the same name in reader/.
+PICTURES = (scene_data, scene_math, scene_ideas)
 
 KINDS = (
     "points",
@@ -44,6 +55,7 @@ KINDS = (
     "code",
     "figure",
     "quiz",
+    *(kind for module in PICTURES for kind in module.BUILDERS),
 )
 WALK_KINDS = ("system", "terms", "record", "why")  # only in the chapters of a walkthrough
 LAYOUTS = ("flow", "down", "cycle", "hub", "states")
@@ -54,123 +66,12 @@ LONGEST_SAY = 500  # characters; more than half a minute of speech for one step
 MOST_CODE_LINES = 40
 LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
 
-# Longer text is cut, because the page has a fixed amount of room for each of these.
-TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
-MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 400, 40, 240, 300
-TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
-
 # A quote counts as found when this many of its words stand together in the text.
 SHORTEST_QUOTE = 4  # words, when all of them are found
 SHORTEST_RUN = 6  # words, when only part of the quote is found
 SMALLEST_SHARE = 0.6  # of the quote's words
 
 SHORTEST_PROOF = 6  # characters; a line such as "}" is in every file and proves nothing
-
-
-# ---- Lab formulas
-
-# A number may not run straight into a name, or 0x10 and 1_000 would pass as two tokens.
-_FORMULA_TOKEN = re.compile(
-    r"\s*(?:(\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])|[A-Za-z_]\w*|[-+*/^(),])"
-)
-_ONE_ARGUMENT = {
-    "sqrt": math.sqrt,
-    "abs": abs,
-    "exp": math.exp,
-    "ln": math.log,
-    "log": math.log10,
-    "log2": math.log2,
-    # Python rounds halves to the even neighbour and JavaScript rounds them up. This is the same
-    # in both.
-    "round": lambda x: math.floor(x + 0.5),
-    "floor": math.floor,
-    "ceil": math.ceil,
-}
-_ANY_ARGUMENTS = {"min": min, "max": max}
-_OPERATORS = {
-    ast.Add: lambda a, b: a + b,
-    ast.Sub: lambda a, b: a - b,
-    ast.Mult: lambda a, b: a * b,
-    ast.Div: lambda a, b: a / b,
-    ast.Pow: math.pow,
-}
-
-
-def evaluate(expr, values, *, finite=False):
-    """The value of a lab formula for these variable values, as a float.
-
-    Raises ValueError for anything that is not a formula. A formula that has no value at this
-    point, such as a division by zero, gives infinity or NaN, like the page's own evaluator
-    (Scenes.evaluate in reader/scenes.js). tests/lessons/expressions.json keeps the two in step.
-    """
-    if not isinstance(expr, str) or not expr.strip():
-        raise ValueError("The formula is empty.")
-    # Only these tokens exist in the page's evaluator. Checking them first keeps out everything
-    # else that Python would accept, such as 0x10, 1_000 or a string.
-    position = 0
-    while position < len(expr.rstrip()):
-        token = _FORMULA_TOKEN.match(expr, position)
-        if not token:
-            raise ValueError(
-                f"The formula has a character that is not allowed: {expr[position:][:12]}"
-            )
-        position = token.end()
-    if "**" in expr.replace(" ", ""):
-        raise ValueError("Write a power as ^.")
-    try:
-        tree = ast.parse(expr.strip().replace("^", "**"), mode="eval")
-    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
-        raise ValueError("The formula is not complete.") from error
-
-    def calculate(node):
-        value = _formula_value(node, values, calculate)
-        # A finite final result can hide an invalid operation, e.g. min(x, sqrt(-1)).
-        if finite and not math.isfinite(value):
-            raise ValueError("The formula must be defined across the entire slider range.")
-        return value
-
-    try:
-        return float(calculate(tree.body))
-    except RecursionError as error:
-        raise ValueError("The formula is nested too deeply.") from error
-
-
-def _formula_value(node, values, calculate):
-    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        return float(node.value)
-    if isinstance(node, ast.Name):
-        if node.id in values:
-            return float(values[node.id])
-        if node.id == "pi":
-            return math.pi
-        raise ValueError(f"The formula uses “{node.id}”, which is not one of the variables.")
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        return -calculate(node.operand)
-    if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
-        left = calculate(node.left)
-        right = calculate(node.right)
-        return _computed(_OPERATORS[type(node.op)], left, right)
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
-        arguments = [calculate(argument) for argument in node.args]
-        name = node.func.id
-        if name in _ONE_ARGUMENT and len(arguments) == 1:
-            return _computed(_ONE_ARGUMENT[name], *arguments)
-        if name in _ANY_ARGUMENTS and arguments:
-            return _computed(_ANY_ARGUMENTS[name], arguments)
-        raise ValueError(f"The formula uses “{name}(…)” in a way that is not allowed.")
-    raise ValueError("The formula uses something other than numbers, variables and + - * / ^.")
-
-
-def _computed(function, *arguments):
-    """Apply function. Where Python would stop with an error, JavaScript gives one of these."""
-    try:
-        return function(*arguments)
-    except ZeroDivisionError:
-        return math.nan if arguments[0] == 0 else math.copysign(math.inf, arguments[0])
-    except OverflowError:
-        return math.inf
-    except ValueError:  # outside the function's domain, such as sqrt(-1)
-        return math.nan
 
 
 # ---- What a lesson is checked against
@@ -277,7 +178,7 @@ class RepoContext:
         if file is None:
             return None
         lines = [" ".join(line.split()) for line in self.lines(file)]
-        claimed = min(max(_whole(place.get("line"), 1), 1), len(lines))
+        claimed = min(max(whole_number(place.get("line"), 1), 1), len(lines))
         anchor = " ".join(str(place.get("anchor") or "").split())
         if not anchor:
             return file, claimed, False
@@ -401,21 +302,6 @@ def steps_in_order(lesson):
 # ---- Checking
 
 
-class _Notes:
-    """Collects the problems of one scene, each starting with the scene's number and kind."""
-
-    def __init__(self, problems, number, kind):
-        self.problems = problems
-        self.prefix = f"Scene {number} ({kind}): "
-
-    def add(self, text):
-        self.problems.append(self.prefix + text)
-
-
-class _Unusable(Exception):
-    """The scene cannot be drawn. The message says why."""
-
-
 def check(raw, context):
     """Return (lesson, problems). lesson is None only when no scene can be used.
 
@@ -429,7 +315,7 @@ def check(raw, context):
     scenes, positions = [], {}
     for number, raw_scene in enumerate(raw["scenes"], 1):
         kind = raw_scene.get("kind") if isinstance(raw_scene, dict) else None
-        notes = _Notes(problems, number, kind if kind in kinds else "unknown kind")
+        notes = Notes(problems, number, kind if kind in kinds else "unknown kind")
         if kind not in kinds:
             notes.add(
                 f"“{clean_text(kind, 30)}” is not a kind of scene. Use one of: {', '.join(kinds)}."
@@ -438,7 +324,7 @@ def check(raw, context):
         try:
             scenes.append(_scene(kind, raw_scene, context, notes))
             positions[number - 1] = len(scenes) - 1
-        except _Unusable as reason:
+        except Unusable as reason:
             notes.add(f"{reason} This scene was left out.")
     if len(scenes) > context.most:
         problems.append(f"There are {len(scenes)} scenes. Use at most {context.most}.")
@@ -507,10 +393,14 @@ def _scene(kind, raw, context, notes):
 # ---- Steps
 
 
-def _steps(raw, keys, notes, variables=None, is_diagram=False, is_map=False):
-    """The steps of a scene. keys are the elements they may show, or None if the kind has none."""
+def _steps(raw, keys, notes, variables=None, is_diagram=False, is_map=False, extra=None):
+    """The steps of a scene. keys are the elements they may show, or None if the kind has none.
+
+    A kind whose picture changes in its own way gives `extra(raw_step, step, notes)`, which reads what
+    a step does to the picture and adds it to the stored step.
+    """
     if not isinstance(raw, list) or not raw:
-        raise _Unusable("It has no steps.")
+        raise Unusable("It has no steps.")
     if len(raw) > MOST_STEPS:
         notes.add(f"It has {len(raw)} steps. Use at most {MOST_STEPS}, or make two scenes.")
         raw = raw[:MOST_STEPS]
@@ -526,7 +416,7 @@ def _steps(raw, keys, notes, variables=None, is_diagram=False, is_map=False):
             notes.add(
                 f"A step says more than {LONGEST_SAY} characters. Keep each step to one to three sentences."
             )
-            say = _whole_sentences(say, LONGEST_SAY)
+            say = whole_sentences(say, LONGEST_SAY)
         step = dict(say=say)
         if keys is not None:
             step["show"] = _shown(raw_step.get("show"), keys, notes, is_diagram)
@@ -534,9 +424,11 @@ def _steps(raw, keys, notes, variables=None, is_diagram=False, is_map=False):
             moved = _slider_moves(raw_step["set"], variables, notes)
             if moved:
                 step["set"] = moved
+        if extra:
+            extra(raw_step, step, notes)
         steps.append(step)
     if not steps:
-        raise _Unusable("None of its steps says anything.")
+        raise Unusable("None of its steps says anything.")
     # What no step names stays dim on the map. Anywhere else it would stay invisible.
     if keys and not is_map:
         _show_everything(steps, keys, is_diagram)
@@ -582,7 +474,7 @@ def _quiz_steps(raw, scene):
         if all(says):
             return [dict(say=say) for say in says]
     answer = scene["options"][scene["answer"]]
-    explained = _whole_sentences(f"{answer}. {scene['why']}", LONGEST_SAY)
+    explained = whole_sentences(f"{answer}. {scene['why']}", LONGEST_SAY)
     return [dict(say=scene["question"]), dict(say=explained)]
 
 
@@ -591,22 +483,22 @@ def _quiz_steps(raw, scene):
 
 def _points(raw, scene, context, notes):
     def point(raw_point, _):
-        return _labelled(raw_point, "text", POINT)
+        return labelled(raw_point, "text", POINT)
 
-    points = _elements(raw.get("points"), notes, "points", 1, 6, point)
+    points = elements(raw.get("points"), notes, "points", 1, 6, point)
     scene["points"] = points
     return [point["k"] for point in points], {}
 
 
 def _diagram(raw, scene, context, notes):
     def node(raw_node, _):
-        made = _labelled(raw_node, "label", LABEL)
+        made = labelled(raw_node, "label", LABEL)
         if made and isinstance(raw_node, dict) and raw_node.get("at") is not None:
             _add_place(raw_node["at"], made, context, notes, f"node “{made['label']}”")
         return made
 
     scene["layout"] = raw.get("layout") if raw.get("layout") in LAYOUTS else "flow"
-    scene["nodes"] = _elements(raw.get("nodes"), notes, "nodes", 2, 9, node)
+    scene["nodes"] = elements(raw.get("nodes"), notes, "nodes", 2, 9, node)
     known = {made["k"] for made in scene["nodes"]}
     scene["edges"] = []
     for raw_edge in raw.get("edges") if isinstance(raw.get("edges"), list) else []:
@@ -637,10 +529,10 @@ def _compare(raw, scene, context, notes):
     columns = raw.get("columns") if isinstance(raw.get("columns"), list) else []
     columns = [clean_text(column, LABEL) for column in columns]
     if not 2 <= len(columns) <= 3 or not all(columns):
-        raise _Unusable("“columns” must be two or three headings.")
+        raise Unusable("“columns” must be two or three headings.")
 
     def row(raw_row, _):
-        made = _labelled(raw_row, "label", LABEL)
+        made = labelled(raw_row, "label", LABEL)
         cells = raw_row.get("cells") if isinstance(raw_row, dict) else None
         if not made or not isinstance(cells, list) or len(cells) != len(columns):
             notes.add(f"A row needs a label and {len(columns)} cells, one for each column.")
@@ -650,18 +542,18 @@ def _compare(raw, scene, context, notes):
         return made
 
     scene["columns"] = columns
-    scene["rows"] = _elements(raw.get("rows"), notes, "rows", 1, 6, row)
+    scene["rows"] = elements(raw.get("rows"), notes, "rows", 1, 6, row)
     return [made["k"] for made in scene["rows"]], {}
 
 
 def _sequence(raw, scene, context, notes):
     def actor(raw_actor, _):
-        made = _labelled(raw_actor, "label", LABEL)
+        made = labelled(raw_actor, "label", LABEL)
         if made:
             made.pop("note", None)
         return made
 
-    scene["actors"] = _elements(raw.get("actors"), notes, "actors", 2, 5, actor)
+    scene["actors"] = elements(raw.get("actors"), notes, "actors", 2, 5, actor)
     known = {made["k"] for made in scene["actors"]}
 
     def message(raw_message, position):
@@ -678,7 +570,7 @@ def _sequence(raw, scene, context, notes):
             _add_place(raw_message["at"], made, context, notes, f"message “{made['label']}”")
         return made
 
-    scene["messages"] = _elements(raw.get("messages"), notes, "messages", 1, 9, message)
+    scene["messages"] = elements(raw.get("messages"), notes, "messages", 1, 9, message)
     return [made["k"] for made in scene["messages"]], {}
 
 
@@ -686,12 +578,12 @@ def _chart(raw, scene, context, notes):
     x = raw.get("x") if isinstance(raw.get("x"), list) else []
     x = [clean_text(label, 24) for label in x]
     if not 2 <= len(x) <= 12:
-        raise _Unusable("“x” must hold between 2 and 12 labels.")
+        raise Unusable("“x” must hold between 2 and 12 labels.")
 
     def series(raw_series, _):
-        made = _labelled(raw_series, "label", LABEL)
+        made = labelled(raw_series, "label", LABEL)
         values = raw_series.get("values") if isinstance(raw_series, dict) else None
-        numbers = [_number(value) for value in values] if isinstance(values, list) else []
+        numbers = [finite_number(value) for value in values] if isinstance(values, list) else []
         if not made or len(numbers) != len(x) or None in numbers:
             notes.add(f"A series needs a label and {len(x)} numbers, one for each entry of x.")
             return None
@@ -701,7 +593,7 @@ def _chart(raw, scene, context, notes):
 
     scene["type"] = raw.get("type") if raw.get("type") in ("bar", "line") else "bar"
     scene["x"] = x
-    scene["series"] = _elements(raw.get("series"), notes, "series", 1, 3, series)
+    scene["series"] = elements(raw.get("series"), notes, "series", 1, 3, series)
     if clean_text(raw.get("unit"), 24):
         scene["unit"] = clean_text(raw.get("unit"), 24)
     return [made["k"] for made in scene["series"]], {}
@@ -709,9 +601,9 @@ def _chart(raw, scene, context, notes):
 
 def _formula(raw, scene, context, notes):
     def part(raw_part, _):
-        return _labelled(raw_part, "text", LABEL)
+        return labelled(raw_part, "text", LABEL)
 
-    scene["parts"] = _elements(raw.get("parts"), notes, "parts", 2, 8, part)
+    scene["parts"] = elements(raw.get("parts"), notes, "parts", 2, 8, part)
     return [part["k"] for part in scene["parts"]], {}
 
 
@@ -722,7 +614,7 @@ def _lab(raw, scene, context, notes):
         if variable and variable["k"] not in variables:
             variables[variable["k"]] = variable
     if not 1 <= len(variables) <= 4:
-        raise _Unusable(
+        raise Unusable(
             "“vars” must hold between one and four variables, each with k, label, min, max and value."
         )
     expr = raw.get("expr")
@@ -730,9 +622,9 @@ def _lab(raw, scene, context, notes):
     try:
         value = evaluate(expr, defaults)
     except ValueError as reason:
-        raise _Unusable(f"The formula “{clean_text(expr, 80)}” cannot be used. {reason}") from None
+        raise Unusable(f"The formula “{clean_text(expr, 80)}” cannot be used. {reason}") from None
     if not math.isfinite(value):
-        raise _Unusable(
+        raise Unusable(
             f"The formula “{clean_text(expr, 80)}” has no value at the starting values of the sliders."
         )
     result = raw.get("result") if isinstance(raw.get("result"), dict) else {}
@@ -741,7 +633,7 @@ def _lab(raw, scene, context, notes):
     scene["result"] = dict(
         label=clean_text(result.get("label"), LABEL) or "Result",
         unit=clean_text(result.get("unit"), 16),
-        digits=min(max(_whole(result.get("digits"), 2), 0), 4),
+        digits=min(max(whole_number(result.get("digits"), 2), 0), 4),
     )
     if raw.get("plot") is not None:
         if clean_key(raw["plot"]) in variables:
@@ -759,7 +651,7 @@ def _variable(raw, notes):
     if not isinstance(raw, dict):
         return None
     key = str(raw.get("k") or "").strip()
-    low, high, value = (_number(raw.get(name)) for name in ("min", "max", "value"))
+    low, high, value = (finite_number(raw.get(name)) for name in ("min", "max", "value"))
     if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
         notes.add(
             f"A variable is called “{clean_text(key, 30)}”. Use a short name made of letters, such as rate."
@@ -771,7 +663,7 @@ def _variable(raw, notes):
     if value is None or not low <= value <= high:
         notes.add(f"Variable “{key}” starts outside its range of {low:g} to {high:g}.")
         value = low if value is None else min(max(value, low), high)
-    step = _number(raw.get("step"))
+    step = finite_number(raw.get("step"))
     if step is None or not 0 < step <= high - low:
         step = _slider_step(high - low)
     label = clean_text(raw.get("label"), LABEL) or key
@@ -782,13 +674,13 @@ def _slider_step(span):
     """About a hundred positions, at a round number such as 0.5, 1 or 20."""
     size = 10 ** math.floor(math.log10(span / 100))
     step = next(size * factor for factor in (1, 2, 5, 10) if size * factor >= span / 100)
-    return _plain(round(step, 10))
+    return tidy_number(round(step, 10))
 
 
 def _slider_moves(raw, variables, notes):
     moved = {}
     for key, value in raw.items() if isinstance(raw, dict) else []:
-        variable, number = variables.get(str(key).strip()), _number(value)
+        variable, number = variables.get(str(key).strip()), finite_number(value)
         if variable is None or number is None:
             notes.add(f"A step sets “{clean_text(key, 30)}”, which is not a variable with a number.")
         else:
@@ -805,21 +697,21 @@ def _code(raw, scene, context, notes):
         if isinstance(lines, str):
             lines = lines.splitlines()
         if not isinstance(lines, list) or not any(str(line).strip() for line in lines):
-            raise _Unusable("“code” must hold the lines to show.")
+            raise Unusable("“code” must hold the lines to show.")
         if len(lines) > MOST_CODE_LINES:
             notes.add(f"It shows {len(lines)} lines. Show at most {MOST_CODE_LINES}.")
         scene["start"] = 1
         scene["code"] = [str(line).rstrip()[:LONGEST_CODE_LINE] for line in lines[:MOST_CODE_LINES]]
         if clean_text(raw.get("lang"), 20):
             scene["lang"] = clean_text(raw.get("lang"), 20)
-    shift = first - _whole(raw.get("from"), first) if context.kind == "repo" else 0
+    shift = first - whole_number(raw.get("from"), first) if context.kind == "repo" else 0
     last = scene["start"] + len(scene["code"]) - 1
 
     def mark(raw_mark, _):
         if not isinstance(raw_mark, dict):
             return None
-        start = _whole(raw_mark.get("from"), None)
-        end = _whole(raw_mark.get("to"), start)
+        start = whole_number(raw_mark.get("from"), None)
+        end = whole_number(raw_mark.get("to"), start)
         if start is None or end + shift < scene["start"] or start + shift > last:
             notes.add(f"A mark is outside the lines {scene['start']} to {last} that are shown.")
             return None
@@ -827,7 +719,7 @@ def _code(raw, scene, context, notes):
         note = clean_text(raw_mark.get("note"), MARK_NOTE)
         return dict(k=clean_key(raw_mark.get("k")), **{"from": start, "to": end}, note=note)
 
-    scene["marks"] = _elements(raw.get("marks"), notes, "marks", 0, 12, mark)
+    scene["marks"] = elements(raw.get("marks"), notes, "marks", 0, 12, mark)
     return [made["k"] for made in scene["marks"]], {}
 
 
@@ -836,10 +728,10 @@ def _code_from_repository(raw, scene, context, notes):
     wanted = dict(path=raw.get("path"), line=raw.get("from"), anchor=raw.get("anchor"))
     place = context.find_place(wanted)
     if place is None:
-        raise _Unusable(f"There is no file “{clean_text(raw.get('path'), 120)}” in this repository.")
+        raise Unusable(f"There is no file “{clean_text(raw.get('path'), 120)}” in this repository.")
     file, first, found = place
     lines = context.lines(file)
-    length = max(_whole(raw.get("to"), first) - _whole(raw.get("from"), first), 0) + 1
+    length = max(whole_number(raw.get("to"), first) - whole_number(raw.get("from"), first), 0) + 1
     if length > MOST_CODE_LINES:
         notes.add(f"It shows {length} lines. Show at most {MOST_CODE_LINES}, or make two scenes.")
     last = min(first + min(length, MOST_CODE_LINES) - 1, len(lines))
@@ -860,7 +752,7 @@ def _figure(raw, scene, context, notes):
     stops = getattr(context, "stops", {})
     label = str(raw.get("stop") or "").strip()
     if label not in stops:
-        raise _Unusable(
+        raise Unusable(
             f"“{clean_text(label, 20)}” is not one of the figures listed for this part."
             if stops
             else "There are no figures to show here."
@@ -872,14 +764,14 @@ def _figure(raw, scene, context, notes):
 def _quiz(raw, scene, context, notes):
     options = raw.get("options") if isinstance(raw.get("options"), list) else []
     options = [clean_text(option, OPTION) for option in options]
-    answer = _whole(raw.get("answer"), None)
+    answer = whole_number(raw.get("answer"), None)
     question, why = clean_text(raw.get("question"), QUESTION), clean_text(raw.get("why"), WHY)
     if len(options) != 3 or not all(options) or len(set(options)) != 3:
-        raise _Unusable("“options” must be three different answers.")
+        raise Unusable("“options” must be three different answers.")
     if answer not in (0, 1, 2):
-        raise _Unusable("“answer” must be 0, 1 or 2: the position of the right option.")
+        raise Unusable("“answer” must be 0, 1 or 2: the position of the right option.")
     if not question or not why:
-        raise _Unusable("It needs a “question” and a “why”.")
+        raise Unusable("It needs a “question” and a “why”.")
     scene.update(question=question, options=options, answer=answer, why=why)
     return None, {}
 
@@ -887,7 +779,7 @@ def _quiz(raw, scene, context, notes):
 def _system(raw, scene, context, notes):
     """The map of all parts. The tutor only says what to light up and what goes along a link."""
     if not context.system["nodes"]:
-        raise _Unusable("There is no map of this repository yet.")
+        raise Unusable("There is no map of this repository yet.")
     scene["nodes"] = [dict(node) for node in context.system["nodes"]]
     scene["edges"] = [dict(edge) for edge in context.system["edges"]]
     known = {node["k"] for node in scene["nodes"]}
@@ -930,7 +822,7 @@ def _terms(raw, scene, context, notes):
             _add_place(raw_term["at"], made, context, notes, f"term “{made['term']}”")
         return made
 
-    scene["terms"] = _elements(raw.get("terms"), notes, "terms", 1, 6, term)
+    scene["terms"] = elements(raw.get("terms"), notes, "terms", 1, 6, term)
     return [made["k"] for made in scene["terms"]], {}
 
 
@@ -945,14 +837,14 @@ def _record(raw, scene, context, notes):
         return made
 
     scene["name"] = clean_text(raw.get("name"), LABEL) or scene["title"]
-    scene["fields"] = _elements(raw.get("fields"), notes, "fields", 1, 8, field)
+    scene["fields"] = elements(raw.get("fields"), notes, "fields", 1, 8, field)
     return [made["k"] for made in scene["fields"]], {}
 
 
 def _why(raw, scene, context, notes):
     texts = {name: clean_text(raw.get(name), REASON) for name in ("decision", "because", "instead")}
     if not texts["decision"] or not texts["because"]:
-        raise _Unusable("It needs a “decision” and a “because”.")
+        raise Unusable("It needs a “decision” and a “because”.")
     scene["parts"] = [dict(k=name, text=text) for name, text in texts.items() if text]
     scene["sure"] = raw.get("sure") if raw.get("sure") in ("record", "comment") else "inferred"
     if scene["sure"] == "record":
@@ -981,6 +873,8 @@ _BUILDERS = dict(
     figure=_figure,
     quiz=_quiz,
 )
+for module in PICTURES:
+    _BUILDERS.update(module.BUILDERS)
 
 
 # ---- The place in the source
@@ -1083,86 +977,6 @@ def _add_place(raw, element, context, notes, name):
 # ---- Small helpers
 
 
-def _elements(raw, notes, name, fewest, most, build):
-    """The elements of a scene, each with a key that is unique within it."""
-    made = []
-    for position, raw_element in enumerate(raw if isinstance(raw, list) else []):
-        element = build(raw_element, position)
-        if element:
-            made.append(element)
-    if len(made) > most:
-        notes.add(f"It has {len(made)} {name}. Use at most {most}.")
-        made = made[:most]
-    if len(made) < fewest:
-        entries = "entry" if fewest == 1 else "entries"
-        raise _Unusable(f"“{name}” needs at least {fewest} usable {entries}.")
-    taken = set()
-    for position, element in enumerate(made, 1):
-        if not element["k"] or element["k"] in taken:
-            free = (f"e{n}" for n in range(position, position + len(made) + 1))
-            element["k"] = next(key for key in free if key not in taken)
-        taken.add(element["k"])
-    return made
-
-
-def _labelled(raw, name, limit):
-    """An element that is mainly a piece of text: {k, <name>, note?}. None if the text is missing."""
-    if isinstance(raw, str):
-        raw = {name: raw}
-    if not isinstance(raw, dict) or not clean_text(raw.get(name), limit):
-        return None
-    element = {"k": clean_key(raw.get("k")), name: clean_text(raw.get(name), limit)}
-    if clean_text(raw.get("note"), NOTE):
-        element["note"] = clean_text(raw.get("note"), NOTE)
-    return element
-
-
-def clean_key(value):
-    """An element's key as the page will see it. The same rule is applied wherever it is named."""
-    if value is None or isinstance(value, (dict, list)):
-        return ""
-    return re.sub(r"[^\w.-]", "_", str(value).strip())[:24]
-
-
 def _edge_key(value):
     start, _, end = str(value).replace("->", ">").partition(">")
     return f"{clean_key(start)}>{clean_key(end)}"
-
-
-def clean_text(value, limit):
-    """Text on one line, cut to limit with an ellipsis."""
-    if value is None or isinstance(value, (dict, list, bool)):
-        return ""
-    # JSON can hold half of an emoji, which no file can: saving it would fail.
-    text = " ".join(str(value).encode("utf-8", "replace").decode().split())
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-def _whole_sentences(text, limit):
-    """As many whole sentences of text as fit in limit, so that speech does not stop mid-way."""
-    if len(text) <= limit:
-        return text
-    cut = max(text.rfind(mark, 0, limit) for mark in (". ", "? ", "! "))
-    return text[: cut + 1] if cut > 0 else clean_text(text, limit)
-
-
-def _number(value):
-    """A finite number, or None. Whole numbers stay whole, so that 4 is not saved as 4.0."""
-    return _plain(value) if _is_finite(value) else None
-
-
-def _is_finite(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:  # a whole number with more than 308 digits
-        return False
-
-
-def _plain(value):
-    return int(value) if float(value).is_integer() and abs(value) < 1e15 else value
-
-
-def _whole(value, default):
-    return int(value) if _is_finite(value) else default

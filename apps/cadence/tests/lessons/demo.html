@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Every kind of lesson scene on one page, to look at while changing reader/scenes.js or scenes.css.
-     It draws the three sample lessons beside this file: book.json, repo.json and walk.json.
+     It draws the sample lessons beside this file: book.json, repo.json, walk.json, and data.json,
+     math.json and ideas.json for the kinds that have a file of their own.
 
      A page opened from disk may not read those files, so serve the folder first:
 
@@ -15,6 +16,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="stylesheet" href="../../reader/style.css" />
     <link rel="stylesheet" href="../../reader/scenes.css" />
+    <link rel="stylesheet" href="../../reader/scenes-data.css" />
+    <link rel="stylesheet" href="../../reader/scenes-math.css" />
+    <link rel="stylesheet" href="../../reader/scenes-ideas.css" />
     <style>
       /* style.css lays out the app's two columns on body. This page is a plain scrolling list. */
       body {
@@ -95,6 +99,9 @@
     <p id="problem"></p>
     <div id="scenes"></div>
     <script src="../../reader/scenes.js"></script>
+    <script src="../../reader/scenes-data.js"></script>
+    <script src="../../reader/scenes-math.js"></script>
+    <script src="../../reader/scenes-ideas.js"></script>
     <script>
       'use strict'
       // A stand-in for a page of a book, so the figure scene has a picture to show.
@@ -274,11 +281,10 @@
         }
       }
 
-      Promise.all(['book.json', 'repo.json', 'walk.json'].map((name) => fetch(name).then((reply) => reply.json())))
-        .then(([book, repo, walk]) => {
-          show(walk, 'walk.json')
-          show(book, 'book.json')
-          show(repo, 'repo.json')
+      const samples = ['data.json', 'math.json', 'ideas.json', 'walk.json', 'book.json', 'repo.json']
+      Promise.all(samples.map((name) => fetch(name).then((reply) => reply.json())))
+        .then((lessons) => {
+          lessons.forEach((lesson, i) => show(lesson, samples[i]))
           show(hardCases(), 'hard case')
         })
         .catch(() => {

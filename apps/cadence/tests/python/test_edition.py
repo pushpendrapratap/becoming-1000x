@@ -43,13 +43,13 @@ class EditionTests(unittest.TestCase):
 
         self.assertEqual(
             scripts(code=False),
-            "book pages tests /app rubrics repairs cases /oral /extras /scenes /lesson "
+            "book pages tests /app rubrics repairs cases /oral /extras /scenes /scenes-data /scenes-math /scenes-ideas /lesson "
             "/discovery-source /discovery-visual /discovery-latency /discovery-reason "
             "/discovery-plan /discovery-audit /discovery /library",
         )
         self.assertEqual(
             scripts(code=True),
-            "book pages tests /app rubrics repairs cases /oral /codebase /extras /scenes /lesson"
+            "book pages tests /app rubrics repairs cases /oral /codebase /extras /scenes /scenes-data /scenes-math /scenes-ideas /lesson"
             " /discovery-source /discovery-visual /discovery-latency /discovery-reason "
             "/discovery-plan /discovery-audit /discovery /walkthrough /library",
         )

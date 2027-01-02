@@ -19,8 +19,7 @@ swift_tests() {
 }
 reader_tests() {
     node tests/js/evals-cases.test.js
-    node tests/js/scenes.test.js
-    for check in tests/js/discovery-*.test.js; do node "$check"; done
+    for check in tests/js/scenes*.test.js tests/js/discovery-*.test.js; do node "$check"; done
     # Import the fixtures with the real pipeline, then run the page's code on the result.
     mkdir -p "$work/reader/library" "$work/build"
     cp reader/*.{js,css,html} "$work/reader/"

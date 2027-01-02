@@ -18,6 +18,8 @@ The prompts describe the raw form of a lesson, which lesson_format.py checks and
 When a kind of scene changes there, change FORMAT here too.
 """
 
+from lesson_format import PICTURES
+
 SOURCE_START = "<source>"
 SOURCE_END = "</source>"
 REPAIR_MARKER = "<corrections>"
@@ -74,7 +76,8 @@ CHOOSING THE KIND OF SCENE
   one slider with "set" and say what to watch.
 - code: when the material is code. Mark a few lines at a time and say why they are there.
 - figure: to send the learner's eye to a real figure of the book, when one is listed.
-- points: at most twice in a lesson, for the opening question and for the closing recap."""
+- points: at most twice in a lesson, for the opening question and for the closing recap.
+""" + "".join(module.WHEN for module in PICTURES)
 
 FORMAT = """\
 ANSWER FORMAT
@@ -143,7 +146,7 @@ quiz: one question, exactly three options, "answer" is the position of the right
   {"kind": "quiz", "question": "Requests now arrive twice as fast as workers finish them. What happens to the queue?",
    "options": ["It stays as long as it was", "It empties", "It keeps growing"], "answer": 2,
    "why": "More requests arrive each second than leave, so the backlog grows for as long as that lasts."}
-"""
+""" + "".join("\n" + module.FORMAT for module in PICTURES if module.FORMAT)
 
 BOOK_FORMAT = """\
 code: up to 40 lines that stand in the material. Marks name line ranges, counted from 1, and

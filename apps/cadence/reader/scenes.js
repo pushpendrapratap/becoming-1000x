@@ -10,6 +10,11 @@
 //   Scenes.evaluate(expr, values)       the value of a lab formula
 //   Scenes.layout(scene)                where a diagram, sequence or system map puts its boxes
 //   Scenes.state(scene, step)           which elements are visible and which are highlighted
+//   Scenes.add(kind, {elements, draw})  a kind of scene that lives in a file of its own
+//   Scenes.kit                          the helpers such a file draws with
+//
+// scenes-data.js, scenes-math.js and scenes-ideas.js add the pictures that change from step to step:
+// a log that fills up, a curve that bends, a timeline. They load after this file.
 //
 // A lesson is written by a language model, so two rules hold everywhere below:
 //   - Its text is data. It reaches the page through textContent and attributes, never as HTML, and a
@@ -1628,8 +1633,7 @@ const Scenes = (() => {
       for (const v of moving) targets[v.k] = snap(v, wanted[v.k])
       const began = performance.now(),
         still =
-          instant ||
-          (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+          instant || still()
       const tick = (time) => {
         const t = still ? 1 : limit((time - began) / 900, 0, 1),
           eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
@@ -1948,6 +1952,22 @@ const Scenes = (() => {
   }
 
   /**
+   * Add a kind of scene. `elements` names the fields whose entries a step can show by their key, and
+   * `draw(view, scene)` fills view.stage like the functions above.
+   *
+   * A picture that changes sets view.after(now, instant, step): it is called after every move with the
+   * number of the step, and must show the state after that step whether the learner came forwards,
+   * backwards or from far away. The simple way is to replay the steps from the start.
+   */
+  function add(kind, { elements = [], draw: fill }) {
+    ELEMENTS[kind] = elements
+    KINDS[kind] = fill
+  }
+  /** True when nothing may move: the learner asked macOS for less motion. */
+  const still = () =>
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  /**
    * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
    * backwards, and `destroy()` lets go of everything.
    */
@@ -2038,6 +2058,10 @@ const Scenes = (() => {
     }
   }
 
-  return { draw, flatten, evaluate, layout, state, width: W, height: H }
+  const kit = {
+    list, text, isKey, limit, round, make, shape, place, centre, arrowHead, axis, compact, plain, decimalsOf,
+    shrinkToFit, sourceButton, hasSource, widthOf, still,
+  }
+  return { draw, flatten, evaluate, layout, state, add, kit, width: W, height: H }
 })()
 if (typeof module === 'object') module.exports = Scenes

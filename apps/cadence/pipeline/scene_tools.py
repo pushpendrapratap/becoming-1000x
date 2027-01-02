@@ -1,0 +1,222 @@
+"""What every kind of scene needs while it is checked: text, keys, numbers and lab formulas.
+
+lesson_format.py checks a lesson as a whole and most kinds of scene. The modules in its PICTURES
+check further kinds. All of them use the helpers here, so that a label is cut, a key is cleaned and
+a problem is reported in the same way everywhere.
+"""
+
+import ast
+import math
+import re
+
+# Longer text is cut, because the page has a fixed amount of room for each of these.
+TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
+MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 400, 40, 240, 300
+TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
+
+
+# ---- Lab formulas
+
+# A number may not run straight into a name, or 0x10 and 1_000 would pass as two tokens.
+_FORMULA_TOKEN = re.compile(
+    r"\s*(?:(\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])|[A-Za-z_]\w*|[-+*/^(),])"
+)
+_ONE_ARGUMENT = {
+    "sqrt": math.sqrt,
+    "abs": abs,
+    "exp": math.exp,
+    "ln": math.log,
+    "log": math.log10,
+    "log2": math.log2,
+    # Python rounds halves to the even neighbour and JavaScript rounds them up. This is the same
+    # in both.
+    "round": lambda x: math.floor(x + 0.5),
+    "floor": math.floor,
+    "ceil": math.ceil,
+}
+_ANY_ARGUMENTS = {"min": min, "max": max}
+_OPERATORS = {
+    ast.Add: lambda a, b: a + b,
+    ast.Sub: lambda a, b: a - b,
+    ast.Mult: lambda a, b: a * b,
+    ast.Div: lambda a, b: a / b,
+    ast.Pow: math.pow,
+}
+
+
+def evaluate(expr, values, *, finite=False):
+    """The value of a lab formula for these variable values, as a float.
+
+    Raises ValueError for anything that is not a formula. A formula that has no value at this
+    point, such as a division by zero, gives infinity or NaN, like the page's own evaluator
+    (Scenes.evaluate in reader/scenes.js). tests/lessons/expressions.json keeps the two in step.
+    """
+    if not isinstance(expr, str) or not expr.strip():
+        raise ValueError("The formula is empty.")
+    # Only these tokens exist in the page's evaluator. Checking them first keeps out everything
+    # else that Python would accept, such as 0x10, 1_000 or a string.
+    position = 0
+    while position < len(expr.rstrip()):
+        token = _FORMULA_TOKEN.match(expr, position)
+        if not token:
+            raise ValueError(
+                f"The formula has a character that is not allowed: {expr[position:][:12]}"
+            )
+        position = token.end()
+    if "**" in expr.replace(" ", ""):
+        raise ValueError("Write a power as ^.")
+    try:
+        tree = ast.parse(expr.strip().replace("^", "**"), mode="eval")
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+        raise ValueError("The formula is not complete.") from error
+
+    def calculate(node):
+        value = _formula_value(node, values, calculate)
+        # A finite final result can hide an invalid operation, e.g. min(x, sqrt(-1)).
+        if finite and not math.isfinite(value):
+            raise ValueError("The formula must be defined across the entire slider range.")
+        return value
+
+    try:
+        return float(calculate(tree.body))
+    except RecursionError as error:
+        raise ValueError("The formula is nested too deeply.") from error
+
+
+def _formula_value(node, values, calculate):
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return float(node.value)
+    if isinstance(node, ast.Name):
+        if node.id in values:
+            return float(values[node.id])
+        if node.id == "pi":
+            return math.pi
+        raise ValueError(f"The formula uses “{node.id}”, which is not one of the variables.")
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return -calculate(node.operand)
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
+        left = calculate(node.left)
+        right = calculate(node.right)
+        return _computed(_OPERATORS[type(node.op)], left, right)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+        arguments = [calculate(argument) for argument in node.args]
+        name = node.func.id
+        if name in _ONE_ARGUMENT and len(arguments) == 1:
+            return _computed(_ONE_ARGUMENT[name], *arguments)
+        if name in _ANY_ARGUMENTS and arguments:
+            return _computed(_ANY_ARGUMENTS[name], arguments)
+        raise ValueError(f"The formula uses “{name}(…)” in a way that is not allowed.")
+    raise ValueError("The formula uses something other than numbers, variables and + - * / ^.")
+
+
+def _computed(function, *arguments):
+    """Apply function. Where Python would stop with an error, JavaScript gives one of these."""
+    try:
+        return function(*arguments)
+    except ZeroDivisionError:
+        return math.nan if arguments[0] == 0 else math.copysign(math.inf, arguments[0])
+    except OverflowError:
+        return math.inf
+    except ValueError:  # outside the function's domain, such as sqrt(-1)
+        return math.nan
+
+
+# ---- Problems
+
+
+class Notes:
+    """Collects the problems of one scene, each starting with the scene's number and kind."""
+
+    def __init__(self, problems, number, kind):
+        self.problems = problems
+        self.prefix = f"Scene {number} ({kind}): "
+
+    def add(self, text):
+        self.problems.append(self.prefix + text)
+
+
+class Unusable(Exception):
+    """The scene cannot be drawn. The message says why."""
+
+
+# ---- Elements, keys and text
+
+
+def elements(raw, notes, name, fewest, most, build):
+    """The elements of a scene, each with a key that is unique within it."""
+    made = []
+    for position, raw_element in enumerate(raw if isinstance(raw, list) else []):
+        element = build(raw_element, position)
+        if element:
+            made.append(element)
+    if len(made) > most:
+        notes.add(f"It has {len(made)} {name}. Use at most {most}.")
+        made = made[:most]
+    if len(made) < fewest:
+        entries = "entry" if fewest == 1 else "entries"
+        raise Unusable(f"“{name}” needs at least {fewest} usable {entries}.")
+    taken = set()
+    for position, element in enumerate(made, 1):
+        if not element["k"] or element["k"] in taken:
+            free = (f"e{n}" for n in range(position, position + len(made) + 1))
+            element["k"] = next(key for key in free if key not in taken)
+        taken.add(element["k"])
+    return made
+
+
+def labelled(raw, name, limit):
+    """An element that is mainly a piece of text: {k, <name>, note?}. None if the text is missing."""
+    if isinstance(raw, str):
+        raw = {name: raw}
+    if not isinstance(raw, dict) or not clean_text(raw.get(name), limit):
+        return None
+    element = {"k": clean_key(raw.get("k")), name: clean_text(raw.get(name), limit)}
+    if clean_text(raw.get("note"), NOTE):
+        element["note"] = clean_text(raw.get("note"), NOTE)
+    return element
+
+
+def clean_key(value):
+    """An element's key as the page will see it. The same rule is applied wherever it is named."""
+    if value is None or isinstance(value, (dict, list)):
+        return ""
+    return re.sub(r"[^\w.-]", "_", str(value).strip())[:24]
+
+
+def clean_text(value, limit):
+    """Text on one line, cut to limit with an ellipsis."""
+    if value is None or isinstance(value, (dict, list, bool)):
+        return ""
+    # JSON can hold half of an emoji, which no file can: saving it would fail.
+    text = " ".join(str(value).encode("utf-8", "replace").decode().split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def whole_sentences(text, limit):
+    """As many whole sentences of text as fit in limit, so that speech does not stop mid-way."""
+    if len(text) <= limit:
+        return text
+    cut = max(text.rfind(mark, 0, limit) for mark in (". ", "? ", "! "))
+    return text[: cut + 1] if cut > 0 else clean_text(text, limit)
+
+
+def finite_number(value):
+    """A finite number, or None. Whole numbers stay whole, so that 4 is not saved as 4.0."""
+    return tidy_number(value) if is_finite(value) else None
+
+
+def is_finite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number with more than 308 digits
+        return False
+
+
+def tidy_number(value):
+    return int(value) if float(value).is_integer() and abs(value) < 1e15 else value
+
+
+def whole_number(value, default):
+    return int(value) if is_finite(value) else default
