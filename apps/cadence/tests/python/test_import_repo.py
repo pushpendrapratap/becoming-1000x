@@ -362,6 +362,127 @@ class ImportRepoTests(unittest.TestCase):
                 self.assertTrue(ran.exists())
                 ran.unlink()
 
+    def test_keys_and_credentials_stay_out(self):
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj"
+        key = f"-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\n"
+        secrets = {
+            name: "token = 1"
+            for name in (
+                "id_ecdsa id_dsa release.p8 store.jks vault.kdbx infra/prod.tfvars .pgpass"
+                " infra/terraform.tfstate kubeconfig .git-credentials .htpasswd _netrc"
+                " gcp-service-account.json .kube/config secrets.py"
+            ).split()
+        }
+        secrets["deploy/notes.txt"] = "The old key:\n" + key
+        secrets["deploy/app.yaml"] = "key: |\n  " + key.replace("\n", "\n  ")
+        secrets["account.json"] = json.dumps({"private_key": key})
+        kept = {
+            "main.py": "def run(job):\n    return submit(job)\n",
+            "tests/test_tls.py": f'KEY = """{key.replace(body, "Test" * 10)}"""\n',
+            "docs/keys.md": "A key file starts with -----BEGIN PRIVATE KEY----- and holds text.",
+        }
+        for name, text in {**secrets, **kept}.items():
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_text(text)
+        edition = self.install()
+        files = [file["path"] for file in read_script(edition / "pages.js")]
+        self.assertEqual(files, sorted(kept))
+        self.assertNotIn(body[:12], (edition / "book.js").read_text())
+        book = read_script(edition / "book.js")
+        self.assertEqual(book["skipped"]["possible secret"], 3)
+        self.assertIn(["deploy/notes.txt", "possible secret"], book["skippedFiles"])
+
+    def test_tracked_source_in_build_and_secret_folders(self):
+        """A build tool keeps its source in build/. Tracked code must not vanish for its name."""
+        self.git(self.repo, "init", "-q")
+        tracked = (
+            "main.py src/build/plan.c src/target/exec.go lib/secrets_manager.py blocks/block.json"
+            " credential_helper/get.go"
+        ).split()
+        hidden = "config/secrets.py secrets/prod.py secret.yaml dist/out.js package-lock.json"
+        for name in [*tracked, *hidden.split()]:
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_text("value = 1\n")
+        self.git(self.repo, "add", "-A")
+        self.assertEqual(self.install_folder(self.repo)[1], sorted(tracked))
+        self.commit(self.repo)
+        self.git(self.repo, "branch", "-M", "main")
+        self.assertEqual(self.install_folder(self.repo, "main")[1], sorted(tracked))
+
+    def test_other_encodings(self):
+        (self.repo / "old.c").write_bytes("// caf\u00e9\nint main(void) {\n}\n".encode("cp1252"))
+        (self.repo / "wide.py").write_bytes("def run():\n    pass\n".encode("utf-16"))
+        (self.repo / "data.txt").write_bytes(b"caf\xe9\n")
+        edition = self.install()
+        files = [file["path"] for file in read_script(edition / "pages.js")]
+        self.assertEqual(files, ["old.c", "wide.py"])
+        skipped = read_script(edition / "book.js")["skipped"]
+        self.assertEqual(skipped, {"read as Latin-1": 1, "non-UTF-8": 1})
+
+    def test_github_addresses_as_the_browser_shows_them(self):
+        for address in (
+            "https://github.com/o/r",
+            "https://github.com/o/r/",
+            "https://github.com/o/r.git",
+            "https://www.github.com/o/r/tree/main/src",
+            "https://github.com/o/r?tab=readme-ov-file",
+            "https://github.com/o/r#readme",
+        ):
+            with self.subTest(address=address):
+                self.assertEqual(repo_files._parse_github_url(address)[:2], ("o", "r"))
+        for address in ("https://github.com/o", "https://github.com/../r", "https://evil.com/o/r"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                repo_files._parse_github_url(address)
+        branches = (["main", "feature/new", "feature"], "main")
+        with patch("repo_files._list_github_branches", return_value=branches):
+            found = repo_files.survey_repository("github.com/o/r/tree/feature/new/src")
+        self.assertEqual(found[:2], (["feature/new", "main", "feature"], "feature/new"))
+
+    def test_long_lines_are_cut_in_stops(self):
+        row = "const data = [" + "1, " * 4000 + "]\nfunction load() { return parseEverything(data) }\n"
+        (self.repo / "data.js").write_text(row)
+        book = read_script(self.install() / "book.js")
+        self.assertLess(max(len(line) for ref in book["refs"][1:] for line in ref["excerpt"]), 603)
+
+    def test_folders_of_killed_imports_are_removed(self):
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        old, running = self.library / ".building-old", self.library / ".building-now"
+        for folder in (old, running):
+            folder.mkdir(parents=True)
+        os.utime(old, (0, 0))
+        self.install()
+        self.assertEqual((old.exists(), running.exists()), (False, True))
+
+    def test_file_practice_moves_to_the_next_edition(self):
+        for name in ("a", "b", "c"):
+            (self.repo / f"{name}.py").write_text(f"def {name}_task(job):\n    return job\n")
+        old = self.install()
+        drill = {"attempts": 2, "level": 1, "due": 20000, "next": 1}
+        progress = json.dumps({"i": 4, "drills": {"1": drill, "2": drill}})
+        (old / "progress.json").write_text(progress)
+        (self.repo / "a0.py").write_text("def first(job):\n    return job\n")  # renumbers the rest
+        (self.repo / "c.py").write_text("def c_task(job):\n    return None\n")
+        new = self.install()
+        paths = [file["path"] for file in read_script(new / "pages.js")]
+        self.assertEqual(read_script(new / "book.js")["drills"], {str(paths.index("b.py")): drill})
+        self.assertEqual((old / "progress.json").read_text(), progress)
+
+        # Another repository starts fresh, and so does one whose history cannot be read.
+        (new / "progress.json").write_text("{damaged")
+        os.utime(old / "progress.json", (0, 0))
+        (self.repo / "c.py").write_text("def c_task(job):\n    return 1\n")
+        with patch("builtins.print") as shown:
+            latest = self.install()
+        self.assertIn("drills", read_script(latest / "book.js"), "the readable one is used")
+        self.assertIn("Could not read", str(shown.call_args_list))
+
+    def test_names_in_indented_trailers(self):
+        message = (
+            "Squash\n\n    Co-authored-by: Bob Sample <bob@example.com>\n"
+            "  - Signed-off-by: Ada Example <ada@example.com>\n> Reviewed-by: Cy\nnote: keep\n"
+        )
+        self.assertEqual(repo_files._shorten(message, 400), "Squash\n\n\n\n\nnote: keep")
+
     def test_history(self):
         """400 commits, 60 files and 400 characters at most, and nobody's address."""
         message = (

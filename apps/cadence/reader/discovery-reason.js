@@ -123,7 +123,7 @@ window.DiscoveryReason = (() => {
     draft.oninput = () => {
       r.draft = draft.value
       ready()
-      changed()
+      changed(true)
     }
     check.onclick = () => {
       if (!oralBusy && bridge && !check.disabled) requestAssessment(teach, criteria, draft.value.trim(), reply)

@@ -5,121 +5,358 @@
   <head>
     <meta charset="utf-8" />
     <title>Cadence</title>
+    <link rel="stylesheet" href="theme.css" />
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
-        height: 100vh;
+        min-height: 100vh;
         display: grid;
         place-content: center;
-        text-align: center;
+        padding: 32px 24px;
         font:
-          17px/1.5 -apple-system,
+          16px/1.5 -apple-system,
           sans-serif;
-        color: #173f36;
-        background: #f6f6f0;
+        -webkit-font-smoothing: antialiased;
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse 90% 60% at 50% 112%, var(--tint), transparent 72%),
+          var(--paper);
+      }
+      main {
+        width: min(820px, 92vw);
+        text-align: center;
+      }
+      main > * {
+        animation: arrive 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+      }
+      main > :nth-child(2) {
+        animation-delay: 0.05s;
+      }
+      main > :nth-child(3) {
+        animation-delay: 0.1s;
+      }
+      main > :nth-child(n + 4) {
+        animation-delay: 0.15s;
+      }
+      @keyframes arrive {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+      [hidden] {
+        display: none !important;
       }
       h1 {
         font:
-          500 44px Georgia,
+          400 46px/1.1 Georgia,
           serif;
-        margin: 0;
+        letter-spacing: -0.03em;
+        margin: 10px 0 8px;
       }
-      button {
+      .mark {
+        color: var(--accent);
+      }
+      .mark path {
+        animation: hum 2.4s ease-in-out infinite alternate;
+        transform-origin: center;
+      }
+      .mark path:nth-child(2n) {
+        animation-delay: -1.1s;
+      }
+      .mark path:nth-child(3n) {
+        animation-delay: -1.9s;
+      }
+      @keyframes hum {
+        from {
+          transform: scaleY(0.72);
+        }
+      }
+      .what {
+        margin: 0 auto 26px;
+        max-width: 34em;
+        color: var(--muted);
+        text-wrap: balance;
+      }
+      button,
+      input {
         font: inherit;
-        margin: 4px;
-        padding: 9px 20px;
-        border: 1px solid #174f44;
-        border-radius: 20px;
-        color: white;
-        background: #174f44;
+        color: inherit;
+      }
+      :is(button, input):focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+      /* Three ways in, side by side, so that none of them looks like the only one. */
+      .ways {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+        gap: 14px;
+      }
+      .ways button {
+        display: grid;
+        gap: 4px;
+        justify-items: start;
+        align-content: start;
+        text-align: left;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--card);
+        cursor: pointer;
+        transition:
+          transform var(--arrive),
+          border-color var(--quick),
+          box-shadow var(--arrive);
+      }
+      .ways button:hover {
+        border-color: var(--accent);
+        transform: translateY(-3px);
+        box-shadow: 0 14px 26px -18px var(--shade);
+      }
+      .ways svg {
+        color: var(--accent);
+        margin-bottom: 8px;
+      }
+      .ways b {
+        font-size: 17px;
+      }
+      small {
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+      .drop {
+        margin: 16px 0 0;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      #github {
+        display: flex;
+        gap: 10px;
+        margin-top: 16px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        padding: 11px 15px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .solid,
+      .quiet {
+        padding: 10px 20px;
+        border: 1px solid transparent;
+        border-radius: 30px;
+        cursor: pointer;
+      }
+      .solid {
+        background: var(--solid);
+        color: var(--on-solid);
+      }
+      .solid:hover {
+        background: var(--solid-over);
+      }
+      .quiet {
+        border-color: var(--line);
+        background: none;
       }
       button:disabled {
         opacity: 0.5;
-      }
-      input {
-        font: inherit;
-        width: 20em;
-        padding: 8px 12px;
+        cursor: default;
       }
       #status {
-        min-height: 3em;
-        max-width: 32em;
-        margin: 0 auto;
+        margin: 20px auto 0;
+        max-width: 36em;
+      }
+      #status:empty {
+        display: none;
+      }
+      #status h2 {
+        font:
+          400 26px Georgia,
+          serif;
+        margin: 0 0 6px;
+      }
+      /* How far an import is. Without a number it only shows that work goes on. */
+      #bar {
+        height: 6px;
+        max-width: 420px;
+        margin: 14px auto;
+        border-radius: 6px;
+        overflow: hidden;
+        background: var(--line);
+      }
+      #bar i {
+        display: block;
+        height: 100%;
+        width: 30%;
+        border-radius: 6px;
+        background: var(--accent);
+        transition: width 0.4s ease-out;
+      }
+      #bar:not([aria-valuenow]) i {
+        animation: search 1.5s ease-in-out infinite alternate;
+      }
+      @keyframes search {
+        from {
+          transform: translateX(-60%);
+        }
+        to {
+          transform: translateX(300%);
+        }
       }
       #shelf {
-        max-width: 32em;
-        max-height: 40vh;
-        margin: 0 auto;
+        margin-top: 30px;
+        text-align: left;
+      }
+      #shelf p {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      #shelf div {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 8px;
+        max-height: 34vh;
         overflow-y: auto;
+        padding: 3px;
+        scrollbar-width: thin;
       }
       #shelf button {
-        display: block;
-        box-sizing: border-box;
-        width: 100%;
-        margin: 4px 0;
-        border-radius: 10px;
+        padding: 11px 15px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
         text-align: left;
-        color: #173f36;
-        background: white;
+        line-height: 1.35;
+        background: var(--card);
+        cursor: pointer;
+        overflow-wrap: anywhere;
+      }
+      #shelf button:hover {
+        border-color: var(--accent);
       }
       #shelf small {
         display: block;
-        opacity: 0.65;
       }
     </style>
   </head>
   <body>
     <main>
-      <h1>Cadence</h1>
-      <p>Turn a PDF or a code repository into a course you can listen to.<br />Drop one here to start.</p>
-      <button onclick="send('import')">Import PDF</button>
-      <button onclick="send('repo')">Open repository</button>
-      <button onclick="githubForm()">GitHub URL</button>
+      <div>
+        <svg class="mark" width="56" height="40" viewBox="0 0 56 40" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+            <path d="M6 16v8" />
+            <path d="M15 9v22" />
+            <path d="M24 3v34" />
+            <path d="M33 11v18" />
+            <path d="M42 6v28" />
+            <path d="M51 16v8" />
+          </g>
+        </svg>
+        <h1>Cadence</h1>
+      </div>
+      <p class="what">
+        Turn a PDF or a code repository into a course: hear it, see how it works in moving pictures, and recall
+        it until it stays.
+      </p>
+      <div class="ways" id="ways">
+        <button onclick="send('import')">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 7C11 4.8 7 4.5 3.5 5v17c3.5-.5 7.5-.2 10.5 2 3-2.2 7-2.5 10.5-2V5C21 4.5 17 4.8 14 7zM14 7v17" />
+          </svg>
+          <b>Import PDF</b><small>A textbook, a paper or a manual on this Mac.</small>
+        </button>
+        <button onclick="send('repo')">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 22.5v-17h8l2.5 3h10.5v14zM11.5 12.5l-3 3 3 3M16.5 12.5l3 3-3 3" />
+          </svg>
+          <b>Open repository</b><small>A folder of code on this Mac. It is only read, never changed.</small>
+        </button>
+        <button onclick="githubForm()" aria-controls="github">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M11.5 16.5l5-5M9 13l-3 3a4.2 4.2 0 0 0 6 6l3-3M13 9l3-3a4.2 4.2 0 0 1 6 6l-3 3" />
+          </svg>
+          <b>GitHub URL</b><small>Any public repository. Paste its address.</small>
+        </button>
+      </div>
       <form id="github" onsubmit="importGithub(event)" hidden>
-        <input id="url" type="url" aria-label="Public GitHub repository" placeholder="https://github.com/owner/repo" />
-        <button>Download &amp; study</button>
+        <input id="url" aria-label="Public GitHub repository" placeholder="https://github.com/owner/repo" spellcheck="false" autocapitalize="off" />
+        <button class="solid">Download &amp; study</button>
       </form>
+      <p class="drop" id="drop">Or drop a PDF or a folder anywhere in this window.</p>
       <div id="status" role="status"></div>
       <div id="controls" hidden>
-        <button id="quick" onclick="useTextRecall()">Use text recall for remaining tests</button>
-        <button onclick="send('cancelImport')">Cancel import</button>
+        <div id="bar" role="progressbar" aria-label="Import" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <button class="quiet" id="quick" onclick="useTextRecall()">Use text recall for remaining tests</button>
+        <button class="quiet" onclick="send('cancelImport')">Cancel import</button>
       </div>
-      <div id="shelf" hidden><p>Or open one from your library.</p></div>
+      <div id="shelf" hidden>
+        <p>Or open one from your library.</p>
+        <div id="books"></div>
+      </div>
     </main>
     <script>
       const send = (op, data = {}) => window.webkit?.messageHandlers.cadence.postMessage({ op, ...data })
-      const [status, controls, quick, github, url, list] = [
+      const [status, controls, quick, github, url, list, books, ways, drop, bar] = [
         'status',
         'controls',
         'quick',
         'github',
         'url',
         'shelf',
+        'books',
+        'ways',
+        'drop',
+        'bar',
       ].map((id) => document.getElementById(id))
       const esc = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
       const toast = (text) => (status.textContent = text)
       const importing = (text, code = false) => {
         if (controls.hidden) quick.disabled = false
         controls.hidden = false
+        ways.hidden = drop.hidden = true // one import at a time
         quick.hidden = code // a repository import has no slow questions to skip
+        // “Reading page 12 of 300” and “Building field test 3 of 13” say how far this stage is.
+        const [, done, all] = String(text).match(/(\d+) of (\d+)/) || []
+        if (all > 0) bar.setAttribute('aria-valuenow', Math.round((100 * done) / all))
+        else bar.removeAttribute('aria-valuenow')
+        bar.firstChild.style.width = all > 0 ? (100 * done) / all + '%' : ''
         toast(text)
       }
       const closePanel = () => {
         controls.hidden = true
+        ways.hidden = drop.hidden = false
         toast('')
       }
-      const panel = (title, html) => (status.innerHTML = html)
+      const panel = (title, html) => {
+        controls.hidden = true
+        ways.hidden = drop.hidden = false
+        status.innerHTML = html
+      }
       // The app's reply to `library`. A book that is open in another window says so in `detail`,
       // and choosing it brings that window forward.
-      function shelf(books) {
-        list.querySelectorAll('button').forEach((button) => button.remove())
-        list.hidden = !books.length
-        for (const { key, title, detail } of books) {
+      function shelf(editions) {
+        books.replaceChildren()
+        list.hidden = !editions.length
+        for (const { key, title, detail } of editions) {
           const button = document.createElement('button')
           button.textContent = title
           button.appendChild(document.createElement('small')).textContent = detail
           button.onclick = () => send('select', { key })
-          list.appendChild(button)
+          books.appendChild(button)
         }
       }
       send('library')
@@ -128,13 +365,14 @@
         quick.disabled = true
       }
       function githubForm() {
-        github.hidden = false
-        url.focus()
+        github.hidden = !github.hidden
+        if (!github.hidden) url.focus()
       }
       function importGithub(event) {
         event.preventDefault()
-        const address = url.value.trim()
-        if (!address.startsWith('https://github.com/'))
+        // People copy addresses without the start, and some pages link to www.
+        const address = url.value.trim().replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, 'https://github.com/')
+        if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/.test(address))
           return toast('Enter a public https://github.com/owner/repo URL.')
         github.hidden = true
         send('github', { url: address })

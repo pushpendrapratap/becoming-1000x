@@ -277,6 +277,18 @@ class HyphenTests(unittest.TestCase):
                            "The snow is friendly.")
         self.assertIn("and snow-friendly too", text)
 
+    def test_word_that_the_book_has_only_once(self):
+        # The word list of the Mac knows "embedding" and "human" but not "humanverified".
+        text = self.joined("The harbour office keeps every record of its embed-", "ding.")
+        self.assertIn("its embedding", text)
+        text = self.joined("The harbour office only keeps the records that are human-", "verified.")
+        self.assertIn("are human-verified", text)
+        text = self.joined("The harbour office now keeps its newest records in-", "memory.")
+        self.assertIn("in-memory", text)
+        with mock.patch.object(pdf_pages, "_word_list", lambda: frozenset()):
+            text = self.joined("The harbour office only keeps the records that are human-", "verified.")
+        self.assertIn("are humanverified", text)  # as before: the book alone cannot tell
+
     def test_address_and_name_keep_their_hyphen(self):
         text = self.joined("Read more about it at https://example.org/coast-", "guide today.", "coast")
         self.assertIn("coast-guide", text)
