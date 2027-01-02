@@ -11,7 +11,7 @@ import re
 
 # Longer text is cut, because the page has a fixed amount of room for each of these.
 TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
-MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 400, 40, 240, 300
+MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 320, 400, 40, 240, 300
 TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
 
 MOST_STEPS = 8  # in one scene

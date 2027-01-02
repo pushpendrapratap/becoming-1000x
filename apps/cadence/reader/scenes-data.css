@@ -86,7 +86,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  white-space: nowrap;
   transition:
     opacity var(--sc-mark),
     visibility var(--sc-mark);
@@ -97,6 +96,7 @@
 }
 .sc-data-key .sc-data-badge {
   position: static;
+  flex: none;
 }
 /* What is old has no badge on its cell. Its sign here is a small cell with letters in the same quiet colour. */
 .sc-data-key .sc-as-old > .sc-data-badge {

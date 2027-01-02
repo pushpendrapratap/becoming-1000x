@@ -2000,20 +2000,27 @@ const Scenes = (() => {
   }
 
   /**
-   * The formula of a lab, set as in a book and with the names that stand at the sliders. A long one gets
-   * smaller letters, then the short names of the formula itself, and at last stands there as it was typed.
+   * The formula of a lab, set as in a book and with the names that stand at the sliders. A long one begins
+   * with "=", because the name of the result stands right above it. If that is not enough, it gets smaller
+   * letters, then the short names of the formula itself, and at last stands there as it was typed.
    */
   function fitExpression(element, expr, vars, label) {
     const words = (name) => '"' + name.replace(/["“”]/g, '') + '"'
     const named = (nameOf) =>
-      (label ? words(label) + ' = ' : '') +
+      (label ? ' = ' : '') +
       expr.replace(/(?<![\w.])[A-Za-z_]\w*/g, (word) => {
         const found = vars.find((v) => String(v.k) === word)
         return found ? words(nameOf(found)) : word === 'log2' ? 'log_2' : word
       })
-    for (const nameOf of kit.math ? [(v) => text(v.label) || String(v.k), (v) => String(v.k)] : []) {
-      element.replaceChildren(kit.math(named(nameOf)))
-      for (let size = 27; size > 17; size--) {
+    const full = named((v) => text(v.label) || String(v.k)),
+      ways = [
+        [(label ? words(label) : '') + full, 24],
+        [full, 18],
+        [named((v) => String(v.k)), 18],
+      ]
+    for (const [formula, smallest] of kit.math ? ways : []) {
+      element.replaceChildren(kit.math(formula))
+      for (let size = 27; size >= smallest; size--) {
         element.style.fontSize = size + 'px'
         if (element.scrollWidth <= element.clientWidth + 1) return
       }
@@ -2155,12 +2162,35 @@ const Scenes = (() => {
         }
         if (d) plot.append(shape('path', { d, class: look }))
       }
+      nameShadow(shadow, samples, px, py)
       const here = compute(values)
       if (here != null) {
         const cx = round(px(values[plotted.k])),
           cy = round(py(limit(here, scale.low, scale.high)))
         plot.append(shape('path', { d: 'M' + cx + ' ' + cy + 'V' + PLOT.bottom, class: 'sc-drop' }))
         plot.append(shape('circle', { cx, cy, r: 9, class: 'sc-here' }))
+      }
+    }
+    /** Say which curve is the one from before, at the first place along it where the words cover nothing. */
+    function nameShadow(shadow, samples, px, py) {
+      const moved = vars.filter((v) => v !== plotted && before?.[v.k] !== values[v.k])
+      if (!shadow.length || !moved.length) return
+      const was = moved.length === 1 ? ': ' + plain(before[moved[0].k], decimalsOf(stepOf(moved[0]))) : '',
+        half = (widthOf('before' + was) * 24) / 2 + 6,
+        on = ([at, value]) => value != null && [px(at), py(value)],
+        lines = [...shadow, ...samples].map(on).filter(Boolean)
+      for (let i = 120; i >= 0; i -= 10) {
+        const [x, y] = on(shadow[i]) || []
+        if (x == null) continue
+        // Above it or below it, and at a steep curve beside it.
+        const beside = [-half - 8, half + 8].flatMap((dx) => [[dx, y - 8], [dx, y + 26]]) // prettier-ignore
+        for (const [dx, base] of [[0, y - 14], [0, y + 32], ...beside]) {
+          const middle = limit(x + dx, PLOT.left + half, PLOT.right - half),
+            covers = ([a, b]) => Math.abs(a - middle) < half && b > base - 24 && b < base + 10
+          if (base - 20 < PLOT.top || base + 8 > PLOT.bottom || lines.some(covers)) continue
+          const words = { x: round(middle), y: round(base), class: 'sc-tick sc-before', 'text-anchor': 'middle' }
+          return plot.append(shape('text', words, 'before' + was))
+        }
       }
     }
     function refresh() {

@@ -172,27 +172,78 @@
 
   const KEYED = ['good', 'bad', 'old'] // the marks that can be seen, in the order of the key
 
-  /** What the marks stand for after one more action. Of two meanings for a mark, the last one counts. */
-  const meant = (means, { as, means: words }) =>
-    KEYED.includes(as) && text(words) ? { ...means, [as]: text(words) } : means
-  const said = (means, as) => (means?.[as] ? ', ' + means[as] : SAID[as])
-
-  /** The entries of the key and the height it needs, from everything the scene will ever say. */
-  function keyLayout(states) {
-    const entries = KEYED.map((as) => {
-      const all = states.map((state) => state.means[as]).filter(Boolean)
-      return all.length && { as, w: (as === 'old' ? 56 : 42) + most(all.map(bold)) * 24 }
-    }).filter(Boolean)
-    if (!entries.length) return { entries, h: 0 }
-    const wide = sum(entries.map((entry) => entry.w + 36)) - 36
-    return { entries, h: (wide > W - 2 * EDGE ? 80 : 40) + 16 }
+  /**
+   * What a sign stands for among these cells, and the names of the rows where it does. `groups` are
+   * [name, cells]. Gives nothing if the names do not tell two meanings apart, because a row has both.
+   */
+  function meaningsIn(groups, as) {
+    const found = new Map()
+    for (const [name, cells] of groups) {
+      const here = new Set(cells.map((cell) => cell?.as === as && cell.means).filter(Boolean))
+      if (here.size > 1) return null
+      for (const means of here) found.set(means, [...(found.get(means) || []), name])
+    }
+    return found
   }
 
-  /** Make the key. Returns how to say which marks are in the picture now, and what they mean. */
+  /**
+   * Mark cells of a picture. What the mark stands for stays with each cell, because one sign can mean
+   * "history kept" in one row and "wood kept" in the next. `ways` are all cells by row, and in a table also by
+   * column, each as [[name, cells], …].
+   */
+  function mark(state, ways, cells, { as, means }) {
+    if (!isKey(as)) return // it only lights them up
+    const sign = markOf(as),
+      words = KEYED.includes(sign) ? text(means) || state.means[sign] || '' : ''
+    for (const cell of cells) Object.assign(cell, { as: sign, means: words })
+    if (!words) return
+    state.means = { ...state.means, [sign]: words } // for the next such mark, if nobody explains it
+    for (const [, row] of ways[0])
+      for (const cell of row) if (cell?.as === sign) cell.means ||= words
+    // Where nothing tells two meanings apart the last one counts, in its row or else in the whole picture.
+    const here = ways[0].filter(([, row]) => row.some((cell) => cells.includes(cell)))
+    for (const rows of [here, ways[0]]) {
+      if (ways.some((groups) => meaningsIn(groups, sign))) return
+      for (const [, row] of rows) for (const cell of row) if (cell?.as === sign) cell.means = words
+    }
+  }
+  const said = (cell) => (cell.means ? ', ' + cell.means : SAID[cell.as])
+
+  /** What each sign stands for now, as {good: "kept"}. Two meanings are said with the names of their rows. */
+  function keyWords(ways) {
+    const words = {}
+    for (const as of KEYED) {
+      const found = ways.map((groups) => meaningsIn(groups, as)).find(Boolean) || new Map()
+      const each = ([means, names]) => (found.size > 1 ? names.join(', ') + ': ' : '') + means
+      words[as] = [...found].map(each).join(' · ')
+    }
+    return words
+  }
+
+  /** The entries of the key and the height it needs, from everything it will ever say. */
+  function keyLayout(said) {
+    const room = W - 2 * EDGE,
+      entries = KEYED.filter((as) => said.some((words) => words[as]))
+    if (!entries.length) return { entries, h: 0 }
+    let lines = 1,
+      taken = 0
+    for (const as of entries) {
+      const w = (as === 'old' ? 56 : 42) + most(said.map((words) => bold(words[as]))) * 24
+      if (taken && taken + 36 + w > room) {
+        lines++
+        taken = 0
+      }
+      lines += Math.ceil(w / room) - 1 // one that is too long for a line is broken
+      taken += (taken ? 36 : 0) + Math.min(w, room)
+    }
+    return { entries, h: 40 * lines + 16 }
+  }
+
+  /** Make the key. Returns how to say what the signs in the picture stand for now. */
   function makeKey(view, { entries, h }, y) {
     if (!entries.length) return () => {}
     const key = put(make('div', 'sc-data-key'), { x: EDGE, y, w: W - 2 * EDGE, h: h - 16 })
-    const made = entries.map(({ as }) => {
+    const made = entries.map((as) => {
       const entry = make('span', 'sc-as-' + as + ' sc-off'),
         words = make('span', '')
       entry.append(make('i', 'sc-data-badge'), words)
@@ -200,10 +251,10 @@
       return { as, entry, words }
     })
     view.stage.append(key)
-    return (shown, means) => {
+    return (now, { means }) => {
       for (const { as, entry, words } of made) {
-        words.textContent = means[as] || ''
-        entry.classList.toggle('sc-off', !means[as] || !shown.has(as))
+        words.textContent = now[as] || means[as] || '' // an entry that leaves keeps its words until it is gone
+        entry.classList.toggle('sc-off', !now[as])
       }
     }
   }
@@ -230,6 +281,8 @@
   const placeIn = (row, at) => (Number.isInteger(at) ? at - (row.numbered ? row.first : 0) : -1)
   /** The same for a pointer, which may stand one place behind the last cell. */
   const reach = (row, at) => limit(placeIn(row, at), 0, row.size || row.cells.length)
+
+  const trackWays = (rows) => [rows.map((row) => [row.label, row.cells])]
 
   /**
    * The rows and pointers before the first step. A cell keeps its `id` for the whole scene, so that one which
@@ -337,12 +390,9 @@
       touch(row.cells[j])
       return state
     }
-    state.means = meant(state.means, op)
-    for (const at of [op.at].flat()) {
-      const cell = row.cells[placeIn(row, at)]
-      if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
-      touch(cell)
-    }
+    const marked = [op.at].flat().map((at) => row.cells[placeIn(row, at)])
+    mark(state, trackWays(state.rows), marked.filter(Boolean), op)
+    marked.forEach(touch)
     return state
   }
 
@@ -400,7 +450,7 @@
       beside = rows.length > 2,
       pointed = new Set(states.flatMap((state) => state.pointers.map((pointer) => pointer.row))),
       leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length),
-      key = keyLayout(states),
+      key = keyLayout(states.map((state) => keyWords(trackWays(state.rows)))),
       // A row that is renamed has room for the longest name it ever has.
       longest = most(states.flatMap((state) => state.rows.map((row) => narrowest(row.label))), 1)
     // A pointer may stand behind the last cell, so it needs a place there too.
@@ -696,8 +746,7 @@
           things.delete(key)
         }
       })
-      const visible = last.rows.filter((row) => n >= 0 && view.on.has(row.k))
-      showKey(new Set(visible.flatMap((row) => row.cells.map((cell) => cell?.as))), last.means)
+      showKey(keyWords(trackWays(last.rows.filter((row) => n >= 0 && view.on.has(row.k)))), last)
       play(view, moves, instant)
       describe(view, n < 0 ? [] : trackWords(last, view.on))
     }
@@ -770,7 +819,7 @@
     const words = []
     for (const row of state.rows) {
       if (!on.has(row.k)) continue
-      const cells = row.cells.filter((cell) => cell?.text).map((cell) => cell.text + said(state.means, cell.as))
+      const cells = row.cells.filter((cell) => cell?.text).map((cell) => cell.text + said(cell))
       words.push(row.label + ': ' + (cells.join(', ') || 'empty'))
       for (const pointer of state.pointers) {
         if (pointer.row !== row.k || !on.has(pointer.k)) continue
@@ -795,6 +844,11 @@
     const found = /^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*%?$/i.exec(words.replace('\u2212', '-').trim())
     return found ? Number(found[1]) : null
   }
+
+  const gridWays = ({ rows, columns, cells }) => [
+    rows.map((name, r) => [name, cells[r]]),
+    columns.map((name, c) => [name, cells.map((row) => row[c])]),
+  ]
 
   /**
    * What the table holds after step n, and what that step is about. A lesson counts rows and columns from 1,
@@ -832,11 +886,8 @@
           state.wrote.push({ r: r - 1, c: c - 1, was: cell.text })
           Object.assign(cell, { text: text(op.value), as: 'plain' })
         } else if (op?.mark) {
-          state.means = meant(state.means, op)
-          for (const [r, c] of list(op.mark).filter(Array.isArray)) {
-            const cell = spot(r - 1, c - 1)
-            if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
-          }
+          const places = list(op.mark).filter(Array.isArray)
+          mark(state, gridWays(state), places.map(([r, c]) => spot(r - 1, c - 1)).filter(Boolean), op)
         }
       }
     }
@@ -870,7 +921,7 @@
       twoLines = [corner, ...columns].some((name) => name.includes(' ')),
       headH = (twoLines ? 70 : 42) * u,
       legend = shade ? 64 : 0,
-      key = keyLayout(states),
+      key = keyLayout(states.map((state) => keyWords(gridWays(state)))),
       h = Math.min(170, (H - 80 - headH - legend - key.h) / Math.max(1, rows.length)),
       // Only a high row has space for a name in two lines.
       nameWidth = most(rows.map(h < 66 ? bold : narrowest)) * 28,
@@ -1062,7 +1113,7 @@
           replace(moves, one.ink, Math.max(arrived, 220) + 160 * order, change)
         }),
       )
-      showKey(new Set(n < 0 ? [] : state.cells.flat().map((cell) => cell.as)), state.means)
+      showKey(n < 0 ? {} : keyWords(gridWays(state)), state)
       play(view, moves, instant)
       describe(view, n < 0 ? [] : gridWords(state))
     }
@@ -1084,8 +1135,8 @@
   }
 
   /** What the step is about, in words: "Row Mia: fed 0.7, cat 0.1" or "it, cat: 0.6". */
-  function gridWords({ rows, columns, cells, lit, spots, means }) {
-    const say = (r, c) => (cells[r][c].text || 'empty') + said(means, cells[r][c].as),
+  function gridWords({ rows, columns, cells, lit, spots }) {
+    const say = (r, c) => (cells[r][c].text || 'empty') + said(cells[r][c]),
       inRow = (r) => columns.map((name, c) => name + ' ' + say(r, c)).join(', '),
       inColumn = (c) => rows.map((name, r) => name + ' ' + say(r, c)).join(', ')
     // If every row is lit, they have said it all.

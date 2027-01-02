@@ -1015,6 +1015,32 @@ console.log('PASS a name inside a text or a comment is not taken for a variable'
   assert.ok(plan.key.y >= plan.y + 8 * plan.h + 54 && plan.key.y + plan.key.h - 16 <= 620, 'below the scale')
 }
 console.log('PASS a mark that is explained has a key under the picture, as long as it can be seen')
+{
+  const key = (view) => view.all('.sc-data-key').flatMap((one) => one.children.filter((entry) => !entry.classes.has('sc-off')).map((entry) => entry.textContent)) // prettier-ignore
+  const row = (k, label) => ({ k, label, cells: ['a', 'b'] })
+  const mark = (row, at, means) => ({ do: [{ mark: row, at, as: 'good', means }] })
+  const steps = [{ show: ['one', 'two'] }, mark('one', [0], 'history kept'), mark('two', [0], 'wood kept'), mark('two', [1]), mark('one', [1], 'papers kept')] // prettier-ignore
+  const scene = { kind: 'track', title: 't', rows: [row('one', 'Repaired'), row('two', 'Rebuilt')], steps }
+  const view = draw(scene)
+  const after = (n) => (view.apply(n, true), key(view))
+  const both = ['Repaired: history kept · Rebuilt: wood kept']
+  assert.deepEqual([1, 2, 3].map(after), [['history kept'], both, both])
+  assert.equal(view.heard(), 'Repaired: a, history kept, b. Rebuilt: a, wood kept, b, wood kept')
+  assert.deepEqual(after(4), ['Repaired: papers kept · Rebuilt: wood kept'], 'in one row the last one counts')
+  // A table can also tell them apart by its columns.
+  const table = { kind: 'grid', title: 't', rows: ['Mon', 'Tue'], columns: ['Ann', 'Ben'], cells: [[1, 2], [3, 4]] } // prettier-ignore
+  const spot = (mark, means) => ({ mark, as: 'bad', means })
+  const grid = draw({ ...table, steps: [{ do: [spot([[1, 1], [2, 1]], 'late'), spot([[1, 2], [2, 2]], 'ill')] }, { do: [spot([[1, 2]], 'away')] }] }) // prettier-ignore
+  grid.apply(0, true)
+  assert.deepEqual(key(grid), ['Ann: late · Ben: ill'])
+  grid.apply(1, true)
+  assert.deepEqual(key(grid), ['away'], 'when neither the rows nor the columns do, the last one counts')
+  // What is too long for one line gets a second one, and there is room for it from the beginning.
+  const long = structuredClone(scene)
+  long.rows.forEach((one) => (one.label = one.label.padEnd(28, 'm')))
+  assert.deepEqual([scene, long].map((one) => Scenes.trackLayout(one).key.h), [56, 96])
+}
+console.log('PASS one sign with two meanings says in which row it means what')
 
 // ---- A row can get another name
 {

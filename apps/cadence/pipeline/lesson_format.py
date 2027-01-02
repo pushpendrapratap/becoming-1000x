@@ -38,8 +38,8 @@ import stated
 from scene_tools import (
     CELL, FIELD, LABEL, LINK_LABEL, LONGEST_CODE_LINE, MARK_NOTE, MEANING, MOST_CODE_LINES, MOST_STEPS, NOTE,
     OPTION, POINT, PRECISE, QUESTION, QUOTE, REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key,
-    clean_text, code_from_repository, elements, evaluate, finite_number, labelled, not_in_the_source, slider,
-    slider_moves, whole_number, whole_sentences,
+    clean_text, code_from_repository, elements, evaluate, finite_number, labelled, not_in_the_source,
+    short_text, slider, slider_moves, whole_number, whole_sentences,
 )
 from voice import audio_id
 
@@ -690,8 +690,9 @@ def _lab(raw, scene, context, notes):
             notes.add(
                 f"“plot” names “{clean_text(raw['plot'], 30)}”, which is not one of the variables."
             )
-    if clean_text(raw.get("ask"), QUESTION):
-        scene["ask"] = clean_text(raw.get("ask"), QUESTION)
+    ask = short_text(raw.get("ask"), POINT, notes, "“ask”")
+    if ask:
+        scene["ask"] = ask
     return None, dict(variables=variables)
 
 
@@ -758,10 +759,12 @@ def _figure(raw, scene, context, notes):
 
 
 def _quiz(raw, scene, context, notes):
+    # A tutor hears about each text that is cut, because nobody can answer a question without its end.
     options = raw.get("options") if isinstance(raw.get("options"), list) else []
-    options = [clean_text(option, OPTION) for option in options]
+    options = [short_text(option, OPTION, notes, "The option") for option in options]
     answer = whole_number(raw.get("answer"), None)
-    question, why = clean_text(raw.get("question"), QUESTION), clean_text(raw.get("why"), WHY)
+    question = short_text(raw.get("question"), QUESTION, notes, "The question")
+    why = short_text(raw.get("why"), WHY, notes, "The explanation")
     if len(options) != 3 or not all(options) or len(set(options)) != 3:
         raise Unusable("“options” must be three different answers.")
     if answer not in (0, 1, 2):

@@ -994,6 +994,9 @@
   stroke-width: 3;
   stroke-dasharray: 2 9;
 }
+.sc-before {
+  fill: rgba(191, 234, 208, 0.8);
+}
 .sc-drop {
   fill: none;
   stroke: var(--sc-gold);

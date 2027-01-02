@@ -540,7 +540,11 @@ class MeaningTests(unittest.TestCase):
         """A text that fits in a low table without a key has no room for two lines with one."""
         self.assertEqual(scene_data._key_height([]), 0)
         self.assertEqual(scene_data._key_height([("bad", "gone")]), 56)
-        self.assertEqual(scene_data._key_height([(mark, "m" * 28) for mark in ("good", "bad", "old")]), 96)
+        self.assertEqual(scene_data._key_height([(mark, "m" * 28) for mark in ("good", "bad", "old")]), 136)
+        # The names of the rows tell two meanings of one mark apart, and that takes a second line.
+        two = [("good", "history kept"), ("good", "wood kept")]
+        self.assertEqual(scene_data._key_height(two, ["Repaired", "Rebuilt"]), 56)
+        self.assertEqual(scene_data._key_height(two, ["Repaired" + "m" * 20, "Rebuilt"]), 96)
         rows = ["a", "b", "c", "d", "e", "f"]
         plain = scene_data._grid_room(rows, ["x"], "", False)[1]
         self.assertEqual(scene_data._grid_room(rows, ["x"], "", False, 56)[1], plain - 56 / len(rows))

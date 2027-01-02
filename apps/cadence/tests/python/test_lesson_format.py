@@ -524,6 +524,13 @@ class ProblemTests(unittest.TestCase):
         self.left_out({**quiz, "answer": 3}, "0, 1 or 2")
         self.left_out({**quiz, "answer": "B"}, "0, 1 or 2")
         self.left_out({**quiz, "answer": 10**400}, "0, 1 or 2")  # too long for a float
+        # Nobody can answer a question without its end. So the tutor hears that it is too long.
+        long = "A band replaces its members one by one. " * 8 + "Who asks for the same people?"
+        scene, problems = checked_scene({**quiz, "question": long})
+        self.assertTrue(scene["question"].endswith("…"))
+        self.assertRegex(problems[0], r"^Scene 1 \(quiz\): The question “A band .* has 349 .* Use at most 320\.$")
+        scene, problems = checked_scene({**quiz, "question": long[40:]})
+        self.assertEqual((scene["question"], problems), (long[40:], []))
         self.left_out({**quiz, "why": ""}, "“question” and a “why”")
 
     def test_invented_numbers_and_code_are_marked(self):

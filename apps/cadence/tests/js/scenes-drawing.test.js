@@ -136,9 +136,37 @@ console.log('PASS a step can change what stands in a box of a diagram')
   assert.ok(quiz.scrollHeight <= 569, 'there is room for the explanation')
   assert.ok(parseFloat(room) >= said.offsetHeight, 'and it was kept free, so nothing moves when it appears')
   assert.equal(quiz.style['--sc-scale'], size)
+
+  // Where a formula would only fit in small letters, the name that stands right above it is left out.
+  const vars = [{ k: 'hits', label: 'Relevant results', min: 1, max: 9 }]
+  const written = (width) => {
+    const lab = draw({ kind: 'lab', title: 'l', vars, expr: 'hits / 9', result: { label: 'Precision' }, steps: [] }),
+      [formula] = lab.host.querySelectorAll('.sc-expr'),
+      letters = () => (/Precision/.test(formula.textContent) ? 48 : 30)
+    has(formula, { clientWidth: () => width, scrollWidth: () => letters() * parseFloat(formula.style.fontSize) })
+    lab.host.clientWidth = 600
+    refit()
+    return [/Precision/.test(formula.textContent), formula.style.fontSize]
+  }
+  assert.deepEqual([1300, 1150, 600].map(written), [[true, '27px'], [false, '27px'], [false, '20px']])
   delete globalThis.ResizeObserver
 }
 console.log('PASS a long note uses the height of its box, and a quiz has room for its explanation')
+
+// ---- A lab: the curve from before a change says so, and its words cover no curve
+{
+  const vars = ['x', 'size'].map((k) => ({ k, label: k, min: 1, max: 9, step: 1, value: 3 }))
+  const steps = [{ say: 'a', set: { size: 9 } }, { say: 'b', set: { x: 9 } }, { say: 'c', set: { size: 1, x: 2 } }]
+  for (const expr of ['x / size', 'size - x', 'x * size', '9 * size - 8 * x', '5 + size - size']) {
+    const view = draw({ kind: 'lab', title: 'l', vars, expr, plot: 'x', steps })
+    const names = steps.map((_, n) => {
+      view.apply(n, true)
+      return view.host.querySelectorAll('.sc-before').map((one) => one.textContent)
+    })
+    assert.deepEqual(names, [['before: 3'], [], ['before: 9']], expr)
+  }
+}
+console.log('PASS the curve from before a change has a name')
 
 // ---- A lab: sliders travel, and the learner can take one over
 {

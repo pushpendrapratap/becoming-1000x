@@ -9,6 +9,7 @@ watches.
 """
 
 import json
+import math
 import re
 
 from scene_tools import (
@@ -123,15 +124,22 @@ def _mark(entry, notes):
     return stored
 
 
-def _key_height(meanings):
+def _key_height(meanings, names=()):
     """The height of the key under a picture, as keyLayout in reader/scenes-data.js works it out. `meanings`
-    are (mark, words) of every mark that a step explains."""
-    widest = {}
-    for mark, words in meanings:
-        widest[mark] = max(widest.get(mark, 0), 42 + _width(words) * SMALLEST)
-    if not widest:
-        return 0
-    return (80 if sum(widest.values()) + 36 * (len(widest) - 1) > STAGE else 40) + 16
+    are (mark, words) of every mark that a step explains. Two meanings of a mark can stand there together, each
+    with one of the `names` of the rows and columns."""
+    lines, taken = 1, 0
+    for mark in KEYED:
+        words = list(dict.fromkeys(words for one, words in meanings if one == mark))
+        if not words:
+            continue
+        name = max(names, key=_width, default="") + ": " if len(words) > 1 else ""
+        width = (56 if mark == "old" else 42) + _width(" · ".join(name + one for one in words)) * SMALLEST
+        if taken and taken + 36 + width > STAGE:
+            lines, taken = lines + 1, 0
+        lines += math.ceil(width / STAGE) - 1
+        taken += (36 if taken else 0) + min(width, STAGE)
+    return 40 * lines + 16 if taken else 0
 
 
 # Whether a text fits is measured in the same way as on the page: LETTERS in reader/scenes.js, and
@@ -518,7 +526,8 @@ def _grid(raw, scene, context, notes):
         if action == "write" and _Places(rows, columns, silent).cells(entry[action], "")
     ]
     marks = [_mark(entry, silent) for action, entry in actions if action == "mark"]
-    key = _key_height([(mark["as"], mark["means"]) for mark in marks if "means" in mark])
+    explained = [(mark["as"], mark["means"]) for mark in marks if "means" in mark]
+    key = _key_height(explained, rows + columns)
     values = [value for value in [*sum(cells, []), *written] if value is not None]
     if not values:
         raise Unusable("All of its cells stay empty.")
