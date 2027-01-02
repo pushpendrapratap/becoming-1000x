@@ -551,6 +551,45 @@ class ImportRepoTests(unittest.TestCase):
         self.assertIn("drills", read_script(latest / "book.js"), "the readable one is used")
         self.assertIn("Could not read", str(shown.call_args_list))
 
+    def test_file_practice_comes_from_every_earlier_edition(self):
+        """An older edition can be the one opened last, and another project can share the name."""
+
+        def write(folder, *names):
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                (folder / f"{name}.py").write_text(f"def {name}_task(job):\n    return job\n")
+
+        def practise(edition, name, level, when):
+            files = [file["path"] for file in read_script(edition / "pages.js")]
+            at = edition / "progress.json"
+            saved = json.loads(at.read_text()) if at.exists() else {"drills": {}}
+            saved["drills"][str(files.index(f"{name}.py"))] = {"level": level}
+            at.write_text(json.dumps(saved))
+            os.utime(at, (when, when))
+
+        def carried(edition):
+            files = read_script(edition / "pages.js")
+            drills = read_script(edition / "book.js").get("drills", {})
+            return {files[int(n)]["path"]: drill["level"] for n, drill in drills.items()}
+
+        write(self.repo, "a", "b", "c")
+        first = self.install()
+        practise(first, "a", 1, 1000)
+        practise(first, "b", 1, 1000)
+        write(self.repo, "d")
+        second = self.install()
+        practise(second, "b", 2, 2000)
+        practise(second, "c", 2, 2000)
+        os.utime(first / "progress.json", (3000, 3000))  # looked at once more
+        # Another project in a folder of the same name was practised last.
+        other = self.repo.parent / "other" / self.repo.name
+        write(other, "z")
+        stranger = self.library / import_repo.install(str(other), self.library)
+        practise(stranger, "z", 5, 4000)
+        write(self.repo, "e")
+        # The newest record of each file, by when its edition was last saved.
+        self.assertEqual(carried(self.install()), {"a.py": 1, "b.py": 1, "c.py": 2})
+
     def test_names_in_indented_trailers(self):
         message = (
             "Squash\n\n    Co-authored-by: Bob Sample <bob@example.com>\n"
