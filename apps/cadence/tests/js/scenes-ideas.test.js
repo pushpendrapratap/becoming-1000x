@@ -627,6 +627,17 @@ seed = 11
   const leader = drawn.find('.sc-read-pen')[1].querySelector('.sc-read-leader').getAttribute('d').split(' ').map(Number),
     top = parseFloat(note().style.top)
   assert.ok(leader.at(-2) < parseFloat(note().style.left) && leader.at(-1) >= top && leader.at(-1) <= top + parseFloat(note().style.height))
+  // Only the marks of this step have a line to their note. A number ties each of the others to its note.
+  const leaders = () => drawn.find('.sc-read-pen').map((pen) => pen.querySelectorAll('.sc-read-leader').length),
+    numbers = (selector) => drawn.find(selector).filter((one) => one.classes.has('sc-read-on')).map((one) => one.getAttribute('data-n'))
+  assert.deepEqual(leaders(), [0, 1, 0])
+  assert.deepEqual(numbers('.sc-read-num'), ['1', '2'], 'at the end of the words')
+  assert.deepEqual(numbers('.sc-read-note'), ['1', '2'], 'and at their notes')
+  assert.equal(drawn.find('.sc-read-num').length, 3)
+  assert.equal(drawn.find('.sc-read-paragraph').map((line) => line.textContent).join('\n'), ferry.quote, 'the numbers are not words of the quotation')
+  const one = draw({ ...sample('passage'), marks: ferry.marks.slice(0, 1), steps: [{ show: [ferry.marks[0].k] }] }).go(0)
+  assert.equal(one.find('.sc-read-num').length, 0, 'one mark needs no number')
+  assert.equal(one.find('.sc-read-note')[0].getAttribute('data-n'), null)
   assert.match(drawn.heard(), /^“We were three.*spoon\.”, The Ferry Year, chapter two\. Marked: “three, and.*ourselves\.\. Marked: “Nobody spoke/s)
   drawn.go(4)
   assert.ok(!print.classes.has('sc-read-dim') && pens().flat().every((seen) => seen === '1'))

@@ -1540,7 +1540,8 @@
   // The sheet of paper, the words of the book on it, and the margin for the notes.
   const SHEET = { x: 40, y: 18, w: 1120, h: 584 },
     PRINT = { x: 118, w: 616, top: 54, bottom: 566 },
-    MARGIN = { x: 806, w: 316, top: 50, bottom: 570 }
+    MARGIN = { x: 806, w: 316, top: 50, bottom: 570 },
+    NOTE_NUMBER = 34 // the room for the number of a note, on its left (the same in scenes-ideas.css)
 
   /** What can be used of a passage. A mark knows from where to where it goes in the quotation, or -1 if it is not there. */
   function passageParts(scene) {
@@ -1550,6 +1551,8 @@
         at = !words ? -1 : Number.isInteger(mark.at) && quote.startsWith(words, mark.at) ? mark.at : quote.indexOf(words)
       return { k: String(mark.k), words, at, end: at < 0 ? -1 : at + words.length, note: text(mark.note) }
     })
+    // Two marks or more are told apart by a number, in the order in which their words end.
+    if (marks.length > 1) marks.filter(({ at }) => at >= 0).sort((a, b) => a.end - b.end || a.at - b.at).forEach((mark, i) => (mark.n = i + 1))
     return { quote, marks, by: text(scene?.by), page: number(scene?.ref?.p, 0) }
   }
 
@@ -1569,10 +1572,11 @@
    */
   function passageLayout(marks, spots, bottom = MARGIN.bottom) {
     const GAP = 18,
+      GUTTER = marks.length > 1 ? NOTE_NUMBER : 0,
       room = bottom - MARGIN.top,
       written = (size, some) =>
         some.map((mark) => {
-          const lines = even(mark.note, (MARGIN.w - 4) / size)
+          const lines = even(mark.note, (MARGIN.w - 4 - GUTTER) / size)
           return { ...mark, size, lines, h: Math.max(1, lines.length) * Math.round(size * 1.26) }
         }),
       fits = (notes) => sum(notes.map(({ h }) => h)) + GAP * (notes.length - 1) <= room,
@@ -1638,7 +1642,8 @@
     view.stage.append(place(make('div', 'sc-read-sheet'), SHEET))
     const lines = lineLayer(view),
       print = place(make('div', 'sc-read-print'), PRINT),
-      pieces = []
+      pieces = [],
+      signs = new Map() // the number at the end of the words of each mark
     // The quotation is cut where a mark begins or ends, so that each piece can have a look of its own.
     const edges = [...new Set(marks.flatMap(({ at, end }) => (at < 0 ? [] : [at, end])))].sort((a, b) => a - b)
     let start = 0
@@ -1651,6 +1656,14 @@
           element = make('span', 'sc-read-piece', quote.slice(from, to))
         pieces.push({ element, keys: marks.filter((mark) => mark.at <= from && mark.end >= to && to > from).map(({ k }) => k) })
         line.append(element)
+        // The style writes the number, so the words of the paragraph stay the words of the book.
+        for (const mark of marks.filter((one) => one.n && one.end === to && to > from)) {
+          const sign = make('span', 'sc-read-num')
+          sign.setAttribute('data-n', mark.n)
+          sign.setAttribute('aria-hidden', 'true')
+          signs.set(mark.k, sign)
+          line.append(sign)
+        }
       }
       print.append(line)
       start = end + 1
@@ -1663,6 +1676,11 @@
     for (const { k } of marks) {
       const note = make('div', 'sc-read-note'),
         group = shape('g', { class: 'sc-read-pen' })
+      const n = marks.find((mark) => mark.k === k).n
+      if (n) {
+        note.setAttribute('data-n', n)
+        note.classList.add('sc-read-numbered')
+      }
       view.stage.append(note)
       lines.append(group)
       things.set(k, { note, group, strokes: [], leader: null, end: null })
@@ -1737,9 +1755,10 @@
         if (!here) shown.delete(k)
         thing.leader?.path.remove()
         thing.leader = null
-        if (stands && thing.end) {
+        // A line to every note would run over the others. Only the marks of this step have one.
+        if (stands && thing.end && about(k)) {
           // Two leaders on the same line of print run side by side.
-          const same = marks.filter((mark) => Math.abs((things.get(mark.k).end?.line ?? -99) - thing.end.line) < size / 2),
+          const same = marks.filter((mark) => about(mark.k) && Math.abs((things.get(mark.k).end?.line ?? -99) - thing.end.line) < size / 2),
             order = same.sort((a, b) => things.get(a.k).end.x - things.get(b.k).end.x).findIndex((mark) => mark.k === k),
             { d, length } = penLeader(thing.end, thing.end.line + size * 0.24 + (order - (same.length - 1) / 2) * 4, note)
           thing.leader = { path: shape('path', { class: 'sc-read-leader', d, pathLength: round(length) }), length }
@@ -1754,6 +1773,8 @@
         }
         for (const element of [thing.note, thing.group]) element.classList.toggle('sc-read-now', about(k))
         thing.note.classList.toggle('sc-read-on', here && stands)
+        signs.get(k)?.classList.toggle('sc-read-on', here)
+        signs.get(k)?.classList.toggle('sc-read-now', about(k))
       }
       say(view, heardPassage(parts, state))
 
@@ -1779,6 +1800,7 @@
           if (share(from + under + out * 0.6, 1) < 1) continue
           shown.add(k)
           thing.note.classList.toggle('sc-read-on', notes.has(k) && noted.some((mark) => mark.k === k))
+          signs.get(k)?.classList.add('sc-read-on')
         }
       })
     }
