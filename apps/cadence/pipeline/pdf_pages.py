@@ -93,7 +93,7 @@ class Survey(NamedTuple):
     compounds: frozenset = frozenset()  # lowercase pairs such as "high-level"
     folio: int | None = None  # the number of a PDF page minus the number printed on it
     body: float = 0  # size of the ordinary text, in points
-    lasting_titles: frozenset = frozenset()  # running titles that stay for many pages
+    large_titles: frozenset = frozenset()  # running titles larger than the text, as _in_print gives them
 
 
 class RecognitionFailed(Exception):
@@ -114,19 +114,27 @@ def clean(text):
 def survey(document):
     seen_on = defaultdict(set)  # text in a margin -> page numbers
     numbered = defaultdict(set)  # the same without a page number
+    in_print = defaultdict(set)  # what _in_print says about it
+    goes_on = set()  # pages whose text begins in the middle of a sentence
     words, compounds = Counter(), set()
     folios = Counter()
     sizes = Counter(), Counter()  # text size -> how many characters, of ordinary text and of code
     for number, page in enumerate(document):
-        broken = False
+        broken, begins = False, True
         for lines in _layout(page):
             texts = list(map(line_text, lines))
             for text in texts:
                 broken = _count_words(text, broken, words, compounds)
             text = clean("\n".join(texts))
-            sizes[_is_code(lines)][round(_size(lines), 1)] += len(text)
-            if _in_margin(_top(page, lines)):
+            is_code, in_margin = _is_code(lines), _in_margin(_top(page, lines))
+            sizes[is_code][round(_size(lines), 1)] += len(text)
+            if begins and (len(text) > 90 or not in_margin):
+                begins = False
+                if text[0].islower() and not is_code:
+                    goes_on.add(number)
+            if in_margin:
                 seen_on[text].add(number)
+                in_print[_in_print(text, lines)].add(number)
                 title = _without_page_number(text)
                 if title:
                     numbered[title].add(number)
@@ -144,8 +152,21 @@ def survey(document):
         frozenset(compounds),
         folio if agreeing >= 10 else None,
         body,
-        _repeated(seen_on, 6, 10),
+        # Below a running title a sentence often goes on from the page before. Below the heading of a page that is
+        # a unit of its own, such as "Case Study 3" or "Solution", it does not.
+        frozenset(
+            title
+            for title in _repeated(in_print, 6, 10)
+            if 4 * len(in_print[title] & goes_on) > len(in_print[title])
+        ),
     )
+
+
+def _in_print(text, lines):
+    """What a running title has in common on all its pages: its words, whether a number stands beside them, and its
+    size. The heading of a chapter can have the same words, but larger."""
+    title = _without_page_number(text)
+    return title or text, bool(title), round(_size(lines))
 
 
 def _repeated(seen_on, times=3, within=6):
@@ -336,6 +357,9 @@ def _turn(page):
     sheet, shown = page.mediabox, page.cropbox
     page.set_mediabox(pymupdf.Rect(shown.x0, sheet.y1 - shown.y1, shown.x1, sheet.y1 - shown.y0))
     page.remove_rotation()
+    # The edges can also be given once for all pages. Those would now cut off the turned print.
+    sheet = page.mediabox
+    page.set_cropbox(pymupdf.Rect(sheet.x0, 0, sheet.x1, sheet.height))
 
 
 def _read_characters(line):
@@ -418,9 +442,9 @@ def _is_running(page, lines, about, count):
     is_numbered = title in about.numbered_titles
     has_number = about.folio is not None and page.number + 1 - about.folio in _printed_numbers(text)
     # Few running titles are larger than the text. "Step 1", "Step 2" and so on at the top of pages
-    # that follow each other are headings, and so is "Day 5" on page 5.
+    # that follow each other are headings.
     if _size(lines) > 1.05 * about.body > 0:
-        return text in about.lasting_titles or (is_numbered and has_number and " " in title)
+        return _in_print(text, lines) in about.large_titles
     # A section title can be on too few pages to repeat, but its number is the page's.
     return text in about.running_titles or is_numbered or (has_number and len(text) < 90)
 

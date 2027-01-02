@@ -338,23 +338,39 @@ class MarginTests(unittest.TestCase):
                     self.assertEqual(sorted(self.running(document)[2], key=len, reverse=True), expected)
 
     def test_title_larger_than_the_text_on_page_after_page(self):
-        both = ("Harbour Manual", "The Tides of Winter")  # on left and on right pages
-        for titles, size, is_running in (
-            (["Harbour Manual"], 14, True),
-            (["Harbour Manual {n}"], 14, True),
-            (["{n} Harbour Manual"], 18, True),
-            (both, 14, True),
-            (["Day {n}"], 14, False),  # a page for each day
-            ([f"Lesson {number}" for number in "one two three four".split()], 14, False),
-        ):
-            with self.subTest(titles=titles, size=size):
-                document = book_of(*[[(60, 300, "Roots hold the soil in place.")]] * 12)
+        running = (
+            ["Harbour Manual"],
+            ["Harbour Manual {n}"],
+            ["{n} Harbour Manual"],
+            ["Harbour Manual", "The Tides of Winter"],  # on left and on right pages
+        )
+        headings = (  # of pages that are units of their own
+            ["Day {n}"],
+            ["Case Study {n}"],
+            ["{n} Short Lessons"],
+            ["Problem", "Solution"],
+            ["How a dune grows"],  # a slide that is built up page by page
+            [f"Lesson {number}" for number in "one two three four".split()],
+        )
+        for titles in (*running, *headings):
+            is_running = titles in running
+            with self.subTest(titles=titles):
+                # Only above a running title does a sentence go on from the page before.
+                text = "and hold the soil in place." if is_running else "Roots hold the soil in place."
+                document = book_of(*[[(60, 300, text)]] * 12)
                 for n, page in enumerate(document, 1):
                     title = titles[n % len(titles)].format(n=n)
-                    page.insert_text((60, 70), title, fontsize=size)
+                    page.insert_text((60, 70), title, fontsize=14)
                     page.insert_text((300, 790), str(n), fontsize=9)
                 title = titles[7 % len(titles)].format(n=7)
                 self.assertEqual(self.running(document)[6], [title] * is_running + ["7"])
+
+    def test_heading_of_a_chapter_with_the_words_of_its_running_title(self):
+        document = book_of(*[[(60, 300, "and hold the soil in place.")]] * 9)
+        for n, page in enumerate(document):
+            page.insert_text((60, 80 if n == 0 else 40), "Dunes and Forests", fontsize=9 if n else 20)
+        running = self.running(document)
+        self.assertEqual((running[0], running[4]), ([], ["Dunes and Forests"]))
 
     def test_cells_that_repeat_on_one_page_are_read(self):
         """A table at the top of a page. A running title is on several pages."""
@@ -397,16 +413,24 @@ class TurnedPageTests(unittest.TestCase):
             (180, (600, 800), (20, 40, 580, 760)),
             (270, (800, 600), (40, 20, 760, 580)),
         ):
-            with self.subTest(turn=turn):
-                page = pymupdf.open().new_page(width=size[0], height=size[1])
-                page.show_pdf_page(page.rect, drawn, 0, rotate=turn)
-                page.set_rotation(turn)
-                page.set_cropbox(pymupdf.Rect(kept))
-                blocks = read_blocks(page)
-                self.assertEqual(tuple(page.rect), (0, 0, 560, 720))
-                place = {block.text[20:23]: round(720 * block.top + 40) for block in blocks}
-                self.assertAlmostEqual(place["300"], 287, delta=2)
-                self.assertAlmostEqual(place["740"], 727, delta=2)
+            for for_all in (False, True):  # the edges are given once for all pages of the document
+                with self.subTest(turn=turn, for_all=for_all):
+                    document = pymupdf.open()
+                    page = document.new_page(width=size[0], height=size[1])
+                    page.show_pdf_page(page.rect, drawn, 0, rotate=turn)
+                    page.set_rotation(turn)
+                    page.set_cropbox(pymupdf.Rect(kept))
+                    if for_all:
+                        pages = int(document.xref_get_key(page.xref, "Parent")[1].split()[0])
+                        document.xref_set_key(pages, "CropBox", document.xref_get_key(page.xref, "CropBox")[1])
+                        document.xref_set_key(page.xref, "CropBox", "null")
+                        document = pymupdf.open("pdf", document.tobytes())
+                        page = document[0]
+                    blocks = read_blocks(page)
+                    self.assertEqual(tuple(page.rect), (0, 0, 560, 720))
+                    place = {block.text[20:23]: round(720 * block.top + 40) for block in blocks}
+                    self.assertAlmostEqual(place["300"], 287, delta=2)
+                    self.assertAlmostEqual(place["740"], 727, delta=2)
 
 
 class TextLayerTests(unittest.TestCase):
