@@ -367,6 +367,9 @@ function checkArgument(scene) {
   for (const part of scene.parts) part.text = wordsOf(400)
   scene.claim.text = wordsOf(600)
   assert.equal(checkArgument(scene), false)
+  const drawn = draw(scene).jump(0),
+    hints = [...drawn.find('.sc-argue-claim'), ...drawn.find('.sc-argue-part')].map(({ title }) => title)
+  assert.deepEqual(hints.sort(), [scene.claim, ...scene.parts].map(({ text }) => text).sort(), 'what was cut can be read as a hint')
   // Nothing is cut before its box is full, and never in the middle of a word. The claim is the last to lose any.
   for (const [tree, length] of [[[0, 1, 2, 3, 3, 3, 2], 40], [[0, 1, 2, 3, 3, 3], 75]]) { // prettier-ignore
     const crowded = argument(tree)
@@ -678,6 +681,10 @@ seed = 11
       }
       count++
     }
+  // Far more than the checker lets through is drawn without a long search.
+  const crowd = { kind: 'timeline', unit: 'year', events: Array.from({ length: 28 }, (_, i) => ({ k: 'e' + i, at: 1800 + i, label: wordsOf(32) })), steps: [] } // prettier-ignore
+  assert.equal(Scenes.timelineLayout(crowd).kind, 'rows')
+  draw(crowd).jump(-1).go(0)
   for (const kind of ['timeline', 'argument', 'passage', 'nest']) for (const scene of [{ kind }, { kind, steps: null }, { kind, steps: [{}, null, 3] }]) draw(scene).jump(-1).go(0).go(7)
   console.log(`PASS ${count} damaged scenes show what they still have`)
 }

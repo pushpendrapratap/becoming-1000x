@@ -5,8 +5,8 @@ and how to write it. reader/scenes-ideas.js draws them.
 
 A problem that is noted makes the tutor answer once more, which costs the learner time. So whatever
 can be understood is put right without a word, and a note says only what was lost or what the tutor
-has to decide. What is let through here has room on the page. Only a crooked argument of five or more
-parts, all of them with the longest texts, can lose the end of a text there.
+has to decide. What is let through here has room on the page. Only an argument whose five to seven
+parts hang on each other in a long row, and have long texts, can lose the end of a few there.
 """
 
 import re
@@ -181,7 +181,10 @@ def _timeline(raw, scene, context, notes):
         noted = [made for made in events if made["k"] in step["show"] and "note" in made]
         lines = sum(-(-len(f"{made['label']}: {made['note']}") // 45) for made in noted)
         if len(noted) > 1 and lines > 4:
-            notes.add(f"A step shows {len(noted)} events, and their notes do not fit together. Shorten them or show fewer events.")
+            notes.add(
+                f"A step shows {len(noted)} events, and their notes do not fit together. "
+                "Shorten them or show fewer events."
+            )
 
     return [made["k"] for made in events + links], dict(is_diagram=True, extra=crowd)
 
@@ -540,7 +543,9 @@ def _nest(raw, scene, context, notes):
         nonlocal deepest
         for depth in sorted(keys.index(key) for key in step["show"]):
             if depth > deepest + 1:
-                notes.add(f"A step goes to “{keys[depth]}” before “{keys[deepest + 1]}” was shown. Go one level at a time.")
+                notes.add(
+                    f"A step goes to “{keys[depth]}” before “{keys[deepest + 1]}” was shown. Go one level at a time."
+                )
             deepest = max(deepest, depth)
 
     return keys, dict(extra=go)

@@ -20,7 +20,7 @@
         {"k": "push>gone", "from": "push", "to": "gone", "label": "finishes it"}
       ],
       "steps": [
-        {"say": "In 1796 a country doctor, Edward Jenner, scratches matter from a cowpox sore into a boy's arm. The boy never catches smallpox.", "show": ["jenner"], "id": "6c75e8465eda457da2"},
+        {"say": "In 1796 a country doctor, Edward Jenner, scratches matter from a cowpox sore into a boy’s arm. The boy never catches smallpox.", "show": ["jenner"], "id": "aa95343184977819ac"},
         {"say": "Now watch how slowly an idea travels. Fifty-seven years pass before England makes the vaccine compulsory for infants.", "show": ["law", "jenner>law"], "id": "f10fd103fc7e9e2e0f"},
         {"say": "Then comes more than a century. Only in 1959 do all nations agree that the disease should end everywhere.", "show": ["plan"], "id": "905f147476bcd56676"},
         {"say": "The last part is short. For ten years teams look for every outbreak and vaccinate everyone around it.", "show": ["push"], "id": "ae36223261b0d374f3"},
@@ -63,7 +63,7 @@
       "claim": {"k": "keep", "text": "You must keep a promise even when nobody would notice that you broke it."},
       "parts": [
         {"k": "rely", "role": "reason", "of": "keep", "text": "A promise works only if people can rely on it unseen."},
-        {"k": "once", "role": "objection", "of": "rely", "text": "One secret exception changes nobody's trust.", "by": "Ruben"},
+        {"k": "once", "role": "objection", "of": "rely", "text": "One secret exception changes nobody’s trust.", "by": "Ruben"},
         {"k": "all", "role": "reply", "of": "once", "text": "If everyone reasons like that, no promise is worth anything."},
         {"k": "person", "role": "reason", "of": "keep", "text": "You gave your word to a person and not to an audience."},
         {"k": "owed", "role": "assumption", "of": "person", "text": "What you owe someone does not depend on who is looking."}
@@ -71,7 +71,7 @@
       "steps": [
         {"say": "A friend asked you to water a plant, moved away and forgot about it. Must you still do it? This claim says yes.", "show": ["keep"], "id": "bd75034b375e480ee3"},
         {"say": "The first reason looks at what promises are for. They let other people plan, and that works only if nobody has to check.", "show": ["rely"], "id": "90e186f9adbdf766c9"},
-        {"say": "Ruben objects. One secret exception, he says, changes nobody's trust. See what that does. The claim has lost its support.", "show": ["once"], "id": "08a2ff32973531d359"},
+        {"say": "Ruben objects. One secret exception, he says, changes nobody’s trust. See what that does. The claim has lost its support.", "show": ["once"], "id": "ba1c006a10062e98b5"},
         {"say": "But if everyone may reason like that, nobody can rely on anything. So the first reason stands again.", "show": ["all"], "id": "5b1d01c01fa78edffd"},
         {"say": "The second reason does not look at consequences at all. You gave your word to a person. Below it lies an assumption that you may doubt.", "show": ["person", "owed"], "id": "f07f7e83c2fb860bb9"},
         {"say": "On these two reasons the claim holds. Take one of them away and see whether it still does.", "show": [], "weigh": "keep", "as": "holds", "id": "dd9ce1fb978db52042"}

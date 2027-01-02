@@ -343,7 +343,8 @@
       x = (value) => mix(x0, x1, (value - from) / (to - from)),
       events = [...parts.events].sort((a, b) => a.at - b.at || a.end - b.end),
       ticks = ticksOf(parts, clock, x)
-    if (!events.length) return null
+    // More than ten have no room here, and the ways to put them above and below double with each of them.
+    if (!events.length || events.length > 10) return null
 
     /** The words of one flag, to the right or to the left of its pole. */
     function flagOf(event, style, right) {
@@ -719,7 +720,7 @@
           date = make('span', 'sc-time-date', flag.date)
         date.style.fontSize = style.date + 'px'
         words.style.fontSize = style.label + 'px'
-        words.append(date, block('sc-time-label', flag.lines))
+        words.append(date, block('', flag.lines))
         add(event.k, place(words, { x: flag.x, y: flag.y, w: flag.w, h: flag.h }), view.stage)
       } else {
         const name = make('div', 'sc-time-name', event.label)
@@ -850,8 +851,8 @@
 
   /**
    * How a part stands when only `on` is there and `off` was taken away. `whole`: it does its work. `cut`: an
-   * objection that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in any case,
-   * while of the reasons and the evidence one is enough.
+   * objection that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in
+   * any case, while of the reasons and the evidence one is enough. scene_ideas.py has the same rule.
    */
   function standing(parts, k, on, off = new Set()) {
     if (off.has(k)) return 'off'
@@ -920,7 +921,8 @@
       kids = new Map([claim, ...parts].map(({ k }) => [k, parts.filter((part) => part.of === k)])),
       attacked = (k) => kids.get(k).some(strikes)
     let plan = null
-    // Only a scene that nobody checked has more words than fit. Then they are cut, and the page keeps them as a hint.
+    // Where many parts hang on each other, the longest texts are too long even in the smallest letters. Then they
+    // are cut, no more than needed, and the page keeps them whole as a hint.
     for (const longest of [Infinity, 60, 52, 44, 37, 30, 16])
       for (const style of CARDS)
         // Cards with only a few letters on a line read badly, so they are taken only when nothing else fits.
@@ -1268,6 +1270,7 @@
       judged = make('div', 'sc-argue-verdict')
     words.style.fontSize = slab.size + 'px'
     words.style.lineHeight = Math.round(slab.size * 1.2) + 'px'
+    if (slab.lines.join(' ').includes('…')) top.title = claim.text
     name.append(icon(CLAIM_ICON), make('span', '', 'Claim'))
     const left = make('div', 'sc-argue-left')
     left.append(name)
@@ -1432,8 +1435,9 @@
 
   /**
    * The notes in the margin: each as near to its words as the others allow. `spots` says for every mark where its
-   * words end, {x, y}, or null. Returns {size, together, notes: {k: {lines, y, h}}}. When there are too
-   * many words for all notes at once, `together` is false, and each step shows only its own.
+   * words end, {x, y}, if they are in the quotation. Returns {together, place}. When there are too many words
+   * for all notes at once, `together` is false, and each step shows only its own. `place` takes the marks whose
+   * notes are there at the same time and gives a map of {lines, size, y, h}.
    */
   function passageLayout(marks, spots, bottom = MARGIN.bottom) {
     const GAP = 18,
@@ -1445,7 +1449,9 @@
         }),
       fits = (notes) => sum(notes.map(({ h }) => h)) + GAP * (notes.length - 1) <= room,
       size = [28, 26, SMALLEST].find((size) => fits(written(size, marks)))
-    return { together: !!size, place: size ? () => stack(written(size, marks)) : (some) => stack(written([28, 26].find((size) => fits(written(size, some))) || SMALLEST, some)) }
+    if (size) return { together: true, place: () => stack(written(size, marks)) }
+    const sizeFor = (some) => [28, 26].find((size) => fits(written(size, some))) || SMALLEST
+    return { together: false, place: (some) => stack(written(sizeFor(some), some)) }
 
     function stack(notes) {
       // In the order of the words, as far as there is room.
@@ -1593,10 +1599,8 @@
         // Where there is no room for all notes, only those of this step stand in the margin.
         noted = marks.filter(({ k }) => state.on.includes(k) && (plan.together || about(k))),
         notes = plan.place(plan.together ? marks : noted)
-      for (const { element, keys } of pieces) {
+      for (const { element, keys } of pieces)
         element.classList.toggle('sc-read-now', keys.some(about) && !fresh.some((k) => keys.includes(k)))
-        element.classList.toggle('sc-read-was', keys.some((k) => state.on.includes(k)))
-      }
       print.classList.toggle('sc-read-dim', state.now.length > 0)
       for (const [k, thing] of things) {
         const here = state.on.includes(k) && !fresh.includes(k),
@@ -1677,9 +1681,10 @@
       at = placeIn(story, n)
     let focus = -1
     story.slice(1, at + 1).forEach(({ on }, i) => {
-      const named = list(steps[i]?.show).map(String).filter((k) => keys.includes(k)),
-        fresh = keys.findLastIndex((k) => on.has(k) && !story[i].on.has(k))
-      focus = named.length ? Math.max(keys.indexOf(named.at(-1)), i === steps.length - 1 ? fresh : -1) : fresh >= 0 ? fresh : Math.max(focus, 0)
+      const named = list(steps[i]?.show).map(String).filter((k) => keys.includes(k))
+      focus = named.length ? keys.indexOf(named.at(-1)) : Math.max(focus, 0)
+      // Levels that no step named come with the last one, and the camera goes in to them.
+      if (i >= steps.length - 1) focus = Math.max(focus, keys.findLastIndex((k) => on.has(k) && !story[i].on.has(k)))
     })
     const { on, now } = story[at]
     return { on: keys.filter((k) => on.has(k)), now: keys.filter((k) => now.has(k)), focus }
@@ -1870,7 +1875,6 @@
       levels.forEach((level, j) => {
         const { frame, title, door } = parts[j],
           visited = state.on.includes(level.k)
-        frame.classList.toggle('sc-nest-here', j === to)
         frame.classList.toggle('sc-nest-now', j === to && j === state.focus && state.now.includes(level.k))
         title.disabled = j === to
         if (j === to) title.setAttribute('aria-current', 'location')
