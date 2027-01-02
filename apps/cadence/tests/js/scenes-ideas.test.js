@@ -419,6 +419,7 @@ function checkArgument(scene) {
   assert.ok(style.size >= SMALLEST && boxes.get(claim.k).size >= 28)
   apart(cards, 10, what)
   for (const box of cards) assert.ok(inside(box, { x: 40, y: 20, w: W - 80, h: H - 66 }), `${what}: ${box.name} is on the stage`)
+  for (const box of cards) assert.ok(!box.lines.some((line) => /—$/.test(line.trim())), `${what}: a dash stands before its name`)
   for (const part of parts) {
     const { points } = links.get(part.k),
       near = (box, [x, y]) => inside({ x, y, w: 0, h: 0 }, box, 18)

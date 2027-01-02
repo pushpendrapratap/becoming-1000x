@@ -9,6 +9,7 @@ An edition is a folder, reader/library/<key>/, that holds one course:
     repairs.js, cases.js
     meta.json                 title and page count, for the library list in the app
     source.pdf, pages/, figures/    PDF editions: the original, page images, cover
+    regions.js                PDF editions: where on its page each figure is, see pdf_figures.py
     source/                   repository editions: the text of every file
     audio/<passage id>.wav    narration, added by narrate.py while you listen
     progress.json             position, bookmarks and answers, written by the app
@@ -27,6 +28,7 @@ This module does not decide what goes into a course.
 import json
 import shutil
 import time
+from pathlib import Path
 from typing import NamedTuple
 
 import paths
@@ -117,6 +119,24 @@ def is_complete(folder):
     )
 
 
+def missing_files(folder, pages):
+    """What the edition of a PDF with this many pages lacks, as paths inside its folder.
+
+    This asks for more than is_complete. The app opens an edition without some of these, such as the
+    image of one page, but then it has nothing to show there.
+    """
+    wanted = [part for part in PDF_EDITION_PARTS if "." in part]
+    wanted += ["source.pdf", "regions.js", "figures/1.png"]
+    wanted += [f"pages/{number}.webp" for number in range(1, pages + 1)]
+    missing = [name for name in wanted if not (folder / name).exists()]
+    if "meta.json" not in missing and not _is_readable(folder / "meta.json"):
+        missing.append("meta.json")
+    if any(name in missing for name in QUESTION_FILES):
+        # The four files belong together, so none of them is of use without the others.
+        missing += [name for name in QUESTION_FILES if name not in missing]
+    return missing
+
+
 def _is_readable(meta):
     # Without these two the app lists a book as unreadable and does not open it (src/Shelf.swift).
     try:
@@ -130,31 +150,57 @@ def _is_readable(meta):
     )
 
 
-def repair(built, destination):
-    """Complete an edition that was cut short with the parts of a new import of the same PDF.
+def fill_in(missing, built, destination):
+    """Move the missing files of an edition from the folder built to where they belong.
 
-    What is there stays, because the saved progress counts the passages of the book.js it was
-    made with. progress.json, lessons and recordings are never touched.
+    When this is stopped half way, the next import must see it. So a file that is there, but of no
+    use, is replaced while another one is still missing. meta.json goes last, because the app
+    opens an edition as soon as it has one.
     """
-    missing = [
-        part
-        for part in (*PDF_EDITION_PARTS, "source.pdf", "audio")
-        if not (destination / part).exists()
-    ]
-    if "meta.json" not in missing and not _is_readable(destination / "meta.json"):
-        missing.append("meta.json")
-    # The four question files belong together, and with the chapters of book.js.
-    if any(part in missing for part in QUESTION_FILES):
-        missing = list(dict.fromkeys([*missing, *QUESTION_FILES]))
-        if "book.js" not in missing and _chapter_names(built) != _chapter_names(destination):
-            missing += ["book.js", "pages.js"]
-    # meta.json goes last, because the app opens an edition as soon as it has one.
-    for part in sorted(missing, key=lambda part: part == "meta.json"):
-        (built / part).replace(destination / part)
+
+    def order(name):
+        return not (destination / name).exists(), name == "meta.json"
+
+    for name in sorted(missing, key=order):
+        _move(name, built, destination)
 
 
-def _chapter_names(folder):
-    return [chapter["name"] for chapter in read_script(folder / "book.js")["chapters"]]
+# These count the passages of one book.js, and say nothing about another one.
+COUNT_PASSAGES = ("progress.json", "lessons", "listening.js", "regions.js")
+
+
+def start_over(built, destination):
+    """Give an edition that lost its book.js everything from a new import of the same PDF.
+
+    The new import can divide the text in other places than the lost one. What counted its passages
+    gets another name, with the date, and is never deleted. Returns these names. They are also in
+    book["setAside"], so that the page can say where the old progress is.
+    """
+    date = time.strftime("%Y-%m-%d-%H%M%S")
+    aside = {
+        name: Path(name).stem + f"-{date}" + Path(name).suffix
+        for name in COUNT_PASSAGES
+        if (destination / name).exists()
+    }
+    if aside:
+        book = read_script(built / "book.js")
+        write_script(built / "book.js", "book", {**book, "setAside": list(aside.values())})
+    # Without book.js, the next import starts over again. So that file goes last.
+    last = ("regions.js", "book.js")
+    for file in sorted(built.rglob("*")):
+        name = str(file.relative_to(built))
+        if file.is_file() and name not in last:
+            _move(name, built, destination)
+    for name, new_name in aside.items():
+        (destination / name).rename(destination / new_name)
+    for name in last:
+        _move(name, built, destination)
+    return list(aside.values())
+
+
+def _move(name, built, destination):
+    (destination / name).parent.mkdir(exist_ok=True)
+    (built / name).replace(destination / name)
 
 
 def sweep_abandoned(folder, prefix):

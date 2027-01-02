@@ -874,14 +874,17 @@
       h = Math.min(170, (H - 80 - headH - legend - key.h) / Math.max(1, rows.length)),
       // Only a high row has space for a name in two lines.
       nameWidth = most(rows.map(h < 66 ? bold : narrowest)) * 28,
-      headW = limit((Math.max(nameWidth, narrowest(corner) * SMALLEST) + 22) * u, 40, 290 * u),
-      widest = Math.min(290, h * 2.6, (W - 2 * EDGE - headW) / Math.max(1, columns.length)),
+      narrow = limit((Math.max(nameWidth, narrowest(corner) * SMALLEST) + 22) * u, 40, 290 * u),
+      widest = Math.min(290, h * 2.6, (W - 2 * EDGE - narrow) / Math.max(1, columns.length)),
       size = cellText(words, widest - 26, h, 64),
       head = limit((widest - 10) / most(columns.map(narrowest), 0.6), SMALLEST, 28 * u),
       // A cell is hardly wider than it is high, so that a square of dots looks like one. It is wider where a
       // text would otherwise get smaller or be broken.
-      needed = most([most(words.map(bold)) * size + 26, most(columns.map(bold)) * head + 10]),
+      needed = most([most(words.map(bold)) * size + 26, most(columns.map(bold)) * head + 24]),
       w = Math.min(widest, Math.max((h - 6) * 1.25 + 6, needed)),
+      // A name that is not long stands in one line, where that takes no room from the cells.
+      wide = (most(rows.map(bold)) * 28 + 22) * u,
+      headW = wide > 290 * u ? narrow : limit(wide, narrow, W - 2 * EDGE - w * columns.length),
       y = (H - headH - h * rows.length - legend - key.h) / 2 + headH
     return {
       ...{ u, w, h, headW, headH, shade, scale, corner, size, head, y },

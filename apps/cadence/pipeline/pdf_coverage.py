@@ -43,10 +43,10 @@ def _candidates(lines, parts, index):
         if not re.search(r"\w[-‐\xad]$", lines[end].rstrip()):
             break
         # Like read_blocks, remove discretionary hyphens. An ASCII one is kept in compounds and in
-        # older editions, and removed from a word that was broken, which goes on in lowercase.
+        # older editions, and removed from a word that was broken, such as "Zoo-" and "Keeper".
         if not joined[0].endswith("-"):
             joined = [start[:-1] for start in joined]
-        elif end + 1 < len(parts) and parts[end + 1][:1].islower():
+        elif end + 1 < len(parts) and parts[end + 1][:1].isalpha():
             joined += [start[:-1] for start in joined][: 8 - len(joined)]
 
 

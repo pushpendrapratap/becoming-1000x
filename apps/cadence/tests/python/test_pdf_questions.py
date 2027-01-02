@@ -408,7 +408,7 @@ class RuleTests(unittest.TestCase):
 
     def test_bad_questions_are_refused_for_the_right_reason(self):
         for flaw_found, changed in (
-            ("points at the page", dict(prompt="What does listing 4.1 do for the beekeeper?")),
+            ("points at the page", dict(prompt="What does listing 4.1 show?")),
             ("points at the page", dict(prompt="Why does the smoker in figure 4.2 calm the bees?")),
             ("points at the page", dict(prompt="According to the text, why does the queen leave?")),
             ("points at the page", dict(answer="The cells in figure 4.2 are still closed")),

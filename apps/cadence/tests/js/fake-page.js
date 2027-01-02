@@ -57,14 +57,18 @@ class Element {
       return element
     })
   }
+  // To adopt a node takes it away from where it was, which can be here. So this comes first each time.
   append(...nodes) {
-    this.children.push(...this.#adopt(nodes))
+    const added = this.#adopt(nodes)
+    this.children.push(...added)
   }
   prepend(...nodes) {
-    this.children.unshift(...this.#adopt(nodes))
+    const added = this.#adopt(nodes)
+    this.children.unshift(...added)
   }
   before(...nodes) {
-    this.parent.children.splice(this.parent.children.indexOf(this), 0, ...this.parent.#adopt(nodes))
+    const added = this.parent.#adopt(nodes)
+    this.parent.children.splice(this.parent.children.indexOf(this), 0, ...added)
   }
   appendChild(node) {
     this.append(node)

@@ -148,6 +148,26 @@ class ImportPDFTests(unittest.TestCase):
         ]
         self.assertEqual(self.route(toc).end, 20)
 
+    def test_chapter_whose_name_only_begins_like_back_matter(self):
+        names = ["Saving Money", "Index Funds", "Colophons and Seals", "References and Borrowing"]
+        toc = [[1, name, 1 + 4 * i] for i, name in enumerate([*names, "Growing Old", "Index"])]
+        route = self.route(toc, length=24)
+        self.assertEqual([name for _, name in route.chapters], [*names, "Growing Old"])
+        self.assertEqual((route.skipped, route.end), (set(), 21))
+
+    def test_names_of_back_matter(self):
+        for name in (
+            "Index", "index", "Index of Names", "References", "References and Further Reading",
+            "Bibliography", "Bibliography and Index", "Works Cited", "Further reading", "Notes",
+            "Glossary", "Coast Glossary", "Glossary of Key Terms", "Colophon", "About the Authors",
+            "About the cover illustration", "Acknowledgments", "Acknowledgements and Credits",
+        ):  # fmt: skip
+            with self.subTest(name=name):
+                toc = [[1, "Roots", 1], [1, name, 5], [1, "Waves", 9], [1, name, 13]]
+                route = self.route(toc, length=16)
+                self.assertEqual(route.chapters, [(1, "Roots"), (9, "Waves")])
+                self.assertEqual((route.skipped, route.end), ({5, 6, 7, 8}, 13))
+
     def test_numbered_list_inside_a_chapter(self):
         for inner in (
             [[2, "5 rules for focus", 15]],

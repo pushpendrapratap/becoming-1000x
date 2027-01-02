@@ -325,6 +325,39 @@ class MarginTests(unittest.TestCase):
         document = book_of(*pages, [(60, 40, "Topics"), (60, 300, "Waves reach the shore.")])
         self.assertEqual(self.running(document)[3], [])
 
+    def test_heading_that_differs_only_in_its_number_is_read(self):
+        for heading in ("Step {n}", "Rome in 150{n}", "World War {n}", "Results"):
+            for size, is_running in ((18, False), (14, False), (12, True), (9, True)):
+                with self.subTest(heading=heading, size=size):
+                    document = book_of(*[[(60, 300, "Roots hold the soil in place.")]] * 5)
+                    for n, page in enumerate(document, 1):
+                        page.insert_text((60, 70), heading.format(n=n), fontsize=size)
+                        page.insert_text((300, 790), str(n + 10), fontsize=18)
+                    # A plain page number is one in any size.
+                    expected = [heading.format(n=3)] * is_running + ["13"]
+                    self.assertEqual(sorted(self.running(document)[2], key=len, reverse=True), expected)
+
+    def test_cells_that_repeat_on_one_page_are_read(self):
+        """A table at the top of a page. A running title is on several pages."""
+        columns = [("Gate A", "Gate B", "Gate C"), ("open", "open", "open")]
+        cells = [(60 + 120 * n, 40 + 20 * line, cell)
+                 for n, column in enumerate(columns) for line, cell in enumerate(column)]  # fmt: skip
+        document = book_of([*cells, (60, 300, "Roots hold the soil.")], ["Waves reach the shore."])
+        self.assertEqual(self.running(document)[0], [])
+
+    def test_size_of_the_text_is_not_that_of_its_code(self):
+        """A book with more code than text, in smaller letters than its running titles."""
+        document = pymupdf.open()
+        for n in range(1, 6):
+            page = document.new_page()
+            page.insert_text((60, 70), "Roots and dunes", fontsize=10)
+            page.insert_text((60, 200), "The gates of the harbour open one by one, from", fontsize=10)
+            page.insert_text((60, 212), "the first to the last. A short program does it.", fontsize=10)
+            for line in range(9):
+                code = f"gate[{line}].open(slowly, {n})"
+                page.insert_text((60, 300 + 12 * line), code, fontsize=8, fontname="cour")
+        self.assertEqual(self.running(document)[2], ["Roots and dunes"])
+
     def test_section_title_with_the_number_of_its_page(self):
         pages = [
             [(60, 40, f"{n // 2}.1 Dunes number {n // 2} {n + 20}"), (60, 300, "Sand moves.")]
@@ -435,6 +468,101 @@ class PageNarrationTests(unittest.TestCase):
         self.assertEqual(spoken, ["Roots hold the soil.", "References", "Dunes", "Sand moves."])
         self.assertNotIn("Gray", str(sources))
 
+    ENTRIES = [
+        "1. Gray, A. (2019). Roots and the sea. Harbour Press.",
+        "2. Sand, B. (2020). How dunes grow. https://example.org/dunes",
+        "3. Stone, C. (2021). The life of a harbour. Journal of Water.",
+    ]
+
+    def spoken(self, *pages):
+        pages = [Page([b if isinstance(b, TextBlock) else block(b) for b in page], False, False)
+                 for page in pages]
+        return [item["t"] for item in self.narrate(*pages)[0] if not item.get("focus")]
+
+    def test_reference_list_ends_at_the_next_heading(self):
+        entries = [block(entry, size=10) for entry in self.ENTRIES]
+        for title, size in (("2 Dunes", 14), ("2.1 Dunes", 12.5), ("A Dunes", 14), ("Dunes", 12.5),
+                            ("3 The storm of 1953", 14), ("2.1 The storm of 1953", 12.5),
+                            ("Why do dunes move?", 14), ("Dunes", 10), ("Dunes", 9)):  # fmt: skip
+            for pages in ([[*entries, block(title, size=size), "Sand moves."]],
+                          [entries, [block(title, size=size), "Sand moves."]]):  # fmt: skip
+                with self.subTest(title=title, size=size, pages=len(pages)):
+                    pages[0] = [block("References", size=14), *pages[0]]
+                    self.assertEqual(self.spoken(*pages), ["References", title, "Sand moves."])
+
+    def test_short_lines_after_a_reference_list_are_read(self):
+        """Their heading is no larger than the text, and no line is long enough to be told by its words."""
+        exercises = ["Exercises", "1. Draw a dune.", "2. Name two trees.", "3. What is a tide?"]
+        entries = [block(entry, size=10) for entry in self.ENTRIES]
+        for pages in ([[*entries, *exercises]], [entries, exercises]):
+            with self.subTest(pages=len(pages)):
+                pages[0] = [block("References", size=14), *pages[0]]
+                spoken = " ".join(self.spoken(*pages))
+                for line in ("Exercises", "Draw a dune.", "Name two trees.", "What is a tide?"):
+                    self.assertIn(line, spoken)
+                self.assertNotIn("Harbour Press", spoken)
+
+    def test_entries_in_other_styles(self):
+        title = "The effect of daily tides on the growth of young mangrove roots in warm and very salty water"
+        for entry in (
+            f"12. Gray A, Sand B. {title} along the coast. Water Res 1998;352:837-53.",
+            f"[3] A. Gray and B. Sand, {title} along the coast, in Proc. Water, 2011, pp. 3-9.",
+            f"Gray, Anna. {title} along the coast and its towns. Harbour Press, 2001.",
+            "World Water Office. Sand and beaches. https://example.org/sand",
+            "[4] Anna Gray, The harbour and the sea, Harbour Press.",
+        ):
+            with self.subTest(entry=entry):
+                page = [block("References", size=14), entry, "Harbour Press.", entry, entry]
+                self.assertEqual(self.spoken(page, [entry, block("Dunes", size=14), "Sand moves."]),
+                                 ["References", "Dunes", "Sand moves."])  # fmt: skip
+
+    def test_reference_list_with_smaller_headings_inside(self):
+        entries = [block(entry, size=10) for entry in self.ENTRIES]
+        page = [block("References", size=18), block("Books", size=12), *entries,
+                block("Articles", size=12), *entries, block("Dunes", size=18), "Sand moves."]
+        self.assertEqual(self.spoken(page), ["References", "Dunes", "Sand moves."])
+
+    def test_section_about_references_is_read(self):
+        """A book about C++ has such a section, and its text can have a year, a link or numbers."""
+        texts = [
+            "Since the standard of 2011 there are two kinds of references, and both need a value.",
+            "You can find more about the first kind at https://example.org/references if you need it.",
+            "1. Explain why a reference needs a value when it is made, and who gives it one.",
+        ]
+        for count in (1, 2, 3):
+            for pages in ([["2.2 References", *texts[:count]]], [["2.2 References"], texts[:count]]):
+                with self.subTest(count=count, pages=len(pages)):
+                    spoken = " ".join(self.spoken(*pages))
+                    self.assertEqual(spoken, " ".join(sum(pages, [])).replace("1. Explain", "Explain"))
+
+    def test_one_reference_is_no_list(self):
+        texts = ["Further reading", self.ENTRIES[1], "Sand moves.", "Waves reach the shore."]
+        self.assertIn("Sand moves.", self.spoken(texts))
+
+    def test_text_inside_a_reference_list_is_read(self):
+        """A list can have a remark on each book, or a figure between two entries."""
+        remark = ("The harbour of 1953 was built by the people of the town, who had seen the water"
+                  " rise over the walls of the old one.")  # fmt: skip
+        names = ("Anna Gray, Ben Sand, Cora Stone and Dan Water met at the Harbour Office and"
+                 " at the Market Hall of New Harbour.")  # fmt: skip
+        first, second, third = self.ENTRIES
+        code = block("gate.open(slowly)", is_code=True)
+        page = [block(text) if isinstance(text, str) else text for text in (
+            "References", first, remark, second, names, third, code, "Figure 1.1 The harbour", first, second)]
+        items, _ = self.narrate(Page(page, False, False))
+        spoken = " ".join(item["t"] for item in items if not item.get("focus"))
+        self.assertEqual(spoken, f"References {remark} {names}")
+        [stop] = [item for item in items if item.get("focus")]
+        self.assertEqual((stop["title"], stop["excerpt"]), ("Figure 1.1 The harbour", "gate.open(slowly)"))
+
+    def test_last_line_of_a_page_with_a_reference_list(self):
+        entries = [block(entry, size=7) for entry in self.ENTRIES]
+        pages = [block("References", size=14), *entries, "Waves are water."], [*entries]
+        self.assertEqual(self.spoken(*pages), ["References", "Waves are water."])
+        # A page that is empty except for its running title.
+        pages = [block("References", size=14), *entries], [block("90 Chapter 9: The coast", size=9)]
+        self.assertEqual(self.spoken(*pages), ["References"])
+
     def test_table_cell_named_references_silences_nothing(self):
         items, _ = self.narrate(page_of(["References", "Twelve of them.", "Sand moves."]))
         self.assertEqual(items[-1]["t"], "Sand moves.")
@@ -490,7 +618,8 @@ class ScanTests(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0, b"Wetlands prevent floods.\n")
         self.assertTrue(self.recognize(slow, done).used_ocr)
         page = self.recognize(slow, slow)
-        self.assertEqual(find_problems([], [page]), ["Text could not be recognized on page 1."])
+        problems = find_problems(Narration("Coast", 1), [page])
+        self.assertEqual(problems, ["Text could not be recognized on page 1."])
         self.assertTrue(self.recognize(subprocess.CompletedProcess([], 1, b"")).ocr_failed)
 
     def test_missing_helper_says_what_to_do(self):
@@ -537,7 +666,8 @@ class ScanTests(unittest.TestCase):
 
     def test_scan_without_text_is_reported(self):
         page = self.read(self.scan((0, 0, 612, 1008)), "")
-        self.assertEqual(find_problems([], [page]), ["No text was found on the scanned page 1."])
+        problems = find_problems(Narration("Coast", 1), [page])
+        self.assertEqual(problems, ["No text was found on the scanned page 1."])
 
 
 class NarrationTests(unittest.TestCase):
@@ -626,8 +756,8 @@ class ProblemTests(unittest.TestCase):
     def problems(self, *passages):
         narration = Narration("Coast", 1)
         for text in passages:
-            narration.add(1, text)
-        return find_problems(narration.items, [page_of(passages)])
+            narration.add(1, text, source=True)
+        return find_problems(narration, [page_of(passages)])
 
     def test_good_book(self):
         self.assertEqual(self.problems("Roots hold the soil.", "Waves reach the shore."), [])
@@ -640,6 +770,29 @@ class ProblemTests(unittest.TestCase):
         # The app reads the page numbers from the end of this sentence.
         [problem] = self.problems("Ro\ufffdts h\ufffdld the s\ufffdil.")
         self.assertEqual(problem, "Some text is unreadable on page 1.")
+
+    def test_text_that_is_not_read_aloud(self):
+        text = "The roots of the trees hold the soil in place when the first waves of the winter arrive."
+        entry = ("Gray, A. (2019). The effect of daily tides on the growth of young roots in warm and"
+                 " very salty water along the coast. Harbour Press.")  # fmt: skip
+        # Not at the end, because the app is calm about a sentence that ends with one or two pages.
+        notice = "Most of the text on pages {} is not read aloud, about {}% of the book.".format
+        for read, listed, expected in (
+            (8, 0, None),
+            (7, 0, None),  # every book has some pages that are not part of the course
+            (5, 0, notice("6, 7, 8", 38)),
+            (5, 20, notice("6, 7, 8", 38)),
+            (2, 0, notice("3, 4, 5, 6, 7, 8", 75)),
+            (0, 0, notice("1, 2, 3, 4, 5, 6, 7, 8", 100)),
+        ):
+            with self.subTest(read=read, listed=listed):
+                # References are left out on purpose, so they say nothing about the rest.
+                pages = [page_of([text] * 4) for _ in range(8)] + [page_of([entry] * 9)] * listed
+                narration = Narration("Coast", 1)
+                for number in range(1, read + 1):
+                    for _ in range(4):
+                        narration.add(number, text, source=True)
+                self.assertEqual(find_problems(narration, pages), [expected] if expected else [])
 
 
 if __name__ == "__main__":

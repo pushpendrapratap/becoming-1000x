@@ -70,6 +70,9 @@ class TextBlock(NamedTuple):
     is_running: bool = False  # a page number, or a title repeated on every page
     is_unfinished: bool = False  # may continue on the next page
     is_formula: bool = False  # a displayed equation, which is shown and not spoken
+    is_cell: bool = False  # in a table that a visual pause shows, and so not spoken either
+    must_be_spoken: bool = False  # no visual pause shows it, also when it looks like a label
+    loose_table: int = 0  # the number of its table on this page, if that has no caption
 
 
 class Page(NamedTuple):
@@ -89,6 +92,7 @@ class Survey(NamedTuple):
     words: Counter = Counter()  # lowercase words that are not broken across lines
     compounds: frozenset = frozenset()  # lowercase pairs such as "high-level"
     folio: int | None = None  # the number of a PDF page minus the number printed on it
+    body: float = 0  # size of the ordinary text, in points
 
 
 class RecognitionFailed(Exception):
@@ -107,11 +111,11 @@ def clean(text):
 
 
 def survey(document):
-    seen_on = defaultdict(list)  # text in a margin -> page numbers
-    numbered = defaultdict(list)  # the same without a page number
+    seen_on = defaultdict(set)  # text in a margin -> page numbers
+    numbered = defaultdict(set)  # the same without a page number
     words, compounds = Counter(), set()
     folios = Counter()
-    fixed_width = total = 0
+    sizes = Counter(), Counter()  # text size -> how many characters, of ordinary text and of code
     for number, page in enumerate(document):
         broken = False
         for lines in _layout(page):
@@ -119,32 +123,36 @@ def survey(document):
             for text in texts:
                 broken = _count_words(text, broken, words, compounds)
             text = clean("\n".join(texts))
-            total += len(text)
-            fixed_width += len(text) if _is_code(lines) else 0
+            sizes[_is_code(lines)][round(_size(lines), 1)] += len(text)
             if _in_margin(_top(page, lines)):
-                seen_on[text].append(number)
+                seen_on[text].add(number)
                 title = _without_page_number(text)
                 if title:
-                    numbered[title].append(number)
+                    numbered[title].add(number)
                     folios.update(number + 1 - printed for printed in _printed_numbers(text))
     # Only a number that many margins agree on is the page number.
     [(folio, agreeing)] = folios.most_common(1) or [(None, 0)]
+    ordinary, code = (sum(size.values()) for size in sizes)
+    is_typewritten = code > 0.8 * (ordinary + code)
+    [(body, _)] = sizes[is_typewritten].most_common(1) or [(0, 0)]
     return Survey(
         _repeated(seen_on),
-        fixed_width > 0.8 * total,
+        is_typewritten,
         _repeated(numbered),
         words,
         frozenset(compounds),
         folio if agreeing >= 10 else None,
+        body,
     )
 
 
 def _repeated(seen_on):
-    # Three times on nearby pages. The last word of a paragraph can also be at the top of
-    # several pages, but those are far apart.
+    # On three nearby pages. The last word of a paragraph can also be at the top of several pages,
+    # but those are far apart.
+    ordered = {text: sorted(pages) for text, pages in seen_on.items()}
     return frozenset(
         text
-        for text, pages in seen_on.items()
+        for text, pages in ordered.items()
         if any(third - first <= 6 for first, third in zip(pages, pages[2:]))
     )
 
@@ -288,7 +296,7 @@ def read_blocks(page, about=Survey()):
         # Join words that were hyphenated at the end of a line.
         text = re.sub(rf"(?<=\w)[{HYPHEN}{SOFT_HYPHEN}]\s*\n(?=\w)", "", text)
         text = WRAPPED.sub(lambda match: _join_wrapped(match, about), text)
-        size = lines[0]["spans"][0]["size"]
+        size = _size(lines)
         top = _top(page, lines)
         formula = not code[number] and not running[number] and _is_formula(lines)
         blocks.append(
@@ -376,6 +384,11 @@ def _top(page, lines):
     return min(line["bbox"][1] for line in lines) / page.cropbox.height
 
 
+def _size(lines):
+    """The size of the first characters of a block, in points."""
+    return lines[0]["spans"][0]["size"]
+
+
 def _in_margin(top):
     """Whether a block starts where running titles and page numbers are printed."""
     return top < 0.12 or top > 0.86
@@ -383,15 +396,21 @@ def _in_margin(top):
 
 def _is_running(page, lines, about, count):
     text = clean("\n".join(map(line_text, lines)))
+    if not _in_margin(_top(page, lines)):
+        return False
+    if PAGE_NUMBER.fullmatch(text):
+        return True
+    # Running titles are never larger than the text. "Step 1", "Step 2" and so on at the top of
+    # pages that follow each other are headings.
+    if count == 1 or _size(lines) > 1.05 * about.body > 0:
+        return False
     # A title that is only known with its number must have one here: "Topics" alone is a heading.
-    return _in_margin(_top(page, lines)) and bool(
-        PAGE_NUMBER.fullmatch(text)
-        or (count > 1 and text in about.running_titles)
-        or (count > 1 and _without_page_number(text) in about.numbered_titles)
+    return bool(
+        text in about.running_titles
+        or _without_page_number(text) in about.numbered_titles
         # A section title can be on too few pages to repeat, but its number is the page's.
         or (
-            count > 1
-            and len(text) < 90
+            len(text) < 90
             and about.folio is not None
             and page.number + 1 - about.folio in _printed_numbers(text)
         )

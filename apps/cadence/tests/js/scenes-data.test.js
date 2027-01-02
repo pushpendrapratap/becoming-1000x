@@ -348,6 +348,11 @@ console.log('PASS a table holds what its steps wrote, and a step lights up rows,
   // In a low row there is no space for a name in two lines, so the names get a wider column.
   const low = { rows: Array(8).fill('two words'), columns: ['a'], cells: [[1]] }
   assert.ok(Scenes.gridLayout(low).headW >= 1.12 * 28 * Scenes.kit.widthOf('two words') + 14)
+  // In a high row it has, but a short name stands in one line all the same, if the cells leave the room.
+  const high = { rows: ['n = 1', 'n = 39', 'n = 40'], columns: ['n × n + n + 41', 'prime?'], cells: [[43, 'yes']] },
+    { headW, head, w } = Scenes.gridLayout(high)
+  assert.ok(headW >= 1.12 * 28 * Scenes.kit.widthOf('n = 39') + 14, 'a name such as n = 39 is not divided')
+  assert.ok(w >= 1.12 * head * Scenes.kit.widthOf(high.columns[0]) + 20, 'two headings do not touch')
   console.log('PASS ' + count + ' tables from 1 × 1 to 8 × 8 fit on the stage')
 }
 

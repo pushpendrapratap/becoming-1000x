@@ -63,7 +63,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Fix how a word is pronounced | `speakable` in `pipeline/voice.py`, with the lists above it. Applies to audio made from now on. Delete an edition's `audio/` folder to record it again. Leave `PRONUNCIATIONS` alone: a change there renames every recording |
 | Change how PDFs are split into chapters | `plan_route` in `pipeline/import_pdf.py` |
 | Fix a PDF that is read badly | `pipeline/pdf_paragraphs.py` decides which lines belong together, and `pdf_pages.py` what is code, a page number or a scan. First add the layout to `tests/python/test_pdf_layouts.py`, so that it stays fixed |
-| Show another part of a page at a visual stop | `pipeline/pdf_figures.py` finds the figure, listing or table. Delete an edition's `regions.js` to have it found again |
+| Show another part of a page at a visual stop | `pipeline/pdf_figures.py` finds the figure, listing or table. Delete an edition's `regions.js`, and it is found again when you open the book |
 | Change which test questions are refused, or how they are made without AI | `pipeline/question_rules.py` and `pipeline/text_questions.py`. The instructions for Apple Intelligence are in `helper/StudyHelper.swift`. First add the bad question to `tests/python/test_pdf_questions.py` |
 | Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
 | Support another programming language | `DECLARATIONS`, `IMPORTS` and `link_imports` in `pipeline/repo_index.py` |
@@ -115,7 +115,7 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 
 ## Known limits
 
-- PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken or text is unreadable, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
+- PDF extraction is approximate. Tables, columns, maths and unusual fonts can confuse it. Press **P** to see the real page. When many sentences are broken, text is unreadable or much of it is not read aloud, Cadence says so when the book opens. It does not learn from a badly read PDF by itself: each new layout needs a fix and a test.
 - Generated questions and AI grades can be wrong.
 - Lessons can be wrong too. Cadence looks for quoted text and code anchors. Some matches are approximate. It cannot check that the explanation built on them is right. The source is one press away for that reason.
 - A chapter animation focuses on the main ideas. It does not contain every sentence. The audio course and tests can also omit text. Check coverage and consult the original for details.

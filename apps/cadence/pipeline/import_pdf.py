@@ -31,27 +31,39 @@ import paths
 from edition import (
     QuestionBanks,
     edition_html,
+    fill_in,
     is_complete,
-    repair,
+    missing_files,
+    read_script,
+    start_over,
     sweep_abandoned,
     write_script,
 )
 from pdf_coverage import audit
-from pdf_figures import write_regions
+from pdf_figures import find_shown, write_regions
 from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
 from pdf_paragraphs import CAPTION, HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
 from question_rules import RULES
+from rewrite_tests import _sources
 from voice import audio_id
 
+# What can follow such a name, as in "References and Further Reading". With anything else it is a
+# chapter, such as "Index Funds", and to leave out a chapter is worse than to read an index.
+AND_THE_LIKE = (
+    r"(\s+(of|and|&)(\s+key)?\s+(terms|names|subjects|authors|people|places|symbols|index|references"
+    r"|bibliography|notes|resources|(further\s+|recommended\s+)?reading))*\W*$"
+)
 FRONT_AND_BACK_MATTER = re.compile(
-    r"cover|copyright|.*contents$|preface|foreword|index|bibliography|references|about the|colophon",
+    r"cover|copyright|.*contents$|preface|foreword|about the"
+    r"|(index|bibliography|references|colophon)" + AND_THE_LIKE,
     re.I,
 )
 # Back matter is not read, from its bookmark up to the next chapter or appendix.
 BACK_MATTER = re.compile(
-    r"(index|bibliography|references|about the (authors?|cover)|colophon|works cited|glossary"
-    r"|(recommended|further) reading|acknowledge?ments?|\w+ glossary)\b|notes$",
+    r"about the (authors?|cover)\b|acknowledge?ments?\b|notes$"
+    r"|(index|bibliography|references|colophon|works cited|(\w+ )?glossary"
+    r"|(recommended|further) reading)" + AND_THE_LIKE,
     re.I,
 )
 APPENDIX = re.compile(r"^appendix(\s+(?:[A-Z]|\d{1,2})\b[.:]?)?\s*", re.I)
@@ -70,7 +82,12 @@ REFERENCES = re.compile(
     r"(references|bibliography|further reading|works cited|literature cited)",
     re.I,
 )
-REFERENCE_ENTRY = re.compile(r"https?:|www\.|\b(19|20)\d\d\b|\bdoi\b|^\[?\d{1,3}\]?[.)]?\s", re.I)
+REFERENCE = re.compile(r"https?:|www\.|\b(19|20)\d\d\b|\bdoi\b|^\[\d{1,3}\]\s", re.I)
+AUTHOR = re.compile(  # "A. Gray", "Gray, A.", "Gray AB" or "Gray, Anna.", also after a number
+    r"(\[?\d{1,3}\]?[.)]?\s+)?"
+    r"(([A-Z]\.[ -]?)+[A-Z]|[A-Z][\w’'-]+(,? [A-Z]{1,2}\b|, [A-Z][\w’'-]+[.,]))"
+)
+ADDRESS = re.compile(r"\S*[./]\S+")  # also a part of one, or a name such as "plugin.path"
 LABEL = 30  # characters. Shorter text without a sentence end can be a label in a diagram
 LABEL_RUN = 4
 
@@ -82,6 +99,9 @@ PAUSE = re.compile(r"[:;：；][\"'”’)\]]*$")  # a place to stop inside a se
 
 # Signs that a PDF was read badly. See find_problems.
 BROKEN_SHARE = 0.1  # of all passages. PDFs that read well stay below 0.05
+# Of the text. Front matter, a glossary and the like are left out on purpose, which is up to 0.11 in
+# books that read well. A list that swallowed the chapters after it came to 0.3 and more.
+UNREAD_SHARE = 0.2
 UNREADABLE = re.compile("[\ufffd\uffff]")  # what PDFs give for a letter they cannot name
 DAMAGED = "This file is damaged or is not a PDF. Download it again."
 
@@ -289,12 +309,19 @@ def _chapter_headings(pages):
 # ---- Writing the narration
 
 
+class ReferenceList(NamedTuple):
+    """A list of references that is being left out, by the sizes of its text in points."""
+
+    heading: float
+    entry: float
+
+
 class Narration:
     """The passages and chapters of the course, collected in reading order."""
 
     def __init__(self, opening, page, about=Survey()):
         self.about = about
-        self.references = None  # text size of the heading of a reference list that is being skipped
+        self.references = None  # the ReferenceList that is being left out
         self.chapters = [dict(name=opening, page=page, at=0)]
         self.section = opening
         self.items = []
@@ -399,7 +426,7 @@ def _narrate_page(narration, number, page):
     # Each figure or listing gets its own stop, with what belongs to it: the code, labels and
     # formulas up to the next caption, and for the first one also what is above it.
     starts = [0, *captions[1:], len(blocks)]
-    labels = _diagram_labels(blocks) if captions or page.has_visual else set()
+    labels = _shown_words(blocks) if captions or page.has_visual else set()
     code = {i for i, block in enumerate(blocks) if block.is_code and len(block.text) > 12}
     formulas = {i for i, block in enumerate(blocks) if block.is_formula}
     equation = find_equation(blocks)
@@ -470,35 +497,77 @@ def _narrate_page(narration, number, page):
 
 
 def _without_references(narration, blocks):
-    """Leave out reference lists, which can continue for pages, up to the next heading.
+    """Leave out reference lists, which can continue for pages.
 
-    A list is recognized by its heading and by an entry soon after it, because "References" can
-    also be a cell of a table.
+    "References" can also be a cell of a table, or a section of a book about C++, so only entries
+    make a list. Its end is a larger heading. Because that can be overlooked, a list also ends where
+    no entries follow any more, and what is clearly no entry is read.
     """
     kept = []
     for i, block in enumerate(blocks):
-        if narration.references is not None:
-            heading = (
-                block.size >= narration.references - 0.5
-                and len(block.text) < 100
-                and not block.text.endswith((".", ","))
-                and block.text[:1].isupper()
-                and not REFERENCE_ENTRY.search(block.text)
-            )
-            if not heading:
+        listed = narration.references
+        if listed:
+            larger = block.size > listed.entry + 0.5
+            if not larger and _is_reference(block):
                 continue
-            narration.references = None
+            # A smaller heading belongs to the list when it stands right above an entry, as "Books".
+            following = blocks[i + 1 : i + (2 if larger else 4)]
+            if (larger and block.size > listed.heading - 0.5) or (
+                following and not any(map(_is_reference, following))
+            ):
+                narration.references = None
+            elif not (
+                (larger and i and not following)  # the last line of a page, but not its only one
+                or block.is_code
+                or CAPTION.match(block.text)
+                or _is_prose(block.text)
+            ):
+                continue
         kept.append(block)
-        following = blocks[i + 1 : i + 4]
-        if REFERENCES.fullmatch(block.text) and (
-            not following or any(REFERENCE_ENTRY.search(other.text) for other in following)
-        ):
-            narration.references = block.size
+        if REFERENCES.fullmatch(block.text):
+            following = blocks[i + 1 : i + 4]
+            entries = [other.size for other in following if _is_reference(other)]
+            if entries or not following:  # when the page ends here, the next one has the entries
+                narration.references = ReferenceList(block.size, *entries[:1] or [block.size])
     return kept
 
 
-def _diagram_labels(blocks):
-    """The blocks that are words inside a diagram or cells of a table, as indexes."""
+def _is_reference(block):
+    """Whether a block is an entry of a reference list, by its year, link or number in brackets.
+
+    Ordinary text can have these too, but does not begin with an author.
+    """
+    return bool(
+        REFERENCE.search(block.text)
+        and not block.is_code
+        and (AUTHOR.match(block.text) or not _is_prose(block.text))
+    )
+
+
+def _is_prose(text):
+    """Whether a block is ordinary text. Most words of a reference are names or begin a title."""
+    words = re.findall(r"[^\W\d_]{2,}", ADDRESS.sub(" ", text))
+    if len(words) >= 12 and sum(word[0].islower() for word in words) >= 0.8 * len(words):
+        return True
+    return len(text) >= 100 and not REFERENCE.search(text)
+
+
+def _shown_words(blocks):
+    """The labels of diagrams and the cells of tables, as indexes. A visual pause shows them."""
+    unseen = {i for i, block in enumerate(blocks) if block.must_be_spoken}
+    labels = _diagram_labels(blocks) - unseen
+    # Half a table in words is worse than none or all of it, so one cell that is read decides.
+    tables = {block.loose_table for i, block in enumerate(blocks) if i not in labels} - {0}
+    read = {i for i, block in enumerate(blocks) if block.loose_table in tables}
+    labels = _diagram_labels(blocks, read) - unseen
+    return labels | {i for i, block in enumerate(blocks) if block.is_cell}
+
+
+def _diagram_labels(blocks, read=()):
+    """The blocks that are words inside a diagram or cells of a table, as indexes.
+
+    read has the blocks that are known to be something else.
+    """
     sizes = Counter()
     for block in blocks:
         sizes[block.size] += len(block.text)
@@ -507,6 +576,7 @@ def _diagram_labels(blocks):
     for i, block in enumerate([*blocks, None]):
         if (
             block
+            and i not in read
             and len(block.text) < LABEL
             and block.size <= body + 0.5
             and not (block.is_code or block.is_formula)
@@ -627,7 +697,7 @@ def find_equation(blocks):
 # ---- Checking the result
 
 
-def find_problems(items, pages):
+def find_problems(narration, pages):
     """Signs that this PDF was read badly, as sentences the app shows when the book opens.
 
     showProblems in reader/library.js words its notice more calmly when they name one or two pages.
@@ -636,11 +706,32 @@ def find_problems(items, pages):
     result instead of the cause, so that it also notices layouts nobody has thought of yet.
     """
     problems = []
-    passages = [item for item in items if not item.get("focus") and not item.get("quiz")]
+    passages = [
+        item for item in narration.items if not item.get("focus") and not item.get("quiz")
+    ]
     broken = sum(_breaks_off(*pair) for pair in zip(passages, passages[1:]))
     if broken > BROKEN_SHARE * len(passages):
         share = round(100 * broken / len(passages))
         problems.append(f"About {share}% of the passages break off in the middle of a sentence.")
+
+    # A rule that leaves something out on purpose, as a reference list, can take the chapters after
+    # it along, and nobody misses what they never heard.
+    text, silent = {}, {}  # page -> how many letters of ordinary text it has
+    for number, page in enumerate(pages, 1):
+        text[number] = sum(
+            len(block.text)
+            for block in page.blocks
+            if not (block.is_running or block.is_code or block.is_cell or _is_reference(block))
+            and _is_prose(block.text)
+        )
+        if len(narration.spoken_on(number)) < 0.2 * text[number]:
+            silent[number] = text[number]
+    if sum(silent.values()) > UNREAD_SHARE * sum(text.values()):
+        share = round(100 * sum(silent.values()) / sum(text.values()))
+        where = _page_list(silent)
+        problems.append(
+            f"Most of the text on {where} is not read aloud, about {share}% of the book."
+        )
 
     failed = [number for number, page in enumerate(pages, 1) if page.ocr_failed]
     if failed:
@@ -677,7 +768,7 @@ def _breaks_off(passage, following):
 def _page_list(numbers):
     noun = "page" if len(numbers) == 1 else "pages"
     more = f" and {len(numbers) - 8} more" if len(numbers) > 8 else ""
-    return f"{noun} {', '.join(map(str, numbers[:8]))}{more}"
+    return f"{noun} {', '.join(map(str, [*numbers][:8]))}{more}"
 
 
 # ---- Writing the tests
@@ -747,25 +838,70 @@ def compile_book(pdf, folder, use_ai=True):
         raise ValueError("No readable text found, including with local OCR.")
     banks, written_by_ai = write_tests(sources, use_ai)
 
-    summary = dict(title=title, author=author, pages=len(document))
-    origin = dict(
+    book = dict(
+        title=title,
+        author=author,
+        pages=len(document),
+        chapters=narration.chapters,
+        items=narration.items,
         generated=written_by_ai,
         questionRules=RULES,
         ocr=sum(page.used_ocr for page in pages),
-        problems=find_problems(narration.items, pages),
+        problems=find_problems(narration, pages),
     )
-    book = dict(**summary, chapters=narration.chapters, items=narration.items, **origin)
-    page_text = [""] + [" ".join(block.text for block in page.blocks) for page in pages]
+    page_text = _page_text(pages)
     book["sourceAudit"] = [
         audit(document[number - 1], page, page_text[number], narration.spoken_on(number))
         for number, page in enumerate(pages, 1)
     ]
     write_script(folder / "book.js", "book", book)
     write_script(folder / "pages.js", "pageText", page_text)
-    write_regions(folder)
+    write_regions(folder, about)
     banks.write(folder)
-    (folder / "meta.json").write_text(json.dumps({**summary, **origin}), encoding="utf-8")
+    _write_meta(folder, book)
     (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")
+
+
+def make_missing(missing, edition, pdf, folder, use_ai=True):
+    """Make in folder what an edition of this PDF lacks. Its own book.js says what that must fit.
+
+    The saved progress, lessons and listening notes count the passages of that file, and a new
+    import can divide the text in other places. So the file is read and never made again.
+    """
+    try:
+        book = read_script(edition / "book.js")
+    except (ValueError, IndexError) as error:
+        raise ValueError(
+            "This book cannot be repaired yet, because its file book.js is damaged. Move that file"
+            f" to the Trash and import the same PDF again. It is in the folder {edition}"
+        ) from error
+    shutil.copyfile(pdf, folder / "source.pdf")
+    _write_meta(folder, book)
+    (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")
+    if any(name.startswith(("pages", "figures/")) for name in missing):
+        (folder / "pages").mkdir()
+        (folder / "figures").mkdir()
+        with pymupdf.open(folder / "source.pdf") as document:
+            pages = _read_pages(document, folder, survey(document))
+        write_script(folder / "pages.js", "pageText", _page_text(pages))
+    if "tests.js" in missing:
+        banks, _ = write_tests(_sources(book), use_ai)
+        banks.write(folder)
+    if "regions.js" in missing:
+        shutil.copyfile(edition / "book.js", folder / "book.js")
+        write_regions(folder)
+
+
+def _write_meta(folder, book):
+    """Repeat what describes the book, because the library list should not read all of book.js."""
+    large = ("chapters", "items", "sourceAudit")
+    meta = {name: value for name, value in book.items() if name not in large}
+    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def _page_text(pages):
+    """The text of every page. Page 1 has the index 1."""
+    return [""] + [" ".join(block.text for block in page.blocks) for page in pages]
 
 
 def _read_pages(document, folder, about):
@@ -781,17 +917,45 @@ def _read_pages(document, folder, about):
         if len(saving) > 6:  # Each waiting image takes several megabytes.
             saving.pop(0).result()
 
+    table_goes_on = False
     try:
         for number, page in enumerate(document, 1):
             if number == 1 or number % 5 == 0:
                 print(f"Reading page {number} of {len(document)}", flush=True)
-            pages.append(read_page(page, folder, number, about, save))
+            read = read_page(page, folder, number, about, save)
+            pages.append(_with_shown(read, page, about, table_goes_on))
+            # The lowest block, as some PDFs store a table after the text below it.
+            text = [block for block in pages[-1].blocks if not block.is_running]
+            table_goes_on = bool(text) and max(text, key=lambda block: block.top).is_cell
         for image in saving:
             image.result()  # A full disk must still stop the import.
     finally:
         # Also when cancelled: nothing may write into the folder while it is removed.
         encoders.shutdown(cancel_futures=True)
     return pages
+
+
+def _with_shown(read, page, about, table_goes_on):
+    """Mark the blocks of a page that are cells of a table, and those that no visual pause shows."""
+    captions = [i for i, block in enumerate(read.blocks) if CAPTION.match(block.text)]
+    if read.used_ocr or not (read.has_visual or captions):
+        return read
+    shown = find_shown(page, about, table_goes_on)
+    # When it is not clear where a table is, everything that can belong to it is read.
+    unclear = set()
+    for start, end in zip(captions, [*captions[1:], len(read.blocks)]):
+        if read.blocks[start].text.casefold().startswith("table") and start not in shown.tables:
+            unclear.update(range(start, end))
+    loose = {i: table for table, cells in enumerate(shown.loose_tables, 1) for i in cells}
+    blocks = [
+        block._replace(
+            is_cell=i in shown.tables and i not in captions,
+            must_be_spoken=i not in shown.in_cut_outs and (not shown.is_whole_page or i in unclear),
+            loose_table=loose.get(i, 0),
+        )
+        for i, block in enumerate(read.blocks)
+    ]
+    return read._replace(blocks=blocks)
 
 
 def file_hash(path):
@@ -815,17 +979,31 @@ def install(pdf):
         if is_complete(paths.EVALS) and hand_made.exists() and key == file_hash(hand_made):
             return "curated"
         destination = paths.LIBRARY / key
-        exists = destination.exists()
-        if not exists or not is_complete(destination):
-            edition = Path(folder) / "edition"
-            edition.mkdir()
+        edition = Path(folder) / "edition"
+        edition.mkdir()
+        if not destination.exists():
             compile_book(copy, edition)
-            if exists:
-                repair(edition, destination)
-            else:
-                edition.rename(destination)
-                # Only this import should offer the whole book. Reopening never repeats the prompt.
-                print("NEW PDF", flush=True)
+            edition.rename(destination)
+            # Only this import should offer the whole book. Reopening never repeats the prompt.
+            print("NEW PDF", flush=True)
+            return key
+        with pymupdf.open(copy, filetype="pdf") as document:
+            missing = missing_files(destination, len(document))
+        stored = destination / "source.pdf"
+        if stored.exists() and stored.stat().st_size != copy.stat().st_size:
+            missing.append("source.pdf")  # A copy to another Mac stopped in the middle of it.
+        if "book.js" in missing:
+            compile_book(copy, edition)
+            aside = start_over(edition, destination)
+            if aside:
+                print(
+                    "The file book.js was missing, so this book was made again and starts at the"
+                    f" beginning. What belongs to the old one is kept as {', '.join(aside)}.",
+                    flush=True,
+                )
+        elif missing:
+            make_missing(missing, destination, copy, edition)
+            fill_in(missing, edition, destination)
     return key
 
 

@@ -98,6 +98,7 @@ folder = Path(sys.argv[1])
 data = folder / "book.js"
 book = read_script(data)
 del book["sourceAudit"], book["questionRules"]
+(folder / "regions.js").unlink()
 tests = read_script(folder / "tests.js")
 tests[1][0][1] = "What does Figure 2 show?"
 write_script(folder / "tests.js", "tests", tests)
@@ -114,6 +115,9 @@ PY
                 cp build/original "$folder/progress.json"
                 launch legacy
                 cmp build/original "$folder/progress.json" && echo "PASS progress unchanged" || echo "FAIL progress changed"
+                # The app started this search when it opened the book, and did not wait for it.
+                for _ in {1..40}; do [[ -s "$folder/regions.js" ]] && break; sleep 0.5; done
+                [[ -s "$folder/regions.js" ]] && echo "PASS figures found" || echo "FAIL figures not looked for"
                 launch questions
                 grep -q "Figure 2 show" "$folder/tests.js" && echo "FAIL old question kept" || echo "PASS new questions saved" ;;
             save)
