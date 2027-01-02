@@ -647,6 +647,37 @@ console.log('PASS a thing that a lesson returns to keeps one colour')
 }
 console.log('PASS movement takes a time that fits its distance')
 
+// ---- A step that shows a chain tells it link by link
+{
+  const edges = [
+    { k: 'b>c', from: 'b', to: 'c' },
+    { k: 'a>b', from: 'a', to: 'b' },
+    { k: 'a>d', from: 'a', to: 'd' },
+    { k: 'c>e', from: 'c', to: 'e' },
+  ]
+  const turns = (...now) => Scenes.kit.turnsOf(edges, new Set(now))
+  assert.deepEqual(turns('a>b', 'b>c', 'a>d'), { 'b>c': 1, 'a>b': 0, 'a>d': 0 })
+  assert.deepEqual(turns('a>b', 'c>e'), { 'a>b': 0, 'c>e': 0 }, 'arrows that do not meet start together')
+  const ring = ['a>b', 'b>c', 'c>a'].map((k) => ({ k, from: k[0], to: k[2] }))
+  const around = Scenes.kit.turnsOf(ring, new Set(['a>b', 'b>c', 'c>a']))
+  assert.ok(Object.values(around).every((turn) => turn >= 0 && turn < 3), 'a ring ends somewhere')
+}
+console.log('PASS arrows are followed in the order in which they lead')
+
+// ---- Colours for code: nothing is lost, and a word inside a string is not a word
+{
+  const python = Scenes.kit.grammar('python')
+  for (const line of ['def f(x):  # say "hi"', "  name = 'a # b' + str(12.5)", '', '   ', "it's odd"])
+    assert.equal(python(line).map(([, piece]) => piece).join(''), line, 'every letter is still there')
+  assert.deepEqual(python('return "if"'), [['word', 'return'], ['', ' '], ['string', '"if"']])
+  assert.deepEqual(python('x = """open'), [['', 'x'], ['', ' = '], ['string', '"""open']])
+  assert.deepEqual(python('if still')[0], ['string', 'if still'], 'a long string goes on in the next line')
+  const java = Scenes.kit.grammar('Java')
+  assert.deepEqual(java('a /* b')[2], ['comment', '/* b'])
+  assert.deepEqual(java('c */ int')[0], ['comment', 'c */'])
+} // prettier-ignore
+console.log('PASS code keeps every letter when it gets its colours')
+
 // ---- The file keeps to itself: one name, no page needed, nothing run as code
 {
   const source = fs.readFileSync(path.join(root, 'reader', 'scenes.js'), 'utf8')

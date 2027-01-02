@@ -78,22 +78,28 @@
 /* ---- Appearing */
 .sc-el {
   opacity: 0;
-  transform: translateY(16px);
+  transform: translateY(8px);
   transition:
-    opacity 0.45s ease,
-    transform 0.5s var(--sc-ease),
-    border-color 0.3s,
-    background-color 0.3s,
-    box-shadow 0.3s,
-    color 0.3s;
+    opacity var(--sc-leave) ease,
+    transform var(--sc-leave) ease,
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    box-shadow var(--sc-mark),
+    color var(--sc-mark);
 }
+/* --sc-wait is the turn of an element in the story of the step (see "Following arrows" in scenes.js). It is
+   written on the "on" state only: things arrive one after the other, but all leave at once. */
 .sc-el.sc-on {
   opacity: 1;
   transform: none;
+  transition-duration: var(--sc-enter), 0.45s, var(--sc-mark), var(--sc-mark), var(--sc-mark), var(--sc-mark);
+  transition-timing-function: ease, var(--sc-ease), ease, ease, ease, ease;
+  transition-delay: var(--sc-wait, 0s);
 }
-/* While something new is being explained, what came before steps back a little. */
+/* While something new is being explained, what came before steps back, but it stays easy to read. */
 .sc-focus .sc-el.sc-on:not(.sc-now) {
-  opacity: 0.68;
+  opacity: 0.8;
+  transition-delay: 0s;
 }
 .sc-instant,
 .sc-instant * {
@@ -130,7 +136,7 @@
   flex-direction: column;
   justify-content: center;
   gap: calc(30px * var(--sc-scale, 1));
-  --sc-size: 40px;
+  --sc-size: 42px;
 }
 .sc-count1,
 .sc-count2 {
@@ -140,10 +146,10 @@
   --sc-size: 35px;
 }
 .sc-count5 {
-  --sc-size: 30px;
+  --sc-size: 31px;
 }
 .sc-count6 {
-  --sc-size: 27px;
+  --sc-size: 28px;
 }
 .sc-point {
   padding-left: 30px;
@@ -161,7 +167,7 @@
 .sc-point-note {
   margin-top: 8px;
   color: var(--sc-mint);
-  font-size: max(20px, calc(var(--sc-size) * var(--sc-scale, 1) * 0.56));
+  font-size: max(22px, calc(var(--sc-size) * var(--sc-scale, 1) * 0.58));
 }
 
 /* ---- diagram and sequence: boxes above a layer of arrows */
@@ -181,9 +187,14 @@
   align-items: center;
   justify-content: center;
   padding: 6px 12px;
-  border: 2px solid rgba(191, 234, 208, 0.38);
-  border-radius: 16px;
-  background: var(--sc-box);
+  /* A thing with a colour of its own wears it on its border and, mixed into the green, on its face. */
+  border: 3px solid color-mix(in srgb, var(--sc-tone, rgba(191, 234, 208, 0.62)) 70%, transparent);
+  border-radius: 18px;
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--sc-tone, #2f6a5d) 27%, var(--sc-box)),
+    color-mix(in srgb, var(--sc-tone, #1c4f45) 12%, var(--sc-box))
+  );
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
   text-align: center;
 }
@@ -191,16 +202,23 @@
   overflow: hidden;
 }
 .sc-node.sc-el {
-  transform: translateY(14px) scale(0.94);
+  transform: translateY(8px) scale(0.96);
 }
 .sc-node.sc-on {
   transform: none;
 }
+/* The gold stands around the colour of the thing and not in its place: what it is and that it is being
+   talked about are two different facts. */
 .sc-node.sc-now {
-  border-color: var(--sc-gold);
-  background: #1e584d;
+  border-color: var(--sc-tone, var(--sc-gold));
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--sc-tone, #4b9080) 42%, var(--sc-box)),
+    color-mix(in srgb, var(--sc-tone, #2f6a5d) 24%, var(--sc-box))
+  );
   box-shadow:
-    0 0 0 5px rgba(255, 198, 136, 0.16),
+    0 0 0 4px var(--sc-gold),
+    0 0 34px rgba(255, 198, 136, 0.3),
     0 12px 30px rgba(0, 0, 0, 0.3);
 }
 .sc-node-label,
@@ -227,13 +245,13 @@
 }
 .sc-node-note {
   flex: none;
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--sc-soft);
-  font-size: 18px;
+  font-size: max(20px, calc(var(--sc-label, 25px) * 0.74));
   line-height: 1.2;
 }
 .sc-fine .sc-node-note {
-  font-size: 16px;
+  font-size: max(18px, calc(var(--sc-label, 25px) * 0.64));
 }
 .sc-tight .sc-node-note {
   -webkit-line-clamp: 1;
@@ -287,11 +305,14 @@
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   transition:
-    stroke-dashoffset 0.7s var(--sc-ease),
-    stroke 0.3s;
+    stroke-dashoffset var(--sc-leave) ease,
+    stroke var(--sc-mark);
 }
 .sc-on .sc-arrow {
   stroke-dashoffset: 0;
+  transition-duration: 0.55s, var(--sc-mark);
+  transition-timing-function: ease-in-out, ease;
+  transition-delay: var(--sc-wait, 0s);
 }
 .sc-head,
 .sc-origin {
@@ -305,7 +326,7 @@
 .sc-on .sc-head,
 .sc-on .sc-origin {
   opacity: 1;
-  transition-delay: 0.5s, 0s;
+  transition-delay: calc(var(--sc-wait, 0s) + 0.45s), 0s;
 }
 .sc-now .sc-arrow {
   stroke: var(--sc-gold);
@@ -323,7 +344,7 @@
   border-radius: 9px;
   background: rgba(10, 41, 36, 0.94);
   color: var(--sc-ink);
-  font-size: 20px;
+  font-size: 24px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -332,12 +353,13 @@
 }
 .sc-edge-label.sc-on {
   transform: translate(-50%, -50%);
-  transition-delay: 0.3s;
+  transition-delay: calc(var(--sc-wait, 0s) + 0.2s);
 }
 /* scenes.js works out where a name stands, on as many lines as it needs. */
 .sc-edge-label {
   max-width: none;
-  line-height: 25px;
+  font-size: var(--sc-name, 24px);
+  line-height: var(--sc-name-line, 29px);
   text-align: center;
   white-space: pre;
 }
@@ -346,14 +368,16 @@
   color: var(--sc-gold);
 }
 .sc-actor {
-  font-size: 24px;
+  overflow: hidden;
+  font-size: calc(30px * var(--sc-scale, 1));
   font-weight: 650;
   line-height: 1.12;
+  overflow-wrap: anywhere;
 }
 .sc-lifeline {
   fill: none;
-  stroke: rgba(191, 234, 208, 0.3);
-  stroke-width: 2;
+  stroke: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 52%, transparent);
+  stroke-width: 2.5;
   stroke-dasharray: 3 9;
   stroke-linecap: round;
 }
@@ -361,8 +385,11 @@
   display: flex;
   gap: 8px;
   align-items: center;
-  max-width: 460px;
-  font-size: 21px;
+  max-width: 520px;
+  font-size: 26px;
+}
+.sc-dense .sc-message {
+  font-size: 22px;
 }
 .sc-message span {
   overflow: hidden;
@@ -410,8 +437,8 @@
   border-bottom: 2px solid rgba(191, 234, 208, 0.5);
 }
 .sc-compare-title {
-  color: var(--sc-mint);
-  font-size: calc(27px * var(--sc-scale, 1));
+  color: var(--sc-tone, var(--sc-mint));
+  font-size: calc(28px * var(--sc-scale, 1));
   font-weight: 700;
   letter-spacing: -0.2px;
 }
@@ -451,10 +478,17 @@
 .sc-unit,
 .sc-axis-name {
   fill: var(--sc-soft);
-  font-size: 19px;
+  font-size: 24px;
 }
 .sc-unit {
   font-weight: 600;
+}
+/* A series has the colour of the thing it measures. */
+.sc-series,
+.sc-end-label,
+.sc-legend-entry,
+.sc-tip-row {
+  --sc-series: var(--sc-tone, var(--sc-mint));
 }
 .sc-series.sc-el,
 .sc-series.sc-on,
@@ -465,7 +499,7 @@
 .sc-focus .sc-series.sc-on:not(.sc-now),
 .sc-focus .sc-end-label.sc-on:not(.sc-now),
 .sc-focus .sc-legend-entry.sc-on:not(.sc-now) {
-  opacity: 0.48;
+  opacity: 0.55;
 }
 .sc-bar {
   fill: var(--sc-series);
@@ -482,10 +516,14 @@
 }
 .sc-value {
   fill: var(--sc-ink);
-  font-size: 19px;
-  font-weight: 600;
+  font-size: 30px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
   opacity: 0;
   transition: opacity 0.3s;
+}
+.sc-dense .sc-value {
+  font-size: 23px;
 }
 .sc-on .sc-value {
   opacity: 1;
@@ -494,7 +532,7 @@
 .sc-line {
   fill: none;
   stroke: var(--sc-series);
-  stroke-width: 3.5;
+  stroke-width: 5;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 1;
@@ -530,8 +568,8 @@
   display: flex;
   gap: 9px;
   align-items: center;
-  max-width: 172px;
-  font-size: 21px;
+  max-width: 196px;
+  font-size: 25px;
   font-weight: 600;
   line-height: 1.1;
 }
@@ -562,7 +600,7 @@
   display: flex;
   gap: 9px;
   align-items: center;
-  font-size: 21px;
+  font-size: 25px;
   font-weight: 600;
 }
 .sc-legend-entry.sc-el,
@@ -587,7 +625,7 @@
   border-radius: 11px;
   background: #082520;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
-  font-size: 19px;
+  font-size: 22px;
   pointer-events: none;
 }
 .sc-tip-on {
@@ -678,7 +716,7 @@
   grid-column: 1 / -1;
   color: var(--sc-gold);
   font:
-    italic 27px/1.2 Georgia,
+    italic 28px/1.2 Georgia,
     serif;
 }
 .sc-controls {
@@ -697,11 +735,11 @@
   justify-content: space-between;
   margin-bottom: 10px;
   color: var(--sc-soft);
-  font-size: 21px;
+  font-size: 25px;
 }
 .sc-control-head b {
   color: var(--sc-ink);
-  font-size: 27px;
+  font-size: 32px;
   font-variant-numeric: tabular-nums;
 }
 .sc-control input {
@@ -781,7 +819,7 @@
   overflow: hidden;
   color: rgba(196, 214, 206, 0.8);
   font:
-    18px 'SF Mono',
+    20px 'SF Mono',
     Menlo,
     monospace;
   white-space: nowrap;
@@ -796,9 +834,14 @@
 .sc-curve {
   fill: none;
   stroke: var(--sc-mint);
-  stroke-width: 3.5;
+  stroke-width: 4.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.sc-curve-before {
+  stroke: rgba(191, 234, 208, 0.45);
+  stroke-width: 3;
+  stroke-dasharray: 2 9;
 }
 .sc-drop {
   fill: none;
@@ -838,7 +881,7 @@
   grid-column: 1 / -1;
   color: var(--sc-soft);
   font:
-    18px 'SF Mono',
+    20px 'SF Mono',
     Menlo,
     monospace;
 }
@@ -855,9 +898,9 @@
   overflow: auto;
   border-radius: 14px;
   background: #09241f;
-  /* scenes.js makes the letters smaller, down to 16px, when the longest line would be cut. */
+  /* scenes.js chooses the largest letters with which all of the code is in view. */
   font:
-    var(--sc-code-size, 20px) / 1.55 'SF Mono',
+    var(--sc-code-size, 20px) / 1.44 'SF Mono',
     Menlo,
     Consolas,
     monospace;
@@ -867,10 +910,7 @@
   outline-offset: 2px;
 }
 .sc-code-lines {
-  display: inline-block;
-  min-width: 100%;
   padding: 14px 0;
-  vertical-align: top;
 }
 .sc-code-line {
   display: flex;
@@ -881,22 +921,50 @@
 }
 .sc-code-line i {
   flex: none;
-  width: 68px;
-  padding-right: 18px;
-  color: rgba(196, 214, 206, 0.45);
+  width: 3.7em;
+  padding-right: 1em;
+  color: rgba(196, 214, 206, 0.55);
   font-style: normal;
   text-align: right;
   user-select: none;
   -webkit-user-select: none;
 }
 .sc-code-line code {
+  flex: 1;
+  min-width: 0;
   padding-right: 26px;
   font: inherit;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   transition: opacity 0.35s;
 }
 .sc-focus .sc-code-line:not(.sc-now) code {
-  opacity: 0.5;
+  opacity: 0.62;
+}
+/* Just enough colour to find the parts of a line. It is paler than the colours of things, which mean more. */
+.sc-word {
+  color: #c9bdf5;
+}
+.sc-string {
+  color: #a8dcc0;
+}
+.sc-number {
+  color: #a9d6ee;
+}
+.sc-comment {
+  color: #93ada3;
+  font-style: italic;
+}
+/* Code with long lines over the whole width, and its notes in a row below it. */
+.sc-code-wide {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sc-code-wide .sc-notes {
+  flex-direction: row;
+}
+.sc-code-wide .sc-note {
+  flex: 1;
 }
 .sc-marked.sc-on {
   background: rgba(191, 234, 208, 0.09);
@@ -935,14 +1003,14 @@
 .sc-note-where {
   margin-bottom: 3px;
   color: var(--sc-soft);
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 600;
 }
 .sc-note.sc-now .sc-note-where {
   color: var(--sc-gold);
 }
 .sc-note-text {
-  font-size: max(19px, calc(22px * var(--sc-scale, 1)));
+  font-size: max(20px, calc(25px * var(--sc-scale, 1)));
   line-height: 1.24;
 }
 
@@ -1106,7 +1174,7 @@
   align-items: center;
   margin-bottom: 2px;
   color: var(--sc-mint);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.15;
   white-space: nowrap;
   /* Centred between the source button and as much room on the other side. */
@@ -1214,7 +1282,7 @@
 
 /* ---- diagram with the layout "states" */
 .sc-state {
-  padding: 6px 26px;
+  padding: 6px 20px;
   border-radius: 60px;
 }
 .sc-state .sc-source {
@@ -1254,14 +1322,15 @@
 .sc-term {
   position: relative;
   padding: calc(24px * var(--sc-scale, 1)) 30px calc(26px * var(--sc-scale, 1));
-  border: 2px solid rgba(191, 234, 208, 0.38);
-  border-radius: 16px;
-  background: var(--sc-box);
+  border: 3px solid color-mix(in srgb, var(--sc-tone, rgba(191, 234, 208, 0.62)) 70%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--sc-tone, var(--sc-box)) 16%, var(--sc-box));
   overflow-wrap: anywhere;
 }
 .sc-term.sc-now {
-  border-color: var(--sc-gold);
-  background: #1e584d;
+  box-shadow:
+    0 0 0 4px var(--sc-gold),
+    0 0 34px rgba(255, 198, 136, 0.25);
 }
 .sc-term-name {
   font:
@@ -1285,12 +1354,18 @@
 }
 
 /* ---- record */
+/* The columns are as wide as the longest name and type need, so that neither is cut in two. */
 .sc-record {
   position: absolute;
   inset: 30px 60px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: fit-content(400px) fit-content(330px) 1fr;
+  gap: 0 34px;
+  align-content: center;
+}
+.sc-record-name,
+.sc-record-row {
+  grid-column: 1 / -1;
 }
 .sc-record-name {
   padding-bottom: calc(14px * var(--sc-scale, 1));
@@ -1302,16 +1377,15 @@
 }
 .sc-record-row {
   display: grid;
-  grid-template-columns: 0.9fr 0.55fr 2.1fr;
-  gap: 0 28px;
+  grid-template-columns: subgrid;
   align-items: baseline;
   padding: calc(17px * var(--sc-scale, 1)) 0 calc(17px * var(--sc-scale, 1)) 16px;
   border-bottom: 1px solid var(--sc-faint);
   box-shadow: inset 4px 0 0 transparent;
   overflow-wrap: anywhere;
 }
-.sc-untyped .sc-record-row {
-  grid-template-columns: 1fr 2.4fr;
+.sc-untyped {
+  grid-template-columns: fit-content(460px) 1fr;
 }
 .sc-record-row.sc-el {
   transform: translateX(-26px);

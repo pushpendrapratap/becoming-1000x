@@ -213,7 +213,7 @@ if (document.createElement) {
     document.head.appendChild(script)
   }
   const named = (file) => !!document.querySelector('script[src="../../' + file + '.js"]')
-  const wanted = ['scenes', 'scenes-data', 'scenes-math', 'scenes-amounts', 'scenes-ideas', 'lesson'],
+  const wanted = ['scenes', 'scenes-data', 'scenes-math', 'scenes-amounts', 'scenes-ideas', 'lesson', 'recall', 'today'],
     missing = wanted.filter((name) => !named(name))
   for (const name of missing)
     document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="../../' + name + '.css" />')
