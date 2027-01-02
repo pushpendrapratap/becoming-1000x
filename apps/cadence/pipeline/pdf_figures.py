@@ -15,6 +15,7 @@ import os
 import re
 import sys
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import pymupdf
@@ -65,18 +66,19 @@ def find_regions(page, titles, about):
 
 
 def find_shown(page, about, table_goes_on):
-    """What an import need not read aloud, because the visual pauses of a page show it.
+    """What the visual pauses of a page show, so that an import need not read it aloud.
 
-    Returns the cells of its tables, and everything that is to be seen, or None for the whole page.
-    Both are numbers of paragraphs, as read_blocks counts them. table_goes_on says that the page
-    before ends with a table. The rest of it has no caption.
+    Returns the caption and the cells of each table that was found, then everything that is in a
+    cut-out, both as numbers of paragraphs, which read_blocks counts in the same way, and last
+    whether a pause shows the whole page. table_goes_on says that the page before ends with a
+    table. The rest of it has no caption.
     """
     pieces = _pieces(page, about)
     captions = [piece for piece in pieces if piece.kind == "caption"]
-    tables = [piece for piece in captions if piece.text.casefold().startswith("table")]
+    tables = [caption for caption in captions if _is_table(caption)]
     if table_goes_on and not captions:
         tables = [None]
-    tables = [_place(page, caption, pieces, about.body) for caption in tables]
+    found = [_place(page, caption, pieces, about.body) for caption in tables]
     titles = [caption.text for caption in captions] or [""]
     places = _find_places(page, titles, pieces, about.body)
 
@@ -84,8 +86,12 @@ def find_shown(page, about, table_goes_on):
         shown = [piece for piece in pieces if piece.kind in kinds and _is_shown(piece, places)]
         return {number for piece in shown for number in piece.numbers}
 
-    everything = inside(places, "caption", "code", "label", "text") if all(places) else None
-    return inside(tables, "code", "label"), everything
+    own = {min(caption.numbers) for caption, place in zip(tables, found) if caption and place}
+    return (
+        own | inside(found, "code", "label"),
+        inside(places, "caption", "code", "label", "text"),
+        not all(places),
+    )
 
 
 def _find_places(page, titles, pieces, body):
@@ -142,15 +148,19 @@ def _place(page, caption, pieces, body):
                 break
         else:
             return None
+        if _is_table(caption):
+            # A box around the whole table begins above its caption, so the middles decide.
+            direction = 1 if _middle(caption) < _middle(found[0]) else -1
+            found = _all_rows(found, direction, pieces)
+            if _is_cut_short(found, direction, pieces, body):
+                return None
         found = [caption, *found]
     else:
         # A box behind some text, such as every other row of a table, is not the figure.
         found = [piece for piece in pieces if piece.kind == "code" or piece.strokes > 2]
     if not found:
         return None
-    rect = pymupdf.Rect(found[0].rect)
-    for piece in found:
-        rect |= piece.rect
+    rect = _around(found)
     if not caption and _is_ornament(page, rect):
         return None
 
@@ -286,7 +296,7 @@ def _beside(pieces, caption, direction, wide):
     middle = _middle(caption)
     column = [piece for piece in column if direction * (_middle(piece) - middle) > 0]
     edge = caption.rect.y0 if direction < 0 else caption.rect.y1
-    height = max(piece.rect.y1 for piece in pieces)
+    height = max((piece.rect.y1 for piece in pieces), default=0)
     found = []
     for piece in sorted(column, key=lambda p: -p.rect.y1 if direction < 0 else p.rect.y0):
         near, far = piece.rect.y1, piece.rect.y0
@@ -297,6 +307,75 @@ def _beside(pieces, caption, direction, wide):
         found.append(piece)
         edge = max(edge, far) if direction > 0 else min(edge, far)
     return found
+
+
+def _is_table(caption):
+    return caption.text.casefold().startswith("table")
+
+
+def _around(pieces):
+    """The smallest rectangle that holds all of these pieces."""
+    rect = pymupdf.Rect(pieces[0].rect)
+    for piece in pieces:
+        rect |= piece.rect
+    return rect
+
+
+def _all_rows(table, direction, pieces):
+    """The cells found so far, and the rows after them in the full width of the table.
+
+    A caption can be far narrower. Below it, a row can have no cell, or a short one beside a long
+    one, so that the next row seems too far away.
+    """
+    more = table
+    while more:
+        box = Piece(_with_notes(_around(table), pieces), "table")
+        outside = [piece for piece in pieces if _share(piece.rect, box.rect) < 0.9]
+        rest = [piece for piece in outside if piece not in table]
+        more = _beside(rest, box, direction, wide=False)
+        table = table + more
+    return table
+
+
+def _is_cut_short(table, direction, pieces, body):
+    """Whether a table goes on with cells as long as paragraphs, which look like the end of it.
+
+    Such a cell has shorter ones beside it, but only one in each column. A paragraph after the
+    table has nothing beside it, or in a paper the lines of the next column.
+    """
+    box = _around(table)
+    if box.height < 2 * table[0].size:
+        return True  # only one line, such as the names of the columns
+    box = _with_notes(box, pieces)
+    words = [
+        piece
+        for piece in pieces
+        if piece.kind in ("label", "text")
+        and piece.rect.width > 1.2 * piece.size  # not the bullets of a list below the table
+        and _share_a_column(piece.rect, box)
+    ]
+    near = box + ((0, 0, 0, 1.5 * body) if direction > 0 else (0, -1.5 * body, 0, 0))
+    for text in words:
+        if text.kind == "text" and not (text.rect & near).is_empty:
+            row = [other for other in words if _are_beside(text.rect, other.rect)]
+            # MuPDF can also give the whole row as one paragraph, of which these are the parts.
+            has_cells = any(other.kind == "label" or other.numbers == text.numbers for other in row)
+            if has_cells and not any(
+                _share_a_column(one.rect, other.rect) for one, other in combinations(row, 2)
+            ):
+                return True
+    return False
+
+
+def _share_a_column(one, other):
+    """Whether one of two boxes is above the other, or would be if they were moved up or down."""
+    return min(one.x1, other.x1) > max(one.x0, other.x0)
+
+
+def _are_beside(one, other):
+    """Whether two boxes are side by side at the same height."""
+    shared = min(one.y1, other.y1) - max(one.y0, other.y0)
+    return shared > 0.5 * min(one.height, other.height) and not _share_a_column(one, other)
 
 
 def _middle(piece):

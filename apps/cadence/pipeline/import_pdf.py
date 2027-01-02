@@ -425,7 +425,7 @@ def _narrate_page(narration, number, page):
     # Each figure or listing gets its own stop, with what belongs to it: the code, labels and
     # formulas up to the next caption, and for the first one also what is above it.
     starts = [0, *captions[1:], len(blocks)]
-    labels = _shown_words(blocks, captions) if captions or page.has_visual else set()
+    labels = _shown_words(blocks) if captions or page.has_visual else set()
     code = {i for i, block in enumerate(blocks) if block.is_code and len(block.text) > 12}
     formulas = {i for i, block in enumerate(blocks) if block.is_formula}
     equation = find_equation(blocks)
@@ -551,16 +551,10 @@ def _is_prose(text):
     return len(text) >= 100 and not REFERENCE.search(text)
 
 
-def _shown_words(blocks, captions):
+def _shown_words(blocks):
     """The labels of diagrams and the cells of tables, as indexes. A visual pause shows them."""
-    labels = {i for i in _diagram_labels(blocks) if not blocks[i].is_hidden}
-    cells = {i for i, block in enumerate(blocks) if block.is_cell}
-    # Half a table in words is worse than none or all of it. When it is not clear where a table
-    # is, its short cells are read too.
-    for start, end in zip(captions, [*captions[1:], len(blocks)]):
-        if blocks[start].text.casefold().startswith("table") and not cells & {*range(start, end)}:
-            labels -= {*range(start, end)}
-    return labels | cells
+    labels = {i for i in _diagram_labels(blocks) if not blocks[i].must_be_spoken}
+    return labels | {i for i, block in enumerate(blocks) if block.is_cell}
 
 
 def _diagram_labels(blocks):
@@ -932,12 +926,21 @@ def _read_pages(document, folder, about):
 
 def _with_shown(read, page, about, table_goes_on):
     """Mark the blocks of a page that are cells of a table, and those that no visual pause shows."""
-    has_caption = any(CAPTION.match(block.text) for block in read.blocks)
-    if read.used_ocr or not (read.has_visual or has_caption):
+    captions = [i for i, block in enumerate(read.blocks) if CAPTION.match(block.text)]
+    if read.used_ocr or not (read.has_visual or captions):
         return read
-    cells, shown = find_shown(page, about, table_goes_on)
+    tables, shown, is_whole = find_shown(page, about, table_goes_on)
+    # Half a table in words is worse than none or all of it. So when it is not clear where a table
+    # is, everything that can belong to it is read.
+    unclear = set()
+    for start, end in zip(captions, [*captions[1:], len(read.blocks)]):
+        if read.blocks[start].text.casefold().startswith("table") and start not in tables:
+            unclear.update(range(start, end))
     blocks = [
-        block._replace(is_cell=i in cells, is_hidden=shown is not None and i not in shown)
+        block._replace(
+            is_cell=i in tables and i not in captions,
+            must_be_spoken=i not in shown and (not is_whole or i in unclear),
+        )
         for i, block in enumerate(read.blocks)
     ]
     return read._replace(blocks=blocks)

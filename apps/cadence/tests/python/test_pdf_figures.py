@@ -113,6 +113,53 @@ class RegionTests(PageTests):
         self.prose(320)
         self.assertShows(self.found("Table 1.2 Tides"), 330, 162, 540, 260)
 
+    def test_table_whose_rows_are_far_apart(self):
+        """Its caption is narrower. Below that, a row has a short cell beside a long one, or none."""
+        self.prose(60)
+        self.text(60, 180, "Table 1.3 Work")
+        self.text(60, 195, "Day")
+        self.text(140, 195, "What to do")
+        for top, day in ((212, "Monday"), (280, ""), (340, "Friday")):
+            self.text(60, top, day)
+            for n in range(4):
+                self.text(140, top + 10 * n, "Look at the gate and at the wall.")
+        self.prose(420)
+        self.assertShows(self.found("Table 1.3 Work"), 60, 172, 250, 372)
+
+    def test_box_around_a_table_and_its_caption(self):
+        self.prose(60)
+        tip = "Small print above a table can be as long as this, and it is still no row of the table."
+        self.text(60, 185, tip)
+        self.page.draw_rect(pymupdf.Rect(60, 200, 540, 300))
+        self.text(70, 215, "Table 1.4 Tides")
+        rows = ((f"Day {n}", f"{n}.5 m") for n in range(4))
+        self.table(222, ("Day", "Height"), *rows, left=70, right=530, has_lines=True)
+        self.prose(330)
+        self.assertShows(self.found("Table 1.4 Tides"), 60, 200, 540, 302)
+
+    def test_list_right_below_a_table(self):
+        self.prose(60)
+        self.text(60, 180, "Table 1.5 Tides")
+        self.table(190, ("Day", "Height"), *((f"Day {n}", f"{n}.5 m") for n in range(4)))
+        self.prose(276, left=80, lines=2)
+        self.prose(310, left=80, lines=2)
+        for y in (287, 321):  # last, so that they are blocks of their own
+            self.text(60, y, "\u2022", size=10)
+        self.assertShows(self.found("Table 1.5 Tides"), 60, 172, 540, 272)
+
+    def test_two_columns_with_a_table_in_each(self):
+        """The text after the right table begins beside the last row of the left one."""
+        for number, left, top in ((1, 60, 212), (2, 310, 184)):
+            self.prose(60, left, left + 230, 8 if number == 1 else 6)
+            self.text(left, top - 7, f"Table {number}: Tides")
+            for n in range(7):
+                for column, cell in enumerate((f"Day {n}", f"{n}.5 m", f"1{n}:30")):
+                    self.text(left + 70 * column, top + 16 * n + 10, cell, size=10)
+            self.prose(top + 128, left, left + 230, 20)
+        for region in self.found("Table 1: Tides", "Table 2: Tides"):
+            self.assertIsNotNone(region)
+            self.assertGreater(region[3], 318)  # where the last row of the left one is
+
     def test_paragraph_that_wraps_around_a_table(self):
         """Its box covers the table, which must still be found."""
         self.text(60, 30, "56", size=8)
@@ -435,14 +482,77 @@ class NarrationTests(PageTests):
         self.assertEqual(len(regions), 2)
         self.assertIn(note, spoken)
 
+    PARTS = ("Gate", "Basin", "Wall", "Tower", "Bridge")
+
+    def harbour(self, top):
+        """A diagram with five labels, each at another height."""
+        for n, part in enumerate(self.PARTS):
+            x, y = 100 + 80 * n, top + 18 * n
+            self.page.draw_rect(pymupdf.Rect(x, y, x + 60, y + 14))
+            self.page.draw_line((x + 30, y + 14), (x + 30, top + 100))
+            self.text(x + 4, y + 10, part)
+
+    def test_captions_below_a_table_and_a_figure(self):
+        cells = self.HEADER + ("Monday", "2.5 m", "weak", "Open the gate, close it in the evening.")
+        self.table(60, cells[:4], cells[4:])
+        self.text(60, 110, "Table 2.1 Tides of a harbour")
+        self.prose(140)
+        self.harbour(230)
+        self.text(100, 350, "Figure 2.1 Five parts of a harbour")
+        self.prose(380)
+        spoken, _, regions = self.read()
+        self.assertEqual(len(regions), 2)
+        self.assertEqual([text for text in spoken if text in cells + self.PARTS], [])
+
     def test_whole_table_is_read_when_it_is_not_clear_where_it_is(self):
         cells = self.HEADER + ("Monday", "2.5 m", "weak", "Close it, and look at the wall again.")
         self.text(60, 70, "Table 2.1 Tides of a harbour")
         self.prose(80)
         self.table(190, cells[:4], cells[4:])
+        self.prose(260)
+        self.harbour(350)
+        self.text(100, 470, "Figure 2.1 Five parts of a harbour")
         spoken, _, regions = self.read()
-        self.assertEqual(regions, {})
-        self.assertEqual(sorted(text for text in spoken if text in cells), sorted(cells))
+        self.assertEqual(len(regions), 1)
+        read = [text for text in spoken if text in cells + self.PARTS]
+        self.assertEqual(sorted(read), sorted(cells))
+
+    def test_table_with_cells_as_long_as_paragraphs(self):
+        """In the size of ordinary text, such a cell looks like the end of the table."""
+        rows = [
+            ("Day", "Water", "What the keeper has to do"),
+            ("Sunday", "low", "Nobody works today."),
+            (
+                "Monday",
+                "low",
+                "The keeper opens the gate in the morning, and closes it before the evening tide.",
+            ),
+            (
+                "Tuesday",
+                "high",
+                "The keeper closes the gate, and then looks along the wall for water coming in.",
+            ),
+        ]
+        near, far = (185, 203, 221, 258), (185, 228, 246, 283)
+        for tops, by_column in ((near, False), (near, True), (far, False)):
+            self.setUp()
+            self.prose(60)
+            self.text(60, 180, "Table 2.1 Work at a harbour")
+            boxes = [
+                (pymupdf.Rect(left, top, right, top + 32), cell)
+                for top, row in zip(tops, rows)
+                for left, right, cell in zip((60, 120, 180), (115, 175, 490), row)
+            ]
+            # Side by side in the file, the cells of a row become one paragraph.
+            for box, cell in sorted(boxes, key=lambda pair: pair[0].x0) if by_column else boxes:
+                self.assertGreater(self.page.insert_textbox(box, cell, fontsize=10), 0)
+            self.prose(320)
+            with self.subTest(tops=tops, by_column=by_column):
+                spoken, _, regions = self.read()
+                self.assertEqual(regions, {})
+                for row in rows:
+                    for cell in row:
+                        self.assertIn(cell, " ".join(spoken))
 
     def test_short_lines_that_no_cut_out_shows_are_read(self):
         """A list without bullets looks like the labels of a diagram."""
