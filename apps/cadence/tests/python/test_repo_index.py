@@ -4,6 +4,7 @@ import unittest
 
 import support  # noqa: F401  puts pipeline/ on the import path
 from repo_index import index_file, link_imports, split_into_areas
+from repo_questions import missing_word_question, other_file_question, tour_area
 
 # One small file per language, with what a reader would call its declarations. Lines that only
 # mention a declaration, in a comment or a string, must not count.
@@ -317,6 +318,85 @@ class ImportTests(unittest.TestCase):
         )
         self.assertEqual(links["app/main.swift"], ["app/Store.swift"])
         self.assertEqual(links["run.sh"], ["lib/common.sh", "lib/extra.sh"])
+
+
+def repository(sources):
+    files = [index_file(path, text) for path, text in sources.items()]
+    link_imports(files, list(sources.values()), {path: i for i, path in enumerate(sources)})
+    return files, list(sources.values())
+
+
+class QuestionTests(unittest.TestCase):
+    def test_a_gap_is_not_answered_by_the_lines_around_it(self):
+        text = (
+            "export function run(queue) {\n"
+            "  // scheduleEverything is the old way\n"
+            "  const toolbar = queue.flushPending()\n"
+            '  log("absent words")\n'
+            "  return toolbar.render()\n"
+            "}\n"
+        )
+        (file,), _ = repository({"a.js": text})
+        for round_number in range(4):
+            stop = missing_word_question(0, file, text, round_number)
+            with self.subTest(answer=stop.answer):
+                around = text.splitlines()
+                del around[stop.line - 1]
+                if stop.answer not in ("toolbar",):
+                    self.assertNotIn(stop.answer, " ".join(around))
+                self.assertNotIn(stop.answer, ("scheduleEverything", "absent", "words", "run"))
+                self.assertNotIn(stop.answer, stop.prompt.split("\n")[1])
+
+    def test_which_file_declares_it(self):
+        files, source = repository(
+            {
+                "app/main.py": "from app import log\nfrom app.work import *\nimport app.db\n\n\n\n\n\n"
+                "def run(job):\n    return submit(job)\n",
+                "app/work.py": "def submit(job):\n    return job\n",
+                "app/log.py": "def note(text):\n    pass\n",
+                "app/db.py": "def open_database():\n    pass\n",
+            }
+        )
+        stop = other_file_question(0, files, source, range(4))
+        self.assertEqual((stop.answer, stop.title, stop.line, stop.ask), ("app/work.py", "submit", 10, "file"))
+        self.assertEqual({stop.wrong, stop.other}, {"app/log.py", "app/db.py"})
+        self.assertEqual(stop.prompt.split("\n")[1], "    return submit(job)")
+        stops = tour_area("app", range(4), files, source)
+        self.assertEqual([s.ask for s in stops], ["", "", "file", ""])
+
+    def test_a_call_that_may_mean_something_else_is_not_asked(self):
+        files, source = repository(
+            {
+                "app/main.py": "from dataclasses import replace\nfrom app.work import Job\nimport app.log\n"
+                "import app.db\n\n\n\n\n\ndef run(job):\n    job.submit()\n    return replace(job)\n",
+                "app/work.py": "class Job:\n    def submit(self):\n        pass\n\n\ndef replace(x):\n    pass\n",
+                "app/log.py": "def note(text):\n    pass\n",
+                "app/db.py": "def open_database():\n    pass\n",
+            }
+        )
+        self.assertIsNone(other_file_question(0, files, source, range(4)))
+
+    def test_code_comes_before_prose_and_folders_take_turns(self):
+        body = "".join(f"def handle_{n}(value):\n    return transform_{n}(value)\n\n" for n in range(6))
+        files, source = repository(
+            {
+                "README.md": "Queues help workers process traffic when demand grows.\n",
+                "app/a/one.py": body,
+                "app/a/two.py": body,
+                "app/b/three.py": body,
+            }
+        )
+        stops = tour_area("Project root", range(4), files, source)
+        self.assertNotIn(0, [stop.file for stop in stops])
+        stops = tour_area("app", [1, 2, 3], files, source)
+        self.assertIn(3, [stop.file for stop in stops[:2]])
+
+    def test_a_form_feed_does_not_move_a_branch(self):
+        text = "x = 1\n\f\ndef f(a):\n    if a:\n        return one(a)\n    return b\n"
+        files, _ = repository({"a.py": text})
+        stop = tour_area("Project root", [0], files, [text])[0]
+        self.assertEqual(stop.answer, "return one(a)")
+        self.assertEqual(text.splitlines()[stop.line - 1].strip(), "return one(a)")
 
 
 class AreaTests(unittest.TestCase):

@@ -48,9 +48,17 @@ def check_stops(repository, files, book, tests):
         file = files[ref["file"]]
         place = f"{file['path']} line {ref['line']}"
         lines = original_text(repository, file).splitlines()
-        check(lines[ref["start"] - 1 : ref["line"] + 4] == ref["excerpt"], f"excerpt of {place}")
+        original = lines[ref["start"] - 1 : ref["line"] + 4]
+        # Long lines are cut, with "…" where something is missing.
+        check(
+            len(original) == len(ref["excerpt"])
+            and all(shown.strip("…") in line for shown, line in zip(ref["excerpt"], original)),
+            f"excerpt of {place}",
+        )
         check(len(set(stop["options"])) == 3, f"choices at {place}")
-        if not book["chapters"][stop["ch"]]["authored"]:
+        if stop.get("ask") == "file":
+            check(any(f["path"] == stop["solution"] for f in files), f"answer at {place}")
+        elif not book["chapters"][stop["ch"]]["authored"]:
             check(stop["solution"] in lines[ref["line"] - 1], f"answer at {place}")
     for test in tests[1:]:
         check(len(test) == 4, "number of questions in a test")

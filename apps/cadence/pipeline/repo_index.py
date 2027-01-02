@@ -359,6 +359,8 @@ def _python_imports(repository, path, text):
         package = match[1]
         names = re.findall(r"(\w+)(?:[ \t]+as[ \t]+\w+)?", re.sub(r"#.*", "", match[2]))
         joint = "" if package.endswith(".") else "."
+        if not names:  # import *
+            yield repository.module(folder, package)
         for name in names:
             # "from pkg import thing" names a module of the package, or something inside it.
             found = repository.module(folder, package + joint + name)

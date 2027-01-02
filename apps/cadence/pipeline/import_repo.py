@@ -47,6 +47,7 @@ FORMAT_VERSION = "codebase-v3"
 
 MAX_TOTAL = 512 * 1024**2
 SOURCE_CHUNK = 400_000  # characters per source/*.js file, which the reader loads on demand
+LONGEST_LINE = 600  # characters of a line in a source stop
 
 
 class Lesson(NamedTuple):
@@ -192,6 +193,14 @@ def _locate_anchors(anchors, numbers, source):
     return stops
 
 
+def _cut(line, around):
+    """At most LONGEST_LINE characters of a line. Every start of the edition loads these."""
+    if len(line) <= LONGEST_LINE:
+        return line
+    left = max(0, line.find(around) - 180)
+    return ("…" if left else "") + line[left : left + LONGEST_LINE] + "…"
+
+
 def _introduce_area(area, members, first_stop, files):
     file = files[first_stop.file]
     name = Path(file["path"]).name
@@ -270,9 +279,11 @@ class Course:
         path = self.files[stop.file]["path"]
         first = max(1, stop.line - 4)
         excerpt = self.source[stop.file].splitlines()[first - 1 : stop.line + 4]
+        excerpt = [_cut(line, stop.answer) for line in excerpt]
         self.refs.append(dict(file=stop.file, line=stop.line, start=first, excerpt=excerpt))
         # Generated prompts end with a location and code, which should not be read aloud.
         spoken = stop.prompt if authored else stop.prompt.split("  ")[0]
+        extra = dict(ask=stop.ask) if stop.ask else {}
         self._add(
             page,
             spoken,
@@ -283,9 +294,10 @@ class Course:
             options=[stop.answer, stop.wrong, stop.other],
             branch=stop.prompt.startswith("Which statement comes first"),
             lab=authored and path == vllm_course.CACHE_LAB_FILE,
+            **extra,
         )
         self._add(page, stop.reason, stop.title)
-        return Question(page, *stop[2:])
+        return Question(page, *stop[2:9])
 
     def _add_test(self, questions):
         self.banks.add_test(questions, "Teach this path to a teammate.", "Explain your choice.")

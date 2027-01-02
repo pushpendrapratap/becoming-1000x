@@ -438,6 +438,12 @@ class ImportRepoTests(unittest.TestCase):
             found = repo_files.survey_repository("github.com/o/r/tree/feature/new/src")
         self.assertEqual(found[:2], (["feature/new", "main", "feature"], "feature/new"))
 
+    def test_long_lines_are_cut_in_stops(self):
+        row = "const data = [" + "1, " * 4000 + "]\nfunction load() { return parseEverything(data) }\n"
+        (self.repo / "data.js").write_text(row)
+        book = read_script(self.install() / "book.js")
+        self.assertLess(max(len(line) for ref in book["refs"][1:] for line in ref["excerpt"]), 603)
+
     def test_names_in_indented_trailers(self):
         message = (
             "Squash\n\n    Co-authored-by: Bob Sample <bob@example.com>\n"
