@@ -2,7 +2,8 @@
 const assert = require('node:assert/strict')
 const vm = require('node:vm')
 const fs = require('node:fs')
-const ctx = { window: {} }
+// The steps of extras.js, which needs a whole page.
+const ctx = { window: {}, daysUntilReview: (level) => [1, 3, 7, 16, 35, 90, 180][Math.min(level, 6)] }
 vm.runInNewContext(fs.readFileSync(__dirname + '/../../reader/discovery-plan.js', 'utf8'), ctx)
 const plan = ctx.window.DiscoveryPlan
 const generated = Array.from({length: 10}, (_, i) => ({key: 'g' + i, graded: true, ch: i+1}))
@@ -53,9 +54,9 @@ assert.equal(kept.review.day, 14)
 plan.schedule(kept, true, 14)
 assert.equal(kept.review.day, 21)
 plan.schedule(kept, true, 21)
-assert.equal(kept.review.day, 28)
-plan.schedule(kept, false, 28)
-assert.equal(kept.review.day, 29)
+assert.equal(kept.review.day, 37, 'not every week for ever')
+plan.schedule(kept, false, 37)
+assert.equal(kept.review.day, 38)
 assert.equal(plan.due({ studied: 10, reason: { completed: true } }, 99), false, 'old records stay unscheduled')
 console.log('PASS discovery plan · missed and passed exercises come back')
 

@@ -28,6 +28,7 @@ extension ReaderWindow {
                 js("toast('Enter a public https://github.com/owner/repo URL.')")
             }
         case "quick": skipGeneratedQuestions()
+        case "rewriteQuestions": rewriteQuestions()
         case "cancelImport":
             stopImport()
             js("closePanel()")

@@ -131,10 +131,12 @@ def save_history(edition, location, branch):
 
 
 def earlier_practice(library, title, files, source):
-    """File practice of the last edition of this repository, for the files whose text is the same.
+    """File practice of earlier editions of this repository, for the files whose text is the same.
 
     A changed repository is a new edition, and without this every pull would start practice over.
-    The old edition is only read.
+    Each file takes its record from the most recently saved edition that has one. All editions of
+    this title are read, because the last one saved may be an old one that was opened again, or
+    another project whose folder has the same name. Old editions are only read.
     """
     editions = []
     for progress in library.glob("*/progress.json"):
@@ -143,17 +145,18 @@ def earlier_practice(library, title, files, source):
             if meta.get("code") and meta["title"] == title:
                 editions.append((progress.stat().st_mtime, progress.parent))
     numbers = {file["path"]: i for i, file in enumerate(files)}
+    carried = {}
     for _, edition in sorted(editions, reverse=True):
         try:
             drills = json.loads((edition / "progress.json").read_text(encoding="utf-8")).get("drills")
             if not drills:
                 continue
             old = read_script(edition / "pages.js")
-            carried, chunks = {}, {}
+            chunks = {}
             for number, drill in drills.items():
                 record = old[int(number)]
                 new = numbers.get(record["path"])
-                if new is None:
+                if new is None or new in carried:
                     continue
                 first = record["chunk"]
                 if first not in chunks:
@@ -161,10 +164,9 @@ def earlier_practice(library, title, files, source):
                     chunks = {first: json.loads(script.split(",", 1)[1][:-1])}
                 if chunks[first][int(number) - first] == source[new]:
                     carried[new] = drill
-            return carried
         except (OSError, ValueError, LookupError, AttributeError, TypeError) as error:
             print(f"Could not read the file practice of an earlier edition: {error}", flush=True)
-    return {}
+    return carried
 
 
 # ---- Reading

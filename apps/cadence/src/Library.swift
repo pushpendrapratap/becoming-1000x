@@ -145,21 +145,54 @@ extension ReaderWindow {
         return true
     }
 
-    /// Runs import_pdf.py or import_repo.py. The script prints progress lines, then either
-    /// "OPEN <edition>" or "ERROR <reason>". `branch` and `walk` are what RepositoryOptions.swift
-    /// asked. Without a branch, a folder is read as it is on disk.
+    /// What a script that reports like an importer is at work on. The page has other words for each.
+    enum Work: String {
+        case book, repository, questions
+
+        /// The page opens its panel for a line that starts like these (reader/library.js).
+        var start: String {
+            switch self {
+            case .book: "Opening PDF…"
+            case .repository: "Reading repository…"
+            case .questions: "Reading the questions…"
+            }
+        }
+    }
+
+    /// Runs import_pdf.py or import_repo.py. `branch` and `walk` are what RepositoryOptions.swift asked.
+    /// Without a branch, a folder is read as it is on disk.
     func runImporter(
         _ source: String, code: Bool, branch: String? = nil, walk: RepositoryOptions.Walkthrough? = nil
     ) {
-        guard mayImport(source) else { return }
         // Joined with "=", so a branch can never be read as another option.
         let options = code ? branch.map { ["--branch=" + $0] } ?? [] : ["--interactive"]
-        let process = Locations.pythonProcess(code ? "import_repo.py" : "import_pdf.py", [source] + options)
+        let script = code ? "import_repo.py" : "import_pdf.py"
+        run(script, [source] + options, for: source, work: code ? .repository : .book) { reader, end in
+            guard let edition = end.edition else {
+                return reader.failImport(of: source, Self.reason(in: reader.importStatus), isWatched: end.isWatched)
+            }
+            let new = Imported(
+                edition: edition == "curated" ? Shelf.handMadeEdition : edition, isNewPDF: end.isNewPDF, walk: walk)
+            reader.finishImport(new, of: source, isWatched: end.isWatched)
+        }
+    }
+
+    /// How a script ended. Without an `edition` it failed, and `importStatus` has the reason.
+    private struct End { let edition: String?, isNewPDF: Bool, isWatched: Bool }
+
+    /// Runs a script that prints progress lines, then either "OPEN <edition>" or "ERROR <reason>". A window
+    /// has one at a time. `then` is not called for one that was stopped.
+    private func run(
+        _ script: String, _ arguments: [String], for source: String, work: Work,
+        then: @escaping (ReaderWindow, End) -> Void
+    ) {
+        guard mayImport(source) else { return }
+        let process = Locations.pythonProcess(script, arguments)
         let output = Pipe()
         process.standardOutput = output
         process.standardInput = Pipe.toScript()
-        importStatus = code ? "Reading repository…" : "Opening PDF…"
-        js("importing(\(encoded(importStatus)),\(code))")
+        importStatus = work.start
+        js("importing(\(encoded(importStatus)),'\(work.rawValue)')")
         do { try process.run() } catch {
             js("closePanel();toast('Could not start the importer. Run setup.sh in apps/cadence.')")
             return
@@ -174,7 +207,7 @@ extension ReaderWindow {
             var newPDF = false
             for await line in output.lines {
                 guard importer === process else { return }
-                if !code && line == "NEW PDF" {
+                if work == .book && line == "NEW PDF" {
                     newPDF = true
                     continue
                 }
@@ -183,17 +216,36 @@ extension ReaderWindow {
                     continue
                 }
                 importStatus = line
-                js("importing(\(encoded(line)),\(code))")
+                js("importing(\(encoded(line)),'\(work.rawValue)')")
             }
             let isWatched = await showsImport()
             guard importer === process else { return }
             importer = nil
-            if let result {
-                let edition = result == "curated" ? Shelf.handMadeEdition : result
-                finishImport(
-                    Imported(edition: edition, isNewPDF: newPDF, walk: walk), of: source, isWatched: isWatched)
-            } else {
-                failImport(of: source, Self.reason(in: importStatus), isWatched: isWatched)
+            then(self, End(edition: result, isNewPDF: newPDF, isWatched: isWatched))
+        }
+    }
+
+    /// Runs rewrite_tests.py for the book in this window, which may be read on or closed meanwhile. A page
+    /// that shows the book at the end gets the new questions, because it would save answers to the old ones.
+    func rewriteQuestions() {
+        let id = key
+        guard !id.isEmpty else { return }
+        run("rewrite_tests.py", [id, "--interactive"], for: id, work: .questions) { reader, end in
+            let result = reader.importStatus
+            guard end.edition != nil else {
+                let problem = Self.reason(in: result, otherwise: "The program that writes them stopped.")
+                return reader.js("questionsFailed(\(encoded(problem)))")
+            }
+            guard let showing = reader.app.reader(showing: id) else { return }
+            do {
+                // Each file is a script with one constant. In a function they do not meet those of the page.
+                let files = try ["tests", "rubrics", "repairs", "cases"].map {
+                    try String(contentsOf: showing.edition.appendingPathComponent($0 + ".js"), encoding: .utf8)
+                }
+                let banks = "(() => {\(files.joined(separator: "\n"))\nreturn {tests, rubrics, repairs, caseBank}})()"
+                showing.js("newQuestions(\(banks),\(encoded(result)))")
+            } catch {
+                showing.reopen()
             }
         }
     }
@@ -240,8 +292,8 @@ extension ReaderWindow {
     }
 
     /// The last line of a script that did not succeed. It has the reason if it starts with "ERROR".
-    static func reason(in line: String) -> String {
-        line.hasPrefix("ERROR ") ? String(line.dropFirst(6)) : "Unable to read this source."
+    static func reason(in line: String, otherwise: String = "Unable to read this source.") -> String {
+        line.hasPrefix("ERROR ") ? String(line.dropFirst(6)) : otherwise
     }
 
     func failImport(of source: String, _ reason: String, isWatched: Bool) {
@@ -277,7 +329,7 @@ extension ReaderWindow {
         return news
     }
 
-    /// A newline tells import_pdf.py to stop generating questions and use text recall.
+    /// A newline tells import_pdf.py and rewrite_tests.py to stop generating questions and use text recall.
     func skipGeneratedQuestions() {
         if let pipe = importer?.standardInput as? Pipe {
             try? pipe.fileHandleForWriting.write(contentsOf: Data([10]))

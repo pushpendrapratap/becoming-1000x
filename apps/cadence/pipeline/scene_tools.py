@@ -14,6 +14,10 @@ TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
 MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 400, 40, 240, 300
 TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
 
+MOST_STEPS = 8  # in one scene
+MOST_CODE_LINES = 40
+LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
+
 
 # ---- Lab formulas
 
@@ -33,6 +37,9 @@ _ONE_ARGUMENT = {
     "round": lambda x: math.floor(x + 0.5),
     "floor": math.floor,
     "ceil": math.ceil,
+    "sin": math.sin,  # of an angle in radians, as in any programming language
+    "cos": math.cos,
+    "tan": math.tan,
 }
 _ANY_ARGUMENTS = {"min": min, "max": max}
 _OPERATORS = {
@@ -139,6 +146,92 @@ class Unusable(Exception):
     """The scene cannot be drawn. The message says why."""
 
 
+# ---- Sliders, and what the source does not say
+
+
+def slider(raw, notes, longest=LABEL):
+    """A variable of a formula that the learner may change: {k, label, min, max, value, step}."""
+    if not isinstance(raw, dict):
+        return None
+    key = str(raw.get("k") or "").strip()
+    low, high, value = (finite_number(raw.get(name)) for name in ("min", "max", "value"))
+    if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
+        notes.add(
+            f"A variable is called “{clean_text(key, 30)}”. Use a short name made of letters, such as rate."
+        )
+        return None
+    if low is None or high is None or not low < high:
+        notes.add(f"Variable “{key}” needs a min that is smaller than its max.")
+        return None
+    if value is None or not low <= value <= high:
+        notes.add(f"Variable “{key}” starts outside its range of {low:g} to {high:g}.")
+        value = low if value is None else min(max(value, low), high)
+    step = finite_number(raw.get("step"))
+    if step is None or not 0 < step <= high - low:
+        step = slider_step(high - low)
+    label = short_text(raw.get("label"), longest, notes, "The label") or key
+    return dict(k=key, label=label, min=low, max=high, value=value, step=step)
+
+
+def slider_step(span):
+    """About a hundred positions, at a round number such as 0.5, 1 or 20."""
+    wanted = span / 100 * 0.999999  # so that a rounding error does not choose the next larger one
+    size = 10 ** math.floor(math.log10(wanted))
+    step = next(size * factor for factor in (1, 2, 5, 10) if size * factor >= wanted)
+    return tidy_number(float(f"{step:.3g}"))
+
+
+def slider_moves(raw, variables, notes):
+    """Where a step sends the sliders, each within its range. variables holds them by their keys."""
+    moved = {}
+    for key, value in raw.items() if isinstance(raw, dict) else []:
+        variable, number = variables.get(str(key).strip()), finite_number(value)
+        if variable is None or number is None:
+            notes.add(f"A step sets “{clean_text(key, 30)}”, which is not a variable with a number.")
+        else:
+            moved[variable["k"]] = min(max(number, variable["min"]), variable["max"])
+    return moved
+
+
+def not_in_the_source(what, invented, scene, notes):
+    """Mark a scene that shows something the book does not, although its quote may well be real.
+
+    The mark is on the scene and not on its quote, which also decides what a lesson covers.
+    """
+    if invented:
+        scene["checked"] = False
+        shown = clean_text(", ".join(dict.fromkeys(invented)), 200)
+        notes.add(f"These {what} are not in the source: {shown}. Show only what it holds.")
+
+
+# ---- Code from a repository
+
+
+def code_from_repository(raw, scene, context, notes):
+    """Copy the named lines from the edition into scene. Returns the number of the first line."""
+    wanted = dict(path=raw.get("path"), line=raw.get("from"), anchor=raw.get("anchor"))
+    place = context.find_place(wanted)
+    if place is None:
+        raise Unusable(f"There is no file “{clean_text(raw.get('path'), 120)}” in this repository.")
+    file, first, found = place
+    lines = context.lines(file)
+    length = max(whole_number(raw.get("to"), first) - whole_number(raw.get("from"), first), 0) + 1
+    if length > MOST_CODE_LINES:
+        notes.add(f"It shows {length} lines. Show at most {MOST_CODE_LINES}, or make two scenes.")
+    last = min(first + min(length, MOST_CODE_LINES) - 1, len(lines))
+    if not found:
+        notes.add(
+            f"The anchor “{clean_text(raw.get('anchor'), 80)}” is not a line of "
+            f"{context.files[file]['path']}."
+            " Copy the text of line “from” exactly."
+        )
+    scene["file"] = file
+    scene["start"] = first
+    scene["code"] = [line[:LONGEST_CODE_LINE] for line in lines[first - 1 : last]]
+    scene["ref"] = dict(file=file, line=first, checked=found)
+    return first
+
+
 # ---- Elements, keys and text
 
 
@@ -190,6 +283,16 @@ def clean_text(value, limit):
     # JSON can hold half of an emoji, which no file can: saving it would fail.
     text = " ".join(str(value).encode("utf-8", "replace").decode().split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def short_text(value, limit, notes, what):
+    """Text that fits its place. A cut is noted, because a name without its end can say something else."""
+    text = clean_text(value, 10_000)
+    if len(text) <= limit:
+        return text
+    notes.add(f"{what} “{clean_text(text, 40)}” has {len(text)} characters. Use at most {limit}.")
+    short = text[: limit - 1]
+    return (short[: short.rfind(" ")] if " " in short[limit // 2 :] else short).rstrip(" ,;:–-") + "…"
 
 
 def whole_sentences(text, limit):

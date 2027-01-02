@@ -8,6 +8,7 @@ There are three kinds of question, all answered by the code itself, without AI:
 """
 
 import ast
+import os
 import re
 from pathlib import Path
 from typing import NamedTuple
@@ -35,6 +36,18 @@ IGNORED_WORDS = set("""
     """.split())
 ENTRY_POINT_FILES = ("main", "app", "index", "readme", "server", "cli", "mod")
 ENTRY_POINT_FUNCTIONS = ("main", "run", "start", "init", "setup")
+
+# "import {a, b} from './x'" and "const {a} = require('./x')": what is bound, and from where.
+SCRIPT_BINDING = re.compile(
+    r"""(?:\bimport\s+(?:type\s+)?([\w$\s{},*]+?)\s*\bfrom"""
+    r"""|\b(?:const|let|var)\s+(\{[^{}]*\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\s*\()"""
+    r"""\s*["']([^"'\n]+)["']"""
+)
+RUST_BINDING = re.compile(
+    r"^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use[ \t]+((?:\w+::)+)(\{[^{};]*\}|\w+|\*)[ \t]*;", re.M
+)
+# Declared like this, a name is for its own file.
+PRIVATE = re.compile(r"\b(?:private|fileprivate|static)\b")
 
 
 class SourceStop(NamedTuple):
@@ -154,7 +167,18 @@ def other_file_question(i, files, source, members, shown=None):
                 continue
             (target,) = declared[name]
             answer = files[target]["path"]
-            if not _means(source[i], language, line[: call.start()], name, answer):
+
+            def alone():
+                """Whether no other file declares the name, and its own does not keep it private."""
+                theirs = source[target].splitlines()
+                return not any(
+                    n == name for k, f in enumerate(files) if k != target for n, _ in f["symbols"]
+                ) and not any(
+                    PRIVATE.search(theirs[at - 1]) for n, at in files[target]["symbols"] if n == name
+                )
+
+            before = line[: call.start()]
+            if not _means(file["path"], source[i], language, before, name, answer, alone):
                 continue
             around = "\n".join(lines[max(number - 5, 0) : number + 4])
             if target == shown or Path(answer).stem in around:
@@ -184,26 +208,69 @@ def other_file_question(i, files, source, members, shown=None):
     return None
 
 
-def _means(text, language, before, name, answer):
-    """Whether a call of name really goes to the file answer, as far as the text can tell."""
+def _means(caller, text, language, before, name, answer, alone):
+    """Whether a call of name really goes to the file answer, as far as the text can tell.
+
+    A missing question is better than one that marks the wrong file right.
+    """
 
     def plain(word):
         return re.sub(r"[-_]", "", word).lower()
 
-    stem = plain(Path(answer).stem)
     qualifier = re.search(r"(\w*)\s*(?:\.|->|::)\s*$", before)
     if qualifier:  # "queue.push" may be any object's push. "scheduler.push" names scheduler.py.
-        return plain(qualifier[1]) == stem
+        return plain(qualifier[1]) == plain(Path(answer).stem)
     if re.search(r"\b(?:def|function|func|fn|fun)\s+$", before):
         return False  # a declaration of its own
-    if language == "python":  # "replace" from dataclasses is not the replace of a module beside it
-        origins = [
-            m[1] for m in PYTHON_FROM.finditer(text) if re.search(rf"\b{re.escape(name)}\b", m[2])
-        ]
-        return not origins or any(
-            plain(part) == stem or part in Path(answer).parts for m in origins for part in m.split(".") if part
-        )
-    return True
+    if language in ("python", "script", "rust"):
+        # Otherwise it may be a builtin, or a library's function of the same name.
+        imported = _imports_from(caller, text, language, answer)
+        return name in imported or ("*" in imported and alone())
+    if language in ("go", "java", "kotlin"):
+        return False  # their imports name packages and classes, not what is called bare
+    return alone()  # headers and Swift name nothing
+
+
+def _imports_from(caller, text, language, answer):
+    """The names that the caller's import statements take from the file answer. A renamed one
+    keeps its "as", so that it matches no call."""
+    # A folder is imported by the file that stands for it.
+    stands_for_folder = {"python": "__init__", "script": "index", "rust": "mod"}[language]
+    home = re.sub(rf"(^|/){stands_for_folder}$", "", os.path.splitext(answer)[0])
+    folder = os.path.dirname(caller)
+
+    def is_home(module):
+        return bool(module) and (home == module or home.endswith("/" + module))
+
+    names = set()
+    if language == "python":
+        for package, clause in PYTHON_FROM.findall(text):
+            tail = package.lstrip(".").replace(".", "/")
+            dots = len(package) - len(package.lstrip("."))
+            if dots:
+                up = os.path.join(folder, *[".."] * (dots - 1), tail)
+                matches = os.path.normpath(up or ".") == (home or ".")
+            else:
+                matches = is_home(tail)
+            if matches:
+                items = re.sub(r"#.*", "", clause).strip("() \n").split(",")
+                names.update(item.strip() for item in items)
+    elif language == "script":
+        for imported, required, module in SCRIPT_BINDING.findall(text):
+            module = re.sub(r"(/index)?(\.[cm]?[jt]sx?|\.vue|\.svelte)?$", "", module)
+            if module.startswith("."):
+                matches = os.path.normpath(os.path.join(folder, module)) == (home or ".")
+            else:  # "yaml" is a library, even beside a yaml.js. "@/lib/yaml" is a file.
+                alias = module.startswith(("@/", "~/")) or not module.startswith("@")
+                matches = "/" in module and alias and is_home(re.sub(r"^[@~]/", "", module))
+            if matches:
+                names.update(item.strip() for item in re.split(r"[{},]", imported or required))
+    else:
+        for module, clause in RUST_BINDING.findall(text):
+            parts = [part for part in module.split("::") if part not in ("", "crate", "self", "super")]
+            if is_home("/".join(parts)):
+                names.update(item.strip() for item in clause.strip("{}").split(","))
+    return names
 
 
 # ---- Branch questions
@@ -343,7 +410,10 @@ def _similar_words(word, line, pool):
     pool = [w for w in dict.fromkeys(pool) if w.lower() != word.lower() and w not in line]
     pool = [w for w in pool if 2 < len(w) < 41 and w not in IGNORED_WORDS]
     pool.sort(key=lambda w: (shape(w) != shape(word), abs(len(word) - len(w)), w))
-    return _first_two([*pool, "initialize", "dispatch", "resolve"][: len(pool) + 3])
+    # For the smallest files, words to fill up with: first those that the line does not show.
+    spare = ["initialize", "dispatch", "resolve", "register", "release"]
+    spare.sort(key=lambda w: w in line)
+    return _first_two([*pool, *(w for w in spare if w.lower() != word.lower())])
 
 
 def find_words(text, pattern=WORD):

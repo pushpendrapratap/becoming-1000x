@@ -56,19 +56,22 @@ A passage in `book.items`:
 | `recording` | Optional alternate audio ID for a saved offset. Absence means the original recording |
 | `rate`, `voice` | Playback settings |
 | `seen`, `marks` | Passages heard, and bookmarks, by passage number |
-| `tests` | Finished answers by chapter |
+| `notes` | Your notes, by passage number. An emptied one is removed |
+| `tests` | Finished answers by chapter. `offline` marks an explanation that was replaced by a case with choices. In `history`, `asked` is the follow-up question that an answer replied to |
 | `retakes` | Answers of a test being taken again, by chapter. They replace the entry in `tests` when complete |
-| `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds a review put off before it was finished |
+| `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds an answer put off before it was finished, in a review or in a chapter test |
+| `recall` | The same for the questions of lessons, by `"lesson:fingerprint"`: `level`, `due`, how often it was missed (`miss`) and the day it was last asked (`last`) |
 | `oral` | Unfinished spoken answers |
 | `discovery` | Interactive practice, version 1. `records` maps an activity key to the prediction, control position, study date, deferral, first choice result, hint use and explanation (draft, grading attempts and feedback) |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
-| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks`, your first answer to each question scene. `again` holds the answers while a finished lesson is watched once more. `text` is a mark of what the lesson says. When it no longer fits, the place and the answers are forgotten and everything else in the entry stays. `back` is the lesson an answer was asked from |
+| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks`, your first answer to each question scene. `again` holds the answers while a finished lesson is watched once more. `text` is a mark of what the lesson says. When it no longer fits, the place and the answers are forgotten and everything else in the entry stays. `back` is the lesson an answer was asked from. `reason` is the main idea in your own words, kept like an explanation in `discovery` |
 | `captions` | `false` hides the text below the picture of a lesson. Absence means shown |
 | `field` | The way of teaching you chose instead of the suggested one, a key of `fields` in `lessons/index.js` |
 | `walked` | Which walkthrough the places in `w0`, `w1` … belong to. They are cleared when another one replaces it |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
+| `opened` | The day on which this edition was last opened. Today opens by itself on the first visit of another day |
 
-Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7. An independent answer before the due date changes nothing.
+Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Each independent answer in a row waits about twice as long as the one before: 3, 7, 16, 35, 90 and then 180 days. Tests, lessons, repository files and interactive practice all take these steps from `daysUntilReview` in `reader/extras.js`. An independent answer before the due date changes nothing. A card that is due on day 100000 belongs to a question you don’t want to be asked again.
 
 If `progress.json` exists but cannot be read, `window.progressUnreadable` is true and the app refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. The app itself notices a file that it cannot open. Whether the text in it makes sense is for the page’s own JSON parser alone to say. The app therefore puts a short script before the page (`src/PageStart.swift`), which sends `progressUnreadable` if that parser refuses the text, always before the first `save`. **Start over** renames the file to `progress-unreadable-<date>.json`.
 
@@ -142,13 +145,21 @@ The bridge accepts at most 400 ids per job. Larger requests continue in the open
 
 **Opening a lesson or exercise.** Both share one selection counter per reader. Selecting another item, closing the dialog or changing panels invalidates an outstanding read. A dismissed read can still fill the cache, but it cannot open a panel, start narration or change progress. A newer read of the same id or a replacement lesson retires the old script so it cannot overwrite the new content. Refreshing the same lesson list, deep dive list or practice map keeps the selection. The counter is independent of the tutor job, so dismissing a selection leaves generation running.
 
-**Chapter sources.** The tutor receives the full chapter in reading order, including figure references. For prompts over 200,000 characters, it first reads ranges and selects verbatim excerpts. Cadence checks these against each range before requesting one animation. Multipart animations require checked references from the opening and closing parts. A part containing only visual stops requires a resolved figure instead. Missing evidence prompts correction or an error. The section count records which sections have checked references. It cannot measure conceptual completeness.
+**Chapter sources.** The tutor receives the full chapter in reading order, including figure references. It also gets the code of each listing and the words inside figures, which the importer keeps in `excerpt`. For an edition from before that, the code is what is left of the saved page text without the passages that are read aloud. Code scenes are compared with it line by line, without white space. A visual stop with neither a title nor words is left out, unless that stretch has no text that can be quoted. For prompts over 200,000 characters, it first reads ranges and selects verbatim excerpts. Cadence checks these against each range before requesting one animation. Multipart animations require checked references from the opening and closing parts. A part containing only visual stops requires a resolved figure instead. Missing evidence prompts correction or an error. The section count records which sections have checked references. It cannot measure conceptual completeness.
+
+**Deep dives.** A deep dive is told the title, summary, opening and scene titles of its chapter's overview. When one job writes both, the overview comes first. If it fails, the deep dives are written without it.
+
+**Questions.** A chapter of more than 25,000 words is cut to the text on both sides of the passage. Up to 12 passages from other chapters that share the rarest words of the question follow, each with the next passage of its section.
+
+**Numbers and code.** `stated.py` decides whether the source states a number or a line of code that a scene shows. It reads "forty percent", "$1.5 million" and ".71" as a chart would show them, and code without the quotes, dashes and line breaks of a printed page. In a plot this holds for points drawn as dots or steps, because a line may have been worked out. In a timeline a date also counts as stated if it follows from the book, as with "three years later" or "in the 18th century". A scene with others keeps `checked: false`, and the tutor is asked once to correct it.
 
 **Other ids.** A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `w<n>` is a chapter of a [walkthrough](#a-walkthrough). `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
 
 **`plan`** lists the original numbered parts: `id`, `ch`, `part`, `parts`, `title`, `from` and `to` (the first passage, and the one after the last), `words` and, for a book, `pages` as `[first, last]`. It is computed from `book.js` alone, without a tutor.
 
 **`ready`** maps the id of each saved lesson to a summary: `title`, `scenes`, `steps`, `minutes`, `by`, `checked` and, where they apply, `covered`, `ch`, `file` and `question`.
+
+**`field`** says what kind of book this is: `{k, name, sure, paper, second?}`. `fields.py` guesses it on this Mac from the words of the book or code. When they are not clear enough, `sure` is false, `k` is `general` and `second` is the best guess. A repository is always taught as programming, and `second` says what its code is about. **`fields`** lists every way of teaching as `[key, name, one line]`. The learner's choice is passed on as `--field`, which wins over the guess without changing it. A request then says in which order to explain an idea, which pictures suit it, what to ask and what to check. A walkthrough is only told what the code is about.
 
 ### A walkthrough
 
@@ -186,7 +197,8 @@ A part that cannot be explained keeps its place in the list and does not stop th
 | `by`, `model`, `made` | The tutor, its model if known, and the date |
 | `checked` | `[found, cited]`: scenes whose source was found, of those that cite one |
 | `skipped`, `lost` | Walkthroughs only. `[[file, reason]]`, and how many scenes could not be drawn |
-| `covered` | Books only. `[with a scene, all]`: sections of this part |
+| `covered` | Chapters of a book only, not answers. `[with a scene, all]`: sections of this part |
+| `field` | How it was taught, a key of `fields` in the index. Missing in lessons from before that |
 | `scenes` | See below |
 
 ### A scene
@@ -210,12 +222,24 @@ In a walkthrough a scene has more:
 | `diagram` | `layout` (`flow` left to right, `down` top to bottom, `cycle`, `hub` with the first node in the middle, or `states` for a lifecycle), `nodes: [{k, label, note?, at?}]`, `edges: [{k, from, to, label?}]` where `k` is `"from>to"` | nodes and edges. An edge brings its two nodes with it |
 | `compare` | `columns: [text]` (two or three), `rows: [{k, label, cells: [text]}]` | rows |
 | `sequence` | `actors: [{k, label}]`, `messages: [{k, from, to, label, at?}]` | messages |
-| `chart` | `type` (`bar` or `line`), `x: [text]`, `series: [{k, label, values: [number]}]`, `unit?` | series |
+| `chart` | `type` (`bar` or `line`), `x: [text]`, `series: [{k, label, values: [number]}]`, `unit?` | series. A step may have `point: [position in x]`, the columns it talks about |
 | `formula` | `parts: [{k, text, note?}]`, read left to right | parts |
 | `lab` | `expr`, `vars: [{k, label, min, max, value, step}]`, `result: {label, unit, digits}`, `plot?` (the variable on the x axis), `ask?` | none. A step may have `set: {k: number}`, and the sliders move there |
 | `code` | `code: [line]`, `start` (number of the first line), `marks: [{k, from, to, note}]`, `lang?`, and `file` in a repository | marks |
-| `figure` | `item`, a passage that is a visual stop | none |
+| `figure` | `item`, a passage that is a visual stop | none. A step may have `look`, such as `"top left"`, and the view moves there |
 | `quiz` | `question`, `options: [text]` (three), `answer` (index), `why`. Two steps: the question, then the explanation. The page waits for a choice in between | none |
+| `track` | `rows: [{k, label, cells: [text], size?, numbered?, start?}]` (with a `size`, `""` is an empty place), `pointers?: [{k, label, row, at}]`. A step may have `do`, up to four of `{add: row, text, at?}`, `{take: row, at?}`, `{pop: row}`, `{write: row, at, text}`, `{swap: row, at: [i, j]}`, `{move: pointer, to, row?}` and `{mark: row, at: [i, …], as?}` with `as` one of `good`, `bad`, `old`, `plain`. Places count from 0. In a numbered row they are the numbers under the cells | rows and pointers |
+| `grid` | `rows: [label]`, `columns: [label]`, `cells: [[number, text or null]]`, `corner?`, `shade?`. A step may have `do` with `{write: [row, column], value}` and `{mark: [[row, column], …], as?}`, counted from 1 | `r1`, `c2` and `r1c2`, lit for that step only. Everything can be seen from the start |
+| `trace` | `code: [line]`, `vars: [name]`, `lang?`, and in a repository `file` and `start`. A step may have `line` (from 1 in the lines shown), `set: {name: text}`, `out`, and `ask: true` (new values stay behind "?" until they are asked for) | none |
+| `plot` | `x` and `y`: `{label, min, max}`. `curves: [{k, label, expr}]`, or `{k, label, points: [[x, y]], shape?}` with `shape` `dots` or `steps`, otherwise a line. `marks?: [{k, label, x?, y?, on?}]`: a point, or a line across when only `x` or only `y` is there. `on` is the curve it sits on. `areas?: [{k, label, under, above?, from, to}]`, `vars?` as in a lab (up to two) | curves, marks and areas. A step may have `set: {k: number}`, which bends the curves, and `at: {curve, x, tangent?}`, which moves the dot |
+| `derive` | `lines: [{k, text, why?}]` from top to bottom. `text` is in the notation explained at the top of `reader/scenes-math.js` | lines. A line brings all lines above it |
+| `sim` | `time: {label, until, step}` (`label` is the unit in the plural), `stocks: [{k, label, start, change, min?, max?, unit?}]` (one to three). `change` is a formula of stocks, sliders and `t`, added per unit of time. `start` is a number or a formula of sliders. `vars?` as in a lab (up to three), `ask?` | none. A step may have `set: {k: number}`, and `run`: `true` or a time up to which it plays |
+| `scale` | `unit`, `items: [{k, label, value, text?}]` (two to eight, above zero) | items. Each is compared with the one shown before it |
+| `dist` | `units`, `each` (what one dot is), `groups: [{k, label, count, bins?}]`, `axis?: {label, min, max, bins}`, `catch?` (the group that the line should find, on the side where it lies) | groups. A step may have `arrange` (`crowd`, `groups`, `histogram`), `cut: number` and `mark: ["mean", "median"]` |
+| `timeline` | `unit`, `from`, `to`, `events: [{k, at, until?, label, note?, lane?}]` (times are numbers in `unit`. A year before our era is negative, and in years a month or a day is a part of its year, made by `_date` in `scene_ideas.py`. `lane` is a position in `lanes`), `lanes?: [label]`, `links?: [{k, from, to, label?}]` with `k` as in a diagram, from a cause to its later effect | events and links. A link brings its two events with it |
+| `argument` | `claim: {k, text}`, `parts: [{k, role, of, text, by?}]`. `reason`, `evidence` and `assumption` hold up what `of` names, `objection` and `reply` strike it. A step may have `weigh: key` and `as`: `holds`, `weak` or `open`. What stands is decided by the same rule in `scene_ideas.py` and `scenes-ideas.js`, with examples for both under `standing` in `tests/lessons/ideas.json` | the claim and parts. A part brings what it belongs to |
+| `passage` | Books only. `quote` (the book’s own words), `by?`, `marks: [{k, words, at, note?}]` with `at` the position of `words` in `quote`. Its `ref` is made from the quote | marks |
+| `nest` | `levels: [{k, label, note?, also?: [name]}]`, the outermost first. `also` names what lies beside it | levels. The camera goes into the level named last, and an outer one leads back out |
 | `system` | Walkthroughs only. The map of all parts: `nodes: [{k, label, kind, inside, at?}]` and `edges: [{k, from, to, label?, extra?}]`. Always the whole map in the same places. The tutor only says what lights up. An `extra` edge is one that the survey missed, and moves nothing | nodes and edges. What no step names stays dim |
 | `terms` | Walkthroughs only. `terms: [{k, term, meaning, code?, at?}]` | terms |
 | `record` | Walkthroughs only. One piece of data: `name`, `fields: [{k, field, type?, meaning}]` | fields |
@@ -223,7 +247,7 @@ In a walkthrough a scene has more:
 
 `at` is `{file, line}` and links a node or a message to the source. In a repository `code` scene the tutor only names the lines. The code itself is copied from the edition, so it cannot be misquoted.
 
-A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parentheses and `min max sqrt abs exp ln log log2 round floor ceil`. `tests/lessons/expressions.json` holds examples that the Python and the JavaScript evaluator must both get right.
+A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parentheses and `min max sqrt abs exp ln log log2 round floor ceil sin cos tan`. `tests/lessons/expressions.json` holds examples that the Python and the JavaScript evaluator must both get right. The formulas of a `plot` and a `sim` follow the same rules, and a plot's also have `x`. `tests/lessons/math.json` and `simulations.json` hold heights and runs that both languages must work out alike.
 
 ### In the page
 
@@ -231,14 +255,25 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Function | Purpose |
 |---|---|
-| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`), and `tones` (from `Scenes.tones(lesson)`, so that a thing keeps its colour in every scene) |
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy(), hidden(), reveal()}`. `apply` shows the state after that step. `hidden` is the number of values that wait for a guess now, and `reveal` shows them. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`), `revealed()` (a hidden value was shown), and `tones` (from `Scenes.tones(lesson)`, so that a thing keeps its colour in every scene) |
 | `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
+| `Scenes.slidersOf(scene)` | How many sliders a scene has. A lesson waits at the end of such a scene |
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
-| `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests |
-| `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests |
+| `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests. Newer kinds have their own, such as `trackLayout` |
+| `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests. Here too newer kinds have their own, such as `trackState`, and `trackWords` for what is read aloud |
+| `Scenes.kit.math(text)`, `mathWords(text)`, `mathTree(text)` | A formula as one MathML element, as spoken words, and as a tree for tests (`reader/scenes-math.js`) |
 | `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
 
 `reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place. `lessonShow(id, scene, back)` opens a lesson, paused, at the scene that explains a question asked elsewhere. It changes nothing that is kept, and its first button, Escape and its end call `back()`. At the end of a lesson, lesson.js makes an empty `<div id="lessonRecall">` and calls `Recall.atLessonEnd(element, id, picks)`. `picks` are the answers of this time when the lesson was watched once more. `reader/walkthrough.js` adds what only a walkthrough has: its chapters in the list, starting one, the exact details, the card of a part, and the account of what was read. Only repositories load it.
+
+## Recall and Today
+
+`reader/recall.js` brings the questions of chapter tests (`cards`) and of lessons (`recall`) back on their day. `reader/today.js` chooses one next step and shows what each chapter has been through. `library.js` loads both into editions that bring an older `index.html`.
+
+- **The words of a lesson’s question stay in `lessons/<id>.js`.** Its card is found by a fingerprint of the question and its right answer. A lesson that is written again keeps the cards of the questions that it keeps. The card of a question that is gone stays in the file and is not asked.
+- **A question gets its card when its lesson ends.** It returns in three days after a right first answer, and tomorrow otherwise. A course that was watched before Recall existed gets its cards when the book opens. At most ten new ones are due on the same day.
+- **A round has up to eight questions.** Those closest to being forgotten come first, measured against their own interval (`lateness` in `reader/extras.js`), with the chapters mixed. A missed one is asked once more at the end of the round, which changes nothing in its card. Explanations and exercises take longer, so they are offered one at a time afterwards.
+- **Today stores only `opened`.** Its four marks follow from other fields: seen (`lessons`, `seen`), tried (`lessons`, `tests`, `discovery`, `predictions`), explained (`lessons`, `tests`, `discovery`) and remembered (`level` 3 or more in `cards` or `recall`, which takes a right answer after a week). `Discovery.local(chapter)` gives it the exercise made from the text of a chapter.
 
 ## Windows
 
@@ -287,7 +322,8 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `examSettings` | | Open Examiner Settings |
 | `library`, `select` | `key` | List or open editions. An edition that is open in another window is not opened again: that window comes forward. One without a readable `meta.json` is not opened, and a toast says why |
 | `import`, `repo`, `github` | `url` | Import a PDF, a folder or a public GitHub repository, whose address may lack `https://` or start with `www.`. The first time on a Mac, `src/Setup.swift` asks who writes lessons and who grades declined answers. For the last two, `src/RepositoryOptions.swift` runs `import_repo.py --inspect`, asks for the branch and who should explain it, then imports |
-| `quick`, `cancelImport` | | Skip generated questions, or stop importing |
+| `quick`, `cancelImport` | | Skip generated questions, or stop the import or `rewrite_tests.py` |
+| `rewriteQuestions` | | Run `rewrite_tests.py` for this book. The answer is `newQuestions` or `questionsFailed` |
 | `pdf` | | Open the source PDF in Preview |
 | `auditPDF` | | Compare the current PDF with the saved edition locally |
 | `shareMoment` | `location`, `text`, `position`, `segment`, `suffix`, `code` | Send a passage to another app. See [handoff](../../../docs/handoff.md) |
@@ -313,7 +349,9 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `shelf(books, current)` | Reply to `library`. Each book has `key`, `title`, `canOpen` (false without a readable `meta.json`) and `detail`, which starts with "In another window" for an edition that another window shows |
 | `SourceAudit.receive(report)` | JSON string for the requesting edition, or null on failure |
 | `quietForOtherWindow()` | Another window started to speak. Pause the course or the lesson, and stop exact details that are being read |
-| `importing(status, isCode)` | Import progress. The first status opens the panel. After that the import goes on behind whatever you open. Without `isCode`, as after ⌘O, the panel opens in any case. The page knows the start by the words `Opening PDF` and `Reading repository` |
+| `importing(status, kind)` | Progress of an import (`book`, `repository`) or of new `questions`. The first status opens the panel. After that the work goes on behind whatever you open. Without `kind`, as after ⌘O, the panel opens in any case. The page knows the start by the words `Opening PDF`, `Reading repository` and `Reading the questions` |
+| `newQuestions(banks, text)` | `{tests, rubrics, repairs, caseBank}` of this book were written again. They replace those of the open page, which would otherwise save answers to questions that are gone. `text` says how many tests changed |
+| `questionsFailed(reason)` | The questions stay as they were |
 | `openMoment(i, id, suffix)` | Go to a passage from a link |
 | `updateExaminer(label)`, `toast(text)`, `panel(title, html)`, `closePanel()` | Messages and dialogs. A toast is shown inside an open dialog, announced to VoiceOver, and stays 3 to 12 seconds. `updateExaminer` and `updateTutor` go to every window, because the settings are shared |
 | `lessonProgress(text)` | A status line while lessons are written |
@@ -326,7 +364,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 | `tutorModelNamed(name)` | The answer to `tutorModel`, such as `Opus 5.6`. `''` when it is not known |
 | `startWalkthrough(depth, large)` | A repository was imported with someone to explain it, and its page has loaded. `large` means that the person was told how little of it fits. The page then sends `lessonMake`, or first shows its form if saved chapters would be replaced |
 
-Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.newPDF`, `window.canAuditPDF`, `window.canChooseField` (this app passes `field` and `again` on), `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`). `localVoices` can still be empty then. The app sets it again as soon as macOS has listed its voices.
+Before a page loads, the app also sets `window.savedState`, `window.progressUnreadable`, `window.newPDF`, `window.canAuditPDF`, `window.canRewriteQuestions`, `window.canChooseField` (this app passes `field` and `again` on), `window.localVoices`, `window.examinerLabel` and `window.tutorLabel` (`''` while no tutor is chosen, else `Claude` or `ChatGPT`). `localVoices` can still be empty then. The app sets it again as soon as macOS has listed its voices.
 
 ## Python scripts
 
@@ -336,7 +374,7 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 |---|---|---|
 | `import_pdf.py FILE --interactive` | A newline on stdin skips question generation | Progress lines, `NEW PDF` only after publishing a new edition, then `OPEN <id>` or `ERROR <reason>` |
 | `pdf_coverage.py EDITION` | None | JSON report in page order. Never writes to the edition |
-| `rewrite_tests.py EDITION [--interactive]` | Any input on stdin skips AI questions for the tests that are left | Progress lines, then `OPEN <id>` or `ERROR <reason>`. Replaces the bad questions of an imported PDF, only in tests nobody has begun. Close the book first |
+| `rewrite_tests.py EDITION [--interactive]` | Any input on stdin skips AI questions for the tests that are left | Progress lines, of which the last is a sentence about the result, then `OPEN <id>` or `ERROR <reason>`. Replaces the bad questions of an imported PDF, only in tests nobody has begun, also not while it ran. The app runs it for an open book. Without the app, close the book first |
 | `import_repo.py FOLDER_OR_URL [--branch NAME]` | | Same. Without a branch it reads the files on disk, or the default branch on GitHub |
 | `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk, reach}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
 | `narrate.py EDITION [--m4a]` | One JSON list per line. An entry is a recording slot (passage or listening note), or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, `failed <entry>` when only that one cannot be spoken, or `error` when the voice does not work. Ends after 10 minutes with nothing to do, and the app starts a new one when it needs one |
@@ -346,7 +384,7 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 | `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]`, or `--walk essentials\|thorough [--large]`. `--field KEY` says how to teach a book, and `--again` writes saved lessons anew | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
 | `transcribe.py FILE.wav` | 16 kHz mono recording | The transcript |
 
-`import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `pdf_questions.py` finds the sentences of a chapter that explain something and asks Apple Intelligence about the best four. `question_rules.py` judges every question by its form. It cannot tell whether an answer is true. One that fails is replaced by a question about another passage, or by one that `text_questions.py` makes from the words of the book. `book.generated` is true for a test when AI wrote at least one of its questions. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer. A walkthrough has `walkthrough_sources.py` and `walkthrough_prompts.py` for the same two jobs, and `walkthrough.py` for everything that follows from the survey by rule.
+`import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `pdf_questions.py` finds the sentences of a chapter that explain something and asks Apple Intelligence about the best four. `question_rules.py` judges every question by its form. It cannot tell whether an answer is true. One that fails is replaced by a question about another passage, or by one that `text_questions.py` makes from the words of the book. `book.generated` is true for a test when AI wrote at least one of its questions. `book.questionRules` is the version of these rules that the book was checked with. While it is missing, the page offers to run `rewrite_tests.py`. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer. A walkthrough has `walkthrough_sources.py` and `walkthrough_prompts.py` for the same two jobs, and `walkthrough.py` for everything that follows from the survey by rule.
 
 Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. What a killed import left behind is removed by the next one, once it is a day old. Importing the same PDF again repairs an edition in which files are missing and keeps its text, progress, lessons and recordings. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 

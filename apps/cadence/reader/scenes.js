@@ -51,6 +51,9 @@ const Scenes = (() => {
     round: (x) => Math.floor(x + 0.5),
     floor: Math.floor,
     ceil: Math.ceil,
+    sin: Math.sin, // of an angle in radians, as in any programming language
+    cos: Math.cos,
+    tan: Math.tan,
   }
   const TOKEN = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|([-+*/^(),]))/y
 
@@ -318,8 +321,7 @@ const Scenes = (() => {
    * advance along the main direction. More layers than fit in one line continue in a second line
    * that runs back the other way, so the last box of one line stands next to the first of the next.
    */
-  function layeredBoxes(nodes, edges, down) {
-    const ranks = splitTall(layers(nodes, edges), down ? 6 : 8)
+  function layeredBoxes(ranks, edges, down) {
     const mainLength = (down ? H : W) - 2 * PAD,
       crossLength = (down ? W : H) - 2 * PAD
     const widest = Math.max(...ranks.map((members) => members.length)),
@@ -477,64 +479,83 @@ const Scenes = (() => {
     return [p1, towards(p1), towards(p2), p2]
   }
 
-  /** How much of a curve lies on top of a box it does not belong to, or outside the stage. */
-  function trouble(curve, boxes, ends) {
+  /**
+   * How much of a curve lies on top of a box it does not belong to, or outside the stage. The count
+   * stops once it is above `enough`, for a caller that looks for a curve with less.
+   */
+  function trouble(curve, boxes, ends, enough = Infinity) {
+    const others = Object.keys(boxes).filter((k) => !ends.includes(k)).map((k) => boxes[k]) // prettier-ignore
     let count = 0
-    for (let i = 1; i < 24; i++) {
+    for (let i = 1; i < 24 && count <= enough; i++) {
       const p = along(curve, i / 24)
       // Leaving the stage is worse than crossing a box: that part of the arrow would not be seen.
       if (p.x < 10 || p.x > W - 10 || p.y < 10 || p.y > H - 10) count += 4
-      for (const k of Object.keys(boxes)) {
-        const box = boxes[k]
-        if (ends.includes(k)) continue
+      for (const box of others) {
         if (p.x > box.x - 9 && p.x < box.x + box.w + 9 && p.y > box.y - 9 && p.y < box.y + box.h + 9) count++
       }
     }
     return count
   }
 
+  /** Whether one arrow begins where another one ends. The two then look like one arrow with two heads. */
+  const meet = (a, b) => a.leaves !== b.leaves && Math.hypot(a.x - b.x, a.y - b.y) < 16
+
   /**
    * For an arrow whose plain shapes all run over some other box, where it would seem to begin or end.
    * It may then leave and arrive at any side of its two boxes, and the shortest of the free ways wins.
+   * `used` holds the ends of the other arrows, as {x, y, leaves}. Where it would meet one of them,
+   * this one keeps beside the middle of the side.
    */
-  function wayRound(edge, boxes, best, least) {
-    const sides = (box) =>
-      [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => ({ // prettier-ignore
-        x: box.x + box.w / 2 + x * (box.w / 2 + 7),
-        y: box.y + box.h / 2 + y * (box.h / 2 + 7),
-        out: (far) => ({ x: x * far, y: y * far }),
-      }))
-    const own = [boxes[edge.from], boxes[edge.to]],
-      FAR = [60, 120, 200, 320]
+  function wayRound(edge, boxes, best, least, used) {
+    const sides = (box, leaves) =>
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].flatMap(([x, y]) => { // prettier-ignore
+        const at = (share) => ({
+          x: box.x + box.w / 2 + x * (box.w / 2 + 7) + (x ? 0 : share * box.w),
+          y: box.y + box.h / 2 + y * (box.h / 2 + 7) + (y ? 0 : share * box.h),
+          out: (far) => ({ x: x * far, y: y * far }),
+        })
+        const middle = at(0),
+          taken = used.some((end) => meet({ ...middle, leaves }, end))
+        return taken ? [at(-0.3), at(0.3)] : [middle]
+      })
+    const own = [boxes[edge.from], boxes[edge.to]]
     let shortest = Infinity
-    for (const p of sides(own[0]))
-      for (const q of sides(own[1]))
-        for (const reach of FAR)
-          for (const back of FAR) {
-            const [leaving, arriving] = [p.out(reach), q.out(back)],
-              curve = [
-                { x: p.x, y: p.y },
-                { x: p.x + leaving.x, y: p.y + leaving.y },
-                { x: q.x + arriving.x, y: q.y + arriving.y },
-                { x: q.x, y: q.y },
-              ],
-              points = dots(curve),
-              // Through its own boxes it must not run either.
-              inside = points.filter((point) => own.some((box) => !gapTo(point, box))).length,
-              found = trouble(curve, boxes, [edge.from, edge.to]) + inside
-            if (found > least) continue
-            const long = points.reduce((sum, point, i) => sum + (i ? Math.hypot(point.x - points[i - 1].x, point.y - points[i - 1].y) : 0), 0) // prettier-ignore
-            if (found < least || long < shortest) [best, least, shortest] = [curve, found, long]
-          }
+    const search = (far) => {
+      for (const p of sides(own[0], true))
+        for (const q of sides(own[1], false))
+          for (const reach of far)
+            for (const back of far) weigh(p, q, reach, back)
+    }
+    const weigh = (p, q, reach, back) => {
+      const [leaving, arriving] = [p.out(reach), q.out(back)],
+        curve = [
+          { x: p.x, y: p.y },
+          { x: p.x + leaving.x, y: p.y + leaving.y },
+          { x: q.x + arriving.x, y: q.y + arriving.y },
+          { x: q.x, y: q.y },
+        ]
+      let found = trouble(curve, boxes, [edge.from, edge.to], least)
+      if (found > least) return
+      // Through its own boxes it must not run either.
+      const points = dots(curve)
+      found += points.filter((point) => own.some((box) => !gapTo(point, box))).length
+      if (found > least) return
+      const long = points.reduce((sum, point, i) => sum + (i ? Math.hypot(point.x - points[i - 1].x, point.y - points[i - 1].y) : 0), 0) // prettier-ignore
+      if (found < least || long < shortest) [best, least, shortest] = [curve, found, long]
+    }
+    // A few lengths are enough for most arrows. Only one that finds no free way this way tries them all.
+    search([60, 120, 200, 320])
+    if (least) search([30, 60, 90, 120, 160, 200, 240, 280, 320, 360, 400, 440])
     return best
   }
 
   /**
    * An arrow between two boxes: its path and where its head points. nameArrows adds its name. Several
    * shapes are tried, the plainest first, and the first that crosses no other box is used.
-   * `twin` says that an arrow also runs the other way between the same two boxes.
+   * `twin` says that an arrow also runs the other way between the same two boxes. Without `used`, the
+   * ends of the arrows so far, the answer is null when this one has to go round a box.
    */
-  function arrow(edge, boxes, layout, twin) {
+  function arrow(edge, boxes, layout, twin, used) {
     const a = boxes[edge.from],
       b = boxes[edge.to],
       down = layout === 'down'
@@ -554,12 +575,17 @@ const Scenes = (() => {
       if (found < least) [best, least] = [candidate, found]
       if (!found) break
     }
-    if (least) best = wayRound(edge, boxes, best, least)
-    const [p1, , c2, p2] = best
+    if (least && !used) return null
+    return finish(edge, boxes, least ? wayRound(edge, boxes, best, least, used) : best)
+  }
+  /** What the picture needs to know about an arrow along this curve. */
+  function finish(edge, boxes, curve) {
+    const [p1, , c2, p2] = curve
     const heading = c2.x === p2.x && c2.y === p2.y ? p1 : c2
     return {
-      d: pathOf(best, 'M'),
-      curve: best,
+      d: pathOf(curve, 'M'),
+      curve,
+      hidden: trouble(curve, boxes, [edge.from, edge.to]),
       tip: { x: p2.x, y: p2.y, angle: Math.atan2(p2.y - heading.y, p2.x - heading.x) },
       length: Math.hypot(p2.x - p1.x, p2.y - p1.y),
     }
@@ -579,6 +605,9 @@ const Scenes = (() => {
     [...line].reduce((sum, letter) => sum + LETTERS.find(([these]) => these.test(letter))[1], 0)
   const widest = (lines) => Math.max(...lines.map(widthOf))
 
+  /** The parts of a long word between which a line may end: createTopics -> create, Topics. */
+  const piecesOf = (word) => word.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[_\-./:])(?=\w)/)
+
   /** A name on at most four lines, each of which passes `fits`. Only a word that is too long is cut. */
   function labelLines(name, fits) {
     const lines = []
@@ -590,8 +619,11 @@ const Scenes = (() => {
       while (!fits(word)) {
         let n = word.length - 1
         while (n > 1 && !fits(word.slice(0, n))) n--
-        lines.push(word.slice(0, n))
-        word = word.slice(n)
+        // Rather at the end of one of its parts, if one ends before that.
+        let whole = 0
+        for (const piece of piecesOf(word)) if (whole + piece.length <= n) whole += piece.length; else break // prettier-ignore
+        lines.push(word.slice(0, whole || n))
+        word = word.slice(whole || n)
       }
       lines.push(word)
     }
@@ -604,13 +636,14 @@ const Scenes = (() => {
     b.x < a.x + a.w + margin &&
     a.y < b.y + b.h + margin &&
     b.y < a.y + a.h + margin
-  const boxOf = (name) => name && { x: name.x, y: name.y, w: name.w, h: name.h }
+  const boxOf = (name) => name && { x: name.x, y: name.y, w: name.w, h: name.h, lines: name.lines }
   const cheapest = (places) => places.reduce((a, b) => (b.cost < a.cost ? b : a))
 
   /** How far a point is from a box. Inside it is 0. */
   const gapTo = (p, box) =>
     Math.hypot(Math.max(box.x - p.x, 0, p.x - box.x - box.w), Math.max(box.y - p.y, 0, p.y - box.y - box.h))
 
+  const TOUCHED = 9000 // what it costs a name to lie on a box or on another name: more than anything else
   /**
    * The best place for a name around `at`, moved up or down in steps of 8, or `sideways`. It keeps
    * clear of the boxes in `taken`, rather stands beside the arrows that run through `points` than on
@@ -627,7 +660,7 @@ const Scenes = (() => {
       const touched = taken.filter((other) => near(box, other, 4)).length,
         covered = points.filter((p) => near(box, { ...p, w: 0, h: 0 }, 4)).length,
         away = Math.max(0, Math.min(...own.map((p) => gapTo(p, box))) - 14),
-        price = cost + Math.abs(shift) + 14 * covered + 9000 * touched + 5 * away
+        price = cost + Math.abs(shift) + 14 * covered + TOUCHED * touched + 5 * away
       if (!best || price < best.cost) best = { ...box, cost: price }
     }
     return best || { x: limit(at.x - w / 2, 6, W - 6 - w), y: limit(at.y - h / 2, 6, H - 6 - h), w, h, cost: Infinity }
@@ -638,6 +671,19 @@ const Scenes = (() => {
   /** The width of the plate under a name, and the height of one of its lines. */
   const plateOf = (lines, letters) => widest(lines) * letters + 22
   const lineOf = (letters) => Math.round(letters * 1.22)
+  const SMALLEST = 16
+  /**
+   * The lines of a name, as wide as `most` allows, and the size of its letters. Smaller letters are better
+   * than a word that is cut in two, and a wider plate is better than letters that nobody can read.
+   */
+  function fitName(name, most, letters) {
+    const pieces = name.split(/\s+/).filter(Boolean).flatMap(piecesOf),
+      needed = (size) => Math.max(0, ...pieces.map((piece) => plateOf([piece], size)))
+    let size = letters
+    while (size > SMALLEST && needed(size) > most) size--
+    const wide = Math.max(most, needed(size))
+    return { letters: size, lines: labelLines(name, (line) => plateOf([line], size) <= wide) }
+  }
   /** The narrowest plate that holds this name on two lines. */
   function narrowest(name, letters) {
     const words = name.split(/\s+/)
@@ -669,39 +715,122 @@ const Scenes = (() => {
         // An arrow that passes over a whole column has room for longer lines than the gap between two.
         passes = kind === 'flow' && Math.abs(curve[3].x - curve[0].x) > all[0].w,
         most = passes ? Math.max(room, 10 * letters) : room,
-        lines = labelLines(name, (line) => plateOf([line], letters) <= most)
-      if (!lines.length) continue
-      const size = { w: plateOf(lines, letters), h: lines.length * lineOf(letters) + 6 },
+        fitted = fitName(name, most, letters)
+      if (!fitted.lines.length) continue
+      const size = { w: plateOf(fitted.lines, fitted.letters), h: fitted.lines.length * lineOf(fitted.letters) + 6 },
         own = dots(curve, 24)
       // On a short arrow the name would hide the arrow, so it stands beside it. A long one may run through.
       const others = edges.filter((edge) => edge.k !== k || length < 2.4 * size.w)
       const points = others.flatMap((edge) => dots(arrows[edge.k].curve, 24))
-      const places = (down ? [0.5, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75] : [0.5, 0.4, 0.6, 0.3, 0.7]).flatMap((t) =>
-        ways.map((sideways) =>
-          freePlace(along(curve, t), size, taken, points, own, 200 * Math.abs(t - 0.5), sideways),
-        ),
-      )
-      arrows[k].name = { ...cheapest(places), lines }
+      const placed = (ways) =>
+        cheapest((down ? [0.5, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75] : [0.5, 0.4, 0.6, 0.3, 0.7]).flatMap((t) =>
+          ways.map((sideways) =>
+            freePlace(along(curve, t), size, taken, points, own, 200 * Math.abs(t - 0.5), sideways),
+          ),
+        ))
+      let found = placed(ways)
+      // Where no place is free in the usual direction, one further away is better than two names on each other.
+      if (found.cost >= TOUCHED) found = cheapest([found, placed([!ways[0]])])
+      arrows[k].name = { ...found, ...fitted }
       taken.push(arrows[k].name)
     }
-    return letters
+  }
+
+  /** The arrows between these boxes, without their names. */
+  function layArrows(edges, boxes, kind) {
+    const joined = new Set(edges.map((edge) => edge.from + '\n' + edge.to)),
+      arrows = {}
+    // The ends of all arrows but this one, as far as they are there.
+    const ends = (but) =>
+      Object.entries(arrows).flatMap(([k, { curve }]) =>
+        k === but ? [] : [{ ...curve[0], leaves: true }, { ...curve[3], leaves: false }])
+    // The plain arrows come first, so that one that has to go round knows where they begin and end.
+    const lay = (edge, used) => {
+      const made = arrow(edge, boxes, kind, joined.has(edge.to + '\n' + edge.from), used)
+      if (made) arrows[edge.k] = made
+      return !!made
+    }
+    for (const edge of edges.filter((edge) => !lay(edge))) lay(edge, ends())
+    // Of two that still meet, the longer one makes way. The short ones lead from box to box.
+    for (const edge of [...edges].sort((a, b) => arrows[b.k].length - arrows[a.k].length)) {
+      const { curve, hidden } = arrows[edge.k],
+        others = ends(edge.k)
+      if (others.some((end) => meet({ ...curve[0], leaves: true }, end) || meet({ ...curve[3], leaves: false }, end)))
+        arrows[edge.k] = finish(edge, boxes, wayRound(edge, boxes, curve, hidden + 1, others))
+    }
+    return arrows
+  }
+
+  /** How many of the arrows cross another one that begins and ends elsewhere. */
+  function crossings(edges, arrows) {
+    const lines = edges.map((edge) => ({ ends: [edge.from, edge.to], points: dots(arrows[edge.k].curve) }))
+    const side = (a, b, p) => Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x))
+    const cut = (a, b, c, d) => side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b)
+    let count = 0
+    lines.forEach((one, i) => {
+      for (const other of lines.slice(i + 1))
+        if (!one.ends.some((k) => other.ends.includes(k)))
+          count += one.points.slice(1).some((p, m) =>
+            other.points.slice(1).some((q, n) => cut(one.points[m], p, other.points[n], q))) ? 1 : 0 // prettier-ignore
+    })
+    return count
+  }
+
+  /**
+   * Other ways to arrange the layers: two boxes of one layer change places, or a box stands one layer
+   * later, when nothing it is joined to is there. A box that begins a line of its own is then next to
+   * what it leads to, and not at the far end of an arrow over everything in between.
+   */
+  function rearranged(ranks, edges) {
+    const joined = (k) => edges.flatMap((edge) => (edge.from === k ? [edge.to] : edge.to === k ? [edge.from] : []))
+    return ranks.flatMap((members, r) =>
+      members.flatMap((k, i) => {
+        const swapped = members.slice(i + 1).map((other, j) =>
+          ranks.map((all, at) => (at === r ? all.with(i, other).with(i + 1 + j, k) : all)))
+        const next = ranks[r + 1]
+        if (!next || joined(k).some((other) => next.includes(other))) return swapped
+        const later = [[k, ...next], [...next, k]].map((line) =>
+          ranks.map((all, at) => (at === r ? all.toSpliced(i, 1) : at === r + 1 ? line : all)).filter((all) => all.length))
+        return [...swapped, ...later]
+      }),
+    )
+  } // prettier-ignore
+
+  /**
+   * The boxes and arrows of a flow or of a down layout. An arrow that has to run behind a box seems to
+   * begin or end there. Often it need not when the boxes are arranged in another way.
+   */
+  function arranged(ranks, edges, kind) {
+    const tried = (ranks) => {
+      const boxes = layeredBoxes(ranks, edges, kind === 'down'),
+        arrows = layArrows(edges, boxes, kind),
+        hidden = Object.values(arrows).reduce((sum, arrow) => sum + arrow.hidden, 0)
+      return { ranks, boxes, arrows, hidden, cost: 3 * hidden + crossings(edges, arrows) }
+    }
+    let best = tried(ranks)
+    for (let round = 0; best.hidden && round < 3; round++) {
+      const before = best
+      for (const ranks of rearranged(before.ranks, edges)) {
+        const next = tried(ranks)
+        if (next.cost < best.cost) best = next
+      }
+      if (best === before) break
+    }
+    return best
   }
 
   function diagramGeometry(scene) {
     const { nodes, edges } = graphOf(scene)
+    if (!nodes.length) return { boxes: {}, arrows: {} }
     // "states" is a flow as well. Only its boxes look different.
     const kind = ['down', 'cycle', 'hub'].includes(scene?.layout) ? scene.layout : 'flow'
-    let boxes = {}
-    if (nodes.length)
-      boxes =
-        kind === 'cycle' || kind === 'hub'
-          ? ovalBoxes(nodes, kind === 'hub')
-          : layeredBoxes(nodes, edges, kind === 'down')
-    const joined = new Set(edges.map((edge) => edge.from + '\n' + edge.to))
-    const arrows = {}
-    for (const edge of edges)
-      arrows[edge.k] = arrow(edge, boxes, kind, joined.has(edge.to + '\n' + edge.from))
-    return { boxes, arrows, letters: nodes.length ? nameArrows(edges, arrows, boxes, kind) : 24 }
+    let boxes, arrows
+    if (kind === 'cycle' || kind === 'hub') {
+      boxes = ovalBoxes(nodes, kind === 'hub')
+      arrows = layArrows(edges, boxes, kind)
+    } else ({ boxes, arrows } = arranged(splitTall(layers(nodes, edges), kind === 'down' ? 6 : 8), edges, kind))
+    nameArrows(edges, arrows, boxes, kind)
+    return { boxes, arrows }
   }
 
   // ---- Where the parts of a system map go
@@ -1029,8 +1158,12 @@ const Scenes = (() => {
       ? Math.min(6, Number(String(step).split('e-')[1]))
       : Math.min(6, part.length)
   }
-  const plain = (n, decimals) =>
-    n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  const formats = new Map() // making one takes far longer than using it, and a slider needs many
+  function plain(n, decimals) {
+    if (!formats.has(decimals))
+      formats.set(decimals, new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })) // prettier-ignore
+    return formats.get(decimals).format(n)
+  }
   /** A number as it is in the book, without the noise that binary fractions leave: 0.1 + 0.2 is 0.3. */
   const exact = (n) => n.toLocaleString('en-US', { maximumSignificantDigits: 12 })
   /** A number for an axis or a label: in full when small, 12.5K, 3M or 5B when large. */
@@ -1253,11 +1386,9 @@ const Scenes = (() => {
   }
 
   function drawDiagram(view, scene) {
-    const { boxes, arrows, letters } = diagramGeometry(scene)
+    const { boxes, arrows } = diagramGeometry(scene)
     const lines = lineLayer(view),
       dots = {}
-    view.stage.style.setProperty('--sc-name', letters + 'px')
-    view.stage.style.setProperty('--sc-name-line', lineOf(letters) + 'px')
     const edges = graphOf(scene).edges.map(({ k, from, to }) => {
       const { d, name, tip } = arrows[k]
       const group = shape('g', { class: 'sc-el sc-edge' })
@@ -1269,6 +1400,8 @@ const Scenes = (() => {
       const parts = [group]
       if (name) {
         const plate = place(make('div', 'sc-edge-label sc-el', name.lines.join('\n')), centre(name))
+        plate.style.setProperty('--sc-name', name.letters + 'px')
+        plate.style.setProperty('--sc-name-line', lineOf(name.letters) + 'px')
         view.stage.append(plate)
         view.add(k, plate)
         parts.push(plate)
@@ -1388,7 +1521,7 @@ const Scenes = (() => {
   }
 
   /** The names of the series with their colours, each appearing together with its series. */
-  function legendOf(view, series) {
+  function legendOf(view, series, unit) {
     const legend = make('div', 'sc-legend')
     for (const s of series) {
       if (!text(s.label)) continue
@@ -1397,7 +1530,15 @@ const Scenes = (() => {
       legend.append(entry)
       view.add(s.k, entry)
     }
-    if (legend.childElementCount) view.stage.append(legend)
+    if (!legend.childElementCount) return
+    // It shares its line with the unit, in the largest letters for which there is room.
+    const room = W - 80 - (unit ? widthOf(unit) * 24 + 30 : 0),
+      names = series.map((s) => text(s.label)).filter(Boolean),
+      needed = (size) => names.reduce((sum, name) => sum + widthOf(name) * size + 51, 0)
+    let size = 25
+    while (size > 16 && needed(size) > room) size--
+    legend.style.fontSize = size + 'px'
+    view.stage.append(legend)
   }
 
   /** The numbers of a chart as a table, for a screen reader. */
@@ -1437,6 +1578,7 @@ const Scenes = (() => {
         // The longest bar leaves room for its number.
         bar.style.setProperty('--sc-long', round((86 * Math.max(0, s.values[i])) / high) + '%')
         bar.append(make('i'), make('b', '', compact(s.values[i])))
+        bar.title = [name, alone ? '' : text(s.label), exact(s.values[i]) + (unit ? ' ' + unit : '')].filter(Boolean).join(' · ')
         bars.append(bar)
         view.add(s.k, bar)
       }
@@ -1444,7 +1586,7 @@ const Scenes = (() => {
       return [label, bars]
     })
     view.stage.append(rows)
-    if (!alone) legendOf(view, series)
+    if (!alone) legendOf(view, series, unit)
     view.after = (now, instant, step) => {
       const pointed = pointedAt(scene, step)
       view.stage.classList.toggle('sc-pointing', pointed.size > 0)
@@ -1568,12 +1710,15 @@ const Scenes = (() => {
         // field would be as hard to compare.
         const thick = Math.min(104, (band * (count < 5 ? 0.46 : 0.72)) / series.length - 3),
           start = -(series.length * (thick + 3) - 3) / 2
-        if (count * series.length > 8) view.stage.classList.add('sc-dense')
-        // A number on every bar is noise once there are many. Then only the extremes get one, and
-        // the rest can be read from the axis or by pointing at a bar.
-        const few = count * series.length <= 8,
-          known = s.values.filter((v) => v != null),
-          extremes = [Math.max(...known), Math.min(...known)]
+        // A number may be as wide as the way to the next bar. Longer ones are set smaller, and where that
+        // is not enough, only the extremes get a number. So it is with many bars, where one on each is
+        // noise. The rest can be read from the axis or by pointing at a bar.
+        const free = (series.length > 1 ? thick + 3 : band) - 6,
+          size = Math.floor(free / widest(numbers.map((v) => compact(v)))),
+          many = count * series.length > 8,
+          few = !many && size >= 19,
+          extremes = [Math.max(...numbers), Math.min(...numbers)]
+        svg.style.setProperty('--sc-value', limit(size, 19, many ? 23 : 30) + 'px')
         s.values.forEach((v, i) => {
           if (v == null) return
           const left = x(i) + start + j * (thick + 3),
@@ -1603,7 +1748,7 @@ const Scenes = (() => {
       svg.append(group)
       view.add(s.k, group)
     })
-    if (!line && !alone) legendOf(view, series)
+    if (!line && !alone) legendOf(view, series, unit)
 
     if (line) {
       // Name each line at its end. Names that would touch are moved apart and joined to their line.
@@ -1700,10 +1845,14 @@ const Scenes = (() => {
           row.append(make('i'), make('b', '', compact(s.values[i])))
           numbers.append(row)
         }
-        // Above the highest of them, or beside them when that would leave the stage.
-        const above = highest - 24 - 34 * shown.length > 60
+        // Above the highest of them, or beside them when that would leave the stage. The names of the
+        // lines stand to the right of the last point, so there the numbers go to the left.
+        const above = highest - 24 - 34 * shown.length > 60,
+          last = line && i === count - 1,
+          side = last ? -20 : above ? 0 : 20
         numbers.classList.toggle('sc-said-beside', !above)
-        place(numbers, { x: round(x(i)) + (above ? 0 : 20), y: round(above ? highest - 20 : highest) })
+        numbers.classList.toggle('sc-said-left', last)
+        place(numbers, { x: round(x(i)) + side, y: round(above ? highest - 20 : highest) })
         said.append(numbers)
       }
     }
@@ -1715,10 +1864,15 @@ const Scenes = (() => {
     const box = make('div', 'sc-formula'),
       row = make('div', 'sc-formula-row')
     box.append(row)
-    for (const part of list(scene.parts).filter(Boolean)) {
+    const parts = list(scene.parts).filter(Boolean),
+      // Most formulas here are words. One with a part such as x^2 is set as in a book (scenes-math.js).
+      maths = kit.math && parts.some((part) => /[\^_]|sqrt\(/.test(text(part.text)))
+    for (const part of parts) {
       const note = text(part.note)
       const piece = make('div', 'sc-part sc-el' + (note ? '' : ' sc-part-plain'))
-      piece.append(make('div', 'sc-part-text', part.text))
+      const written = make('div', 'sc-part-text', maths ? '' : part.text)
+      if (maths) written.append(kit.math(part.text))
+      piece.append(written)
       if (note) piece.append(make('div', 'sc-part-note', note))
       row.append(piece)
       view.add(part.k, piece)
@@ -1738,6 +1892,29 @@ const Scenes = (() => {
       row.classList.add('sc-wrap')
       shrink(0.5)
     })
+  }
+
+  /**
+   * The formula of a lab, set as in a book and with the names that stand at the sliders. A long one gets
+   * smaller letters, then the short names of the formula itself, and at last stands there as it was typed.
+   */
+  function fitExpression(element, expr, vars, label) {
+    const words = (name) => '"' + name.replace(/["“”]/g, '') + '"'
+    const named = (nameOf) =>
+      (label ? words(label) + ' = ' : '') +
+      expr.replace(/(?<![\w.])[A-Za-z_]\w*/g, (word) => {
+        const found = vars.find((v) => String(v.k) === word)
+        return found ? words(nameOf(found)) : word === 'log2' ? 'log_2' : word
+      })
+    for (const nameOf of kit.math ? [(v) => text(v.label) || String(v.k), (v) => String(v.k)] : []) {
+      element.replaceChildren(kit.math(named(nameOf)))
+      for (let size = 27; size > 17; size--) {
+        element.style.fontSize = size + 'px'
+        if (element.scrollWidth <= element.clientWidth + 1) return
+      }
+    }
+    element.style.fontSize = ''
+    element.textContent = (label ? label + ' = ' : '') + expr
   }
 
   function drawLab(view, scene) {
@@ -1780,13 +1957,9 @@ const Scenes = (() => {
     answer.append(make('div', 'sc-result-label', result.label), figure)
     if (text(result.unit)) answer.append(make('div', 'sc-result-unit', result.unit))
     side.append(answer)
-    side.append(
-      make(
-        'div',
-        'sc-expr',
-        text(result.label) ? text(result.label) + ' = ' + text(scene.expr) : text(scene.expr),
-      ),
-    )
+    const written = make('div', 'sc-expr')
+    side.append(written)
+    view.fit.push(() => fitExpression(written, text(scene.expr), vars, text(result.label)))
     const plot = plotted && shape('svg', { class: 'sc-plot', viewBox: '0 0 660 300', 'aria-hidden': 'true' })
     if (plot) side.append(plot)
 
@@ -2380,16 +2553,24 @@ const Scenes = (() => {
    * A picture that changes sets view.after(now, instant, step): it is called after every move with the
    * number of the step, and must show the state after that step whether the learner came forwards,
    * backwards or from far away. The simple way is to replay the steps from the start.
+   *
+   * With `sliders` the scene's `vars` are sliders. A picture that hides something until the learner asks
+   * for it sets view.hidden(), how much that is now, and view.reveal(), which shows all of it. It calls
+   * options.revealed() after anything was shown.
    */
-  function add(kind, { elements = [], draw: fill }) {
+  function add(kind, { elements = [], draw: fill, sliders = false }) {
     ELEMENTS[kind] = elements
     KINDS[kind] = fill
+    if (sliders) WITH_SLIDERS.add(kind)
   }
+  const WITH_SLIDERS = new Set(['lab'])
+  /** How many things the learner can change in this scene to see what follows. A lesson waits for that. */
+  const slidersOf = (scene) => (WITH_SLIDERS.has(scene?.kind) ? list(scene.vars).length : 0)
 
   // ---- Colours that mean something
 
   /** The fields whose entries are things with a name, in any kind of scene. */
-  const NAMED = ['nodes', 'actors', 'columns', 'series', 'terms', 'rows', 'pointers', 'curves', 'stocks', 'lanes', 'levels']
+  const NAMED = ['nodes', 'actors', 'columns', 'series', 'terms', 'rows', 'pointers', 'curves', 'stocks', 'lanes', 'levels', 'groups', 'items', 'vars'] // prettier-ignore
   /** One spelling for "Producer", "producers" and "The producer", so that they count as one thing. */
   const nameOf = (label) =>
     text(label)
@@ -2399,22 +2580,56 @@ const Scenes = (() => {
       .replace(/^(the|an?) /, '')
       .replace(/([^su])s$/, '$1')
 
+  /** What a name is about: "Ill, found" and "Ill (missed)" are both about the ill. */
+  const aboutOf = (label) => nameOf(text(label).split(/[,;:(]| [–—-] /)[0]) || nameOf(label)
+
+  /** The things in a scene: {name: what it is about} */
+  const namesIn = (scene) =>
+    new Map(
+      NAMED.flatMap((field) => list(scene?.[field]))
+        .map((entry) => (entry && typeof entry === 'object' ? (entry.label ?? entry.name ?? entry.term) : entry))
+        .map((label) => [nameOf(label), aboutOf(label)])
+        .filter(([name]) => name),
+    )
+
   /**
    * The things that a lesson keeps coming back to, each with a colour from 1 to 6. A thing then has the
-   * same colour in every scene, and the eye finds it before the label is read. A name that stands in one
-   * scene only gets none, because a colour that never returns tells the learner nothing.
+   * same colour in every scene, and the eye finds it before the label is read. "Ill, found" has the colour
+   * of "Ill", unless both stand in one scene, where they must differ. What stands in one scene only gets
+   * none, because a colour that never returns tells the learner nothing.
+   *
+   * After the six most frequent things no colour is left. The next ones share that of a thing which they
+   * never meet in a scene. They get it as 7 to 12, for the pictures that cannot do without colours.
    */
   function tones(lesson) {
-    const scenes = new Map()
-    for (const scene of list(lesson?.scenes)) {
-      const names = NAMED.flatMap((field) => list(scene?.[field])).map((entry) =>
-        nameOf(entry && typeof entry === 'object' ? (entry.label ?? entry.name ?? entry.term) : entry),
-      )
-      for (const name of new Set(names)) if (name) scenes.set(name, (scenes.get(name) || 0) + 1)
+    const names = new Map(), // name -> the numbers of its scenes
+      about = new Map(), // name -> what it is about
+      returns = new Map() // what names are about -> the numbers of its scenes
+    list(lesson?.scenes).forEach((scene, n) => {
+      for (const [name, thing] of namesIn(scene)) {
+        about.set(name, thing)
+        for (const [all, key] of [[names, name], [returns, thing]]) all.set(key, (all.get(key) || new Set()).add(n)) // prettier-ignore
+      }
+    })
+    const given = new Map(),
+      colours = [1, 2, 3, 4, 5, 6],
+      often = [...names.keys()]
+        .filter((name) => returns.get(about.get(name)).size > 1)
+        .sort((a, b) => names.get(b).size - names.get(a).size)
+    for (const name of often) {
+      const others = [...given].filter(([other]) => [...names.get(name)].some((n) => names.get(other).has(n))),
+        met = new Set(others.map(([, colour]) => colourOf(colour))),
+        alike = [...given].filter(([other]) => about.get(other) === about.get(name)),
+        same = alike.find(([, colour]) => !met.has(colourOf(colour)))
+      if (!same && alike.length && names.get(name).size === 1) continue
+      const used = new Set([...given.values()].map(colourOf)),
+        shared = colours.find((n) => !met.has(n)),
+        colour = same?.[1] ?? colours.find((n) => !used.has(n)) ?? (shared && shared + 6)
+      if (colour) given.set(name, colour)
     }
-    const often = [...scenes].filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1])
-    return new Map(often.slice(0, 6).map(([name], i) => [name, i + 1]))
+    return given
   }
+  const colourOf = (tone) => ((tone - 1) % 6) + 1
 
   // ---- Moving
 
@@ -2441,25 +2656,22 @@ const Scenes = (() => {
   /**
    * Call paint(0 to 1) on every frame for `ms` milliseconds. A scene has one such run at a time, and a
    * new one takes over from the last, so paint has to start from what is on the screen now. A jump, or
-   * a learner who asked for less motion, goes straight to paint(1).
+   * a learner who asked for less motion, goes straight to paint(1). Its second argument is the share of
+   * the time that is over, for a paint that moves several things, each in its own time.
    */
   function animate(view, ms, instant, paint) {
     cancelAnimationFrame(view.frame)
-    if (instant || still() || !(ms > 0)) return paint(1)
+    if (instant || still() || !(ms > 0)) return paint(1, 1)
     let start
     const tick = (now) => {
       start ??= now
       const t = Math.min(1, (now - start) / ms)
-      paint(glide(t))
+      paint(glide(t), t)
       if (t < 1) view.frame = requestAnimationFrame(tick)
     }
     view.frame = requestAnimationFrame(tick)
   }
 
-  /**
-   * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
-   * backwards, and `destroy()` lets go of everything.
-   */
   /**
    * What the picture shows so far, in words, for people who hear it: what is on each thing, then what
    * leads where. elements are the parts of the picture with their keys, on the keys that are shown.
@@ -2470,11 +2682,13 @@ const Scenes = (() => {
     const names = new Map(lists.filter((item) => item?.label).map((item) => [String(item.k), text(item.label)]))
     const arrows = lists.filter((item) => item && isKey(item.from) && isKey(item.to) && isKey(item.k))
     const named = new Set(arrows.map((arrow) => String(arrow.k)))
-    const said = []
+    const said = [],
+      // The text of x² is x2. A formula knows how it is read aloud.
+      spoken = (part) => (part.querySelector('math')?.getAttribute('aria-label') || part.textContent).trim()
     for (const [element, keys] of elements) {
       if (!keys.some(isOn) || keys.some((key) => named.has(key))) continue
-      const own = [...(element.children || [])].map((part) => part.textContent.trim()).filter(Boolean)
-      said.push(own.length ? own.join(', ') : element.textContent.trim())
+      const own = [...(element.children || [])].map(spoken).filter(Boolean)
+      said.push(own.length ? own.join(', ') : spoken(element))
     }
     for (const { k, from, to, label } of arrows)
       if (isOn(k) && names.has(String(from)) && names.has(String(to)))
@@ -2483,12 +2697,17 @@ const Scenes = (() => {
   }
 
   let scenesDrawn = 0
+  /**
+   * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
+   * backwards, and `destroy()` lets go of everything.
+   */
   function draw(host, scene, options = {}) {
     scene = scene && typeof scene === 'object' ? scene : {}
     const frame = make('div', 'sc-frame')
     const stage = make('div', 'sc-stage sc-kind-' + (KINDS[scene.kind] ? scene.kind : 'unknown'))
     frame.append(stage)
-    const elements = new Map()
+    const elements = new Map(),
+      others = new Map() // the colours of the things that only this scene has
     const view = {
       stage,
       options: options || {},
@@ -2503,17 +2722,24 @@ const Scenes = (() => {
       },
       /**
        * The class that gives an element its colour, as --sc-tone. A thing that the lesson keeps coming
-       * back to has the colour that `tones` gave it. Another gets number i of those that are left, or no
-       * colour at all without an i.
+       * back to has the colour that `tones` gave it. Another, number i in its scene, gets one that nothing
+       * else in this scene has, if there is one, and rather one that means nothing elsewhere. Without an i
+       * it gets no colour.
        */
       tone(label, i) {
         const given = view.options.tones instanceof Map ? view.options.tones : new Map(),
           own = given.get(nameOf(label))
-        if (own) return ' sc-tone' + own
+        if (own && (own <= 6 || Number.isInteger(i))) return ' sc-tone' + colourOf(own)
         if (!Number.isInteger(i)) return ''
-        const used = new Set(given.values()),
-          free = [1, 2, 3, 4, 5, 6].filter((n) => !used.has(n))
-        return ' sc-tone' + [...free, ...used][i % 6]
+        const key = i + ' ' + nameOf(label)
+        if (!others.has(key)) {
+          const elsewhere = new Set([...given.values()].map(colourOf)),
+            named = [...namesIn(scene).keys()].filter((name) => given.has(name)),
+            here = new Set([...named.map((name) => colourOf(given.get(name))), ...others.values()]),
+            free = [1, 2, 3, 4, 5, 6].filter((n) => !here.has(n))
+          others.set(key, free.find((n) => !elsewhere.has(n)) ?? free[0] ?? (i % 6) + 1)
+        }
+        return ' sc-tone' + others.get(key)
       },
     }
     try {
@@ -2536,7 +2762,7 @@ const Scenes = (() => {
     }
     host.replaceChildren(frame)
 
-    let fitted = false
+    let fitted = 0
     function resize() {
       const width = host.clientWidth,
         height = host.clientHeight
@@ -2552,10 +2778,12 @@ const Scenes = (() => {
         'px) scale(' +
         scale +
         ')'
-      // The stage always has the same size inside, so its text is fitted once, when it is first seen.
-      if (fitted) return
-      fitted = true
-      stage.style.setProperty('--sc-zoom', scale.toFixed(3))
+      // The stage always has the same size inside. So its text is fitted again only when the smallest
+      // text has to grow: in a small window, where it would end up below 11 pixels on the screen.
+      const least = Math.round(Math.max(16, 11 / scale))
+      if (least === fitted) return
+      fitted = least
+      stage.style.setProperty('--sc-least', least + 'px')
       for (const fit of view.fit) fit()
     }
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
@@ -2586,6 +2814,8 @@ const Scenes = (() => {
           stage.classList.remove('sc-instant')
         }
       },
+      hidden: () => view.hidden?.() || 0,
+      reveal: () => view.reveal?.(),
       destroy() {
         observer?.disconnect()
         cancelAnimationFrame(view.frame)
@@ -2598,6 +2828,6 @@ const Scenes = (() => {
     list, text, isKey, limit, round, make, shape, place, centre, arrowHead, axis, compact, plain, decimalsOf,
     shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate, grammar, turnsOf,
   }
-  return { draw, flatten, evaluate, layout, state, tones, add, kit, width: W, height: H }
+  return { draw, flatten, evaluate, layout, state, tones, add, slidersOf, kit, width: W, height: H }
 })()
 if (typeof module === 'object') module.exports = Scenes

@@ -7,9 +7,11 @@ with. This judges them by the rules of question_rules.py and replaces those that
 tests that nobody has begun. A test that was begun keeps its questions, because the saved answers
 and review cards only have the number of a question.
 
-Prints progress lines, then "OPEN <edition key>" or "ERROR <reason>", like the importers. Close
-the book first: an open page still shows the old questions, and would save answers to them. With
---interactive, any input on stdin skips AI questions for the tests that are left.
+Prints progress lines, of which the last is a sentence about the result, then "OPEN <edition key>"
+or "ERROR <reason>", like the importers. The app runs this for an open book and hands its page the
+new questions. Without the app, close the book first: its page would go on with the old questions
+and save answers to them. With --interactive, any input on stdin skips AI questions for the tests
+that are left.
 """
 
 import json
@@ -31,10 +33,11 @@ from edition import (
 )
 from pdf_paragraphs import NEW_ITEM, SENTENCE_END
 from pdf_questions import write_questions
-from question_rules import flaw, same_wording
+from question_rules import RULES, flaw, same_wording
 
 # The importer puts the same words around the questions of a test.
 TEACH_BACK, EXPLAIN = "Teach these three points in your own words.", "Explain your answer."
+NOTHING_NEW = "Nothing better was found, so the questions stay as they are."
 SHORTEST_PART = 80  # characters. The importer cuts long sentences, but never earlier than this
 # Older importers left words in two parts: where a line of print ended, as in "spe-cific", and after
 # letters that are printed as one, as in "fulfi ll".
@@ -52,6 +55,7 @@ def rewrite_tests(folder, use_ai=True):
         raise ValueError("Only the tests of an imported PDF can be written again.")
     begun = _begun(folder)
     stored = list(zip(*(read_script(folder / name) for name in QUESTION_FILES), strict=True))
+    old = list(stored), list(book["generated"])
     sources = _sources(book)
     # The final test samples every chapter equally, as in import_pdf.py.
     sources.append([pair for source in sources for pair in source[:: len(source) // 20 + 1]])
@@ -77,8 +81,8 @@ def rewrite_tests(folder, use_ai=True):
         # The words of the book give nothing better than they gave before. Only the model may.
         before = _questions(stored[number])
         questions = [
-            old if _hides_a_fair_word(old, before) and (not by_ai or "____" in new.prompt) else new
-            for old, new in zip(before, questions)
+            had if _hides_a_fair_word(had, before) and (not by_ai or "____" in new.prompt) else new
+            for had, new in zip(before, questions)
         ]
         asked += [question.reason for question in questions]
         test = _banks([questions])[1]
@@ -87,8 +91,13 @@ def rewrite_tests(folder, use_ai=True):
             written_before = book["generated"][number - 1] and any(kept[number])
             book["generated"][number - 1] = by_ai or written_before
             rewritten.append(number)
-    if rewritten:
-        _publish(folder, stored, book, set(rewritten))
+    # The book can be open, and writing takes minutes. A test that was begun meanwhile stays, too.
+    for number in _begun(folder).intersection(rewritten):
+        stored[number], book["generated"][number - 1] = old[0][number], old[1][number - 1]
+        rewritten.remove(number)
+    if rewritten or book.get("questionRules") != RULES:
+        book["questionRules"] = RULES
+        _publish(folder, stored, book)
     return rewritten
 
 
@@ -192,8 +201,8 @@ def _banks(tests):
     return list(zip(banks.tests, banks.rubrics, banks.repairs, banks.cases))
 
 
-def _publish(folder, stored, book, rewritten):
-    """Put the new files in place together, unless one of these tests was begun in the meantime."""
+def _publish(folder, stored, book):
+    """Put the new files in place together."""
     banks = QuestionBanks()
     banks.tests, banks.rubrics, banks.repairs, banks.cases = map(list, zip(*stored))
     meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
@@ -201,10 +210,8 @@ def _publish(folder, stored, book, rewritten):
         new = Path(scratch)
         banks.write(new)
         write_script(new / "book.js", "book", book)
-        meta = {**meta, "generated": book["generated"]}
+        meta = {**meta, **{key: book[key] for key in ("generated", "questionRules")}}
         (new / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
-        if _begun(folder) & rewritten:
-            raise ValueError("One of these tests was begun just now. Close the book and try again.")
         for name in (*QUESTION_FILES, "book.js", "meta.json"):
             os.replace(new / name, folder / name)
 
@@ -215,7 +222,8 @@ if __name__ == "__main__":
     # Exit normally when the app cancels, so that the temporary folder is removed.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
     try:
-        rewrite_tests(paths.LIBRARY / sys.argv[1])
+        count = len(rewrite_tests(paths.LIBRARY / sys.argv[1]))
+        print(f"{count} {'test has' if count == 1 else 'tests have'} new questions." if count else NOTHING_NEW)
         print("OPEN " + sys.argv[1], flush=True)
     except Exception as error:
         print("ERROR " + str(error), flush=True)

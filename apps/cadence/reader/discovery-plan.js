@@ -20,11 +20,11 @@ window.DiscoveryPlan = (() => {
   // Due for a first recall the day after studying it, or for a review later on.
   const due = (record, day) =>
     (record?.studied < day && record.day == null && !record.reason?.completed) || record?.review?.day <= day
-  // A miss returns tomorrow. A pass returns after three days, then every seven,
-  // the same spacing as the chapter-test cards.
+  // A miss returns tomorrow. Every pass in a row waits about twice as long as the one before it, in the
+  // same steps as the questions of chapter tests and lessons (daysUntilReview in extras.js).
   function schedule(record, passed, day) {
-    const level = passed ? Math.min((record.review?.level || 0) + 1, 2) : 0
-    record.review = { day: day + [1, 3, 7][level], level }
+    const level = passed ? (record.review?.level || 0) + 1 : 0
+    record.review = { day: day + daysUntilReview(level), level }
   }
   function stats(rows, records, day) {
     const s = { total: 0, pass: 0, miss: 0, unscored: 0, unseen: 0, due: 0, delayed: 0 }

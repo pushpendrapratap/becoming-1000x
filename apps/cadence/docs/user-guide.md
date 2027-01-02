@@ -46,30 +46,46 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 | Key | Action |
 |---|---|
 | Space | Play, pause or continue |
-| ← → | Previous or next passage |
+| ← → | Previous or next passage, or page and visual when one is open |
 | R | Replay |
 | B | Bookmark |
+| N | Write a note about this passage |
 | P | Show the page or the source file |
+| / or ⌘F | Search the book, or the files of a repository |
 | ⇧⌘S | Share this passage with Chief of Staff or Memory |
 | Esc | Close a panel |
 | ⌘+ ⌘− | Make everything larger or smaller, in every window. ⌘0 goes back to the actual size |
 | ⌃⌘F | Full screen |
 
-When Cadence names a page, it stops and waits, and shows the figure, listing or table large. **Zoom** and **Full page** show more of the page. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
+When Cadence names a page, it stops and waits, and shows the figure, listing or table large. **Zoom** makes it larger, and **Full page** shows the rest of the page around it. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
 
 Some editions include **listening notes**. You hear the explanation during normal playback. If you jumped directly to a visual stop, choose **Hear explanation** or press **R**. **Read example** opens the extracted source and reads it with a system voice. The original PDF is the best reference for indentation, math symbols and clipped code. On a figure with a spoken description, **P → Read page** reads the description.
 
 Reopen the book after notes are added. An existing mid-passage recording resumes at its saved time. Replay from the beginning to hear the new version. Bookmarks, scores, shared links and the listening plan keep their original passage numbers. Time estimates still use the original script.
 
-The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one.
+**Listening plan** in [Today](#today-and-recall) divides the book into up to seven sittings. The clock button sets a timer for a shorter one. When the time is over, the course or the lesson pauses, also while a panel is open.
 
 The voice takes a short breath between passages, and a longer one before a new section. If Heart, the neural voice, is slow to start, **Use Mac voice now** switches for this session only. If Heart does not answer, a Mac voice reads until it is ready. A passage that Heart cannot read is also read by a Mac voice. Cadence then takes the best American English voice on your Mac. You can add better ones in **System Settings → Accessibility**.
+
+## Today and Recall
+
+**Today**, at the top, answers one question: what now? It names one step, why it helps and how long it takes, with two others below. It opens by itself when you come back on another day, and Space takes you to where you were. Under **Your course**, four marks show what each chapter has been through: **Seen**, **Tried**, **Explained** and **Remembered**. Press a chapter to see everything it offers. **Ask me now** there asks its questions before their day.
+
+**Recall** brings back questions from your lessons and tests shortly before you would forget them. A round takes about three minutes.
+
+1. Read the question and answer it in your head.
+2. Press Space to see the choices. Click one or press its number. The last number is **I don’t know**.
+3. Read why, then press Space to go on. **See it again** opens the scene that explains it.
+
+A question you knew returns after three days, then after 7, 16, 35, 90 and 180. One you missed is asked once more at the end, and again tomorrow. **Don’t ask again** is for a question that is wrong or not worth remembering. **Undo** beside it takes that back.
+
+At the end of a lesson, Cadence asks the questions you missed once more. **Explain it in one sentence** lets you tell the main idea in your own words.
 
 ## Interactive lessons
 
 **Interactive lessons** → **Try it** → **Predict** → **Explore** → **Explain**
 
-Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. It follows the order of the book and starts with the chapter you are reading. Questions of a chapter test stay out of it until you have taken that test. Open **See scope** for the chapters sampled and gaps.
+Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. It follows the order of the book and starts with the chapter you are reading. For a book, questions of a chapter test stay out of it until you have taken that test. Open **See scope** for the chapters sampled and gaps.
 
 | What you bring | What to try |
 |---|---|
@@ -117,7 +133,7 @@ The line count compares the original script. Added explanations and on-demand ex
 
 ## Animated lessons
 
-A voice explains a picture as it builds up. Use the sliders and try predicting each outcome. Lessons concentrate on selected ideas and can miss important details.
+A voice explains a picture as it builds up. The picture fits what is explained: a program runs line by line, a queue fills and empties, a formula is rewritten step by step, an argument loses the reason that was refuted. Use the sliders and try predicting each outcome. Lessons concentrate on selected ideas and can miss important details.
 
 Lessons are written by your own Claude or ChatGPT account, so they are off until you choose one.
 
@@ -150,7 +166,15 @@ If Cadence says a lesson was updated while loading, select it again in **Lessons
 | ? | These keys |
 | Esc | Leave the cinema, then the lesson |
 
-At a question the lesson waits for your answer. At a lab it waits so that you can move the sliders.
+The lesson waits when it is your turn:
+
+| In the picture | What you can do |
+|---|---|
+| A question | Choose an answer |
+| Sliders | Move them and see what follows. Some pictures also have a button that lets time run |
+| A **?** in place of a value | Guess what the program has worked out, then click it |
+
+It does not wait at these, but you can pause and try: drag the line across a crowd of dots to count both sides, drag the dot along a curve, choose any two sizes on a scale to compare them, or click a part of an argument to see what still stands without it.
 
 **Read instead of watching.** **Transcript** shows the whole text beside the picture. Click a sentence to go there, or search for a word. With the voice off, Space or a click on the sentence below the picture shows the next one.
 
@@ -158,11 +182,13 @@ At a question the lesson waits for your answer. At a lab it waits so that you ca
 
 **The end of a lesson** lists what you should now be able to explain. **See it again** plays a scene and returns to the end. The large button is the next step. A finished lesson asks its questions again when you watch it once more. Your first answers are kept.
 
-**How a book is taught.** **Lessons** says, for example, *Taught as Computer systems*. **Change** picks another way for lessons written from then on. **Write it again…** in the ⋯ menu of a saved lesson writes it anew. The old one stays until the new one is ready. Then your place and your answers in it are gone. What you said about it in your own words stays.
+**How a book is taught.** **Lessons** says, for example, *Taught as Computer systems* or, for a book about two fields, *Taught as Medicine with Statistics and data*. Cadence guesses this on your Mac from the words of the book, and teaches in a general way when it is not sure. For a repository, your choice only says what the code is about. **Change** picks another way for lessons written from then on. **Write it again…** in the ⋯ menu of a saved lesson writes it anew. The old one stays until the new one is ready. Then your place and your answers in it are gone. What you said about it in your own words stays.
 
 **Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** in the ⋯ menu beside it takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care. If numbers or code in a scene are not in the book, a line beside the button says so.
 
-**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**.
+Lessons on a book with program code show its listings. Cadence looks up every line in the book. A PDF does not keep indentation, so the tutor restores it. Check the page before you copy code.
+
+**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**. Cadence also looks for the words of your question in the other chapters.
 
 Lessons do not count as listening. Your coverage and tests work as before, so you can watch a lesson first and then listen, or the other way round.
 
@@ -170,16 +196,20 @@ Lessons do not count as listening. Your coverage and tests work as before, so yo
 
 Each chapter has three choices and one explanation in your own words. A wrong choice leads to a short follow-up.
 
-For the explanation, choose **Record answer** or type. Check the transcript before **Check answer**. Cadence looks for three ideas, asks about missing ones, then gives you a new case. After two misses you can move on, and the question returns tomorrow. Answers you get right on your own return after three days, then seven.
+For the explanation, choose **Record answer** or type. Check the transcript before **Check answer**. Cadence looks for three ideas, asks about missing ones, then gives you a new case. After two misses you can move on, and the question returns tomorrow. Answers you get right on your own return after three days, then after 7, 16, 35, 90 and 180.
 
-Practicing again before a question is due does not postpone it. **Review tomorrow** keeps your draft for the next review. **Try again** keeps your last result until you finish the new attempt.
+Practicing again before a question is due does not postpone it. **Review tomorrow** keeps your draft, also in a chapter test. **Try again** keeps your last result until you finish the new attempt.
 
-**Try an offline case** replaces grading with choices. It needs no microphone or AI.
+If Cadence cannot turn a recording into text, it keeps the recording until you leave the question. **Transcribe again** tries once more.
+
+**Better questions for a book you already have.** Books from an earlier version of Cadence keep the questions they came with. Above their tests, **Write better questions** replaces the weak ones in every test you haven’t begun. You can go on reading meanwhile. Tests with an answer, an explanation or a review stay as they are.
+
+**Try an offline case** replaces grading with choices. It needs no microphone or AI. The result counts it apart from explanations in your own words.
 
 ## Repositories
 
 - **At a stop,** predict the hidden line, then press Space for the explanation.
-- **Files** searches by path or symbol, and **Search inside files** finds any text in the snapshot. **Links** shows imports that Cadence could match, and every line that uses a name. Dynamic calls are not resolved.
+- **Files** searches by path or symbol, and **Search inside files** finds any text in the snapshot. **Links** shows which files a file imports and which import it, as far as Cadence could match them. Dynamic calls are not resolved.
 - **Practice file** asks you to recall a name in context. **Resume practice** takes due files first.
 
 Changed code creates a new edition, so old bookmarks still point at the lines you studied. Your file practice comes along for files that did not change. For vLLM, Cadence adds hand-written chapters when the expected code is present.
@@ -225,7 +255,7 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. A question or lab about a book also sends up to 24 passages from its other chapters, and a deep dive sends the title, summary, opening and scene titles of the chapter's overview. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
 
 Whole-book creation includes unfinished chapter animations and deep dives. Choosing chapters alone skips the deep dives. Both skip the automatically generated opening cue. Long chapters may need several requests to gather excerpts and then build the animation.
 
@@ -258,6 +288,6 @@ If that file is `meta.json`, the library lists the book as **Unreadable edition*
 
 ## Privacy
 
-- Recordings are temporary and deleted after transcription.
+- Recordings are temporary. Each is deleted as soon as it has become text, or when you leave the question.
 - Your answers and notes are stored as plain text in `progress.json`.
-- A repository import skips files that usually hold secrets, such as `.env` and key files, and any file with a private key in it. **Help** lists what was left out and why. No filter catches every secret.
+- A repository import skips files that usually hold secrets, such as `.env` and key files, and any file with a private key in it, except source code, where the tests of real projects keep throwaway keys. **Help** counts what was left out and why, and names the first 200 files. No filter catches every secret.

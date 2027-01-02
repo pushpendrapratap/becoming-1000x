@@ -1,6 +1,6 @@
 # Cadence
 
-A Mac app that turns a PDF book, research paper or code repository into a course you can hear and try. It reads aloud, stops at visual examples and brings back missed questions.
+A Mac app that turns a PDF book, research paper or code repository into a course you can hear and try. It reads aloud, stops at visual examples and brings questions back before you forget them.
 
 **[Interactive lessons](docs/user-guide.md#interactive-lessons)** → **Try it** → predict → experiment → explain. Cadence builds a practice map on this Mac when you first open it. You can try a new case now or save it for tomorrow.
 
@@ -66,14 +66,16 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Show another part of a page at a visual stop | `pipeline/pdf_figures.py` finds the figure, listing or table. Delete an edition's `regions.js` to have it found again |
 | Change which test questions are refused, or how they are made without AI | `pipeline/question_rules.py` and `pipeline/text_questions.py`. The instructions for Apple Intelligence are in `helper/StudyHelper.swift`. First add the bad question to `tests/python/test_pdf_questions.py` |
 | Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
-| Support another programming language | `DECLARATION` and `link_imports` in `pipeline/repo_index.py` |
+| Support another programming language | `DECLARATIONS`, `IMPORTS` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
+| Change how a field is taught, or add one | `pipeline/fields.py`. A new field needs a short text of your own in `tests/fields/` and the new number of fields in `tests/python/test_fields.py` |
 | Change how lessons teach | The instructions in `pipeline/tutor_prompts.py`, or `walkthrough_prompts.py` for a walkthrough. Lessons made from then on follow them |
 | Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter and its optional deep dives are selected, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
 | Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
-| Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`. Open `tests/lessons/demo.html` to see every kind |
+| Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`, which also explain what every kind shares. The kinds for running programs and data are in `scenes-data`, maths in `scenes-math`, quantities in `scenes-amounts`, and time, arguments, texts and levels in `scenes-ideas`. Open `tests/lessons/demo.html` to see every kind |
+| Change when questions come back, or what **Today** suggests | `daysUntilReview` in `reader/extras.js`, then `reader/recall.js` and `ideas` in `reader/today.js`. See [Recall and Today](docs/architecture.md#recall-and-today) |
 | Change interactive lessons | `reader/discovery.js` connects the map to the player. `discovery-source.js` selects local activities, `pipeline/discovery.py` checks optional tutor activities. See [Interactive lessons](docs/architecture.md#interactive-lessons) |
-| Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` or `walkthrough_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` or `walk.json` |
+| Add a kind of scene | A kind lives in two files of the same name: `pipeline/scene_….py` checks it and describes it to the tutor (`BUILDERS`, `WHEN` and `FORMAT`), and `reader/scenes-….js` draws it (`Scenes.add`). Add a scene to the file of that name in `tests/lessons/`, a row to the table in `docs/architecture.md`, and name the kind in `CHOICES` of `tutor_prompts.py` and in the pictures of the fields it suits. What only a walkthrough has is in `lesson_format.py`, `scenes.js` and `walkthrough_prompts.py` |
 | Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css`. `reader/walkthrough.js` for what only a walkthrough has |
 | Change how the models of a provider are found | `src/ModelCatalog.swift` asks the provider, `src/ModelPicker.swift` is the menu. There is no list of models to keep up to date |
 | Change what is asked before the first import on a Mac | `src/Setup.swift`. Its text is also consent to send data. `openChoices` in `src/Provider.swift` decides which questions are left |
@@ -107,7 +109,7 @@ Tests use disposable copies. They never touch your library.
 - `reader/library/<id>/` holds each book's text, images and audio. Your place, notes and scores are in its `progress.json`. Lessons are in its `lessons/` folder. Deleting that folder is safe, but writing the lessons again uses your plan again.
 - Settings are in macOS preferences and API keys are in Keychain, both under `local.becoming1000x.Cadence`. Neither is copied with the folder.
 
-To free space, quit Cadence and run `.venv/bin/python3 pipeline/shrink_audio.py`, which turns older recordings into files about seven times smaller. Or remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
+To free space, quit Cadence, rebuild it with `./build.sh` and run `.venv/bin/python3 pipeline/shrink_audio.py`. It turns older recordings into files about seven times smaller. An app from before that change does not find them and would make each one again. Or remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
 
 To move to another Mac, copy `reader/library/` into the same place there. See [Set up a new Mac](../../docs/new-mac.md).
 

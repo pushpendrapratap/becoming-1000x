@@ -17,9 +17,19 @@ function open(savedState) {
   page.run(`
     var drawn = [], timers = [], players = []
     Scenes.draw = (host, scene, options) => {
-      const view = { scene, options, applied: [], destroyed: false }
+      const view = { scene, options, applied: [], destroyed: false, hidden: 0 }
       drawn.push(view)
-      return { apply: (step, instant) => view.applied.push([step, !!instant]), destroy: () => (view.destroyed = true) }
+      return {
+        apply: (step, instant) => view.applied.push([step, !!instant]),
+        destroy: () => (view.destroyed = true),
+        hidden: () => view.hidden,
+        reveal() {
+          while (view.hidden) {
+            view.hidden--
+            options.revealed()
+          }
+        },
+      }
     }
     setTimeout = (callback) => timers.push(callback)
     var fire = () => timers.splice(0).forEach((callback) => callback())
@@ -1761,6 +1771,17 @@ const cases = {
       assert.match(words(), /Taught as General, because the subject was not clear: By what it holds\\. Change/)
       assert.doesNotMatch($('panel').innerHTML, /suggested/)
 
+      // A book about two fields is taught as the first, and as the second where it turns to that.
+      index({ ...guess, second: 'law-policy' })
+      openLessons()
+      assert.match(words(), /Taught as Computer &lt;systems&gt; with Law: Break the simple design\\. Change/)
+      lessonTeach('general')
+      assert.match(words(), /Taught as General: By what it holds/, 'a choice is taught as it is')
+      lessonTeach('computer-systems')
+      index({ ...guess, second: 'astrology' })
+      openLessons()
+      assert.match(words(), /Taught as Computer &lt;systems&gt;: Break/)
+
       // A list that an older Cadence made does not say it. It is made again, once.
       const plans = ops('lessonPlan').length
       L.planAsked = false // as when the edition has just been opened
@@ -2344,6 +2365,62 @@ async function main() {
     assert.match($('lsHint').textContent, /Move the sliders/)
     key(' ')
     assert.equal(P.n, at('code'))
+
+    // So does any other picture with sliders, and it has the mark of a lab. Variables of a program are none.
+    {
+      const end = at('lab', 2), k = flat[end].scene, lab = P.lesson.scenes[k]
+      for (const [kind, vars, wait] of [
+        ['sim', [{}], 'lab'], ['plot', [{}, {}], 'lab'], ['sim', undefined, ''], ['plot', [], ''], ['trace', ['a'], ''],
+      ]) {
+        P.lesson.scenes[k] = { ...lab, kind, vars }
+        lessonGo(end)
+        lessonSpoken(P.n, P.token)
+        assert.equal(P.wait, wait, kind)
+        assert.equal($('lsHint').textContent.replace(/ and.*/, ''), wait && (vars.length > 1 ? 'Move the sliders' : 'Move the slider'))
+        assert.equal(lessonSegments(P).includes('Scene ' + (k + 1) + ', lab'), !!wait, kind)
+      }
+      P.lesson.scenes[k] = lab
+    }
+
+    // A value that the picture hides waits for a guess. The last "?" or the button shows it, and the
+    // lesson goes on when there was time to read it.
+    {
+      const n = at('code'), view = () => drawn.at(-1)
+      lessonGo(n)
+      view().hidden = 2
+      lessonSpoken(P.n, P.token)
+      assert.equal(P.wait, 'guess')
+      assert.match($('lsHint').textContent, /^Guess the new values/)
+      assert.equal($('lsGo').textContent, 'Show them')
+      fire()
+      assert.equal(P.n, n)
+      view().hidden = 1 // a click in the picture
+      view().options.revealed()
+      assert.equal(P.wait, 'guess', 'another one is left')
+      key(' ')
+      assert.equal(view().hidden, 0)
+      assert.deepEqual([P.n, P.wait, $('lsHint').textContent], [n, '', ''], 'first it can be read')
+      fire()
+      assert.equal(P.n, n + 1)
+
+      // Asked for while the voice still speaks: nothing is left to wait for.
+      lessonGo(n)
+      view().options.revealed()
+      assert.equal(P.n, n)
+      lessonSpoken(P.n, P.token)
+      assert.equal(P.wait, '')
+
+      // Without sound the first press shows it and the second goes on.
+      key('m')
+      lessonGo(n)
+      view().hidden = 1
+      key(' ')
+      fire()
+      assert.deepEqual([P.n, view().hidden], [n, 0])
+      key(' ')
+      assert.equal(P.n, n + 1)
+      key('m')
+    }
 
     // A question waits for an answer. A number key chooses, and the explanation follows.
     lessonGo(at('quiz'))

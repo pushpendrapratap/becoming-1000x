@@ -324,11 +324,11 @@
       ].map((id) => document.getElementById(id))
       const esc = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
       const toast = (text) => (status.textContent = text)
-      const importing = (text, code = false) => {
+      const importing = (text, kind) => {
         if (controls.hidden) quick.disabled = false
         controls.hidden = false
         ways.hidden = drop.hidden = true // one import at a time
-        quick.hidden = code // a repository import has no slow questions to skip
+        quick.hidden = kind === 'repository' // it has no slow questions to skip
         // “Reading page 12 of 300” and “Building field test 3 of 13” say how far this stage is.
         const [, done, all] = String(text).match(/(\d+) of (\d+)/) || []
         if (all > 0) bar.setAttribute('aria-valuenow', Math.round((100 * done) / all))

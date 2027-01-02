@@ -39,6 +39,22 @@ extension ReaderWindow {
         applyZoom()
         view.navigationDelegate = self
         view.loadFileURL(page, allowingReadAccessTo: Locations.reader)
+        findFigures()
+    }
+
+    /// Have the place of each figure on its page found, for a book imported before Cadence did that.
+    /// It takes seconds. Nothing waits for it, because the page asks for the result when it reaches a
+    /// figure (`region` in app.js) and shows the whole page until then.
+    private func findFigures() {
+        func exists(_ name: String) -> Bool {
+            FileManager.default.fileExists(atPath: edition.appendingPathComponent(name).path)
+        }
+        guard !key.isEmpty, exists("source.pdf"), !exists("regions.js") else { return }
+        let search = Locations.pythonProcess("pdf_figures.py", [edition.path])
+        search.qualityOfService = .utility
+        search.standardInput = FileHandle.nullDevice
+        search.standardOutput = FileHandle.nullDevice
+        do { try search.run() } catch { NSLog("Cadence can’t look for figures: %@", error.localizedDescription) }
     }
 
     /// Show the open page again, with the progress that is on disk now.

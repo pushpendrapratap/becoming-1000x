@@ -15,6 +15,20 @@ window.Discovery = (() => {
       fingerprint = (Math.imul(fingerprint, 31) + character.codePointAt(0)) >>> 0
     return { key: key + '-' + fingerprint, activity, name: activity.title }
   }
+  // A record under another key of this exercise was made when it asked other questions. Finished work
+  // and "Test me tomorrow" stay under their key, and today's question is their recall. The choices in
+  // such a record are places in questions that are gone: `now` marks the ones made since.
+  function earlier(prefix, row) {
+    const records = S.discovery?.records || {}
+    const done = key => !!records[key]?.reason?.completed
+    if (row && done(row.key)) return row
+    const [key] = Object.keys(records)
+      .filter(key => key.startsWith(prefix + '-') && key !== row?.key &&
+        (records[key].studied != null || records[key].reason))
+      .sort((a, b) => done(b) - done(a) || (records[b].studied || 0) - (records[a].studied || 0))
+    if (!key || (records[row?.key] && !done(key))) return row
+    return { ...row, key, now: row?.key, kept: true }
+  }
   // Local exercises are built the first time the map or an exercise needs them,
   // and kept: an edition never changes while it is open. Opening a book stays fast.
   const built = new Map()
@@ -34,7 +48,7 @@ window.Discovery = (() => {
   }
   // Practice leaves the chapter test's questions unasked until the test is done.
   // An exercise already begun stays the one it was, whichever kind it is.
-  function chapterExercise(ch) {
+  function chapterVariant(ch) {
     const records = S.discovery?.records || {}
     const closed = variant(ch, false)
     const tested = data.tests[ch]?.length && S.tests?.[ch]?.length === data.tests[ch].length
@@ -44,6 +58,12 @@ window.Discovery = (() => {
     if (open.row && records[open.row.key]) return open
     if (closed.row && records[closed.row.key]) return closed
     return tested ? open : closed
+  }
+  function chapterExercise(ch) {
+    const { row, problem } = chapterVariant(ch)
+    const kept = earlier('c' + ch, row)
+    // A chapter that no longer makes an exercise still shows the work done on it.
+    return { problem, row: kept && { name: C[ch].name, activity: null, ch, from: C[ch].at, ...kept } }
   }
   let featured
   function feature() {
@@ -57,7 +77,7 @@ window.Discovery = (() => {
       }
     }
     return (featured = spotlight
-      ? [{ ...localRow('race', spotlight), ch: spotlightChapter, from: C[spotlightChapter].at }] : [])
+      ? [{ ...earlier('race', localRow('race', spotlight)), ch: spotlightChapter, from: C[spotlightChapter].at }] : [])
   }
   function localExercises() {
     const local = [], missing = []
@@ -80,8 +100,25 @@ window.Discovery = (() => {
         ch: part?.ch, from: part?.from })
     }
     // Book order, with a chapter's tutor exercises first. Questions of your own have no chapter.
-    return [...feature(), ...guided, ...local].sort((a, b) =>
+    const list = [...feature(), ...guided, ...local].sort((a, b) =>
       (a.ch ?? C.length) - (b.ch ?? C.length) || !a.id - !b.id || (a.from || 0) - (b.from || 0))
+    scheduleOld(list)
+    return list
+  }
+  // Whether anything about a finished exercise says that it should come back soon. With one case
+  // only, the choice itself is the score, unless it was made in a question that is gone.
+  const missed = (r, a) => !!(r.helped || r.reason?.first === false || r.applied === false ||
+    (a && !a.apply && (r.recalled ?? r.prediction) !== a.predict.answer))
+  // Exercises finished before there were reviews have no day to come back on. They get one here.
+  function scheduleOld(list) {
+    let changed = false
+    for (const row of list) {
+      const r = S.discovery?.records?.[row.key]
+      if (!r?.reason?.completed || r.review || row.activity === null) continue
+      plan.schedule(r, !missed(r, row.kept ? null : row.activity), today())
+      changed = true
+    }
+    if (changed) save()
   }
   // The chapter being read or listened to, where practice starts.
   const here = () => A[labPosition()]?.ch ?? 0
@@ -216,13 +253,11 @@ window.Discovery = (() => {
     const records = S.discovery?.records || {}
     const r = row.sample ? {} : records[row.key] || {}
     const persist = () => { if (!row.sample) save() }
-    const a = activity, q = a.apply
+    const a = activity, q = a?.apply
     // With no second case, a later day asks the first one again from memory.
-    const asked = q || a.predict
+    const asked = q || a?.predict
     const pick = () => q ? r.last : r.recalled
     const finished = () => !!r.reason?.completed
-    const missed = () => r.helped || r.reason?.first === false ||
-      (q ? r.applied === false : (r.recalled ?? r.prediction) !== a.predict.answer)
     const schedule = passed => { if (!row.sample) plan.schedule(r, passed, today()) }
     // Local exercises and the sample are already mixed when they are built.
     const places = test => row.id ? displayOrder(row.key + test.question, test.options.length)
@@ -231,11 +266,46 @@ window.Discovery = (() => {
       '<button class="answer"><b>' + (i + 1) + '</b>' + esc(test.options[index]) + '</button>').join('')
     const hear = '<button class="dc-link" id="dcHear">Listen</button>'
     const forward = label => '<button class="solid" id="dcNext">' + label + ' →</button>'
+    const comesBack = () => {
+      const due = r.review?.day - today()
+      return due > 0 ? '<p class="summary">This comes back ' + (due === 1 ? 'tomorrow' : 'in ' + due + ' days') + '.</p>' : ''
+    }
+    const judged = (question, selected) => {
+      const feedback = question.feedback?.[selected]
+      return selected === question.answer ? question.why + (feedback ? ' ' + feedback : '') :
+        (feedback || question.repair) + ' ' + question.why
+    }
+    // The page of an exercise done when it asked something else. Its draft and old feedback belong to
+    // that question, so they are only shown: nothing here grades or changes them.
+    function memory() {
+      if (!a && plan.due(r, today())) {
+        schedule(true)
+        persist()
+      }
+      const selected = a && r.asked === row.now ? pick() : null
+      const words = [...new Set([r.reason?.answer, r.reason?.draft].filter(Boolean))]
+      const advice = (r.reason?.findings || []).flatMap(f => [f.reason, f.followUp]).filter(Boolean)
+      const paragraphs = list => list.map(text => '<p>' + esc(text) + '</p>').join('')
+      lessonPanel('discovery', (finished() ? 'Review' : 'Saved') + ' · ' + row.name,
+        '<section id="discovery" tabindex="-1" aria-label="Review"><div class="dc-bar">' +
+        btn('‹ Map', 'Discovery.path()', 'dc-link') + '<small>Local practice</small></div><div class="dc-beat">' +
+        '<h2>' + (selected === asked?.answer ? 'Your choice fits.' : selected != null ? 'Here’s the missing step.' :
+          finished() ? 'You practised this.' : 'Saved for tomorrow.') + '</h2>' +
+        '<p class="summary">This exercise has been rewritten since you worked on it. Your work is kept.</p>' +
+        (selected != null ? '<p>' + esc(asked.question) + '</p><p><b>' + esc(asked.options[asked.answer]) +
+          '</b> · ' + esc(judged(asked, selected)) + '</p>' : '') + comesBack() +
+        (words.length ? '<details class="dc-details" open><summary>Your explanation</summary>' + paragraphs(words) +
+          (advice.length ? '<p class="summary">Feedback you had</p>' + paragraphs(advice) : '') + '</details>' : '') +
+        '<div class="dc-foot">' + (a ? '<button class="solid" id="dcRecall">Try today’s question →</button>' : '') +
+        btn('Your map', 'Discovery.path()', 'ghost') + '</div></div></section>')
+      $('discovery').focus?.({ preventScroll: true })
+      if (a) $('dcRecall').onclick = () => render('apply')
+    }
     function render(step) {
       const prediction = step === 'predict', exploring = step === 'explore', applying = step === 'apply'
       const done = step === 'result', question = prediction || exploring ? a.predict : asked
       const test = prediction || applying
-      const again = applying && (!q || finished())
+      const again = applying && (!q || finished() || row.kept)
       const label = prediction ? 'Predict' : exploring ? 'Explore' : again ? 'From memory' :
         applying ? 'New case' : done ? 'Review' : 'Explain'
       const selected = exploring ? r.prediction : pick()
@@ -244,9 +314,7 @@ window.Discovery = (() => {
       // Some passages are their own explanation. Say them once.
       const repeats = a.explain === a.predict.why
       const correct = question && selected === question.answer
-      const feedback = question?.feedback?.[selected]
-      const comment = selected == null ? '' : correct ? question.why + (feedback ? ' ' + feedback : '') :
-        (feedback || question.repair) + ' ' + question.why
+      const comment = selected == null ? '' : judged(question, selected)
       const stage = exploring ? 2 : prediction ? 1 : applying ? 3 : done ? 5 : 4
       let body, speech
       if (test) {
@@ -258,7 +326,8 @@ window.Discovery = (() => {
           '<p class="summary">' + (prediction ? 'Make a guess. You’ll see why.' :
             again ? 'Answer before you look back.' + (finished() ? ' Your first score stays as it was.' : '') :
             row.graded && !r.helped ? 'Your first choice and explanation count together.' : 'Practice · unscored') + '</p>' +
-          (applying ? '<button id="dcHint" class="dc-link">Review the idea · unscored</button>' : '')
+          // Looking back leads through the choices made before, which a kept record no longer has.
+          (applying && !row.kept ? '<button id="dcHint" class="dc-link">Review the idea · unscored</button>' : '')
       } else if (exploring) {
         speech = comment + (repeats ? '' : ' ' + a.explain)
         const verdict = correct ? 'Your prediction was right. ' : 'Revisit your prediction. '
@@ -279,14 +348,13 @@ window.Discovery = (() => {
         const title = selected == null ? 'Your explanation' : correct ? 'Your choice fits.' : 'Here’s the missing step.'
         speech = title + ' ' + comment
         // A missed exercise can be tried again here, and comes back by itself.
-        const retry = !row.sample && (r.review ? r.review.level === 0 : missed())
-        const due = r.review?.day - today()
+        const retry = !row.sample && (r.review ? r.review.level === 0 : missed(r, a))
         body = '<h2>' + title + '</h2>' + (selected != null ? '<p>' + esc(asked.question) + '</p><p><b>' +
           esc(asked.options[asked.answer]) + '</b> · ' + esc(comment) + '</p>' : '') +
-          (due > 0 ? '<p class="summary">This comes back ' + (due === 1 ? 'tomorrow' : 'in ' + due + ' days') + '.</p>' : '') +
+          comesBack() +
           '<div id="dcReason"></div><div class="dc-foot">' +
           (retry ? '<button id="dcRetry" class="ghost">Try again</button>' : '') +
-          '<button id="dcAgain" class="ghost">Explore again</button>' +
+          (row.kept ? '' : '<button id="dcAgain" class="ghost">Explore again</button>') +
           forward(!row.sample && plan.next(rows(), records, today(), here()) ? 'Next puzzle' : 'Your map') + '</div>'
       }
       lessonPanel('discovery', label + ' · ' + a.title,
@@ -313,7 +381,7 @@ window.Discovery = (() => {
         }
       }
       if (test) {
-        if (applying) $('dcHint').onclick = () => {
+        if (applying && !row.kept) $('dcHint').onclick = () => {
           // Looking back during a review is a miss for the review only. The first score stands.
           if (finished()) schedule(false)
           else {
@@ -337,6 +405,7 @@ window.Discovery = (() => {
               return render('explore')
             }
             const reviewing = finished()
+            if (row.kept) r.asked = row.now
             if (q) plan.answer(r, q, index, today())
             else {
               r.recalled = index
@@ -348,6 +417,7 @@ window.Discovery = (() => {
               if (!passed || !r.review || r.review.day <= today()) schedule(passed)
             }
             persist()
+            if (reviewing && row.kept) return memory()
             render(reviewing ? 'result' : 'reason')
           }
         })
@@ -374,14 +444,14 @@ window.Discovery = (() => {
         const next = $('dcNext')
         dispose = DiscoveryReason.mount($('dcReason'), a, r, (typing) => {
           next.disabled = !r.reason.completed
-          if (r.reason.completed && !r.review) schedule(!missed())
+          if (r.reason.completed && !r.review) schedule(!missed(r, a))
           // Not at every key: the whole progress is written each time.
           typing && !row.sample ? saveSoon(1500) : persist()
         })
         next.disabled = !r.reason.completed
         next.onclick = () => done ? (row.sample ? path() : start()) : render('result')
         if (done) {
-          $('dcAgain').onclick = () => render('explore')
+          if (!row.kept) $('dcAgain').onclick = () => render('explore')
           if ($('dcRetry')) $('dcRetry').onclick = () => render('apply')
         }
       }
@@ -396,9 +466,19 @@ window.Discovery = (() => {
       r.deferred = false
       persist()
     }
+    if (row.kept) {
+      if (!a || (!owed && (finished() || r.deferred))) return memory()
+      // Answered today but not yet explained: carry on with the explanation.
+      return render(!finished() && r.asked === row.now ? 'reason' : 'apply')
+    }
     render(finished() ? (owed ? 'apply' : 'result') : r.deferred ? (owed ? 'apply' : 'explore') :
       r.studied != null ? (q && !('applied' in r) ? 'apply' : 'reason') :
       'prediction' in r ? 'explore' : 'predict')
   }
-  return { start, path, sample, tutor, closed, offer }
+  /** The exercise made from the text of one chapter, for Today and the page of a chapter: {key, open}, or null. */
+  function local(ch) {
+    const { row } = chapterExercise(ch)
+    return row && { key: row.key, open: () => { if (readable()) open(row, row.activity) } }
+  }
+  return { start, path, sample, tutor, closed, offer, local }
 })()

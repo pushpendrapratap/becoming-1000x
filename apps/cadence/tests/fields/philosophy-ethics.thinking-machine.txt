@@ -1,0 +1,9 @@
+Could a Machine Understand?
+
+Imagine that you sit in a closed room with a thick book of rules. Slips of paper with Chinese signs come in through a slot. You look up the signs, copy out others as the book tells you, and push them back. To the people outside your answers are perfect. Yet you do not understand a word. Searle used this story in 1980 to argue that a computer that runs the right program does not thereby understand anything, since you do all that the program does.
+
+State the argument step by step. Programs work by the shape of signs alone. Minds have thoughts that are about something. Shape alone is never enough for being about something. Therefore no program is by itself a mind. The argument is valid. Is it sound? The third premise carries the weight, and the story is meant to make it seem obvious.
+
+The best-known objection says that we looked in the wrong place. Not you, but the whole system of person, book and paper understands. Searle replied that you might learn the whole book by heart, and then there is nothing outside you, and still no understanding. A critic may answer that this only moves the question: why should one body not hold two minds, one of which cannot speak for the other?
+
+Notice that the intuition depends on the picture. We imagine a few slips and an hour of work. A book that could pass the test would fill a planet. Whether our judgement about the small room holds for the large one is itself a claim that needs a reason.

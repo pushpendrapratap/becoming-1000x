@@ -92,13 +92,30 @@ def discovery(code):
     }
 
 
+def prose_and_code(source):
+    """(the lines that can be quoted, [the lines of each listing]), as tutor_sources.listing marks them."""
+    prose, listings, block = [], [], None
+    for line in source:
+        if re.match(r"(Code|In the figure) on page \d+:$", line):
+            block = []
+            if line.startswith("Code"):
+                listings.append(block)
+        elif line in ("End of code", "End of figure"):
+            block = None
+        else:
+            (prose if block is None else block).append(line)
+    return prose, listings
+
+
 def book_lesson(source, interactive=False):
-    # A quote needs a handful of real words. Headings and the list of figures are not the book.
-    listing = source.index(FIGURES) if FIGURES in source else len(source)
+    # A quote needs a handful of real words. Headings, the names of figures and chapters, and the
+    # list of figures are not the book.
+    prose, listings = prose_and_code(source)
+    end = prose.index(FIGURES) if FIGURES in prose else len(prose)
     passages = [
         line
-        for line in source[:listing]
-        if len(re.findall(r"[A-Za-z]{2,}", line)) >= 5 and not re.match(r"## |\[Figure F\d+ ", line)
+        for line in prose[:end]
+        if len(re.findall(r"[A-Za-z]{2,}", line)) >= 5 and not line.startswith(("## ", "["))
     ]
     quotes = [" ".join(passage.split()[:12]) for passage in passages] or [
         "nothing to quote here at all"
@@ -141,6 +158,17 @@ def book_lesson(source, interactive=False):
                 "title": "Look at the page",
                 "stop": figure,
                 "steps": [{"say": "Look at this figure."}],
+            },
+        )
+    if listings:
+        scenes.append(
+            {
+                "kind": "code",
+                "title": "The listing",
+                "ref": {"quote": second},
+                "code": listings[0][:8],
+                "marks": [{"k": "top", "from": 1, "to": 1, "note": "Where it starts"}],
+                "steps": [{"say": "Read the first line.", "show": ["top"]}],
             },
         )
     scenes.append(quiz({"quote": first}))

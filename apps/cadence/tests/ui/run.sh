@@ -92,12 +92,15 @@ PY
 import json, sys
 from pathlib import Path
 sys.path.insert(0, "pipeline")
-from edition import read_script
+from edition import read_script, write_script
 from voice import audio_id
 folder = Path(sys.argv[1])
 data = folder / "book.js"
 book = read_script(data)
-del book["sourceAudit"]
+del book["sourceAudit"], book["questionRules"]
+tests = read_script(folder / "tests.js")
+tests[1][0][1] = "What does Figure 2 show?"
+write_script(folder / "tests.js", "tests", tests)
 data.write_text("const book=" + json.dumps(book))
 item = book["items"][1]
 text = "Two workers can drain the queue faster."
@@ -110,7 +113,9 @@ PY
                 print -n '{"i":1,"marks":{"1":true},"notes":{"1":"winter"}}' > build/original
                 cp build/original "$folder/progress.json"
                 launch legacy
-                cmp build/original "$folder/progress.json" && echo "PASS progress unchanged" || echo "FAIL progress changed" ;;
+                cmp build/original "$folder/progress.json" && echo "PASS progress unchanged" || echo "FAIL progress changed"
+                launch questions
+                grep -q "Figure 2 show" "$folder/tests.js" && echo "FAIL old question kept" || echo "PASS new questions saved" ;;
             save)
                 edition=$(CADENCE_MODELS="$app/../../models" .venv/bin/python3 pipeline/import_repo.py fixture-repo | sed -n 's/^OPEN //p')
                 chmod a-w "reader/library/$edition"
@@ -155,9 +160,9 @@ PY
             *) launch "$name" ;;
         esac
     ) > "$log" 2>&1 || true
-    # These two launch the app twice, and both must finish.
+    # These launch the app twice, and both must finish.
     local finished=1
-    [[ $name == (save|damaged) ]] && finished=2
+    [[ $name == (save|damaged|legacy) ]] && finished=2
     if (( $(grep -c 'COMPLETE\|RETRY TESTS\|on-demand synthesis' "$log") < finished )) || grep -q '^FAIL\|TESTS · [1-9]' "$log" || ! grep -qE 'TEST COMPLETE|OFFLINE COMPLETE|ORAL TESTS COMPLETE|RETRY TESTS|on-demand synthesis' "$log"; then
         echo "FAIL $name. Log and screenshots: $box"
         tail -5 "$log"

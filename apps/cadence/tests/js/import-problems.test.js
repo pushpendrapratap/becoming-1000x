@@ -23,7 +23,7 @@ loadEdition(edition).run(`
   // by then another answer may be under way.
   for (const status of ['Opening PDF…', 'Reading page 5 of 300']) {
     oralBusy = true
-    importing(status, false)
+    importing(status, 'book')
     assert.equal(shown(), status)
     assert.equal(cancelled(), 1, status)
   }
@@ -34,18 +34,18 @@ loadEdition(edition).run(`
   const testPanel = $('panel').innerHTML
   oralBusy = true
   const before = cancelled()
-  importing('Reading page 10 of 300', false)
+  importing('Reading page 10 of 300', 'book')
   assert.equal($('panel').innerHTML, testPanel, 'a test stays open')
   assert.equal(cancelled(), before, 'and its recording goes on')
   assert.match($('toast').textContent, /⌘O/)
   toast('')
-  importing('Reading page 15 of 300', false)
+  importing('Reading page 15 of 300', 'book')
   assert.equal($('toast').textContent, '')
   oralBusy = false
   closePanel()
   S.voice = 'system'
   jump(0, true)
-  importing('Building field test 3 of 13', false)
+  importing('Building field test 3 of 13', 'book')
   assert.ok(playing && !dlg.open, 'listening goes on')
 
   // ⌘O asks for it. The app names no kind of source then.
@@ -57,19 +57,95 @@ loadEdition(edition).run(`
   assert.ok(dlg.open, 'also when nothing else was open since it was closed')
   closePanel()
 
-  importing('Reading repository…', true)
+  importing('Reading repository…', 'repository')
   assert.match($('panel').innerHTML, /source tour.*Cancel import/)
   assert.doesNotMatch($('panel').innerHTML, /text recall/)
   // Before its sheet opens, src/RepositoryOptions.swift looks at the branches. That can take a while.
   closePanel()
-  importing('Reading repository branches…', true)
+  importing('Reading repository branches…', 'repository')
   assert.equal(shown(), 'Reading repository branches…')
   closePanel()
-  importing('Indexing file 200…', true)
+  importing('Indexing file 200…', 'repository')
   assert.ok(!dlg.open)
   importing('Indexing file 200…')
   assert.match($('panel').innerHTML, /source tour/, 'it is still a repository')
   closePanel()
+
+  // ---- Better questions for a book that an older version imported
+  const offer = () => {
+    tab = 2
+    draw()
+    return $('list').innerHTML.match(/Write better questions<small>([^<]+)/)?.[1]
+  }
+  const everyTest = tests.length - 1
+  assert.equal(offer(), undefined, 'this book has the newest questions')
+  delete book.questionRules
+  assert.equal(offer(), undefined, 'an app that cannot write them does not offer it')
+  window.canRewriteQuestions = true
+  assert.equal(offer(), 'For the ' + everyTest + ' tests you haven’t begun')
+  // Those with an answer, an explanation or a review card stay as they are.
+  const saved = JSON.stringify(S)
+  S.tests = { 1: [{ ok: true }], 2: [] }
+  assert.equal(untouchedTests(), everyTest - 1)
+  S.tests = {}
+  S.retakes = { 1: [] }
+  S.oral = { '1-3': { stage: 'initial' } }
+  S.cards = { '2-0': { level: 0, due: 1 }, '2-1': { level: 0, due: 1 } }
+  assert.equal(untouchedTests(), everyTest - 2)
+  assert.equal(offer(), 'For the ' + (everyTest - 2 === 1 ? 'test' : everyTest - 2 + ' tests') + ' you haven’t begun')
+  for (let ch = 1; ch <= everyTest; ch++) S.cards[ch + '-0'] = { level: 0, due: 1 }
+  assert.equal(offer(), undefined, 'nothing could change')
+  Object.assign(S, { tests: {}, retakes: {}, oral: {}, cards: {} })
+
+  betterQuestions()
+  assert.match($('panel').innerHTML, new RegExp(everyTest + ' tests have no answer yet'))
+  assert.match($('panel').innerHTML, /rewriteQuestions/)
+  importing('Reading the questions…', 'questions')
+  assert.equal(shown(), 'Reading the questions…')
+  assert.match($('panel').innerHTML, /Writing better questions.*go on reading.*text recall.*>Stop</)
+  closePanel()
+  importNoted = false
+  importing('Writing new questions for test 1 of ' + everyTest, 'questions')
+  assert.ok(!dlg.open)
+  assert.match($('toast').textContent, /^The questions are still being written.*⌘O/)
+
+  // They take the place of the old ones in the open page. One that is on the screen is asked anew.
+  const fresh = () => JSON.parse(JSON.stringify({ tests, rubrics, repairs, caseBank }))
+  const banks = fresh()
+  banks.tests[1][0][1] = 'Why do the workers never wait?'
+  banks.rubrics[1][0][0] = 'A new idea'
+  banks.repairs[1][0][0] = 'A new hint'
+  banks.caseBank[1][3][0] = 'A new case'
+  const queue = { tests, rubrics, repairs, caseBank }
+  test(1)
+  const find1 = $('panel').querySelector
+  $('panel').querySelector = (selector) => (selector === '.question' && $('panel').innerHTML.includes('class="question"') ? { style: {}, focus() {} } : null)
+  assert.doesNotMatch($('panel').innerHTML, /never wait/)
+  newQuestions(banks, '3 tests have new questions.')
+  assert.match($('panel').innerHTML, /never wait/)
+  assert.equal($('toast').textContent, '3 tests have new questions.')
+  for (const [name, rows] of Object.entries(queue)) assert.equal(JSON.stringify(rows), JSON.stringify(banks[name]), name)
+  assert.equal(offer(), undefined, 'and the offer is gone')
+  // An answered question stays on the screen until you go on.
+  banks.tests[1][0][1] = 'Another one?'
+  session.answered = true
+  newQuestions(banks, '')
+  assert.match($('panel').innerHTML, /never wait/)
+  closePanel()
+  $('panel').querySelector = find1
+
+  // The panel that waited for them is closed, or says why there are none.
+  importing('Writing new questions for test 2 of 3')
+  newQuestions(banks, 'One test has new questions.')
+  assert.ok(!dlg.open)
+  importing('Writing new questions for test 2 of 3')
+  questionsFailed('The <b>disk</b> is full.')
+  assert.match($('panel').innerHTML, /stay as they are.*The &lt;b&gt;disk&lt;.*is full/)
+  closePanel()
+  questionsFailed('The disk is full.')
+  assert.ok(!dlg.open)
+  assert.equal($('toast').textContent, 'No new questions. The disk is full.')
+  Object.assign(S, JSON.parse(saved))
 
   // ---- A repository on GitHub
   const ask = (address) => {
@@ -181,7 +257,7 @@ try {
         const list = $('otherBooks').innerHTML
         assert.ok(list.includes('A &lt; B') && !list.includes('This one'), list)
         ;(0, eval)(list.match(/onclick="([^"]+)"/)[1])
-        importing('Reading page 5 of 300', false)
+        importing('Reading page 5 of 300', 'book')
         assert.equal($('importStatus').textContent, 'Reading page 5 of 300')
         closePanel()
         assert.ok(dlg.open && $('panel').innerHTML.includes('incomplete'), 'there is nothing behind it')

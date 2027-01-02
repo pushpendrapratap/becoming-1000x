@@ -11,10 +11,14 @@ command -v node >/dev/null || { echo "The JavaScript tests need node: https://no
 work=$(mktemp -d "$PWD/build/test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# The checks do not depend on each other, so they run side by side. What one prints is shown only if it fails.
-pids=() names=()
+# The checks do not depend on each other, so they run side by side, one for each processor core. All
+# at once they would only wait for memory. What one prints is shown only if it fails.
+zmodload zsh/parameter
+cores=$(sysctl -n hw.logicalcpu)
+pids=() names=() running=()
 check() {
     local name=$1; shift
+    while running=(${(M)jobstates:#running*}); (( $#running >= cores )); do sleep 0.05; done
     "$@" > "$work/$name.log" 2>&1 &
     pids+=($!) names+=($name)
 }
@@ -45,7 +49,7 @@ repository=$(.venv/bin/python3 "$work/pipeline/import_repo.py" "$work/fixture-re
 check import-problems node tests/js/import-problems.test.js "$work/reader/library/$pdf"
 check codebase node tests/js/codebase.test.js "$work/reader/library/$repository"
 for kind in pdf repository; do
-    for name in discovery lesson completion listening shared-moments study-progress study-tools recall today; do
+    for name in discovery lesson completion listening shared-moments study-progress study-tools recall today answers panels; do
         check $name-$kind node tests/js/$name.test.js "$work/reader/library/${(P)kind}"
     done
 done

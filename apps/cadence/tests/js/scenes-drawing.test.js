@@ -137,6 +137,42 @@ console.log('PASS a box may be called "constructor"')
 }
 console.log('PASS a chart can be explained column by column, and its bars keep their names')
 
+// ---- A chart: its numbers and colours stay apart
+{
+  const bars = (a, b, x = ['one', 'two', 'three', 'four']) => ({
+    kind: 'chart', title: 'two', type: 'bar', x, steps: [{ say: 'all', show: ['p', 'f'] }],
+    series: [{ k: 'p', label: 'Producer', values: a }, { k: 'f', label: 'Replica fetcher', values: b }],
+  }) // prettier-ignore
+  const numbers = (scene) => {
+    const host = draw(scene).host,
+      size = parseInt(host.querySelector('.sc-chart').style['--sc-value'])
+    return [size, host.querySelectorAll('.sc-value').filter((e) => !e.classes.has('sc-value-asked')).map((e) => e.textContent)]
+  } // prettier-ignore
+  assert.deepEqual(numbers(bars([1, 2, 3], [4, 5, 6], ['one', 'two', 'three'])), [30, ['1', '2', '3', '4', '5', '6']])
+  const [size, shown] = numbers(bars([1480, 1510, 1490, 1500], [1510, 1495, 1470, 1505]))
+  assert.ok(size < 24 && shown.length === 8, `“1,480” and “1,510” do not run together: ${size}`)
+  const long = numbers(bars([-1234.5, 13510, 1, 2], [11510, 12.5, 3, 4]))
+  assert.deepEqual(long[1], ['-1,234.5', '13.5K'], 'where eight find no room, the highest and the lowest stay')
+  // Five of the six colours belong to things that the lesson keeps coming back to.
+  const tones = new Map(['producer', 'broker', 'topic', 'consumer', 'group'].map((name, i) => [name, i + 1]))
+  const entries = draw(bars([1, 2], [3, 4]), { tones }).host.querySelectorAll('.sc-legend-entry')
+  const colours = entries.map((e) => e.className.match(/sc-tone\d/)[0])
+  assert.deepEqual(colours, ['sc-tone1', 'sc-tone6'], 'the other one gets the colour that is free')
+  const sizeOf = (unit, ...labels) => {
+    const series = labels.map((label, i) => ({ k: 's' + i, label, values: [1, 2] }))
+    return parseInt(draw({ kind: 'chart', title: 'l', type: 'bar', unit, x: ['a', 'b'], series, steps: [] }).host.querySelector('.sc-legend').style.fontSize)
+  } // prettier-ignore
+  assert.equal(sizeOf('ms', 'Before', 'After'), 25)
+  const small = sizeOf('thousand requests per second', 'Synchronous replication', 'Asynchronous replication', 'No replication')
+  assert.ok(small < 20 && small >= 16, `long names leave the unit its place: ${small}`)
+  // The numbers of the last column would cover the names of the lines.
+  const steps = [[], [0], [1]].map((point) => ({ say: 'look', show: ['p', 'f'], point }))
+  const line = draw({ ...bars([2, 960], [1, 900], ['one', 'two']), type: 'line', steps })
+  const left = (n) => (line.apply(n), line.host.querySelector('.sc-said-list').classes.has('sc-said-left'))
+  assert.deepEqual([left(1), left(2)], [false, true])
+}
+console.log('PASS the numbers and the colours of a chart can be told apart')
+
 // ---- Code: the margin that all lines share goes, the numbers of the lines stay
 {
   const code = ['\t\tdef get(self):', '', '\t\t\treturn self.items'],
@@ -185,6 +221,26 @@ console.log('PASS a figure of a book is cut out of its page')
   assert.equal(stage.getAttribute('aria-describedby'), view.host.querySelector('.sc-hidden').id)
 }
 console.log('PASS a picture can be heard, as far as it has come')
+
+// ---- Formulas: with the names at the sliders, and read aloud as one says them
+{
+  const vars = [['hits', 'Relevant results'], ['k', 'Results returned']].map(([k, label]) => ({ k, label, min: 1, max: 9, value: 3 })) // prettier-ignore
+  const written = (expr, label) => {
+    const lab = { kind: 'lab', title: 'l', vars, expr, result: { label }, steps: [] }
+    return draw(lab).host.querySelector('.sc-expr').querySelector('math').getAttribute('aria-label')
+  }
+  assert.equal(written('hits / k', 'Precision'), Scenes.kit.mathWords('"Precision" = "Relevant results" / "Results returned"'))
+  assert.match(written('1e3 * hits', ''), /^1e3|^1 ?000|^1/, 'the e of a number is no name')
+  const heard = (...parts) => {
+    const scene = { kind: 'formula', title: 'f', parts: parts.map(([words, note], i) => ({ k: 'p' + i, text: words, note })), steps: [] } // prettier-ignore
+    const view = draw(scene)
+    view.apply(0)
+    return view.host.querySelector('.sc-hidden').textContent
+  }
+  assert.equal(heard(['precision', 'what is right'], ['='], ['hits']), 'precision, what is right. =. hits')
+  assert.equal(heard(['E', 'energy'], ['='], ['m'], ['c^2', 'light']).split('. ').at(-1), Scenes.kit.mathWords('c^2') + ', light')
+}
+console.log('PASS formulas have the names of their sliders and can be heard')
 
 // ---- Less motion: everything is there at once
 {

@@ -139,7 +139,8 @@ def attempt(entry, find, audio_folder, m4a):
         print("error", flush=True)
     except Exception:
         traceback.print_exc()
-        print(f"failed {entry}", flush=True)
+        # An app from before --m4a only knows "error", and would wait for this passage.
+        print(f"failed {entry}" if m4a else "error", flush=True)
 
 
 def warm(book, audio_folder, m4a):

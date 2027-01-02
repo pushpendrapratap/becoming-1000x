@@ -16,6 +16,7 @@ import support
 import model_questions
 import rewrite_tests
 from edition import QUESTION_FILES, Question, QuestionBanks, read_script, write_script
+from question_rules import RULES
 from test_pdf_questions import ABOUT_A_FIGURE, CLUSTER, DRONES, HIVE, MITES, QUEEN, Model, sentences
 
 KEY = "ab" * 32
@@ -92,6 +93,13 @@ class RewriteTests(unittest.TestCase):
         """Nothing but the progress, which the tests themselves write, differs from before."""
         self.assertEqual({**self.files(), "progress.json": b""}, {**before, "progress.json": b""})
 
+    def assert_same_questions(self, before):
+        """Only the note that the questions were looked at differs from before, and the progress."""
+        for name in QUESTION_FILES:
+            self.assertEqual(self.files()[name], before[name], name)
+        self.assertEqual(read_script(self.folder / "book.js"), {**self.book, "questionRules": RULES})
+        self.assertEqual(json.loads(self.files()["meta.json"])["generated"], self.book["generated"])
+
     def rewrite(self, use_ai=False):
         with contextlib.redirect_stdout(io.StringIO()):
             return rewrite_tests.rewrite_tests(self.folder, use_ai)
@@ -118,7 +126,7 @@ class RewriteTests(unittest.TestCase):
         self.assertFalse({"cells", "colony"} & {text for q in final for text in (q.wrong, q.other)})
         # Nothing else changes: not the progress, and not what the progress counts on.
         self.assertEqual(self.files()["progress.json"], before["progress.json"])
-        self.assertEqual(read_script(self.folder / "book.js"), self.book)
+        self.assertEqual(read_script(self.folder / "book.js"), {**self.book, "questionRules": RULES})
         self.assertEqual(self.files().keys(), before.keys())
 
     def test_the_second_of_two_questions_that_read_the_same_is_replaced(self):
@@ -150,7 +158,7 @@ class RewriteTests(unittest.TestCase):
             with self.subTest(progress):
                 self.save_progress(**{**progress, "tests": {**progress.get("tests", {}), "2": [True]}})
                 self.assertEqual(self.rewrite(), [])
-                self.assert_unchanged(before)
+                self.assert_same_questions(before)
 
     def test_progress_that_cannot_be_read_stops_everything(self):
         before = self.files()
@@ -162,17 +170,25 @@ class RewriteTests(unittest.TestCase):
                 self.assert_unchanged(before)
 
     def test_a_test_begun_during_the_run_stays(self):
-        before = self.files()
+        before, old = self.files(), {number: self.stored(number) for number in (1, 2, 3)}
         write = rewrite_tests.write_questions
 
-        def begin_and_write(*arguments):
-            self.save_progress(tests={"1": [True]})
-            return write(*arguments)
+        for begun, rewritten in (({"1": [True], "3": [False]}, [2]), ({"1": [1], "2": [1], "3": [1]}, [])):
+            with self.subTest(begun):
 
-        with mock.patch.object(rewrite_tests, "write_questions", begin_and_write):
-            with self.assertRaisesRegex(ValueError, "begun just now"):
-                self.rewrite()
-        self.assert_unchanged(before)
+                def begin_and_write(*arguments):
+                    self.save_progress(tests=begun)
+                    return write(*arguments)
+
+                self.save_progress()
+                for name, content in before.items():
+                    (self.folder / name).write_bytes(content)
+                with mock.patch.object(rewrite_tests, "write_questions", begin_and_write):
+                    self.assertEqual(self.rewrite(), rewritten)
+                for number in (1, 2, 3):
+                    same = self.stored(number) == old[number]
+                    self.assertEqual(same, number not in rewritten, number)
+        self.assert_same_questions(before)
 
     def test_running_again_changes_nothing(self):
         self.assertEqual(self.rewrite(), [1, 2, 3])
@@ -245,7 +261,10 @@ class RewriteTests(unittest.TestCase):
         done = subprocess.run([*command, KEY], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.splitlines()[0], "Writing new questions for test 1 of 3")
-        self.assertEqual(done.stdout.splitlines()[-1], "OPEN " + KEY)
+        # The page shows the last line before OPEN as the result.
+        self.assertEqual(done.stdout.splitlines()[-2:], ["3 tests have new questions.", "OPEN " + KEY])
+        again = subprocess.run([*command, KEY], capture_output=True, text=True)
+        self.assertEqual(again.stdout.splitlines()[-2:], [rewrite_tests.NOTHING_NEW, "OPEN " + KEY])
         failed = subprocess.run([*command, "cd" * 32], capture_output=True, text=True)
         self.assertEqual(failed.returncode, 1)
         self.assertRegex(failed.stdout, r"\AERROR This book is not in the library.*\n\Z")

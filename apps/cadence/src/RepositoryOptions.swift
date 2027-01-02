@@ -156,7 +156,7 @@ extension ReaderWindow {
     func offerRepository(_ source: String) {
         guard !Provider.needsSetup else { return setUp { $0.offerRepository(source) } }
         // reader/library.js opens its panel for a line that starts with "Reading repository". It has Cancel.
-        let showLook = "importing('Reading repository branches…',true)"
+        let showLook = "importing('Reading repository branches…','repository')"
         // One look at a time: a second would end in a second sheet.
         guard inspector == nil else { return js(showLook) }
         guard mayImport(source) else { return }

@@ -1,0 +1,9 @@
+Losing Hurts More
+
+Would you accept this bet? A coin is tossed. Heads, you win 110. Tails, you lose 100. Most people refuse, and many go on refusing until the prize is about twice as large as the possible loss.
+
+In a typical experiment the participants see forty such offers, one after another, and answer yes or no. From the pattern of answers the researchers estimate how heavily each person weighs a loss. The average is a little below two. But look at the single participants: some weigh gains and losses alike, and a few prefer the risk. Older respondents differ from students, and people who were told to think like a trader become less cautious.
+
+What is going on in the mind? One account says that a loss feels more intense than a gain of the same size. Another says that we pay more attention to it, so that it takes more time and leaves a stronger memory. When researchers recorded eye movements, the participants did look longer at the losses, which fits the second account, though it does not rule out the first. A third group of psychologists believes that the effect depends on the task. With small stakes it nearly disappears.
+
+A replication in nineteen countries found the same direction everywhere but different sizes. So be careful with the sentence that humans hate losses. It is a mean over people and situations. Ask how the sample was recruited, what the control condition was, and whether the behaviour outside the laboratory looks the same.
