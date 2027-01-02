@@ -55,6 +55,27 @@
     assert($('lsCaption').innerText.length > 10, 'caption shown')
     sendTest('snap', { name: 'lesson-player' })
     await wait(350)
+
+    // A larger page while a lesson is open: the picture is drawn again, and nothing leaves the window.
+    const inWindow = (id) => {
+      const { left, top, right, bottom } = $(id).getBoundingClientRect()
+      return left >= -1 && top >= -1 && right <= innerWidth + 1 && bottom <= innerHeight + 1
+    }
+    const fills = () => {
+      const [stage, host] = [$('lsStage').querySelector('.sc-stage'), $('lsStage')].map((e) => e.getBoundingClientRect())
+      return stage.width <= host.width + 1 && stage.height <= host.height + 1 && Math.max(stage.width / host.width, stage.height / host.height) > 0.95 // prettier-ignore
+    }
+    const before = devicePixelRatio
+    for (let i = 0; i < 3; i++) sendTest('zoomIn')
+    await until(() => devicePixelRatio > before * 1.3, 'larger page', 5)
+    await wait(350)
+    assert(fills() && ['lsCaption', 'lsPlay', 'lsMore'].every(inWindow), 'a lesson fits into a page that was made larger')
+    sendTest('snap', { name: 'lesson-larger' })
+    await wait(350)
+    sendTest('actualSize')
+    await until(() => devicePixelRatio === before, 'the size from before', 5)
+    await wait(350)
+    assert(fills(), 'and back')
     await until(() => audio.includes('c0p1:0'), 'neural narration of a lesson step', 90)
     lessonToggle()
     const steps = P.flat.length

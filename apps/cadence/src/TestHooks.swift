@@ -152,6 +152,15 @@
                 print((target === self ? "PASS" : "FAIL") + " menu commands go to the window in front")
                 fflush(stdout)
             case "closeWindow": window.performClose(nil)
+            case "zoomIn": app.zoomIn()
+            case "actualSize": app.actualSize()
+            case "killPage":
+                // As macOS does when memory runs out. Only WebKit itself knows which process runs this page.
+                guard let page = view.value(forKey: "_webProcessIdentifier") as? pid_t, page > 0 else {
+                    print("FAIL the page's process is not known")
+                    return true
+                }
+                kill(page, SIGKILL)
             case "done": endTest()
             default: return false
             }
