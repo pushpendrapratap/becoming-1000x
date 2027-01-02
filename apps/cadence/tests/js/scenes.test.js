@@ -217,6 +217,16 @@ console.log(
   }) // prettier-ignore
   assert.deepEqual(Object.keys(odd.nodes), ['a', 'b'])
   assert.deepEqual(Object.keys(odd.edges), ['a>b'])
+  // What joins the way late stands beside the box before it, with all that leads to it, and not at the far end
+  // of a long arrow. A box without an arrow stands where the fewest others are.
+  const { nodes: at } = Scenes.layout({
+    kind: 'diagram',
+    layout: 'flow',
+    nodes: ['first', 'cause', 'deeper', 'alone', 'second', 'third', 'last', 'late'].map((k) => ({ k, label: k })),
+    edges: ['first second', 'second third', 'third last', 'deeper cause', 'cause last', 'late last'].map((way) => ({ from: way.split(' ')[0], to: way.split(' ')[1] })), // prettier-ignore
+  })
+  const besides = { cause: 'third', late: 'third', deeper: 'second', alone: 'last' }
+  assert.deepEqual(Object.keys(besides).filter((k) => at[k].x !== at[besides[k]].x), []) // prettier-ignore
   assert.deepEqual(Scenes.layout({ kind: 'diagram' }), { nodes: {}, edges: {}, labels: {} })
   assert.deepEqual(Scenes.layout({ kind: 'points' }), {})
   assert.deepEqual(Scenes.layout(null), {})

@@ -260,7 +260,10 @@ const Scenes = (() => {
     return { nodes, edges }
   }
 
-  /** Layers for `flow` and `down`: each box goes one layer after the latest box that points at it. */
+  /**
+   * Layers for `flow` and `down`: each box goes one layer after the latest box that points at it. What joins
+   * the way later stands right before the place where it joins, and not at the far end of a long arrow.
+   */
   function layers(nodes, edges) {
     const out = Object.fromEntries(nodes.map((k) => [k, []]))
     for (const edge of edges) out[edge.from].push(edge)
@@ -282,8 +285,29 @@ const Scenes = (() => {
       else before[edge.to].push(edge.from)
     const rank = Object.create(null)
     const rankOf = (k) => (rank[k] ??= before[k].length ? 1 + Math.max(...before[k].map(rankOf)) : 0)
-    const ranks = []
-    for (const k of nodes) (ranks[rankOf(k)] ??= []).push(k)
+    nodes.forEach(rankOf)
+    // A box moves together with everything that leads to it, as far as the arrows that leave them allow.
+    const leading = (k, found = new Set()) => {
+      if (!found.has(k)) for (const j of (found.add(k), before[k])) leading(j, found)
+      return found
+    }
+    const links = nodes.flatMap((k) => before[k].map((j) => [j, k])),
+      groups = nodes.map((k) => leading(k))
+    for (let moved = true; moved; ) {
+      moved = false
+      for (const group of groups) {
+        const free = Math.min(...links.filter(([a, b]) => group.has(a) && !group.has(b)).map(([a, b]) => rank[b] - rank[a] - 1)) // prettier-ignore
+        if (!(free > 0 && free < Infinity)) continue
+        for (const k of group) rank[k] += free
+        moved = true
+      }
+    }
+    const ranks = [],
+      joined = new Set(links.flat())
+    for (const k of nodes) if (joined.has(k) || !links.length) (ranks[rank[k]] ??= []).push(k)
+    // A box without any arrow stands where the fewest others are.
+    for (const k of nodes)
+      if (links.length && !joined.has(k)) ranks.reduce((a, b) => (b.length <= a.length ? b : a)).push(k)
 
     // Put each box near the boxes it is joined to in the layer beside it, so fewer arrows cross.
     const neighbours = Object.fromEntries(nodes.map((k) => [k, []]))
