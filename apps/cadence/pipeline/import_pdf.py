@@ -690,7 +690,7 @@ def write_tests(sources, use_ai):
     written_by_ai, asked = [], []
     for i, source in enumerate([*sources, None], 1):
         print(f"Building field test {i} of {len(sources) + 1}", flush=True)
-        questions, by_ai = write_questions(source or _without(sample, asked), use_ai)
+        questions, by_ai = write_questions(source or _without(sample, asked), use_ai, asked)
         # Text recall gives the sentence it asked about as the reason.
         asked += [question.reason for question in questions]
         banks.add_test(
