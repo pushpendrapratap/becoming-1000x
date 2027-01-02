@@ -134,9 +134,9 @@ enum ModelCatalog {
 
     static func list(_ provider: Provider, key: String) async throws -> ModelList {
         let answer: Data
-        // Gemini and Grok refuse a wrong key as a bad request, which elsewhere means a wrong model.
-        do { answer = try await CloudExaminer.send(request(provider, key: key)) } catch GradeFailure.model {
-            throw GradeFailure.key
+        do { answer = try await CloudExaminer.send(request(provider, key: key), to: provider) } catch {
+            // This request names no model, so only the key can be wrong.
+            throw [.model, .keyOrModel].contains(error as? GradeFailure) ? GradeFailure.key : error
         }
         let list = try parse(provider, answer)
         guard !list.models.isEmpty else { throw GradeFailure.invalid }

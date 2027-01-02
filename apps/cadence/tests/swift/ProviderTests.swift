@@ -12,6 +12,9 @@ import JavaScriptCore
         await narration()
         await transcription()
         try graders()
+        gradesInsideOtherText()
+        reasonsOfAFailure()
+        await gradingByAHelper()
         lessonRequests()
         tutorArguments()
         scriptLines()
@@ -536,6 +539,146 @@ import JavaScriptCore
             precondition((try? CloudExaminer.request(p, "question", "unused", "../../bad")) == nil)
             print("PASS", p.rawValue)
         }
+        // The thinking of a model counts against this limit, and its answer comes last.
+        let asked = try CloudExaminer.request(.claude, "question", "fake-test-key", "example-model")
+        let body = try JSONSerialization.jsonObject(with: asked.httpBody!) as! Obj
+        precondition(body["max_tokens"] as? Int == 16000 && body["thinking"] == nil, "older models refuse `thinking`")
+        for content in [[], [["type": "text", "text": "I can’t help with that."]]] as [[Obj]] {
+            let refusal: Obj = ["content": content, "stop_reason": "refusal"]
+            do {
+                _ = try CloudExaminer.extract(.claude, JSONSerialization.data(withJSONObject: refusal))
+                preconditionFailure("a refusal is no answer")
+            } catch { precondition(error as? GradeFailure == .declined) }
+        }
+    }
+
+    /// What examiners write around the grades, and what they leave out.
+    static func gradesInsideOtherText() {
+        let missing = #"{"met":false,"feedback":"You left out the cause."}"#
+        let grades = #"{"results":[{"met":true,"feedback":"Right, {because} it waits.","followUp":""},\#(missing)]}"#
+        func read(_ text: String, _ count: Int = 2) -> [[String: Any]]? {
+            try? CloudExaminer.parse(Data(text.utf8), count, "my answer", .claude)
+        }
+        for text in [
+            grades, "\n \(grades)\n", "```json\n\(grades)\n```", "```\(grades)```", "Here are the grades:\n\(grades)",
+            "Here they are:\n```json\n\(grades)\n```\nI hope that helps.", "\(grades)\nI hope that helps.",
+        ] {
+            let found = read(text)
+            precondition(found?.map { $0["met"] as? Bool } == [true, false], text)
+            precondition(found?[0]["evidence"] as? String == "my answer" && found?[1]["evidence"] as? String == "")
+            precondition(found?[1]["followUp"] as? String == "", "it forgot to ask, which is no reason to lose both")
+        }
+        for text in ["", "{", "}{", "I cannot grade this.", "[\(missing)]", grades.replacingOccurrences(of: "You left out the cause.", with: " ")] {
+            precondition(read(text) == nil, text)
+        }
+        precondition(read(grades, 1) == nil && read(grades, 3) == nil, "one grade for each criterion")
+        print("PASS grades inside other text")
+    }
+
+    /// The learner is told the cause that the provider gives, because each needs something else done.
+    static func reasonsOfAFailure() {
+        let said: [(String, GradeFailure)] = [
+            // The sign-in ended. What Claude Code 2.1 and Codex of December 2026 print.
+            ("Not logged in · Please run /login", .signIn), ("Login expired · Please run /login", .signIn),
+            ("OAuth token revoked · Please run /login", .signIn),
+            ("Login reached its time limit · Please run /login", .signIn),
+            ("Failed to authenticate: OAuth token revoked. Log in again.", .signIn),
+            ("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.", .signIn),
+            (#"API Error: 401 {"error":{"type":"authentication_error"}}"#, .signIn),
+            // Nothing is wrong with the account.
+            ("API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited", .busy),
+            ("Our servers are currently overloaded. Please try again later.", .busy),
+            ("We’re currently experiencing high demand, which may cause temporary errors.", .busy),
+            // Nothing more can be graded for now.
+            ("You've hit your session limit", .limit), ("You’ve hit your usage limit", .limit),
+            ("You've hit your limit · resets 5pm", .limit), ("You've reached your weekly limit.", .limit),
+            ("You're out of usage credits.", .limit), ("Your quota will reset after 3h.", .limit),
+            ("stream disconnected before completion", .connection), ("", .connection),
+        ]
+        for (text, reason) in said { precondition(GradeFailure(helperSaid: text) == reason, text) }
+
+        let statuses: [(Int, GradeFailure?, GradeFailure?)] = [  // from Claude, then from Gemini and Grok
+            (200, nil, nil), (400, .model, .keyOrModel), (401, .key, .key), (402, .billing, .billing),
+            (403, .key, .key), (404, .model, .model), (429, .limit, .limit), (500, .busy, .busy), (503, .busy, .busy),
+            (529, .busy, .busy), (302, .connection, .connection), (0, .connection, .connection),
+        ]
+        for (status, claude, others) in statuses {
+            precondition(CloudExaminer.failure(status, from: .claude) == claude, "\(status)")
+            for p in [Provider.gemini, .grok] { precondition(CloudExaminer.failure(status, from: p) == others, "\(status)") }
+        }
+        print("PASS reasons of a failure")
+    }
+
+    /// Grading with an installed helper, with programs that print what each real one prints.
+    static func gradingByAHelper() async {
+        // The question is about the very words that a helper uses for its own troubles.
+        let prompt = "Explain authentication.\nWhy does a server say \"unauthorized\", and when is a quota or usage limit reached?\n"
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: folder) }
+        func ask(_ provider: Provider, _ script: String, limit: Duration = .seconds(20)) async -> (answer: String?, failure: GradeFailure?) {
+            let program = folder.appendingPathComponent("helper")
+            try! "#!/bin/sh\nprompt=$(cat)\n\(script)\n".write(to: program, atomically: true, encoding: .utf8)
+            try! fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+            do {
+                let answer = try await CloudExaminer.account(provider, prompt, helper: program, limit: limit)
+                return (String(decoding: answer, as: UTF8.self), nil)
+            } catch { return (nil, error as? GradeFailure) }
+        }
+
+        // Codex writes its answer to the file after -o. Everything else, and first of all the prompt, goes to standard error.
+        let codex = "echo 'INFO rate limit snapshot: quota 3%' >&2; printf 'user\\n%s\\n' \"$prompt\" >&2\n"
+        let codexEndings: [(String, GradeFailure)] = [
+            ("echo 'Error: Not logged in. Run `codex login`.' >&2; exit 1", .signIn),
+            ("echo \"ERROR: You've hit your usage limit. Try again at 5 pm.\" >&2; exit 1", .limit),
+            ("echo 'stream error: servers overloaded; retrying 1/5' >&2; echo 'the quota in my book' >&2; exit 1", .busy),
+            ("echo 'Error: No such file or directory' >&2; exit 1", .connection), ("exit 1", .connection),
+            ("echo \"ERROR: You've hit your usage limit.\" >&2; exit 0", .limit),
+        ]
+        for (ending, reason) in codexEndings {
+            let result = await ask(.codex, codex + ending)
+            precondition(result.failure == reason, "\(ending): \(result)")
+        }
+        let written = await ask(.codex, codex + "while [ \"$1\" != -o ]; do shift; done; printf 'graded' > \"$2\"")
+        precondition(written.answer == "graded", "\(written)")
+
+        // Claude answers on standard output, and says there what went wrong too.
+        for (script, reason) in [
+            ("echo 'Login expired · Please run /login'; exit 1", GradeFailure.signIn),
+            ("echo \"You've hit your session limit\"; exit 1", .limit), ("echo 'API Error: Overloaded'; exit 1", .busy),
+            ("echo 'could not reach the server' >&2; exit 1", .connection), ("exit 0", .connection),
+        ] {
+            let result = await ask(.claude, script)
+            precondition(result.failure == reason, "\(script): \(result)")
+        }
+        let answer = await ask(.claude, "echo 'You explained the quota. Please log in is right.'")
+        precondition(answer.answer == "You explained the quota. Please log in is right.\n", "an answer is never judged")
+
+        // Gemini prints events, among them the prompt. It can fail with a status of 0.
+        let gemini = #"printf '%s\n' '{"event":"user","message":{"content":"Why is a quota reached? Please log in."}}'"# + "\n"
+        for (result, reason) in [
+            (#"{"status":"ERROR","error":"Your quota will reset after 3h."}"#, GradeFailure.limit),
+            (#"{"status":"ERROR","error":{"message":"not logged in"}}"#, .signIn), (#"{"status":"ERROR"}"#, .connection),
+            (#"{"status":"SUCCESS","response":""}"#, .connection),
+        ] {
+            let failed = await ask(.gemini, gemini + "printf '%s\\n' '{\"event\":\"result\",\"result\":\(result)}'")
+            precondition(failed.failure == reason, "\(result): \(failed)")
+        }
+        let success = await ask(.gemini, gemini + #"echo '{"event":"result","result":{"status":"SUCCESS","response":"graded"}}'; echo later"#)
+        precondition(success.answer == "graded", "\(success)")
+
+        let start = ContinuousClock.now
+        for provider in [Provider.codex, .claude, .gemini] {
+            let result = await ask(provider, "exec sleep 30", limit: .milliseconds(300))
+            precondition(result.failure == .slow, "\(provider): \(result)")
+        }
+        precondition(ContinuousClock.now - start < .seconds(10))
+        do {
+            _ = try await CloudExaminer.account(.claude, prompt, helper: folder.appendingPathComponent("missing"))
+            preconditionFailure("there is no such helper")
+        } catch { precondition(error as? GradeFailure == .missingCLI) }
+        print("PASS grading by a helper")
     }
 
     /// What the page may ask a tutor for: exactly one of ids, file, question and walk.
