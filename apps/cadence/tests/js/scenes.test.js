@@ -680,6 +680,9 @@ console.log('PASS numbers are short without becoming wrong')
     'an arrow over two columns': ['flow', 4, [edge(0, 1, 'writes'), edge(1, 2, 'copies'), edge(2, 3, 'shows'), edge(0, 3, 'asks about blocks')]],
     'three ways out of one box': ['flow', 5, [edge(0, 1, 'upload packages'), edge(0, 2, 'push images'), edge(0, 3, 'publish an index'), edge(2, 4, 'tags recorded')]],
     'a hub': ['hub', 6, [1, 2, 3, 4, 5].map((i) => edge(0, i, 'talks to ' + i))],
+    'a box in the middle row that skips a column': ['flow', 7, [edge(0, 1, 'offloads'), edge(2, 3, 'asks'), edge(2, 6, 'sends'), edge(3, 6, 'fills'), edge(4, 5, 'stores')]],
+    'a row of three in the way': ['down', 6, [edge(0, 2, 'copy'), edge(0, 3, 'copy'), edge(0, 4, 'copy'), edge(2, 5, 'one'), edge(3, 5, 'two'), edge(4, 5, 'three'), edge(1, 5, 'runs before')]],
+    'two copies that disagree': ['flow', 6, [edge(0, 1, 'after the job'), edge(1, 2, 'collected'), edge(2, 3, 'loads'), edge(2, 4, 'loads'), edge(3, 5, 'says'), edge(4, 5, 'says')]],
   } // prettier-ignore
   for (const [name, [layout, n, edges]] of Object.entries(cases)) {
     const made = Scenes.layout({ kind: 'diagram', layout, nodes: nodes(n), edges })
@@ -690,8 +693,21 @@ console.log('PASS numbers are short without becoming wrong')
       for (const [k, box] of Object.entries(made.nodes))
         if (k !== from && k !== to)
           assert.ok(way.filter((p) => !gap(p, box)).length < 2, `${name}: ${from}>${to} does not run under ${k}`)
+      // An arrow that starts where the head of another one is looks like one arrow with two heads.
+      for (const other of edges) {
+        const [start, end] = [way[0], points(made.edges[other.from + '>' + other.to]).at(-1)]
+        assert.ok(Math.hypot(start.x - end.x, start.y - end.y) > 14, `${name}: ${from}>${to} starts at the head of ${other.from}>${other.to}`)
+      }
     }
   }
+  // Between five columns there is little room, and a word in two pieces is no word.
+  for (const name of ['generated text', 'offloads generation', 'messages', 'parameters']) {
+    const edges = [0, 1, 2, 3].map((i) => edge(i, i + 1, name))
+    const { labels } = Scenes.layout({ kind: 'diagram', layout: 'flow', nodes: nodes(5), edges: [...edges, edge(0, 4, 'ends')] })
+    assert.equal(labels['n0>n1'].lines.join(' '), name)
+  }
+  const long = { kind: 'diagram', layout: 'flow', nodes: nodes(2), edges: [edge(0, 1, 'AbstractCoordinatorHeartbeatResponseHandlerFactory')] }
+  assert.ok(Scenes.layout(long).labels['n0>n1'].lines.every((line) => /^[A-Z]/.test(line)), 'a long name ends its lines where a part of it ends')
 }
 console.log('PASS arrows keep their names close and stay clear of other boxes')
 

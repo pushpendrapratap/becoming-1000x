@@ -305,20 +305,29 @@ class _Repository:
         elif standard:
             roots = ["", "src"]  # a logging.py in some folder is not the logging module
         else:
-            # The folder of the script, then the packages above it: src layouts and subprojects.
-            roots = ["/".join(folders[:length]) for length in range(len(folders), -1, -1)] + ["src"]
+            # The folder of the script, then those above it: src layouts and subprojects. Python does
+            # not search inside a package, so "import torch" is not the torch.py of one of them.
+            above = ["/".join(folders[:length]) for length in range(len(folders), -1, -1)] + ["src"]
+            roots = [root for root in above if not root or not self.is_package(root)]
         for root in roots:
             base = f"{root}/{tail}" if root and tail else root or tail
-            package = f"{base}/__init__.py" if base else "__init__.py"
             found = self.numbers.get(f"{base}.py") if tail else None
             if found is None:
-                found = self.numbers.get(package)
+                found = self.numbers.get(_init_of(base))
             if found is not None:
                 return found
         if dots or standard:
             return None
         # A folder that the project adds to Python's search path, such as a tool folder.
-        return self.only(f"{tail}.py", f"{tail}/__init__.py")
+        found = self.only(f"{tail}.py", f"{tail}/__init__.py")
+        if found is None:
+            return None
+        home = self.paths[found].removesuffix("/__init__.py").removesuffix(".py")
+        added = home.removesuffix(tail).rstrip("/")
+        return None if added and self.is_package(added) else found
+
+    def is_package(self, folder):
+        return _init_of(folder) in self.numbers
 
     def find(self, *candidates):
         """The first candidate path that is a file of the repository."""
@@ -335,6 +344,10 @@ class _Repository:
             if len(found) == 1:
                 return found[0]
         return None
+
+
+def _init_of(folder):
+    return f"{folder}/__init__.py" if folder else "__init__.py"
 
 
 def link_imports(files, source, numbers):

@@ -678,8 +678,10 @@ const DiscoverySource = (() => {
     const activity = data.book.code ? repository(data, start, end) : pdf(data, chapter, start, end, bank)
     if (!activity) return null
     const name = short(chapters[chapter].name, 74)
-    const answer = activity.predict.options[activity.predict.answer]
-    const title = name.toLowerCase().includes(answer.toLowerCase()) ? 'Chapter ' + chapter : name
+    // The title stands above both cases, so a name that holds either answer gives way.
+    const shown = [activity.predict, activity.apply].some(test =>
+      test && name.toLowerCase().includes(test.options[test.answer].toLowerCase()))
+    const title = shown ? 'Chapter ' + chapter : name
     return { title, practiceOnly: true, ...activity }
   }
 

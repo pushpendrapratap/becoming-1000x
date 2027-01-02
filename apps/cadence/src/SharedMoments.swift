@@ -7,7 +7,7 @@ extension ReaderWindow {
     func shareMoment(
         position: Int, segment: String, location: String, text: String, suffix: String, isCode: Bool
     ) {
-        let id = key == Self.handMadeEdition ? "curated" : key
+        let id = key == Shelf.handMadeEdition ? "curated" : key
         let receipt = Handoff.compose(
             origin: isCode ? "Codebase Cadence" : "Universal Cadence",
             location: String(location.prefix(300)), text: text, project: bookTitle,
@@ -19,7 +19,7 @@ extension ReaderWindow {
     static func momentEdition(_ url: URL) -> String? {
         let parts = url.pathComponents  // ["/", edition, index, audio id, optional suffix…]
         guard parts.count >= 4 else { return nil }
-        return parts[1] == "curated" ? handMadeEdition : parts[1]
+        return parts[1] == "curated" ? Shelf.handMadeEdition : parts[1]
     }
 
     /// A link arrived for this window (AppController chose it). The link was checked there.
@@ -35,7 +35,7 @@ extension ReaderWindow {
         queuedMoment = nil
         let parts = url.pathComponents
         guard let id = Self.momentEdition(url), let index = Int(parts[2]) else { return }
-        guard let book = books().first(where: { $0.key == id }) else {
+        guard let book = Shelf.book(id, in: Locations.library), book.canOpen else {
             js("toast('That edition or snapshot is no longer available.')")
             return
         }

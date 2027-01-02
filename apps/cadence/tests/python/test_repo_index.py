@@ -1,10 +1,11 @@
 """What the importer finds in source code: declarations, imports between files and areas."""
 
 import unittest
+from pathlib import Path
 
 import support  # noqa: F401  puts pipeline/ on the import path
 from repo_index import index_file, link_imports, split_into_areas
-from repo_questions import missing_word_question, other_file_question, tour_area
+from repo_questions import _similar_words, missing_word_question, other_file_question, tour_area
 
 # One small file per language, with what a reader would call its declarations. Lines that only
 # mention a declaration, in a comment or a string, must not count.
@@ -228,6 +229,25 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(links["tools/run.py"], ["tools/helper.py"])
         self.assertEqual(links["ci/check.py"], ["tools/run.py"])
 
+    def test_a_library_is_not_a_file_of_the_same_name_in_some_package(self):
+        links = self.links(
+            {
+                "shop/__init__.py": "",
+                "shop/client.py": "from openai import OpenAI\n",
+                "shop/train.py": "import torch\n",
+                "shop/cli/__init__.py": "",
+                "shop/cli/openai.py": "x = 1\n",
+                "shop/cli/main.py": "import openai\nfrom shop.cli import openai\n",
+                "shop/kernels/__init__.py": "",
+                "shop/kernels/torch.py": "x = 1\n",
+                "shop/kernels/fused.py": "import torch\n",
+            }
+        )
+        self.assertEqual(links["shop/client.py"], [])
+        self.assertEqual(links["shop/train.py"], [])
+        self.assertEqual(links["shop/kernels/fused.py"], [])
+        self.assertEqual(links["shop/cli/main.py"], ["shop/cli/openai.py"])
+
     def test_script(self):
         links = self.links(
             {
@@ -375,6 +395,96 @@ class QuestionTests(unittest.TestCase):
             }
         )
         self.assertIsNone(other_file_question(0, files, source, range(4)))
+
+    def question(self, caller, text, other, theirs):
+        """The file that other_file_question marks right for the call in text, or None."""
+        spare = Path(caller).parent / "spare", Path(caller).suffix
+        files, source = repository(
+            {
+                caller: text,
+                other: theirs,
+                **{f"{spare[0]}{n}{spare[1]}": "" for n in range(2)},
+            }
+        )
+        files[0]["imports"] = [1]  # what is asked about is the name, not how the link was found
+        stop = other_file_question(0, files, source, range(4))
+        return stop and stop.answer
+
+    def test_a_name_from_elsewhere_is_not_the_one_of_an_imported_file(self):
+        cases = {
+            "JavaScript library": ("src/settings.js", "import './files'\n"
+                "import { parse } from 'yaml'\n\n\n\n\n\n\nexport const a = parse(1)\n",
+                "src/files.js", "function parse(x) {}\n"),
+            "bare name like the file": ("src/settings.js", "import './yaml'\n"
+                "import { parse } from 'yaml'\n\n\n\n\n\n\nexport const a = parse(1)\n",
+                "src/yaml.js", "export function parse(x) {}\n"),
+            "testing library": ("src/main.tsx", "import { App } from './App'\n"
+                "import { render } from '@testing-library/react'\n\n\n\n\n\n\nrender(App)\n",
+                "src/App.tsx", "export const App = 1\nexport function render() {}\n"),
+            "Rust standard library": ("src/queue.rs", "use std::mem::replace;\nmod job;\n"
+                "\n\n\n\n\n\nfn f(a: &mut u8) { replace(a, 1); }\n",
+                "src/job.rs", "fn replace() {}\n"),
+            "Python builtin": ("store/files.py", "from store import disk\n\n\n\n\n\n\n\n"
+                "def read(path):\n    return open(path)\n",
+                "store/disk.py", "def open(path):\n    pass\n"),
+            "renamed": ("app/main.py", "from app.work import submit as send\n\n\n\n\n\n\n\n"
+                "def run(job):\n    return submit(job)\n",
+                "app/work.py", "def submit(job):\n    pass\n"),
+            "Go, the same package": ("queue/queue.go", 'import "shop/config"\n\n\n\n\n\n\n'
+                "func Add(o Order) { validate(o) }\n",
+                "config/config.go", "func validate(o Order) {}\n"),
+            "private in C": ("src/main.c", '#include "log.h"\n\n\n\n\n\n\n'
+                "int main(void) { emit_line(); }\n",
+                "src/log.h", "static void emit_line(void) {}\n"),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(self.question(*case))
+
+    def test_a_name_that_the_file_imports_is_asked(self):
+        after = "\n\n\n\n\n\n\n\n"
+        cases = [
+            ("app/main.py", "from .work import (\n    submit,  # the queue\n)" + after
+             + "def run(job):\n    return submit(job)\n", "app/work.py", "def submit(job):\n    pass\n"),
+            ("app/main.py", "from shop import submit" + after + "x = submit(1)\n",
+             "src/shop/__init__.py", "def submit(job):\n    pass\n"),
+            ("src/a.ts", "import {\n  load,\n  submit,\n} from './work.js'" + after + "submit(load())\n",
+             "src/work.ts", "export function submit() {}\n"),
+            ("src/a.js", "const { submit } = require('../lib/work')" + after + "submit()\n",
+             "lib/work/index.js", "function submit() {}\n"),
+            ("src/a.ts", "import submit from '@/work'" + after + "submit()\n",
+             "src/work.ts", "export default function submit() {}\n"),
+            ("src/main.rs", "mod queue;\nuse queue::{Job, submit};" + after + "fn f() { submit(1); }\n",
+             "src/queue.rs", "pub fn submit(n: u8) {}\n"),
+            ("app/main.py", "from app.index import submit" + after + "submit(1)\n",
+             "app/index.py", "def submit(job):\n    pass\n"),
+            ("app/main.py", "from app.work import *" + after + "submit(1)\n",
+             "app/work.py", "def submit(job):\n    pass\n"),
+            ("src/main.c", '#include "log.h"' + after + "int main(void) { emit_line(); }\n",
+             "src/log.h", "void emit_line(void) {}\n"),
+        ]  # fmt: skip
+        for caller, text, other, theirs in cases:
+            with self.subTest(caller=caller, other=other):
+                self.assertEqual(self.question(caller, text, other, theirs), other)
+
+    def test_a_name_declared_twice_has_no_single_home(self):
+        files, source = repository(
+            {
+                "src/main.c": '#include "log.h"\n\n\n\n\n\n\nint main(void) { emit_line(); }\n',
+                "src/log.h": "void emit_line(void) {}\n",
+                "test/fake.c": "void emit_line(void) {}\n",
+                "src/a.h": "",
+                "src/b.h": "",
+            }
+        )
+        files[0]["imports"] = [1]
+        self.assertIsNone(other_file_question(0, files, source, range(5)))
+
+    def test_a_right_answer_is_not_offered_as_a_wrong_one(self):
+        for word, line in [("dispatch", "web: node dispatch.js"), ("initialize", "initialize(a)")]:
+            with self.subTest(word):
+                options = [word, *_similar_words(word, line, [])]
+                self.assertEqual(len(set(options)), 3, options)
 
     def test_code_comes_before_prose_and_folders_take_turns(self):
         body = "".join(f"def handle_{n}(value):\n    return transform_{n}(value)\n\n" for n in range(6))

@@ -60,6 +60,10 @@ loadEdition(edition).run(`
   importing('Reading repository…', true)
   assert.match($('panel').innerHTML, /source tour.*Cancel import/)
   assert.doesNotMatch($('panel').innerHTML, /text recall/)
+  // Before its sheet opens, src/RepositoryOptions.swift looks at the branches. That can take a while.
+  closePanel()
+  importing('Reading repository branches…', true)
+  assert.equal(shown(), 'Reading repository branches…')
   closePanel()
   importing('Indexing file 200…', true)
   assert.ok(!dlg.open)

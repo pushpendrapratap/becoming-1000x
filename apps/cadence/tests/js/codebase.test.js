@@ -91,6 +91,21 @@ async function main() {
     assert.equal(S.drills[0].level, 0, 'a wrong answer always counts')
   `,
   )
+  await check(
+    'a file that is known comes back later each time, like the questions of a test',
+    `
+    use([['a.py', { symbols: [['one', 1], ['two', 2]] }]], ['def one():\\ndef two():'])
+    delete S.drills[0]
+    const days = []
+    for (let i = 0; i < 4; i++) {
+      if (i) S.drills[0].due = today()
+      await practice(0)
+      scoreFile(0)
+      days.push(S.drills[0].due - today())
+    }
+    assert.equal(days.join(), '3,7,16,35')
+  `,
+  )
 
   await check(
     'search finds text inside files and survives opening one of them',
@@ -121,6 +136,27 @@ async function main() {
     assert.ok(html.includes('<span class="cb-comment"># done</span>'))
     assert.ok(html.length < 3000)
     assert.ok(!listing(['for all'], 1, 1, false, colouring('a.md')).includes('cb-'))
+  `,
+  )
+
+  await check(
+    'a listing that begins inside a long string has the colours of the whole file',
+    `
+    const text = ['def f():', '  """Says', '  return nothing', '  """', '  return 1', '', 'def g():'].join('\\n')
+    use([['a.py', { symbols: [['g', 7]] }]], [text])
+    const code = '<span class="cb-word">return</span> <span class="cb-number">1</span>'
+    await practice(0) // from line 4, the end of the string
+    assert.ok($('practice').innerHTML.includes(code), $('practice').innerHTML)
+    scoreFile(0)
+    assert.ok($('panel').innerHTML.includes(code))
+    // A stop of the tour came with the book. Its colours are put right once the file is there.
+    const box = { isConnected: true }, asked = text.split('\\n').slice(3)
+    $('stage').querySelector = () => box
+    await recolour((colour) => listing(asked, 4, 5, false, colour), 0, 4)
+    assert.ok(box.outerHTML.includes(code))
+    delete box.outerHTML
+    await recolour((colour) => listing(asked.slice(1), 5, 5, false, colour), 0, 5)
+    assert.equal(box.outerHTML, undefined, 'and left alone when they are right')
   `,
   )
 

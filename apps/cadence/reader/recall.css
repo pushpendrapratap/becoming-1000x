@@ -1,1 +1,314 @@
-/* Styles for recall.js. */
+/* Styles for recall.js: one question at a time, and the questions asked again at the end of a lesson.
+   Colours have names in theme.css. */
+
+/* The dialog keeps its upper edge while a question grows into its answer. Centred, everything would jump. */
+dialog:has(#recall) {
+  margin-top: clamp(16px, 11vh, 120px);
+  max-height: calc(98vh - clamp(16px, 11vh, 120px));
+}
+.rc-bar {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 16px;
+}
+.rc-bar i {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.rc-bar .done {
+  background: var(--tint-line);
+}
+.rc-bar .now {
+  background: var(--accent);
+}
+.rc-from {
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rc-from span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-from button {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.rc-from button:hover {
+  background: var(--well);
+  opacity: 1;
+}
+#panel #recall .question {
+  margin: 4px 0 18px;
+  text-wrap: pretty;
+  /* Questions about code bring their own lines. */
+  white-space: pre-line;
+}
+#rcQuestion,
+#rcChoices {
+  outline: none;
+}
+
+/* ---- The choices. Also used on the dark last picture of a lesson. */
+#recall .answer,
+.rc-ending .answer {
+  gap: 13px;
+  padding: 12px 14px;
+  line-height: 1.35;
+  font-weight: 500;
+}
+#recall .answer b,
+.rc-ending .answer b,
+.rc-unknown b {
+  display: grid;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--well);
+  font-size: 12px;
+  place-items: center;
+}
+#recall .answer i,
+.rc-ending .answer i {
+  margin-left: auto;
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 700;
+}
+/* An answered choice is read, not missing, so it does not fade like a button that cannot be used. */
+#recall .answer:disabled,
+.rc-ending .answer:disabled {
+  opacity: 1;
+}
+#recall .answer:disabled:hover {
+  border-color: var(--line);
+}
+#recall .answer.correct:disabled {
+  border-color: var(--right-line);
+}
+#recall .answer.wrong:disabled {
+  border-color: var(--wrong-line);
+}
+#rcChoices {
+  position: relative;
+}
+.rc-covered .answer {
+  background: none;
+  border: 1px dashed color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.rc-covered .answer span,
+.rc-covered .answer b {
+  visibility: hidden;
+}
+.rc-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+.rc-cover div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 26px;
+  background: var(--paper);
+}
+#panel .rc-cover p {
+  font: 17px/1.3 Georgia, serif;
+}
+.rc-cover small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---- The answer */
+.rc-why {
+  margin-top: 12px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: var(--right);
+  line-height: 1.5;
+}
+.rc-missed {
+  background: var(--warm);
+}
+#panel #rcResult .summary {
+  margin-top: 8px;
+}
+.rc-drop {
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 450;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#rcActions {
+  min-height: 68px;
+  justify-content: space-between;
+}
+#rcActions .solid:only-child {
+  margin-left: auto;
+}
+.rc-unknown {
+  padding: 7px 16px 7px 8px;
+}
+
+/* ---- The end of a round */
+#panel #recall h2 {
+  outline: none;
+}
+#panel #recall h3 {
+  margin: 20px 0 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.rc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rc-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.35;
+}
+.rc-list i {
+  flex: none;
+  width: 18px;
+  color: var(--accent);
+  font-style: normal;
+  font-weight: 700;
+}
+.rc-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-list small {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---- On the last picture of a lesson, which is dark by day and by night. Room is scarce there, so the
+   choices stand side by side, or all below each other where that is too narrow. */
+.rc-ending:not(:empty) {
+  --focus: var(--focus-dark);
+  container: rc-ending / inline-size;
+  width: min(780px, 100%);
+  margin: 6px auto 0;
+  color: var(--on-dark);
+  text-align: left;
+}
+#panel .rc-ending .question {
+  margin: 4px 0 10px;
+  font-size: 19px;
+  text-wrap: pretty;
+}
+.rc-three {
+  display: grid;
+  gap: 8px;
+}
+@container rc-ending (min-width: 540px) {
+  .rc-three {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.rc-ending .answer {
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 11px;
+  border-color: var(--glass-line);
+  background: var(--glass);
+  color: var(--on-dark);
+  font-size: 14px;
+}
+.rc-ending .answer b {
+  width: 21px;
+  height: 21px;
+  background: var(--glass-line);
+}
+.rc-ending .answer:hover:enabled,
+.rc-ending .answer.correct {
+  border-color: var(--mint);
+}
+.rc-ending .answer.correct i {
+  color: var(--mint);
+}
+.rc-ending .answer.wrong {
+  border-color: var(--gold);
+}
+.rc-ending .answer.wrong i {
+  color: var(--gold);
+}
+.rc-said:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 10px;
+}
+#panel .rc-ending p {
+  flex: 1;
+  max-width: none;
+  margin: 0;
+  color: var(--on-dark);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.rc-ending .ghost {
+  border-color: var(--glass-line);
+  background: var(--glass);
+  color: var(--on-dark);
+}
+.rc-ending > .ghost {
+  display: flex;
+  margin: 4px auto 0;
+}
+
+@media (max-height: 740px) {
+  dialog:has(#recall) {
+    margin-top: 22px;
+    max-height: calc(98vh - 22px);
+  }
+  #panel:has(#recall) {
+    padding: 20px 26px;
+  }
+  .rc-bar {
+    margin: 8px 0;
+  }
+  #panel #recall .question {
+    margin-bottom: 12px;
+    font-size: 22px;
+  }
+  #recall .answer {
+    padding-block: 9px;
+  }
+  .rc-list li {
+    padding-block: 6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #rcChoices:not(.rc-covered) > div,
+  #rcResult > * {
+    animation: rc-arrive var(--arrive);
+  }
+}
+@keyframes rc-arrive {
+  from {
+    opacity: 0;
+  }
+}

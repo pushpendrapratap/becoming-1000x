@@ -8,6 +8,7 @@ import unittest
 import support
 import lesson_format
 from lesson_format import BookContext, RepoContext, check, evaluate
+from scene_tools import slider_step
 from voice import audio_id
 
 LESSONS = support.APP / "tests/lessons"
@@ -120,6 +121,11 @@ class FormulaTests(unittest.TestCase):
                     self.assertAlmostEqual(
                         evaluate(case["expr"], case["vars"]), case["value"], places=12
                     )
+
+    def test_slider_of_any_range_can_be_moved(self):
+        for span, step in ((1e-9, 1e-11), (0.7, 0.01), (1, 0.01), (30, 0.5), (1500, 20), (1e9, 1e7)):
+            with self.subTest(span):
+                self.assertEqual(slider_step(span), step)
 
     def test_formula_without_a_value_is_not_an_error(self):
         self.assertEqual(evaluate("1 / x", dict(x=0)), math.inf)

@@ -1,0 +1,7 @@
+Falling, Slowly
+
+A skydiver steps out of an aircraft. At first the only force that matters is her weight, and her speed grows by almost ten metres per second in every second. But air pushes back, and it pushes harder the faster she moves. After about twelve seconds the drag is as large as her weight. The two forces cancel, the net force is zero, and the acceleration is zero too. She does not stop. She goes on falling at a constant speed of roughly 55 metres per second.
+
+Many people expect that a body with no net force must be at rest. Newton's first law says otherwise: without a net force the velocity stays as it is. Draw the free-body diagram at three moments, just after the jump, halfway and at terminal speed. The arrow for gravity has the same length each time. Only the arrow for drag grows.
+
+The same balance lets an engineer choose the size of a parachute. Drag is proportional to the area and, at these speeds, to the square of the velocity. To land at 5 metres per second instead of 55, the speed has to fall by a factor of eleven, so the area must be about 120 times as large. Check the units before you trust the formula: density times area times velocity squared gives kilogram metres per second squared, which is a newton. The model leaves out gusts of wind, and the moment when the canopy opens, when the load on the lines is several times the weight.

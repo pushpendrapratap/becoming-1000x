@@ -1,1 +1,566 @@
-/* Styles for scenes-data.js. Sizes are in stage units, as in scenes.css. */
+/* Styles for scenes-data.js: cells in a row (track), a table of values (grid) and a program with its
+   variables (trace). Sizes are in stage units, as in scenes.css, and no letter is smaller than 24.
+
+   scenes-data.js works out places and sizes and moves things. Colours, and what a state looks like, are here.
+   "sc-hit" marks what the current step is about. Nothing else is gold. */
+.sc-kind-track,
+.sc-kind-grid,
+.sc-kind-trace {
+  --sc-small: max(24px, var(--sc-least)); /* the smallest text, and a little larger in a tiny window */
+  --sc-quiet: #9db3aa; /* text that has stepped back: still 4.5 to 1 or more on both greens */
+  --sc-edge: #75908a; /* lines and empty places: 3 to 1 or more */
+}
+
+/* ---- Shared by the three */
+.sc-track-row,
+.sc-grid-board,
+.sc-trace-board {
+  visibility: hidden; /* so that no button of it can be reached before it is there */
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity var(--sc-enter),
+    visibility var(--sc-enter),
+    transform var(--sc-enter) var(--sc-ease);
+}
+.sc-track-row.sc-on,
+.sc-grid-board.sc-on,
+.sc-trace-board.sc-on {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+
+/* A cell that was marked right or wrong. The sign says it, the colour only helps. */
+.sc-data-badge {
+  position: absolute;
+  top: -16px;
+  right: -10px;
+  display: none;
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--sc-bg);
+  border-radius: 50%;
+  background: var(--sc-mint);
+  color: #06201b;
+  font-size: 24px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 27px;
+  text-align: center;
+}
+.sc-as-good > .sc-data-badge,
+.sc-as-bad > .sc-data-badge {
+  display: block;
+}
+.sc-as-good > .sc-data-badge::before {
+  content: '✓';
+}
+.sc-as-bad > .sc-data-badge::before {
+  content: '✕';
+}
+.sc-as-bad > .sc-data-badge {
+  border-radius: 9px;
+  background: #f0b0a6;
+}
+
+/* On low cells the sign stands higher, or it would cover the text. */
+.sc-data-dense .sc-data-badge {
+  top: -21px;
+  right: -13px;
+}
+
+/* What a step leaves behind until the next one: where something was, and the way it took. */
+.sc-data-trace {
+  fill: none;
+  stroke: var(--sc-gold);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+}
+.sc-data-head {
+  fill: var(--sc-gold);
+}
+.sc-data-gone {
+  fill: var(--sc-soft);
+  font-size: calc(var(--sc-small) * var(--sc-u, 1));
+  text-anchor: middle;
+}
+.sc-data-struck {
+  text-decoration: line-through;
+}
+
+/* ---- track */
+.sc-track-name {
+  position: absolute;
+  overflow: hidden;
+  color: var(--sc-tone, var(--sc-soft));
+  font-size: calc(28px * var(--sc-u));
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color var(--sc-mark);
+}
+.sc-track-beside {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: right;
+  white-space: normal;
+}
+.sc-track-row.sc-now .sc-track-name {
+  color: var(--sc-gold);
+}
+.sc-track-tray {
+  position: absolute;
+  border: 2px solid rgba(117, 144, 138, 0.5);
+  border-radius: 16px;
+  background: rgba(3, 20, 17, 0.45);
+}
+/* Without a fixed size there is always room for one more, so the tray has no end. */
+.sc-track-open {
+  border-right: none;
+  border-radius: 16px 0 0 16px;
+  mask-image: linear-gradient(90deg, #000 60%, transparent);
+}
+.sc-track-slot {
+  position: absolute;
+  border: 2px dashed var(--sc-edge);
+  border-radius: 11px;
+}
+.sc-track-board {
+  position: absolute;
+  inset: 0;
+}
+.sc-track-cell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--sc-tone, var(--sc-edge));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--sc-tone, var(--sc-edge)) 20%, var(--sc-bg));
+  font-size: var(--sc-size);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+  transition:
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    color var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+.sc-track-text {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+  text-wrap: balance;
+}
+.sc-track-blank {
+  border-style: dashed;
+  background: none;
+}
+.sc-track-cell.sc-as-old {
+  border-color: var(--sc-edge);
+  background: var(--sc-bg);
+  color: var(--sc-quiet);
+  font-weight: 500;
+}
+.sc-track-cell.sc-hit {
+  border-color: var(--sc-gold);
+  box-shadow: 0 0 0 5px rgba(255, 198, 136, 0.22);
+}
+.sc-track-number {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--sc-quiet);
+  font-size: calc(var(--sc-small) * var(--sc-u));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-align: center;
+  transition: color var(--sc-mark);
+}
+.sc-track-number.sc-hit {
+  color: var(--sc-gold);
+  font-weight: 700;
+}
+.sc-track-flag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: calc(36px * var(--sc-u));
+  overflow: hidden;
+  border: 3px solid var(--sc-tone);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sc-tone) 20%, var(--sc-bg));
+  font-size: calc(var(--sc-small) * var(--sc-u));
+  font-weight: 650;
+  line-height: calc(36px * var(--sc-u) - 7px);
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: border-color var(--sc-mark);
+}
+.sc-track-flag.sc-hit {
+  border-color: var(--sc-gold);
+}
+.sc-track-tip {
+  fill: var(--sc-tone);
+  stroke: var(--sc-tone);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  transition:
+    fill var(--sc-mark),
+    stroke var(--sc-mark);
+}
+.sc-track-tip.sc-hit {
+  fill: var(--sc-gold);
+  stroke: var(--sc-gold);
+}
+
+/* ---- grid */
+.sc-grid-board {
+  position: absolute;
+  inset: 0;
+}
+.sc-grid-name,
+.sc-grid-corner {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--sc-tone, var(--sc-soft));
+  font-size: calc(28px * var(--sc-u));
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: right;
+  transition: color var(--sc-mark);
+}
+.sc-grid-name span,
+.sc-grid-corner span {
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-wrap: balance;
+}
+.sc-grid-above {
+  align-items: flex-end;
+  justify-content: center;
+  font-size: var(--sc-head);
+  text-align: center;
+}
+.sc-grid-corner {
+  align-items: flex-end;
+  color: var(--sc-quiet);
+  font-size: calc(var(--sc-small) * var(--sc-u));
+  font-weight: 400;
+}
+.sc-grid-name.sc-hit {
+  color: var(--sc-gold);
+}
+.sc-grid-cell {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: rgba(40, 92, 82, 0.5);
+  font-size: var(--sc-size);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+  transition:
+    border-color var(--sc-mark),
+    background-color var(--sc-enter),
+    color var(--sc-mark),
+    opacity var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+.sc-grid-text {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 5px;
+  text-overflow: ellipsis;
+  text-wrap: balance;
+}
+.sc-grid-empty {
+  border: 2px dashed rgba(117, 144, 138, 0.7);
+  background: rgba(3, 20, 17, 0.45);
+}
+/* The more, the lighter: from the green of a box to mint, and to coral for values below zero. */
+.sc-grid-shaded {
+  background: color-mix(in srgb, var(--sc-mint) var(--sc-strength), #133c35);
+}
+.sc-grid-shaded.sc-grid-below {
+  background: color-mix(in srgb, var(--sc-c2) var(--sc-strength), #133c35);
+}
+.sc-grid-dark {
+  color: #06201b;
+}
+.sc-grid-cell.sc-as-old {
+  color: var(--sc-quiet);
+  font-weight: 500;
+}
+.sc-grid-dim {
+  opacity: 0.5;
+}
+.sc-grid-cell.sc-hit {
+  z-index: 1;
+  border: 4px solid var(--sc-gold);
+  box-shadow: 0 0 0 5px rgba(255, 198, 136, 0.25);
+}
+/* What a new value is worked out from. */
+.sc-grid-cell.sc-grid-source {
+  border-color: var(--sc-gold);
+}
+.sc-grid-was {
+  position: absolute;
+  left: 10px;
+  top: 4px;
+  color: var(--sc-soft);
+  font-size: calc(var(--sc-small) * var(--sc-u));
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.sc-grid-dark .sc-grid-was {
+  color: #1d4a40;
+}
+.sc-grid-band {
+  position: absolute;
+  border: 3px solid var(--sc-gold);
+  border-radius: 14px;
+  background: rgba(255, 198, 136, 0.07);
+  pointer-events: none;
+}
+.sc-grid-soft {
+  border-color: transparent;
+  background: rgba(255, 198, 136, 0.15);
+}
+.sc-grid-legend {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--sc-soft);
+  font-size: var(--sc-small);
+  font-variant-numeric: tabular-nums;
+}
+.sc-grid-legend i {
+  width: 260px;
+  height: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sc-mint) 8%, #133c35), var(--sc-mint));
+}
+.sc-grid-legend .sc-grid-both {
+  background: linear-gradient(90deg, var(--sc-c2), #133c35, var(--sc-mint));
+}
+
+/* ---- trace */
+.sc-trace-board {
+  position: absolute;
+  inset: 0;
+}
+.sc-trace-open {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sc-mint);
+  font: inherit;
+  font-size: var(--sc-small);
+  cursor: pointer;
+}
+.sc-trace-open:hover {
+  text-decoration: underline;
+}
+.sc-trace-pane {
+  position: absolute;
+  overflow: hidden;
+  padding: 14px 0;
+  border-radius: 16px;
+  background: #09241f;
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: var(--sc-size);
+  line-height: var(--sc-lead);
+}
+/* Code that goes on above or below the frame: its edges are soft, and show nothing of the next line. */
+.sc-trace-long {
+  mask-image: linear-gradient(transparent 11px, #000 14px calc(100% - 14px), transparent calc(100% - 11px));
+}
+.sc-trace-block {
+  position: relative;
+}
+.sc-trace-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--sc-lead);
+  color: var(--sc-soft);
+  white-space: pre;
+  transition: color var(--sc-mark);
+}
+.sc-trace-row i {
+  display: inline-block;
+  padding-right: 4px;
+  color: var(--sc-quiet);
+  font-size: var(--sc-small);
+  font-style: normal;
+  text-align: right;
+}
+.sc-trace-code {
+  position: absolute;
+  left: auto;
+  margin-left: 18px;
+}
+.sc-trace-code b {
+  color: var(--sc-tone);
+  font-weight: 600;
+}
+.sc-trace-row.sc-hit {
+  color: var(--sc-ink);
+}
+.sc-trace-row.sc-hit i {
+  color: var(--sc-gold);
+  font-weight: 700;
+}
+.sc-trace-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(255, 198, 136, 0.16);
+}
+.sc-trace-trail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+.sc-trace-arrow {
+  fill: var(--sc-gold);
+  stroke: var(--sc-gold);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.sc-trace-name {
+  position: absolute;
+  overflow: hidden;
+  color: var(--sc-tone, var(--sc-soft));
+  font:
+    600 26px/1.15 'SF Mono',
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sc-trace-box {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--sc-tone, var(--sc-edge));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sc-tone, var(--sc-edge)) 18%, var(--sc-bg));
+  transition:
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+.sc-trace-unset {
+  border-style: dashed;
+  background: none;
+}
+.sc-trace-box.sc-hit {
+  border-color: var(--sc-gold);
+  box-shadow: 0 0 0 5px rgba(255, 198, 136, 0.22);
+}
+.sc-trace-value {
+  font:
+    600 var(--sc-big) / 1.1 'SF Mono',
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre;
+}
+/* The whole box is the button that shows the value. */
+.sc-trace-ask {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: rgba(255, 198, 136, 0.16);
+  color: var(--sc-gold);
+  font: inherit;
+  cursor: pointer;
+}
+.sc-trace-ask:hover {
+  background: rgba(255, 198, 136, 0.32);
+}
+.sc-trace-past {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  color: var(--sc-quiet);
+  font:
+    var(--sc-small) / 1.2 'SF Mono',
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre;
+}
+.sc-trace-past i {
+  flex: none;
+  color: var(--sc-edge);
+  font-style: normal;
+}
+.sc-trace-past span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-trace-past .sc-data-struck {
+  color: var(--sc-ink);
+}
+.sc-trace-out {
+  position: absolute;
+  overflow: hidden;
+  padding: 6px 16px;
+  border: 2px solid rgba(117, 144, 138, 0.5);
+  border-radius: 12px;
+  background: #071c18;
+  font:
+    var(--sc-small) / 30px 'SF Mono',
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre;
+  transition: border-color var(--sc-mark);
+}
+.sc-trace-out i {
+  display: block;
+  color: var(--sc-quiet);
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-style: normal;
+}
+.sc-trace-out div {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sc-trace-out.sc-hit {
+  border-color: var(--sc-gold);
+}
+.sc-trace-out.sc-hit div:last-child {
+  color: var(--sc-gold);
+}
