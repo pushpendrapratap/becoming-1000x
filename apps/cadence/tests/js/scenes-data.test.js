@@ -309,11 +309,12 @@ console.log('PASS a table holds what its steps wrote, and a step lights up rows,
 // ---- grid: its place on the stage, and the same room as in pipeline/scene_data.py
 {
   const room = (scene) => [Scenes.gridLayout(scene).w, Scenes.gridLayout(scene).h].map(Math.round)
-  // tests/python/test_scene_data.py expects the same numbers, because the checker cuts texts to this room.
+  // Long words take all the room there is. tests/python/test_scene_data.py expects that room, because the
+  // checker cuts texts to it. Short values leave the cells narrower.
   assert.deepEqual(room(sample('Which word')), [136, 58])
   const four = { rows: ['one', 'two', 'three'], columns: ['a', 'b', 'c', 'd'], cells: [[1, 2, 3, 4]], shade: true }
-  assert.deepEqual(room(four), [242, 140])
-  assert.deepEqual(room(sample('Two yellow peas')), [290, 170])
+  assert.deepEqual(room(four), [173, 140])
+  assert.deepEqual(room(sample('Two yellow peas')), [211, 170])
   let count = 0
   for (const r of range(1, 8))
     for (const c of range(1, 8))
@@ -944,6 +945,18 @@ console.log('PASS the picture can be heard, and says what it shows')
   assert.equal(view.all('.sc-comment').map((part) => part.textContent).join(''), '# the größe') // prettier-ignore
 }
 console.log('PASS a name inside a text or a comment is not taken for a variable')
+
+// ---- A grid of signs or short numbers is square, and a grid of words keeps its width
+{
+  const dots = { rows: ['1', '2', '3', '4'], columns: ['1', '2', '3', '4'], cells: [['●']] }
+  const { w, h } = Scenes.gridLayout(dots)
+  assert.ok((w - 6) / (h - 6) <= 1.2501 && w >= h * 1.1, w + ' × ' + h)
+  const words = { rows: ['Ana', 'Ben'], columns: ['Bowls', 'Baskets', '1 basket costs'], cells: [[12, 6, 'two whole bowls'], [4, 4, 'one bowl']] } // prettier-ignore
+  const plan = Scenes.gridLayout(words),
+    longest = 1.12 * Scenes.kit.widthOf('two whole bowls') * plan.size
+  assert.ok(plan.w - 26 >= longest && plan.w > 1.25 * plan.h, 'the words stand in one line, as large as before')
+}
+console.log('PASS a cell is hardly wider than high, unless a text needs it')
 
 // ---- Odd lessons: whatever a field holds, the page does not break
 {
