@@ -22,6 +22,7 @@ from pdf_paragraphs import (
     join_paragraphs,
     line_text,
     split_columns,
+    split_sentences,
 )
 
 PAGE_IMAGE_SIZE = 1600  # longer side, in pixels
@@ -115,12 +116,13 @@ def survey(document):
     seen_on = defaultdict(set)  # text in a margin -> page numbers
     numbered = defaultdict(set)  # the same without a page number
     in_print = defaultdict(set)  # what _in_print says about it
-    goes_on = set()  # pages whose text begins in the middle of a sentence
+    runs_on = set()  # pages on which a sentence of the page before goes on
+    is_unfinished = False  # whether the page before ends inside a sentence
     words, compounds = Counter(), set()
     folios = Counter()
     sizes = Counter(), Counter()  # text size -> how many characters, of ordinary text and of code
     for number, page in enumerate(document):
-        broken, begins = False, True
+        broken, inside, separate = False, [], []
         for lines in _layout(page):
             texts = list(map(line_text, lines))
             for text in texts:
@@ -128,10 +130,9 @@ def survey(document):
             text = clean("\n".join(texts))
             is_code, in_margin = _is_code(lines), _in_margin(_top(page, lines))
             sizes[is_code][round(_size(lines), 1)] += len(text)
-            if begins and (len(text) > 90 or not in_margin):
-                begins = False
-                if text[0].islower() and not is_code:
-                    goes_on.add(number)
+            if len(text) > 90 or not in_margin:
+                inside.append(lines)
+                separate.append(is_code)
             if in_margin:
                 seen_on[text].add(number)
                 in_print[_in_print(text, lines)].add(number)
@@ -139,6 +140,10 @@ def survey(document):
                 if title:
                     numbered[title].add(number)
                     folios.update(number + 1 - printed for printed in _printed_numbers(text))
+        paragraphs = join_paragraphs(inside, separate)
+        if is_unfinished and paragraphs and _ends_a_sentence(paragraphs[0].lines):
+            runs_on.add(number)
+        is_unfinished = any(paragraph.is_unfinished for paragraph in paragraphs)
     # Only a number that many margins agree on is the page number.
     [(folio, agreeing)] = folios.most_common(1) or [(None, 0)]
     ordinary, code = (sum(size.values()) for size in sizes)
@@ -152,14 +157,21 @@ def survey(document):
         frozenset(compounds),
         folio if agreeing >= 10 else None,
         body,
-        # Below a running title a sentence often goes on from the page before. Below the heading of a page that is
-        # a unit of its own, such as "Case Study 3" or "Solution", it does not.
+        # A running title stands in the middle of sentences. The heading of a page that is a unit of its own, such as
+        # "Exercise 5" or "Solution", does not. In doubt a title is read: one too many does less harm than a lost one.
         frozenset(
             title
             for title in _repeated(in_print, 6, 10)
-            if 4 * len(in_print[title] & goes_on) > len(in_print[title])
+            if len(in_print[title] & runs_on) >= max(2, len(in_print[title]) / 10)
         ),
     )
+
+
+def _ends_a_sentence(lines):
+    """Whether a paragraph begins in the middle of a sentence and comes to its end. An entry of a list does not."""
+    text = clean("\n".join(map(line_text, lines)))
+    begins_inside = text[:1].isalpha() and not text[:1].isupper()
+    return begins_inside and (len(split_sentences(text)) > 1 or bool(SENTENCE_END.search(text)))
 
 
 def _in_print(text, lines):

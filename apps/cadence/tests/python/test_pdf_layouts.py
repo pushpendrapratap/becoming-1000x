@@ -4,6 +4,7 @@ When a PDF is read badly, add its layout here as a small drawn page, then fix pd
 Each case stays, so a fix for one kind of PDF cannot break another.
 """
 
+import itertools
 import subprocess
 import tempfile
 import unittest
@@ -246,14 +247,14 @@ class LayoutTests(unittest.TestCase):
         self.assertIn("value high-level plans", texts(page)[0])
 
 
-def book_of(*pages):
+def book_of(*pages, font="helv"):
     """A document with these pages. Each is a list of (x, y, text) or a list of lines."""
     document = pymupdf.open()
     for lines in pages:
         page = document.new_page()
         for number, line in enumerate(lines):
             x, y, text = line if isinstance(line, tuple) else (60, 130 + 60 * number, line)
-            page.insert_text((x, y), text, fontsize=12)
+            page.insert_text((x, y), text, fontsize=12, fontname=font)
     return document
 
 
@@ -338,6 +339,7 @@ class MarginTests(unittest.TestCase):
                     self.assertEqual(sorted(self.running(document)[2], key=len, reverse=True), expected)
 
     def test_title_larger_than_the_text_on_page_after_page(self):
+        """Only above a running title do sentences run on from the page before. A heading that is not read is lost."""
         running = (
             ["Harbour Manual"],
             ["Harbour Manual {n}"],
@@ -352,18 +354,68 @@ class MarginTests(unittest.TestCase):
             ["How a dune grows"],  # a slide that is built up page by page
             [f"Lesson {number}" for number in "one two three four".split()],
         )
-        for titles in (*running, *headings):
-            is_running = titles in running
-            with self.subTest(titles=titles):
-                # Only above a running title does a sentence go on from the page before.
-                text = "and hold the soil in place." if is_running else "Roots hold the soil in place."
-                document = book_of(*[[(60, 300, text)]] * 12)
-                for n, page in enumerate(document, 1):
-                    title = titles[n % len(titles)].format(n=n)
-                    page.insert_text((60, 70), title, fontsize=14)
-                    page.insert_text((300, 790), str(n), fontsize=9)
-                title = titles[7 % len(titles)].format(n=7)
-                self.assertEqual(self.running(document)[6], [title] * is_running + ["7"])
+        # In running text the last line of a page is full, and its sentence goes on.
+        _, goes_on, runs_on, _ = self.LINES
+        texts = (
+            [(60, 300, goes_on), (60, 700, runs_on)],
+            # One paragraph on all of the page, and one that begins as high as a title.
+            [(60, 300, "and hold the soil. Every spring the farmer walks"), (60, 314, "to the shore to see what winter has left, and")],
+            [(60, 100, goes_on), (60, 114, "All {n} farmers know that, and plant more of them."), (60, 700, runs_on)],
+        )
+        units = (
+            ("Roots hold the soil in place when the waves come.", "Draw what happens to it when they are cut."),
+            ("a) Find the slope of the line through two points.", "b) Where does it cross the axis?"),
+            ("a. Find the slope of the line through two points.", "b. Say where it crosses the axis, and why."),
+            ("abate: to become less strong, as a storm does", "lucid: easy to understand"),
+            ("i carried the net to the harbour in the evening", "and the wind had other plans"),
+            ("o Close the valve before the tide comes in again", "o Count the boats"),
+        )
+        units = [[(60, 300, first), (60, 700, last)] for first, last in units]
+        for titles, text in [*itertools.product(running, texts), *itertools.product(headings, units)]:
+            with self.subTest(titles=titles, text=text[0]):
+                document = book_of(*[[(x, y, line.format(n=n)) for x, y, line in text] for n in range(12)])
+                self.assertEqual(self.read_as_running(document, titles), titles in running)
+
+    # How a page can begin and end: with a sentence of its own, or with one that runs on.
+    LINES = (
+        "Roots hold the soil in place when the waves come.",
+        "and hold the soil in place when the waves come.",
+        "Every spring the farmer walks to the shore and",
+        "Draw what happens to it when they are cut.",
+    )
+
+    def test_large_heading_of_an_exercise_that_sometimes_runs_over_the_page(self):
+        begins, goes_on, runs_on, ends = self.LINES
+        for pages, running_over, is_running in ((8, 1, False), (30, 2, False), (20, 3, True)):
+            document = book_of(*[
+                [(60, 300, goes_on if 0 < n <= running_over else begins), (60, 700, runs_on if n < running_over else ends)]
+                for n in range(pages)
+            ])  # fmt: skip
+            with self.subTest(pages=pages, running_over=running_over):
+                self.assertEqual(self.read_as_running(document, ["Exercise {n}"]), is_running)
+
+    def test_large_running_title_where_letters_have_no_capitals(self):
+        """In Japanese only the full line that ends the page before tells that a sentence runs on."""
+        first, last, short = "根が砂を止めるので、波が来ても岸は動かない。" * 2, "春になると農夫は岸まで歩いて行き、波の高さを測って" * 2, "船を数える"
+        for text, is_running in (((first, last), True), ((first, short), False)):
+            document = book_of(*[[(60, 300, text[0]), (60, 700, text[1])]] * 12, font="japan")
+            self.assertEqual(self.read_as_running(document, ["港の手引き"], "japan"), is_running, text[1])
+
+    def test_large_heading_above_lines_that_are_full_by_chance(self):
+        """A list of words: on every third page the last line is long, and it never ends a sentence."""
+        lasts = ("lucid easy to understand", "frugal careful with money", "placate to make somebody less angry than before")
+        document = book_of(*[[(60, 300, "abate to become less strong, as a storm does"), (60, 700, lasts[n % 3])] for n in range(12)])
+        self.assertFalse(self.read_as_running(document, ["Group {n}"]))
+
+    def read_as_running(self, document, titles, font="helv"):
+        """Whether the large titles on twelve pages are left out, which a page number below the text always is."""
+        for n, page in enumerate(document, 1):
+            page.insert_text((60, 70), titles[n % len(titles)].format(n=n), fontsize=14, fontname=font)
+            page.insert_text((300, 790), str(n), fontsize=9)
+        title = titles[7 % len(titles)].format(n=7)
+        found = self.running(document)[6]
+        self.assertIn(found, ([title, "7"], ["7"]))
+        return title in found
 
     def test_heading_of_a_chapter_with_the_words_of_its_running_title(self):
         document = book_of(*[[(60, 300, "and hold the soil in place.")]] * 9)
