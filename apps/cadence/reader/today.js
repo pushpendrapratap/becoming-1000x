@@ -356,7 +356,7 @@ window.Today = (() => {
   function button() {
     const week = $('week')
     week.innerHTML = week.innerHTML.replace(/<b>[^<]*<\/b>/, '<b>Today</b>')
-    week.title = 'Your next step, your course and the listening plan'
+    week.title = 'What to do next, the course and the listening plan'
   }
   /** Keys while Today is open. The key handler in extras.js asks here. True when handled. */
   function key(e) {
