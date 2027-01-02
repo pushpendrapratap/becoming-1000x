@@ -41,34 +41,47 @@ function githubForm() {
   $('githubUrl').focus()
 }
 function importGithub() {
-  const url = $('githubUrl').value.trim()
-  if (!url.startsWith('https://github.com/')) {
+  // As people type or copy it: with or without https:// and www. What follows the repository can name a
+  // branch, which the importer then suggests.
+  const url = $('githubUrl').value.trim().replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, 'https://github.com/')
+  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/.test(url)) {
     $('urlError').textContent = 'Enter a public https://github.com/owner/repo URL.'
     return
   }
   send('github', { url })
 }
-function importing(status, code = false) {
-  // This panel replaces the one with the recording controls, so the microphone must be off.
-  if (!$('importStatus')) cancelOral()
-  if (code && !$('importStatus'))
+
+// The app reports each step of an import here. Only the first one opens the panel. After that it belongs to
+// you: close it or open something else, and the import goes on behind it. ⌘O brings it back.
+let importIsCode = false,
+  importNoted = false
+function importing(status, code) {
+  // The app names the kind of source (code) while it imports. It leaves it out when you ask for the panel.
+  const show = code === undefined || /^(Opening PDF|Reading repository)/.test(status)
+  importIsCode = code ?? importIsCode
+  if (!dlg.open || !$('importStatus')) {
+    if (!show) {
+      if (!importNoted) toast('The import goes on. Press ⌘O to see it.')
+      importNoted = true
+      return
+    }
+    importNoted = false
+    cancelOral() // this panel replaces the recording controls, so the microphone must be off
     panel(
-      'Codebase Cadence',
-      '<h2>Building your source tour</h2><p id="importStatus" class="summary"></p><div class="actions">' +
+      importIsCode ? 'Codebase Cadence' : 'Adding a book',
+      '<h2>' +
+        (importIsCode ? 'Building your source tour' : 'Preparing your listening plan') +
+        '</h2><p id="importStatus" class="summary"></p><div class="actions">' +
+        (importIsCode
+          ? ''
+          : btn(
+              'Use text recall for remaining tests',
+              "send('quick');this.disabled=true;this.textContent='Text recall selected'",
+            )) +
         btn('Cancel import', "send('cancelImport')") +
         '</div>',
     )
-  if (!$('importStatus'))
-    panel(
-      'Adding a book',
-      '<h2>Preparing your listening plan</h2><p id="importStatus" class="summary"></p><div class="actions">' +
-        btn(
-          'Use text recall for remaining tests',
-          "send('quick');this.disabled=true;this.textContent='Text recall selected'",
-        ) +
-        btn('Cancel import', "send('cancelImport')") +
-        '</div>',
-    )
+  }
   $('importStatus').textContent = status
 }
 
