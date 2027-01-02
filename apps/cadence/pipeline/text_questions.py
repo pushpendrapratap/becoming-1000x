@@ -32,6 +32,7 @@ from question_rules import (
     WORD,
     denials,
     flaw,
+    has_loose_pronoun,
     ideas,
     points_back,
     stem,
@@ -67,6 +68,8 @@ class TextQuestions:
     def missing_word(self, passages):
         """A question that hides a word carrying the idea, or None when no other words fit."""
         for passage in passages:
+            if has_loose_pronoun(passage.sentence):
+                continue
             for gap in _gaps(passage.sentence, self.familiar):
                 wrong = _fitting(gap, passage.sentence, self.nouns, self.familiar, self.hidden)
                 if stem(gap["word"]) not in self.hidden and len(wrong) == 2:
@@ -214,7 +217,10 @@ def _pair(passage):
         if len(ideas(cue) - THINGS) < 2 or len(ideas(answer) - ideas(cue)) < 2:
             return None
         kind = "reason" if form == "reason" else _kind(answer, form)
-        if not kind or ("{word}" in prompt and _lacks_subject(cue, kind)):
+        is_case = "{word}" in prompt
+        if not kind or (is_case and _lacks_subject(cue, kind)):
+            return None
+        if is_case and kind == "advice" and OPTION.match(answer):
             return None
         ask = "What should you do" if kind == "advice" else "What happens"
         text = prompt.format(

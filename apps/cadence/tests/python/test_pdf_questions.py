@@ -166,6 +166,34 @@ class TextTests(unittest.TestCase):
             self.assertIn(q.reason, unclear)
             self.assertNotRegex(q.prompt, r"^What happens .+ (its|them|it)\b")
 
+    def test_a_sentence_that_points_back_or_gives_one_option_makes_no_question(self):
+        advice = [
+            (1, f"When the guards are restless, you {word} blow some smoke into the entrance.")
+            for word in ("can", "should")
+        ] + [
+            (1, f"If the old combs are dark, you {word} melt the wax after the harvest.")
+            for word in ("can", "should")
+        ]
+        for text, fits in (
+            ("You would split them into two hives because every swarm needs a queen of its own.", False),
+            ("You would split a colony into two hives because every swarm needs its own queen.", True),
+            # What you can do is one way of several, and the wrong answers name others.
+            ("When a farmer sprays the meadow, you can lock the foragers in for one day.", False),
+            ("When a farmer sprays the meadow, you should lock the foragers in for one day.", True),
+            # Here it is what follows.
+            ("A farmer sprays the meadow only at night, so you can leave the foragers outside.", True),
+        ):
+            with self.subTest(text):
+                # The harbour explains nothing. The bees were asked about, and only give wrong answers.
+                bees = advice + HIVE
+                questions = self.ask(*bees, *HARBOUR, (8, text), avoid=sentences(bees))
+                ideas_asked = [q.reason for q in questions if "____" not in q.prompt]
+                self.assertEqual(ideas_asked, [text] if fits else [])
+
+    def test_no_word_is_hidden_where_the_sentence_points_back(self):
+        pointing = "Removing them keeps the quay dry, because the pilot sees the edge of the harbour at night."
+        self.assertNotIn(pointing, [q.reason for q in self.ask(*HARBOUR, (7, pointing))])
+
     def test_what_is_no_reason_is_not_given_as_one(self):
         # "Not because" can deny the whole or only the reason. The form does not tell which.
         denied = (
@@ -284,6 +312,8 @@ class RuleTests(unittest.TestCase):
             dict(prompt="If the old queen is still in the hive in May, what happens then?"),
             dict(prompt="What happens to a hive that loses its old queen?"),
             dict(prompt="Why do bees know that the old queen has to leave?"),
+            dict(prompt="What happens if you take the old queen and put her into a new hive?"),
+            dict(prompt="What happens if you open a hive and leave it open?"),
             dict(prompt="What happens if the old queen can no longer fly?"),
             dict(prompt="What should you do if you want to keep the old queen?"),
             dict(answer="The cells of the new queens are closed"),
@@ -327,6 +357,8 @@ class RuleTests(unittest.TestCase):
             ("does not say what it is about", dict(prompt="Why is that so important here?")),
             ("does not say what it is about", dict(prompt="What happens when that queen leaves?")),
             ("does not say what it is about", dict(prompt="What happens when it leaves the hive?")),
+            ("does not say what it is about", dict(prompt="What happens if you split them into two?")),
+            ("does not say what it is about", dict(prompt="Why should we only open it in spring?")),
             ("does not say what it is about", dict(prompt="How do the two differ from each other?")),
             ("does not say what it is about", dict(prompt="Why does the other one leave the hive?")),
             ("does not say what it is about", dict(prompt="What happens if the first one leaves?")),

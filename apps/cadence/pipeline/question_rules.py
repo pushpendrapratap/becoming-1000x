@@ -299,13 +299,19 @@ ASKING = frozenset(
 )
 
 
+# Something done, which "it" cannot stand for, as in "using it" or "you can only open it".
+DONE = re.compile(
+    r"""\w+ing\b
+      |\b(?:you|we)\ (?:(?:can|could|will|would|should|may|might|must|do|did|not|have\ to|need\ to
+        |want\ to|only|also|just|first|then|always|never)\ )*\w+""",
+    re.I | re.X,
+)
+
+
 def has_loose_pronoun(text):
     """Whether a word such as "it" comes before anything it could stand for, as in "using it"."""
     match = POINTER.search(text)
-    if not match:
-        return False
-    before = re.sub(r"\w+ing\b", "", text[: match.start()])  # something done, not a thing
-    return not ideas(before) - ASKING
+    return bool(match) and not ideas(DONE.sub("", text[: match.start()])) - ASKING
 
 
 def points_back(text):
