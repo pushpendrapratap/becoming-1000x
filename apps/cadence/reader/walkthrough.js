@@ -203,6 +203,7 @@ function walkExact(scene) {
   button.setAttribute('aria-expanded', String(!!L.exact))
   box.hidden = !scene || button.hidden || !L.exact
   if (box.hidden) return
+  box.scrollTop = 0
   if (!scene.precise) return (box.innerHTML = '<div class="summary">There are no exact details for this scene.</div>')
   box.innerHTML =
     '<div><b>Exactly</b> ' +
@@ -233,8 +234,7 @@ function walkRead() {
   P.playing = false
   lessonHush() // also ends P.exact
   if (!stop) {
-    L.exact = true
-    walkExact(P.lesson.scenes[P.scene])
+    if (!L.exact) walkToggle() // an open box stays as it is, with the focus on the button in it
     P.exact = P.speaking = true
     send('speaking') // pauses the other windows
     sayText(precise, () => (P.exact = P.speaking = false))

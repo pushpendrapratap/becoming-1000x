@@ -138,6 +138,15 @@ async function walkthrough() {
     key('d')
     key('ArrowRight')
     assert.equal(L.play.exact, false, 'moving on stops it too')
+    // A long text starts at its top in every scene, and the button in it is still there after it was pressed.
+    $('lsExact').scrollTop = 80
+    lessonScene(0)
+    assert.equal($('lsExact').scrollTop, 0)
+    $('lsExact').innerHTML = 'as it was'
+    walkRead()
+    assert.equal(L.play.exact, true)
+    assert.equal($('lsExact').innerHTML, 'as it was')
+    walkRead()
     // Every proof is a link. A scene that has none says so, and names what was dropped.
     var doubtful = JSON.parse(JSON.stringify(walkLesson))
     doubtful.scenes[0].also = [{ file: 1, line: 2 }, { file: 99999, line: 1 }]
@@ -937,6 +946,9 @@ const cases = {
       assert.equal(L.play.scene, 1)
       const wide = pane({ scrollHeight: 100, clientHeight: 100, scrollWidth: 400, clientWidth: 200 })
       assert.deepEqual(key('ArrowLeft', wide), [false, false])
+      const exact = { closest: (what) => (/ls-exact/.test(what) ? { scrollHeight: 300, clientHeight: 90, scrollWidth: 100, clientWidth: 100 } : null) }
+      assert.deepEqual(key('ArrowDown', exact), [false, false], 'more of the exact details below')
+      assert.match(html(), /id="lsExact"[^>]* tabindex="0"/, 'so the keys have to be able to get there')
       // The hint of a lab says: move the sliders, then press Space.
       const slider = { type: 'range', matches: () => true }
       let n = L.play.n

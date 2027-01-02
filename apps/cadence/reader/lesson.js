@@ -1108,7 +1108,7 @@ function lessonPlayer(P) {
     '<div id="lsPill" class="ls-pill" hidden><span id="lsHint" role="status"></span>' +
     '<button id="lsGo" onclick="lessonOn()"></button></div></div>' +
     '<div class="ls-words">' + lessonRoom(P) + '<div id="lsCaption" class="ls-caption" onclick="lessonTap()"></div></div>' +
-    '<div id="lsExact" class="ls-exact" hidden></div></div>' +
+    '<div id="lsExact" class="ls-exact" role="region" aria-label="Exact details" tabindex="0" hidden></div></div>' +
     '<section id="lsText" class="ls-text" aria-label="Transcript" hidden><div class="ls-find">' +
     '<input id="lsFind" type="search" placeholder="Find in this lesson" aria-label="Find in this lesson" autocomplete="off" spellcheck="false" oninput="lessonFind(this.value)" onkeydown="lessonFindKey(event)">' +
     '<button onclick="lessonTranscript(false)" aria-label="Close the transcript">×</button></div>' +
@@ -1943,8 +1943,8 @@ function lessonKey(e) {
   // line of scenes it plays and pauses, because that scene is on the screen already.
   const inBar = target?.closest?.('.ls-seg')
   if (e.key === ' ' && !inBar && target?.closest?.('button,a,summary')) return false
-  // The arrows scroll a pane of code as far as there is more of it. [ and ] still change the scene.
-  const pane = arrow && target?.closest?.('.sc-code-pane'),
+  // The arrows scroll a pane of code or the exact details, if there is more of it. [ and ] still change the scene.
+  const pane = arrow && target?.closest?.('.sc-code-pane, .ls-exact'),
     upDown = arrow === 'Up' || arrow === 'Down'
   if (pane && (upDown ? pane.scrollHeight > pane.clientHeight + 1 : pane.scrollWidth > pane.clientWidth + 1))
     return false
