@@ -337,6 +337,25 @@ class MarginTests(unittest.TestCase):
                     expected = [heading.format(n=3)] * is_running + ["13"]
                     self.assertEqual(sorted(self.running(document)[2], key=len, reverse=True), expected)
 
+    def test_title_larger_than_the_text_on_page_after_page(self):
+        both = ("Harbour Manual", "The Tides of Winter")  # on left and on right pages
+        for titles, size, is_running in (
+            (["Harbour Manual"], 14, True),
+            (["Harbour Manual {n}"], 14, True),
+            (["{n} Harbour Manual"], 18, True),
+            (both, 14, True),
+            (["Day {n}"], 14, False),  # a page for each day
+            ([f"Lesson {number}" for number in "one two three four".split()], 14, False),
+        ):
+            with self.subTest(titles=titles, size=size):
+                document = book_of(*[[(60, 300, "Roots hold the soil in place.")]] * 12)
+                for n, page in enumerate(document, 1):
+                    title = titles[n % len(titles)].format(n=n)
+                    page.insert_text((60, 70), title, fontsize=size)
+                    page.insert_text((300, 790), str(n), fontsize=9)
+                title = titles[7 % len(titles)].format(n=7)
+                self.assertEqual(self.running(document)[6], [title] * is_running + ["7"])
+
     def test_cells_that_repeat_on_one_page_are_read(self):
         """A table at the top of a page. A running title is on several pages."""
         columns = [("Gate A", "Gate B", "Gate C"), ("open", "open", "open")]
@@ -364,6 +383,30 @@ class MarginTests(unittest.TestCase):
             for n in range(1, 13)
         ]
         self.assertEqual(self.running(book_of(*pages))[4], ["2.1 Dunes number 2 25"])
+
+
+class TurnedPageTests(unittest.TestCase):
+    def test_turned_page_with_edges_that_are_cut_off(self):
+        """A page for a printer: marks at its edges, and the print turned to fit the paper."""
+        drawn = pymupdf.open()
+        sheet = drawn.new_page(width=600, height=800)
+        for y in (20, 300, 740):
+            sheet.insert_text((60, y), f"Roots hold the soil {y} points down.", fontsize=12)
+        for turn, size, kept in (
+            (90, (800, 600), (40, 20, 760, 580)),
+            (180, (600, 800), (20, 40, 580, 760)),
+            (270, (800, 600), (40, 20, 760, 580)),
+        ):
+            with self.subTest(turn=turn):
+                page = pymupdf.open().new_page(width=size[0], height=size[1])
+                page.show_pdf_page(page.rect, drawn, 0, rotate=turn)
+                page.set_rotation(turn)
+                page.set_cropbox(pymupdf.Rect(kept))
+                blocks = read_blocks(page)
+                self.assertEqual(tuple(page.rect), (0, 0, 560, 720))
+                place = {block.text[20:23]: round(720 * block.top + 40) for block in blocks}
+                self.assertAlmostEqual(place["300"], 287, delta=2)
+                self.assertAlmostEqual(place["740"], 727, delta=2)
 
 
 class TextLayerTests(unittest.TestCase):
@@ -761,6 +804,16 @@ class ProblemTests(unittest.TestCase):
 
     def test_good_book(self):
         self.assertEqual(self.problems("Roots hold the soil.", "Waves reach the shore."), [])
+
+    def test_contents_page_is_no_text_that_was_left_out(self):
+        text = "The roots of the trees hold the soil in place when the first waves arrive."
+        entry = "{}. How the harbour of the old town was built by its people{}{}".format
+        for dots in ("." * 40, " ." * 20 + " "):
+            with self.subTest(dots=dots):
+                contents = page_of([entry(n, dots, 9 * n) for n in range(1, 20)])
+                narration = Narration("Coast", 1)
+                narration.add(2, text, source=True)
+                self.assertEqual(find_problems(narration, [contents, page_of([text])]), [])
 
     def test_broken_sentences(self):
         [problem] = self.problems("Roots hold", "the soil when", "waves reach", "the shore.")

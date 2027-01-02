@@ -83,6 +83,27 @@ class RegionTests(PageTests):
         self.assertShows(self.found("Figure 2.1 Three parts of a harbour"), 100, 200, 500, 327)
         self.assertIsNone(self.found("Figure 2.2 Another one"))
 
+    def test_figure_on_a_turned_page_with_edges_that_are_cut_off(self):
+        self.prose(60)
+        self.boxes(100, 200, 500, 300)
+        self.text(100, 325, "Figure 2.1 Three parts of a harbour")
+        self.prose(360)
+        printed = pymupdf.open()
+        page = printed.new_page(width=800, height=600)
+        page.show_pdf_page(page.rect, self.document, 0, rotate=90)
+        page.set_rotation(90)
+        page.set_cropbox(pymupdf.Rect(40, 20, 760, 580))
+        # The importer gives the survey of a copy, so this page has not been turned yet.
+        copy = pymupdf.open("pdf", printed.tobytes())
+        about = survey(printed)
+        [region] = find_regions(copy[0], ["Figure 2.1 Three parts of a harbour"], about)
+        place = copy[0].search_for("Figure 2.1 Three parts of a harbour")[0]
+        for shape in copy[0].get_drawings():
+            place |= shape["rect"]
+        width, height = copy[0].rect.width, copy[0].rect.height
+        edges = [edge * size for edge, size in zip(region, (width, height) * 2)]
+        self.assertShows(edges, *place)
+
     def test_notes_beside_a_figure_belong_to_it(self):
         self.prose(60)
         self.boxes(100, 200, 380, 300)

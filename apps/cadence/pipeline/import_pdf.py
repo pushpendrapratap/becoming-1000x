@@ -48,11 +48,14 @@ from question_rules import RULES, UNANSWERED
 from rewrite_tests import sources_of
 from voice import audio_id
 
-# What can follow such a name, as in "References and Further Reading". With anything else it is a
-# chapter, such as "Index Funds", and to leave out a chapter is worse than to read an index.
+# What can follow such a name, as in "References and Further Reading" or "Index: Names". With
+# anything else it is a chapter, such as "Index Funds", and to leave out a chapter is worse than to
+# read an index.
 AND_THE_LIKE = (
-    r"(\s+(of|and|&)(\s+key)?\s+(terms|names|subjects|authors|people|places|symbols|index|references"
-    r"|bibliography|notes|resources|(further\s+|recommended\s+)?reading))*\W*$"
+    r"(\s+cited)?((\s+(of|and|&)\s|\s*[:(])\s*(key\s+|proper\s+|first\s+|further\s+|recommended\s+)?"
+    r"(terms|names|people|subjects|topics|authors|places|titles|lines|symbols|acronyms|abbreviations"
+    r"|index|references|bibliography|notes|sources|resources|reading|consulted)\b\)?)*"
+    r"(\W+by\s+chapter|\s+A\W+Z)?\W*$"
 )
 FRONT_AND_BACK_MATTER = re.compile(
     r"cover|copyright|.*contents$|preface|foreword|about the"
@@ -87,6 +90,7 @@ AUTHOR = re.compile(  # "A. Gray", "Gray, A.", "Gray AB" or "Gray, Anna.", also 
     r"(\[?\d{1,3}\]?[.)]?\s+)?"
     r"(([A-Z]\.[ -]?)+[A-Z]|[A-Z][\w’'-]+(,? [A-Z]{1,2}\b|, [A-Z][\w’'-]+[.,]))"
 )
+DOTTED = re.compile(r"(\. ?){5}")  # from a name to its page number, in a table of contents
 ADDRESS = re.compile(r"\S*[./]\S+")  # also a part of one, or a name such as "plugin.path"
 LABEL = 30  # characters. Shorter text without a sentence end can be a label in a diagram
 LABEL_RUN = 4
@@ -723,6 +727,7 @@ def find_problems(narration, pages):
             for block in page.blocks
             if not (block.is_running or block.is_code or block.is_cell or _is_reference(block))
             and _is_prose(block.text)
+            and not DOTTED.search(block.text)
         )
         if len(narration.spoken_on(number)) < 0.2 * text[number]:
             silent[number] = text[number]

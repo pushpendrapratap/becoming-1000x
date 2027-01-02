@@ -93,6 +93,7 @@ class Survey(NamedTuple):
     compounds: frozenset = frozenset()  # lowercase pairs such as "high-level"
     folio: int | None = None  # the number of a PDF page minus the number printed on it
     body: float = 0  # size of the ordinary text, in points
+    lasting_titles: frozenset = frozenset()  # running titles that stay for many pages
 
 
 class RecognitionFailed(Exception):
@@ -143,17 +144,18 @@ def survey(document):
         frozenset(compounds),
         folio if agreeing >= 10 else None,
         body,
+        _repeated(seen_on, 6, 10),
     )
 
 
-def _repeated(seen_on):
+def _repeated(seen_on, times=3, within=6):
     # On three nearby pages. The last word of a paragraph can also be at the top of several pages,
     # but those are far apart.
     ordered = {text: sorted(pages) for text, pages in seen_on.items()}
     return frozenset(
         text
         for text, pages in ordered.items()
-        if any(third - first <= 6 for first, third in zip(pages, pages[2:]))
+        if any(last - first <= within for first, last in zip(pages, pages[times - 1 :]))
     )
 
 
@@ -316,7 +318,7 @@ def _join_wrapped(match, about):
 def _layout(page):
     """The text blocks of a page as lists of PDF lines, without empty ones."""
     if page.rotation:
-        page.remove_rotation()  # Same look, but now positions match what the reader sees.
+        _turn(page)
     blocks = []
     for block in page.get_text("rawdict", flags=0)["blocks"]:
         for line in block.get("lines", []):
@@ -325,6 +327,15 @@ def _layout(page):
         if lines:
             blocks.append(lines)
     return split_columns(blocks)
+
+
+def _turn(page):
+    """Turn the print instead of the page. Same look, but now positions match what the reader sees."""
+    # remove_rotation forgets which edges are cut off, so they have to go first. Otherwise the print
+    # moves, and the last lines can end up outside of the page.
+    sheet, shown = page.mediabox, page.cropbox
+    page.set_mediabox(pymupdf.Rect(shown.x0, sheet.y1 - shown.y1, shown.x1, sheet.y1 - shown.y0))
+    page.remove_rotation()
 
 
 def _read_characters(line):
@@ -400,21 +411,18 @@ def _is_running(page, lines, about, count):
         return False
     if PAGE_NUMBER.fullmatch(text):
         return True
-    # Running titles are never larger than the text. "Step 1", "Step 2" and so on at the top of
-    # pages that follow each other are headings.
-    if count == 1 or _size(lines) > 1.05 * about.body > 0:
+    if count == 1:
         return False
     # A title that is only known with its number must have one here: "Topics" alone is a heading.
-    return bool(
-        text in about.running_titles
-        or _without_page_number(text) in about.numbered_titles
-        # A section title can be on too few pages to repeat, but its number is the page's.
-        or (
-            len(text) < 90
-            and about.folio is not None
-            and page.number + 1 - about.folio in _printed_numbers(text)
-        )
-    )
+    title = _without_page_number(text)
+    is_numbered = title in about.numbered_titles
+    has_number = about.folio is not None and page.number + 1 - about.folio in _printed_numbers(text)
+    # Few running titles are larger than the text. "Step 1", "Step 2" and so on at the top of pages
+    # that follow each other are headings, and so is "Day 5" on page 5.
+    if _size(lines) > 1.05 * about.body > 0:
+        return text in about.lasting_titles or (is_numbered and has_number and " " in title)
+    # A section title can be on too few pages to repeat, but its number is the page's.
+    return text in about.running_titles or is_numbered or (has_number and len(text) < 90)
 
 
 def _is_code(lines):
