@@ -22,7 +22,8 @@
   //   x + 3 = 7          a single letter is a quantity, a longer name is a word: speed = distance/time
   //   m a, 2 x, 2*x      a product. * is drawn as a dot, and × or ÷ may be written as they are
   //   x^2  e^(-k t)      a power            x_1  v_max   an index
-  //   half-life  max_len  one name each, and x-y is a subtraction
+  //   half-life  max_len  5-year  F1-score
+  //                      one name each. x-y, 1-recall and (new-old)/old are subtractions
   //   8e-9               a number with its power of ten
   //   1/2  (a + b)/c     a fraction. The brackets around its halves disappear
   //   sqrt(x)  abs(x)    a root, and the distance from zero

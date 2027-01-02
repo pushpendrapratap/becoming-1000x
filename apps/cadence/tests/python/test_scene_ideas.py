@@ -618,6 +618,17 @@ class PassageTests(Case):
         self.assertEqual(self.kept(scene, context=book(page))["by"], "王明")
         self.assertNotIn("by", self.kept(scene | dict(by="李华"), context=book(page)))
 
+    def test_a_long_passage_in_chinese_ends_with_a_sentence(self):
+        # Invented for this test.
+        sentences = (
+            "春天来了，河边的果树都开了花，孩子们放学以后常常坐在旧桥上，看运粮食的船慢慢经过镇子。",
+            "夏天雨水很多，渡口的老人每天早上量一次水位，把数字写在墙上，让过河的人知道今天安不安全。",
+            "到了秋天，商人从北方带来布和茶，换走这里的米和鱼，整个冬天大家都靠这些东西过日子。",
+        )
+        page = "".join(sentences)
+        made = self.kept(self.passage(page, "量一次水位"), "too long for the page", context=book(page))
+        self.assertEqual(made["quote"], "".join(sentences[:2]))
+
     def test_who_says_it(self):
         self.assertEqual(self.kept(self.passage(self.FERRY, by="The Ferry Year"))["by"], "The Ferry Year")
         # A name that the book does not hold is left out. It may be right, but nobody can check it.

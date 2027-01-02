@@ -348,6 +348,9 @@ class ScaleTests(AmountsTest):
             with self.subTest(value):
                 self.assertIs(self.good(scale(1e-7, value), source)["checked"], False)
         self.assertNotIn("checked", self.good(scale(1.75, 30, unit="m"), book("175 cm, or 0.03 km.")))
+        # Numbers that are too large to calculate with stand in the same chapter.
+        largest = "A float ends at 1.8 × 10^308, and a game of Go has 10^360 courses. She is 175 cm tall, he 2 m."
+        self.assertNotIn("checked", self.good(scale(1.75, 2, unit="m"), book(largest)))
 
 
 class DistTests(AmountsTest):

@@ -606,11 +606,14 @@ def _find(wanted, there):
     return low + start, low + end, sum(block.size for block in blocks) / len(wanted)
 
 
+_STOPS = ".,;:!?…。，、；：！？"
+
+
 def _with_marks(text, start, end):
     """A stretch of text together with the quotation marks and the punctuation that touch it."""
-    while start and text[start - 1] in "“‘«„\"'([":
+    while start and text[start - 1] in "“‘«„\"'([「『《（":
         start -= 1
-    while end < len(text) and text[end] in ".,;:!?…”’»\"')]":
+    while end < len(text) and text[end] in _STOPS + "”’»\"')]」』》）":
         end += 1
     return start, end
 
@@ -637,7 +640,7 @@ def _passage(raw, scene, context, notes):
             notes.add(f"The words “{clean_text(asked, 60)}” are not in the quote. Copy them exactly from it.")
             return None
         start, end = words[found[0]][1], words[found[1] - 1][2]
-        while end < len(scene["quote"]) and not asked[-1].isalnum() and scene["quote"][end] in ".,;:!?…":
+        while end < len(scene["quote"]) and not asked[-1].isalnum() and scene["quote"][end] in _STOPS:
             end += 1
         made = dict(k=clean_key(entry.get("k")), words=scene["quote"][start:end], at=start)
         note = short_text(entry.get("note"), MARK_NOTE, notes, "The note")

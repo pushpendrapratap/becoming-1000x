@@ -673,7 +673,7 @@ _TEX_OR_CODE = r"(?:nu|neq?|neg|to)\b"  # in code a short name after a line brea
 
 
 def _with_all_backslashes(text):
-    """An answer in which TeX has the two backslashes that JSON wants. Tutors often write one."""
+    """An answer in which TeX has the two backslashes that JSON wants. A tutor may write one."""
     # A command that JSON does not know, such as \sqrt, shows that the others are TeX, too.
     shown = re.search(rf"(?<!\\)(?:\\\\)*\\(?!{_ESCAPE})[A-Za-z]{{2}}", text)
     tex = f"{_TEX}|{_TEX_OR_CODE}" if shown else _TEX

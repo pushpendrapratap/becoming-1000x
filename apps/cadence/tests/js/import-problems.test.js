@@ -121,6 +121,13 @@ loadEdition(edition).run(`
   for (let ch = 1; ch <= everyTest; ch++) S.cards[ch + '-0'] = { level: 0, due: 1 }
   assert.equal(offer(), undefined, 'nothing could change')
   Object.assign(S, { tests: {}, retakes: {}, oral: {}, cards: {} })
+  // A chapter that is only a title has nothing to quote. rewrite_tests.py leaves it out as well.
+  const spoken = A.filter(({ ch }) => ch === 1),
+    lengths = spoken.map(({ w }) => w)
+  spoken.forEach((item, i) => (item.w = i ? 0 : 9))
+  assert.deepEqual(openTests(), [...tests.keys()].slice(2))
+  spoken.forEach((item, i) => (item.w = lengths[i]))
+  assert.equal(openTests().length, everyTest)
 
   // Without a tutor this Mac writes them, and the panel says where better ones could come from.
   const asked = (label) => {
