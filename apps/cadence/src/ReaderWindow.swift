@@ -36,6 +36,10 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     var inspector: Process?
     /// Asked for with the import of the edition that is loading now.
     var queuedWalk: RepositoryOptions.Walkthrough?
+    /// The last import of this window, until its edition is opened.
+    var imported: Imported?
+    /// Says that an import has ended while this window was used for something else.
+    weak var banner: Banner?
 
     // Narration.
     var narrator: NarrationWorker?
@@ -146,5 +150,6 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         stopImport()
         stopPlan()
         closePage()
+        banner?.close()
     }
 }

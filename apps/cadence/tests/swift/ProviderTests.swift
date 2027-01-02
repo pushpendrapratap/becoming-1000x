@@ -12,6 +12,7 @@ import JavaScriptCore
         await narration()
         await transcription()
         macVoices()
+        shelf()
         try graders()
         gradesInsideOtherText()
         reasonsOfAFailure()
@@ -842,6 +843,47 @@ import JavaScriptCore
     }
 
     /// A `warmLesson` message. Its keys become audio file names.
+    /// The library must never look emptier than it is: see Shelf.swift.
+    static func shelf() {
+        inFolder { folder in
+            let library = folder.appendingPathComponent("library")
+            precondition(try! Shelf.books(in: library).isEmpty)  // before the first import
+
+            let keys = "abcd".map { String(repeating: $0, count: 64) }
+            func add(_ name: String, _ meta: String?) {
+                let edition = library.appendingPathComponent(name)
+                try! FileManager.default.createDirectory(at: edition, withIntermediateDirectories: true)
+                if let meta { try! Data(meta.utf8).write(to: edition.appendingPathComponent("meta.json")) }
+            }
+            add(keys[0], #"{"title": "Queues", "pages": 12}"#)
+            add(keys[1], #"{"title": "a repository", "pages": 3, "code": true}"#)
+            add(keys[2], #"{"title": "Cut sho"#)
+            add(keys[3], nil)
+            add("evals", #"{"title": "Zebra", "pages": 9}"#)
+            add(".building-x1", #"{"title": "Unfinished", "pages": 1}"#)
+
+            let books = try! Shelf.books(in: library)
+            precondition(books.map(\.title) == ["Zebra", "Queues", "Unreadable edition", "Unreadable edition", "a repository"])
+            precondition(books[0].detail == "Curated · 9 pages" && books[1].detail == "12 pages")
+            precondition(books[4].detail == "3 files · bbbbbbbb" && books[4].canOpen)
+            precondition(Set(books[2...3].map(\.key)) == Set(keys[2...3]) && !books[2].canOpen && !books[3].canOpen)
+            precondition(books[2].detail.hasPrefix("meta.json can’t be read"))
+
+            // The page names the edition to open. Only an edition's own folder will do.
+            precondition(Shelf.book(keys[0], in: library)?.canOpen == true)
+            for name in [String(repeating: "e", count: 64), ".building-x1", "", "..", "../library/evals"] {
+                precondition(Shelf.book(name, in: library) == nil)
+            }
+
+            // A folder that macOS does not let us read is not an empty library.
+            let permissions = [FileAttributeKey.posixPermissions: 0o000]
+            try! FileManager.default.setAttributes(permissions, ofItemAtPath: library.path)
+            precondition((try? Shelf.books(in: library)) == nil)
+            try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.path)
+        }
+        print("PASS list of the library")
+    }
+
     static func macVoices() {
         // Every speed that the page offers is a speed of its own. Above 1.25 they used to be all the same.
         let rates = [0.8, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2].map { MacVoice.rate(for: $0) }

@@ -17,7 +17,7 @@ extension ReaderWindow {
 
         switch op {
         // Library
-        case "library": js("shelf(\(encoded(shelf())),\(encoded(key)))")
+        case "library": listLibrary()
         case "select": if let id = data["key"] as? String { select(id) }
         case "import": choosePDF()
         case "repo": chooseRepo()
