@@ -1,1 +1,163 @@
-{"title": "Samples", "summary": "", "scenes": []}
+{
+  "title": "Samples of plots and derivations",
+  "summary": "Curves that bend, a dot that shows how steep they are, and lines that come out of each other.",
+  "scenes": [
+    {
+      "kind": "plot",
+      "title": "When interest earns interest",
+      "x": { "label": "years in the bank", "min": 0, "max": 40 },
+      "y": { "label": "euros", "min": 0, "max": 8000 },
+      "curves": [
+        { "k": "grow", "label": "interest stays in", "expr": "1000 * (1 + rate / 100) ^ x" },
+        { "k": "flat", "label": "interest is paid out", "expr": "1000 + 10 * rate * x" }
+      ],
+      "marks": [{ "k": "ten", "label": "ten years", "x": 10 }],
+      "areas": [{ "k": "gain", "label": "interest on interest", "under": "grow", "above": "flat", "from": 0, "to": 40 }],
+      "vars": [{ "k": "rate", "label": "percent a year", "min": 1, "max": 8, "value": 3, "step": 0.5 }],
+      "steps": [
+        { "say": "Put a thousand euros in a bank for forty years and let the interest be paid out. You get the same small sum every year, so the line is straight.", "id": "000000000000000101", "show": ["flat"] },
+        { "say": "Now leave the interest in. Each year earns a little on all the years before it, and the line begins to bend.", "id": "000000000000000102", "show": ["grow"] },
+        { "say": "For the first ten years you can hardly tell the two apart.", "id": "000000000000000103", "show": ["ten"] },
+        { "say": "At five percent a year the picture changes completely.", "id": "000000000000000104", "show": [], "set": { "rate": 5 } },
+        { "say": "All of this gap is interest that was earned by interest.", "id": "000000000000000105", "show": ["gain"] },
+        { "say": "After thirty years the account grows by more than two hundred euros a year, and it gets faster from there.", "id": "000000000000000106", "show": [], "at": { "curve": "grow", "x": 30, "tangent": true } }
+      ]
+    },
+    {
+      "kind": "plot",
+      "title": "How a model learns to walk downhill",
+      "x": { "label": "weight of the model", "min": 0, "max": 6 },
+      "y": { "label": "error", "min": 0, "max": 12 },
+      "curves": [
+        { "k": "loss", "label": "true error", "expr": "(x - 3.2) ^ 2 + 1" },
+        {
+          "k": "seen",
+          "label": "errors we measured",
+          "points": [[0.4, 9.2], [1, 5.4], [1.7, 3.6], [2.3, 1.5], [2.9, 1.4], [3.6, 0.9], [4.1, 2.1], [4.8, 3.2], [5.5, 6.6]],
+          "shape": "dots"
+        }
+      ],
+      "marks": [{ "k": "best", "label": "the best weight", "x": 3.2, "on": "loss" }],
+      "steps": [
+        { "say": "We try nine weights and measure how wrong the model is with each of them.", "id": "000000000000000111", "show": ["seen"] },
+        { "say": "Behind the noise lies a smooth valley. Training has to find its lowest point without ever seeing the whole curve.", "id": "000000000000000112", "show": ["loss"] },
+        { "say": "So it looks at the ground below its feet. Here the slope is steep and points down to the right, so it takes a large step to the right.", "id": "000000000000000113", "show": [], "at": { "curve": "loss", "x": 0.7, "tangent": true } },
+        { "say": "The slope is gentler now, and the next step is smaller.", "id": "000000000000000114", "show": [], "at": { "curve": "loss", "x": 2.2, "tangent": true } },
+        { "say": "At the bottom the slope is zero. There is nowhere left to go, and training stops.", "id": "000000000000000115", "show": ["best"], "at": { "curve": "loss", "x": 3.2, "tangent": true } }
+      ]
+    },
+    {
+      "kind": "derive",
+      "title": "Why a heavy stone falls no faster",
+      "lines": [
+        { "k": "energy", "text": "m g h = 1/2 m v^2", "why": "the height turns into speed" },
+        { "k": "mass", "text": "g h = 1/2 v^2", "why": "divide both sides by m" },
+        { "k": "double", "text": "2 g h = v^2", "why": "multiply both sides by 2" },
+        { "k": "root", "text": "sqrt(2 g h) = v", "why": "take the root of both sides" }
+      ],
+      "steps": [
+        { "say": "A stone at the height h has an energy of m g h. Just before it lands, all of it has become the energy of its speed.", "id": "000000000000000121", "show": ["energy"] },
+        { "say": "Look at the mass. It stands on both sides, so we can divide it away. What the stone weighs is already out of the story.", "id": "000000000000000122", "show": ["mass"] },
+        { "say": "Twice both sides, and the fraction is gone.", "id": "000000000000000123", "show": ["double"] },
+        { "say": "The root gives the speed. Only the height is left to decide how fast the stone arrives.", "id": "000000000000000124", "show": ["root"] }
+      ]
+    },
+    {
+      "kind": "derive",
+      "title": "Two facts make a third",
+      "lines": [
+        { "k": "rule", "text": "Every bird has feathers", "why": "a rule about all birds" },
+        { "k": "case", "text": "A penguin is a bird", "why": "a fact about one animal" },
+        { "k": "so", "text": "A penguin has feathers", "why": "so the rule holds for it as well" }
+      ],
+      "steps": [
+        { "say": "Start with a rule that has no exceptions: every bird has feathers.", "id": "000000000000000131", "show": ["rule"] },
+        { "say": "Then a fact about one animal. A penguin is a bird, although it cannot fly.", "id": "000000000000000132", "show": ["case"] },
+        { "say": "Put them together and you know something that you never looked at: a penguin has feathers.", "id": "000000000000000133", "show": ["so"] }
+      ]
+    }
+  ],
+  "largest": [
+    {
+      "kind": "plot",
+      "title": "Which bus should the city buy?",
+      "x": { "label": "how many kilometres a bus drives in a whole year", "min": 0, "max": 120000 },
+      "curves": [
+        { "k": "diesel", "label": "diesel bus with a filter", "expr": "20000 * price + 0.9 * fuel * x" },
+        { "k": "electric", "label": "electric bus, slow power", "expr": "55000 + 0.35 * fuel * x" },
+        { "k": "seen", "label": "measured in eight cities", "points": [[10000, 31000], [22000, 38000], [35000, 51000], [47000, 66000], [60000, 80000], [72000, 83000], [90000, 99000], [110000, 131000]], "shape": "dots" }
+      ],
+      "marks": [
+        { "k": "even", "label": "from here diesel is more", "x": 63636, "on": "diesel" },
+        { "k": "town", "label": "a bus in some small town", "x": 40000 },
+        { "k": "limit", "label": "the most a city will pay", "y": 100000 },
+        { "k": "old", "label": "a bus that never departs", "x": 100000, "y": 20000 }
+      ],
+      "areas": [
+        { "k": "left", "label": "here the diesel bus wins", "under": "electric", "above": "diesel", "from": 0, "to": 63636 },
+        { "k": "right", "label": "the electric bus is best", "under": "diesel", "above": "electric", "from": 63636, "to": 120000 }
+      ],
+      "vars": [
+        { "k": "fuel", "label": "price of fuel and power, compared with last year", "min": 0.5, "max": 1.5, "value": 1, "step": 0.05 },
+        { "k": "price", "label": "price of a diesel bus, compared with last year's", "min": 0.5, "max": 1.5, "value": 1, "step": 0.05 }
+      ],
+      "y": { "label": "what this bus costs the city in the year, euros", "min": 0, "max": 200000 },
+      "steps": [
+        { "say": "A diesel bus is cheap to buy and costs a lot on the road.", "id": "000000000000000141", "show": ["diesel"] },
+        { "say": "An electric bus is the other way round.", "id": "000000000000000142", "show": ["electric"] },
+        { "say": "Eight cities wrote down what their buses really cost.", "id": "000000000000000143", "show": ["seen"] },
+        { "say": "In a small town a bus drives little, and money is short.", "id": "000000000000000144", "show": ["town", "limit"] },
+        { "say": "Left of this point the diesel bus wins, and right of it the electric one.", "id": "000000000000000145", "show": ["even", "left", "right"] },
+        { "say": "A bus that stands around costs money as well.", "id": "000000000000000146", "show": ["old"] },
+        { "say": "Now fuel gets dearer, and the line of the diesel bus gets steeper.", "id": "000000000000000147", "show": [], "set": { "fuel": 1.4 } },
+        { "say": "On a busy route, every further kilometre costs 1.26 euros.", "id": "000000000000000148", "show": [], "at": { "curve": "diesel", "x": 90000, "tangent": true } }
+      ]
+    },
+    {
+      "kind": "derive",
+      "title": "Where the formula for quadratic equations comes from",
+      "lines": [
+        { "k": "start", "text": "a x^2 + b x + c = 0", "why": "a, b and c can be any numbers, only a must not be zero, or x^2 is gone" },
+        { "k": "divide", "text": "x^2 + b/a x + c/a = 0", "why": "divide everything by a, so that the square stands there on its own now" },
+        { "k": "move", "text": "x^2 + b/a x = -c/a", "why": "take the last term to the right side, because it has no x in it at all" },
+        { "k": "fill", "text": "x^2 + b/a x + b^2/(4 a^2) = b^2/(4 a^2) - c/a", "why": "add the corner that is missing to make a whole square, on both sides" },
+        { "k": "square", "text": "(x + b/(2 a))^2 = (b^2 - 4 a c)/(4 a^2)", "why": "the left side is a square now, and the right side is a single fraction" },
+        { "k": "root", "text": "x + b/(2 a) = +-sqrt(b^2 - 4 a c)/(2 a)", "why": "take the root of both sides, which can be positive or negative here" },
+        { "k": "done", "text": "x = (-b +- sqrt(b^2 - 4 a c))/(2 a)", "why": "take away what still stands beside x, and the two fractions become one" }
+      ],
+      "steps": [
+        { "say": "This is the equation in its most general form.", "id": "000000000000000151", "show": ["start"] },
+        { "say": "Divide by a, and the square of x stands on its own.", "id": "000000000000000152", "show": ["divide"] },
+        { "say": "Move what has no x in it to the other side.", "id": "000000000000000153", "show": ["move"] },
+        { "say": "Now comes the trick. Add one more term on both sides, and the left side can become a whole square.", "id": "000000000000000154", "show": ["fill"] },
+        { "say": "Write it as a square, and put the right side over one denominator.", "id": "000000000000000155", "show": ["square"] },
+        { "say": "A root takes the square away, and it can have two signs.", "id": "000000000000000156", "show": ["root"] },
+        { "say": "What is left is the formula that so many people learn by heart.", "id": "000000000000000157", "show": ["done"] }
+      ]
+    }
+  ],
+  "ranges": [
+    { "about": "a curve from zero", "x": [0, 5], "curves": ["x^2"], "low": 0, "high": 25 },
+    { "about": "a pole at the edge", "x": [0, 5], "curves": ["1 / x"], "low": 0, "high": 3 },
+    { "about": "a pole in the middle", "x": [-4, 4], "curves": ["1 / x"], "low": -2.5, "high": 2.5 },
+    { "about": "growth is not a pole", "x": [0, 30], "curves": ["2 ^ x"], "low": 0, "high": 1200000000 },
+    { "about": "no value on the left", "x": [-2, 10], "curves": ["ln(x)"], "low": -2.5, "high": 2.5 },
+    { "about": "no value anywhere", "x": [0, 1], "curves": ["sqrt(-1 - x^2)"], "low": 0, "high": 1 },
+    { "about": "a level line", "x": [0, 5], "curves": ["3"], "low": 0, "high": 6 },
+    { "about": "a level line at zero", "x": [0, 5], "curves": ["0"], "low": 0, "high": 1 },
+    { "about": "far away from zero", "x": [0, 5], "curves": ["100 + x"], "low": 100, "high": 105 },
+    { "about": "below zero", "x": [-2, 2], "curves": ["-x^2 - 1"], "low": -5, "high": 0 },
+    { "about": "small numbers", "x": [0, 1], "curves": ["0.004 * x"], "low": 0, "high": 0.004 },
+    { "about": "points, one of them outside", "x": [0, 3], "curves": [[[0, 12], [1, 31], [3, 18], [9, 900]]], "low": 0, "high": 35 },
+    { "about": "a mark above the curve", "x": [0, 5], "curves": ["x"], "marks": [{ "k": "m", "y": 11 }], "low": 0, "high": 12 },
+    { "about": "an area down to zero", "x": [0, 5], "curves": ["100 + x"], "areas": [{ "k": "a", "under": "c1", "from": 0, "to": 1 }], "low": 0, "high": 120 },
+    { "about": "a dot high up on a pole", "x": [0, 5], "curves": ["1 / x"], "steps": [{ "at": { "curve": "c1", "x": 0.1 } }], "low": 0, "high": 10 },
+    { "about": "a slider that a step moves, and the learner much further", "x": [0, 4], "curves": ["a * x^2"], "vars": [{ "k": "a", "min": 0, "max": 10, "value": 1 }], "steps": [{}, { "set": { "a": 2 } }], "low": 0, "high": 35 },
+    { "about": "a slider that needs only a little more room", "x": [0, 4], "curves": ["a * x"], "vars": [{ "k": "a", "min": 0.5, "max": 2.5, "value": 1 }], "steps": [{}, { "set": { "a": 2 } }], "low": 0, "high": 10 },
+    { "about": "both limits given", "x": [0, 5], "y": { "min": 3, "max": 7.5 }, "curves": ["x^2"], "low": 3, "high": 7.5 },
+    { "about": "only the bottom given", "x": [0, 5], "y": { "min": -10 }, "curves": ["x^2"], "low": -10, "high": 25 },
+    { "about": "a given bottom stays above zero", "x": [0, 5], "y": { "min": 1 }, "curves": ["x^2"], "low": 1, "high": 25 },
+    { "about": "only the top given", "x": [0, 5], "y": { "max": 12 }, "curves": ["x^2"], "low": 0, "high": 12 },
+    { "about": "a given bottom above everything does not count", "x": [0, 5], "y": { "min": 100 }, "curves": ["x^2"], "low": 0, "high": 25 }
+  ]
+}
