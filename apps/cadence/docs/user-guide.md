@@ -174,7 +174,7 @@ The lesson waits when it is your turn:
 | Sliders | Move them and see what follows. Some pictures also have a button that lets time run |
 | A **?** in place of a value | Guess what the program has worked out, then click it |
 
-It does not wait at these, but you can pause and try: drag the line across a crowd of dots to count both sides, drag the dot along a curve, or choose any two sizes on a scale to compare them.
+It does not wait at these, but you can pause and try: drag the line across a crowd of dots to count both sides, drag the dot along a curve, choose any two sizes on a scale to compare them, or click a part of an argument to see what still stands without it.
 
 **Read instead of watching.** **Transcript** shows the whole text beside the picture. Click a sentence to go there, or search for a word. With the voice off, Space or a click on the sentence below the picture shows the next one.
 
