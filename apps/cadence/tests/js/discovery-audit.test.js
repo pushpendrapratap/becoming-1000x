@@ -80,3 +80,36 @@ console.log('PASS source audit · omissions, caveats, partial matches, stale edi
 
 audit.open({ id:'q3', scenes: [], discovery: { title: 'Measured on a cluster' } })
 assert.match(reader.html, /exercise is outside this check/)
+
+// A lesson late in a long book opens at its own pages, and the filter leaves out what is merely worth a look.
+const pages = 60
+const clean = { lines: ['A line.'], extracted: [0], spoken: [0] }
+const audited = Array.from({ length: pages }, () => ({ ...clean }))
+audited[4] = { ...clean, visual: true }
+audited[5] = { ...clean, spoken: [] }
+audited[9] = { ...clean, extracted: [] }
+reader.book = { pages, sourceAudit: audited }
+reader.pageCount = pages
+reader.pageText = []
+reader.listeningNote = () => undefined
+reader.A = Array.from({ length: pages }, (_, i) => ({ p: i + 1, t: 'Passage ' + (i + 1) + '.' }))
+const late = { title: 'Late chapter', source: { from: 40, to: 43 },
+  scenes: [{ title: 'S', steps: [{ say: 'x' }], ref: { checked: true, p: 41, i: 40, quote: 'Passage 41.' } }] }
+const rowsShown = () => [...reader.html.matchAll(/<summary>Page (\d+)/g)].map(m => Number(m[1]))
+audit.open(late)
+assert.equal(rowsShown()[0], 33, 'the batch that holds the first cited page')
+assert.match(reader.html, /Page 42 · <span class="sa-warn">1 uncited/)
+assert.doesNotMatch(reader.html, /Page 44 · <span[^>]*>[^<]*uncited/, 'outside the lesson is no gap')
+audit.filter()
+assert.deepEqual(rowsShown(), [42, 43])
+audit.open()
+audit.filter()
+assert.deepEqual(rowsShown(), [10])
+audit.notices()
+assert.deepEqual(rowsShown(), [5, 6, 10])
+audit.open()
+audit.jump('50')
+assert.ok(rowsShown().includes(50))
+audit.jump('999')
+assert.equal(rowsShown().at(-1), 60)
+console.log('PASS source audit · opens at the lesson, real problems only, jump to a page')

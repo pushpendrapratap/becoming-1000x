@@ -76,7 +76,10 @@
 }
 
 /* ---- Appearing */
+/* What is not there yet is also out of reach: no button of it takes the focus, no tooltip appears, and
+   VoiceOver does not read it. It keeps its place, so that text can be measured before it is seen. */
 .sc-el {
+  visibility: hidden;
   opacity: 0;
   transform: translateY(8px);
   transition:
@@ -85,15 +88,18 @@
     border-color var(--sc-mark),
     background-color var(--sc-mark),
     box-shadow var(--sc-mark),
-    color var(--sc-mark);
+    color var(--sc-mark),
+    visibility var(--sc-leave);
 }
 /* --sc-wait is the turn of an element in the story of the step (see "Following arrows" in scenes.js). It is
    written on the "on" state only: things arrive one after the other, but all leave at once. */
 .sc-el.sc-on {
+  visibility: visible;
   opacity: 1;
   transform: none;
-  transition-duration: var(--sc-enter), 0.45s, var(--sc-mark), var(--sc-mark), var(--sc-mark), var(--sc-mark);
-  transition-timing-function: ease, var(--sc-ease), ease, ease, ease, ease;
+  transition-duration:
+    var(--sc-enter), 0.45s, var(--sc-mark), var(--sc-mark), var(--sc-mark), var(--sc-mark), 0s;
+  transition-timing-function: ease, var(--sc-ease), ease, ease, ease, ease, ease;
   transition-delay: var(--sc-wait, 0s);
 }
 /* While something new is being explained, what came before steps back, but it stays easy to read. */
@@ -506,7 +512,9 @@
   transform: scaleY(0);
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  transition: transform 0.75s var(--sc-ease);
+  transition:
+    transform 0.75s var(--sc-ease),
+    opacity var(--sc-enter);
 }
 .sc-bar-down {
   transform-origin: 50% 0;
@@ -528,6 +536,133 @@
 .sc-on .sc-value {
   opacity: 1;
   transition-delay: 0.55s;
+}
+/* With many bars only the highest and the lowest have a number. The others show it when they are asked. */
+.sc-on .sc-value-asked:not(.sc-pointed),
+.sc-spot {
+  opacity: 0;
+}
+.sc-spot {
+  transition: opacity var(--sc-enter);
+}
+.sc-spot circle {
+  fill: var(--sc-series);
+  stroke: var(--sc-gold);
+  stroke-width: 4;
+}
+/* A step that talks about some of the columns: those get the gold of "this is being said", and the others
+   step back. */
+.sc-pointing .sc-bar:not(.sc-pointed) {
+  opacity: 0.35;
+}
+.sc-pointing .sc-value:not(.sc-pointed, .sc-value-asked) {
+  opacity: 0.45;
+}
+.sc-bar.sc-pointed {
+  stroke: var(--sc-gold);
+  stroke-width: 4;
+}
+.sc-tick.sc-pointed {
+  fill: var(--sc-gold);
+  font-weight: 650;
+}
+.sc-spot.sc-pointed,
+.sc-on .sc-value.sc-pointed,
+.sc-on .sc-pointed .sc-value {
+  opacity: 1;
+  transition-delay: 0s;
+}
+/* The numbers of a pointed column, where its lines or bars stand too close for a number each. */
+.sc-said-list {
+  position: absolute;
+  padding: 5px 12px 6px;
+  border-radius: 9px;
+  background: rgba(8, 37, 32, 0.88);
+  font-size: 26px;
+  transform: translate(-50%, -100%);
+}
+.sc-said-list.sc-said-beside {
+  transform: translate(0, -50%);
+}
+.sc-said-list b {
+  color: var(--sc-ink);
+}
+/* Bars on their side. */
+.sc-rows-unit {
+  position: absolute;
+  top: 26px;
+  left: 32px;
+  color: var(--sc-soft);
+  font-size: 24px;
+  font-weight: 600;
+}
+.sc-rows {
+  position: absolute;
+  inset: 84px 40px 24px 32px;
+  display: grid;
+  grid-template-columns: fit-content(36%) 1fr;
+  grid-auto-rows: 1fr;
+  gap: 0 20px;
+  align-items: center;
+  font-size: var(--sc-letters);
+}
+.sc-row-name {
+  color: var(--sc-soft);
+  line-height: 1.08;
+  text-align: right;
+}
+.sc-row-bars {
+  padding: 3px 0;
+  border-left: 1.5px solid rgba(250, 249, 244, 0.5);
+}
+.sc-row-bar {
+  --sc-series: var(--sc-tone, var(--sc-mint));
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: var(--sc-thick);
+  margin: 2px 0;
+}
+.sc-row-bar.sc-el {
+  transform: none;
+}
+.sc-row-bar i {
+  flex: none;
+  width: var(--sc-long);
+  height: 100%;
+  border-radius: 0 5px 5px 0;
+  background: var(--sc-series);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.75s var(--sc-ease);
+}
+.sc-row-bar.sc-on i {
+  transform: none;
+}
+.sc-row-bar b {
+  color: var(--sc-ink);
+  font-size: min(var(--sc-letters), calc(var(--sc-thick) * 1.15));
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.sc-pointing .sc-row-name:not(.sc-pointed),
+.sc-pointing .sc-row-bars:not(.sc-pointed) {
+  opacity: 0.45;
+}
+.sc-row-name.sc-pointed {
+  color: var(--sc-gold);
+  font-weight: 650;
+}
+.sc-pointed .sc-row-bar i {
+  box-shadow: 0 0 0 3px var(--sc-gold);
+}
+.sc-posts {
+  fill: none;
+  stroke: var(--sc-gold);
+  stroke-width: 2;
+  stroke-dasharray: 3 9;
+  stroke-linecap: round;
 }
 .sc-line {
   fill: none;
@@ -1019,6 +1154,8 @@
   position: absolute;
   inset: 26px;
   display: flex;
+  overflow: hidden;
+  border-radius: 8px;
   gap: 20px;
   align-items: center;
   justify-content: center;
@@ -1030,8 +1167,9 @@
   max-height: 100%;
   border-radius: 8px;
   background: #faf9f4;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
   object-fit: contain;
+  transform: var(--sc-look, none);
+  transition: transform 1s var(--sc-glide);
 }
 .sc-figure-missing {
   max-width: 640px;

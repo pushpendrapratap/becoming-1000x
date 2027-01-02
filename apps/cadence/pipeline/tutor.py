@@ -3,7 +3,7 @@
     tutor.py plan EDITION
     tutor.py make EDITION --provider claude|codex --helper PATH [--model NAME]
                   [ID ...] [--file N] [--ask TEXT --chapter N [--passage I] [--lab]]
-                  [--walk essentials|thorough [--large]]
+                  [--walk essentials|thorough [--large]] [--field KEY] [--again]
 
 A tutor is the command-line helper of a Claude or ChatGPT account. "plan" needs none: it
 writes lessons/index.js with every lesson the edition offers. "make" writes the named lessons
@@ -11,6 +11,10 @@ writes lessons/index.js with every lesson the edition offers. "make" writes the 
 a whole repository (w0, w1 …). It prints progress lines, "READY <id>" after each saved lesson,
 then "DONE" or "ERROR <reason>". The app shows the progress and loads each lesson when it is
 ready.
+
+A lesson that is saved is not asked for again, unless --again says to write it anew. The old
+file then stays until the new one is complete. --field says how the book is taught, which is
+otherwise guessed from its words (fields.py).
 
 This script only controls the steps. tutor_sources.py decides what the tutor is given,
 tutor_prompts.py holds the instructions, and lesson_format.py checks every answer. A
@@ -23,6 +27,7 @@ may read a temporary copy of the snapshot and nothing else. docs/architecture.md
 import argparse
 import datetime
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -32,9 +37,11 @@ import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import cached_property
 from pathlib import Path
 from typing import NamedTuple
 
+import fields
 import lesson_format
 import paths
 import tutor_prompts
@@ -44,7 +51,11 @@ import walkthrough_prompts
 import walkthrough_sources
 
 INDEX_VERSION = 1
-AT_A_TIME = 3  # lessons written at once; more would only run into the account's limits
+# Lessons written at once. An account's limit counts what is used and not how many requests run
+# together, so more of them only shorten the wait. The bound is memory: a helper holds about
+# 190 MB, which a Mac with 8 GB can spare less often than a larger one.
+AT_A_TIME_SMALL, AT_A_TIME_LARGE = 4, 6
+LARGE_MEMORY = 16 * 2**30
 MINUTES_WITHOUT_TOOLS = 15
 MINUTES_EXPLORING = 30
 WORDS_A_MINUTE = 150
@@ -62,16 +73,28 @@ ACCEPTED_SURVEY = "the survey that the chapters were written for"  # in place of
 LESSON_FILE = re.compile(r"(c\d+p\d+|f\d+|q\d+|w\d+)\.js")
 
 SIGN_IN = "Sign in first: open Tutor Settings and choose Sign in via Terminal."
-LIMIT = "The provider's usage limit was reached. Try again later."
-# What the helpers print in those two cases, in lower case.
-SIGNS_OF_NO_SIGN_IN = ("not logged in", "authentication", "/login", "unauthorized", "please log in")
+LIMIT_REACHED = "The provider's usage limit was reached."
+LIMIT = LIMIT_REACHED + " Try again later."
+BUSY = "The provider is busy. Try again in a minute."
+# What the helpers print in those cases, in lower case. src/Provider.swift looks for the same.
+SIGNS_OF_NO_SIGN_IN = (
+    "not logged in", "/login", "please log in", "failed to authenticate", "authentication failed",
+    "authentication_error", "log in again", "sign in again", "log out and sign in", "unauthorized",
+)
+# A server that is slow for a moment says "(not your usage limit)", so these are looked for first.
+SIGNS_OF_A_BUSY_PROVIDER = ("temporarily limiting requests", "overloaded", "high demand")
 SIGNS_OF_A_LIMIT = (
-    "usage limit", "rate limit", "rate_limit", "limit reached", "hit your limit", "quota"
+    "usage limit", "session limit", "weekly limit", "spend limit", "rate limit", "rate_limit",
+    "hit your", "limit reached", "usage credits", "out of usage", "quota",
 )
 
 
 class Failure(Exception):
     """A lesson could not be written. The message is one sentence for the person waiting."""
+
+
+class AccountFailure(Failure):
+    """Nothing more can be written with this account for now: no sign-in, or its limit."""
 
 
 class Cancelled(Exception):
@@ -93,42 +116,78 @@ class Request(NamedTuple):
 
 
 class Index:
-    """lessons/index.js: the plan, a summary of every saved lesson, and what the walkthrough covers."""
+    """lessons/index.js: the plan, a summary of every saved lesson, what the walkthrough covers,
+    and the field that the book seems to belong to."""
 
     def __init__(self, edition):
         self.folder = edition.folder / "lessons"
         self.file = self.folder / "index.js"
         self.plan = tutor_sources.plan(edition.book)
         self.walk = dict(reach=walkthrough_sources.reach(edition)) if edition.is_code else None
+        self.edition = edition
+        self.chosen = None  # the field the learner chose for this run, instead of the guess
+        self.again = False  # whether saved lessons are written anew
+        self.damaged = []  # names under which unreadable lessons were kept
         self.ready = self._read_ready()
         self.lock = threading.Lock()
 
+    @cached_property
+    def field(self):
+        """The field that the book seems to belong to."""
+        return _guessed_field(self.edition)
+
+    @property
+    def teaching(self):
+        """The field that this run's lessons are taught as."""
+        return self.chosen or self.field
+
     def _read_ready(self):
-        ready = {}
+        listed = {}
         try:
             text = self.file.read_text(encoding="utf-8")
             saved = json.loads(text[text.index("(") + 1 : text.rindex(")")])
             if self.walk and isinstance(saved.get("walk"), dict):
                 self.walk = {**saved["walk"], **self.walk}
             if isinstance(saved.get("ready"), dict):
-                # A lesson that was deleted by hand must not stay on offer.
-                ready = {
-                    name: about for name, about in saved["ready"].items() if self._file(name).exists()
-                }
-                if self.walk:
-                    return ready
+                listed = saved["ready"]
         except (FileNotFoundError, ValueError):
-            # The index is derived. Reconstruct it from complete lessons below.
-            ready = {}
-        # An interruption can leave a valid but stale index after a lesson was published.
+            pass  # The index is derived. It is rebuilt from the lessons below.
+        # The chapters of an earlier walkthrough that could not be removed are not brought back.
+        chapters = None
+        if self.walk and "chapters" in self.walk:
+            chapters = {chapter["id"] for chapter in self.walk["chapters"]}
+        # Every file is read. A deleted or damaged lesson must not stay on offer, and an
+        # interruption can leave one that was published but never listed.
+        ready = {}
         for file in sorted(self.folder.glob("*.js")):
-            if file.stem not in ready and LESSON_FILE.fullmatch(file.name):
-                try:
-                    lesson = lesson_format.from_script(file.read_text(encoding="utf-8"))
-                    ready[file.stem] = summarize(lesson)
-                except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
-                    raise Failure(f"Saved lesson {file.stem} could not be read. Check its file.") from error
+            name = file.stem
+            if not LESSON_FILE.fullmatch(file.name):
+                continue
+            if name not in listed and name[0] == "w" and chapters is not None and name not in chapters:
+                continue
+            try:
+                lesson = lesson_format.from_script(file.read_text(encoding="utf-8"))
+                ready[name] = listed.get(name) or summarize(lesson)
+            except OSError:
+                # It may be fine the next time. It stays listed if it was, and stays in place.
+                if name in listed:
+                    ready[name] = listed[name]
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+                self.set_aside(name)
         return ready
+
+    def set_aside(self, name):
+        """Keep a damaged lesson under another name, so that it can be written again."""
+        file = self._file(name)
+        kept, number = file.with_name(f"{file.name}.damaged"), 1
+        while kept.exists():
+            number += 1
+            kept = file.with_name(f"{file.name}.damaged{number}")
+        try:
+            os.rename(file, kept)
+        except OSError:
+            return  # It is not listed, and writing it again will say that it cannot be read.
+        self.damaged.append(kept.name)
 
     def _file(self, name):
         # Names can come from a saved index, including when retiring an old walkthrough.
@@ -138,13 +197,15 @@ class Index:
 
     def save(self):
         content = dict(version=INDEX_VERSION, plan=self.plan, ready=self.ready)
+        content["field"] = self.field
+        content["fields"] = [[key, *about] for key, about in fields.NAMES.items()]
         if self.walk:
             content["walk"] = self.walk
         write_whole(self.file, "lessonIndex(" + json.dumps(content, separators=(",", ":")) + ")")
 
     def add(self, lesson):
         with self.lock:
-            replace = lesson["source"]["kind"] != "book"
+            replace = self.again or lesson["source"]["kind"] != "book"
             with paths.preparing(self._file(lesson["id"]), replace=replace) as unfinished:
                 unfinished.write_text(lesson_format.to_script(lesson["id"], lesson), encoding="utf-8")
             self.ready[lesson["id"]] = summarize(lesson)
@@ -191,9 +252,37 @@ class Index:
 
     def next_question(self):
         # Also the files: an answer whose line in the index was lost must not be overwritten.
-        names = [*self.ready, *(file.stem for file in self.folder.glob("q*.js"))]
+        # A damaged one keeps its number too, because the learner's progress is stored under it.
+        names = [*self.ready, *(file.name.split(".")[0] for file in self.folder.glob("q*"))]
         taken = [int(name[1:]) for name in names if re.fullmatch(r"q\d+", name)]
         return f"q{max(taken, default=0) + 1}"
+
+
+def _guessed_field(edition):
+    """The field that a book or repository seems to belong to, as fields.guess describes it."""
+    if edition.is_code:
+        paths_of_files = [file["path"] for file in edition.files]
+        readmes = [
+            edition.text(number)
+            for number, path in enumerate(paths_of_files)
+            if path.rsplit("/", 1)[-1].lower().startswith("readme")
+        ]
+        text = "\n".join([*readmes, *paths_of_files])
+    else:
+        text = "\n".join(item["t"] for item in edition.book["items"] if "quiz" not in item)
+    return fields.guess(edition.title, text, edition.is_code)
+
+
+def taught(build, field, *arguments, **options):
+    """A prompt from build, told the field if it takes one."""
+    if "field" in inspect.signature(build).parameters:
+        options["field"] = field
+    return build(*arguments, **options)
+
+
+def at_a_time():
+    memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    return AT_A_TIME_LARGE if memory >= LARGE_MEMORY else AT_A_TIME_SMALL
 
 
 def _discovery_id(lesson):
@@ -247,38 +336,42 @@ def requests_for(edition, index, arguments):
     for name in dict.fromkeys(arguments.ids):
         entry = entries.get(name)
         missing = Failure(f"There is no lesson {name} in this edition.")
-        wanted.append(_planned(edition, entry, explore) if entry else missing)
+        wanted.append(_planned(edition, entry, explore, index.teaching) if entry else missing)
     if arguments.file is not None:
-        wanted.append(_file(edition, arguments.file))
+        wanted.append(_file(edition, arguments.file, index.teaching))
     if arguments.ask:
         wanted.append(_question(edition, index, arguments, explore))
     return wanted
 
 
-def _planned(edition, entry, explore):
+def _planned(edition, entry, explore, field=None):
     chapter = edition.book["chapters"][entry["ch"]]["name"]
     if not edition.is_code:
         source = tutor_sources.book_part(edition, entry)
-        prompt = tutor_prompts.book_part(edition.title, chapter, entry, source.text)
+        prompt = taught(
+            tutor_prompts.book_part, field, edition.title, chapter, entry, source.text
+        )
         fields = ("ch", "part", "parts", "from", "to", "pages")
         about = dict(kind="book", **{name: entry[name] for name in fields})
         return Request(entry["id"], entry["title"], prompt, source.context, False, about)
     if entry["ch"] == 0:
         source = tutor_sources.repository_map(edition)
-        prompt = tutor_prompts.repository_map(edition.title, source.text, explore)
+        prompt = taught(tutor_prompts.repository_map, field, edition.title, source.text, explore)
     else:
         source = tutor_sources.repository_chapter(edition, entry["ch"])
-        prompt = tutor_prompts.repository_chapter(edition.title, chapter, source.text, explore)
+        prompt = taught(
+            tutor_prompts.repository_chapter, field, edition.title, chapter, source.text, explore
+        )
     about = dict(kind="repo", ch=entry["ch"])
     return Request(entry["id"], entry["title"], prompt, source.context, explore, about)
 
 
-def _file(edition, number):
+def _file(edition, number, field):
     if not edition.is_code or not 0 <= number < len(edition.files):
         return Failure("That file is not part of this edition.")
     path = edition.files[number]["path"]
     source = tutor_sources.repository_file(edition, number)
-    prompt = tutor_prompts.repository_file(edition.title, path, source.text)
+    prompt = taught(tutor_prompts.repository_file, field, edition.title, path, source.text)
     # One file fits in the prompt, which is quicker than letting the tutor look around.
     return Request(
         f"f{number}", path, prompt, source.context, False, dict(kind="repo", file=number)
@@ -292,16 +385,29 @@ def _question(edition, index, arguments, explore):
     about = dict(ch=chapter, question=question)
     if edition.is_code:
         source = tutor_sources.repository_question(edition, question, chapter)
-        prompt = tutor_prompts.repository_question(
-            edition.title, question, source.text, explore, lab=arguments.lab
+        prompt = taught(
+            tutor_prompts.repository_question,
+            index.teaching,
+            edition.title,
+            question,
+            source.text,
+            explore,
+            lab=arguments.lab,
         )
         about = dict(kind="repo", **about)
     else:
         items, passage = edition.book["items"], arguments.passage
         near = items[passage]["t"] if passage is not None and 0 <= passage < len(items) else ""
         source = tutor_sources.book_chapter(edition, chapter, passage if near else None)
-        prompt = tutor_prompts.book_question(
-            edition.title, name, question, near[:600], source.text, lab=arguments.lab
+        prompt = taught(
+            tutor_prompts.book_question,
+            index.teaching,
+            edition.title,
+            name,
+            question,
+            near[:600],
+            source.text,
+            lab=arguments.lab,
         )
         about = dict(kind="book", **about, **(dict(i=passage) if near else {}))
     return Request(index.next_question(), question, prompt, source.context, explore, about)
@@ -319,20 +425,30 @@ class Tutor:
         self.model = model
         self.snapshot = None  # folder with the repository as files, while one is needed
         self.running = set()
-        self.lock = threading.Lock()
+        self.account = ""  # why nothing more can be asked with this account, once that is known
+        # Reentrant, because a signal can arrive while the main thread holds it.
+        self.lock = threading.RLock()
         self.cancelled = threading.Event()
 
     def cancel(self, *_):
         self.cancelled.set()
         with self.lock:
             for process in self.running:
-                process.terminate()
+                _signal_group(process, signal.SIGTERM)
 
     def ask(self, prompt, explore, effort=""):
         """Send one prompt. Returns (the answer's text, the model's name or '').
 
         effort is given for a walkthrough, whose prompts also have a system prompt of their own.
         """
+        try:
+            return self._ask(prompt, explore, effort)
+        except AccountFailure as failure:
+            with self.lock:
+                self.account = str(failure)
+            raise
+
+    def _ask(self, prompt, explore, effort):
         with tempfile.TemporaryDirectory(prefix="cadence-tutor-") as empty:
             # Without tools the helper still starts in a folder. An empty one holds nothing to find.
             folder = self.snapshot if explore else empty
@@ -368,12 +484,14 @@ class Tutor:
                 return _claude_answer(printed, errors, status)
             written = output.read_text(encoding="utf-8") if output.exists() else ""
             if status != 0 or not written.strip():
-                raise Failure(_explain(printed + errors))
+                raise _failure(printed + _said_by_codex(errors, prompt))
             return written, self.model or ""
 
     def _run(self, command, prompt, folder, minutes):
         if self.cancelled.is_set():
             raise Cancelled
+        if self.account:  # the next helper would only fail the same way
+            raise AccountFailure(self.account)
         try:
             process = subprocess.Popen(
                 command,
@@ -385,6 +503,8 @@ class Tutor:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                # A helper can be a script that starts the real program. Its group holds both.
+                start_new_session=True,
             )
         except OSError:
             name = TUTORS[self.provider]
@@ -392,11 +512,11 @@ class Tutor:
         with self.lock:
             self.running.add(process)
             if self.cancelled.is_set():  # cancel() ran before this helper was on its list
-                process.terminate()
+                _signal_group(process, signal.SIGTERM)
         try:
             printed, errors = process.communicate(prompt, timeout=minutes * 60)
         except subprocess.TimeoutExpired:
-            process.kill()
+            _signal_group(process, signal.SIGKILL)
             process.communicate()
             name = TUTORS[self.provider]
             raise Failure(f"{name} did not answer within {minutes} minutes. Try again.") from None
@@ -450,6 +570,14 @@ class RememberingTutor(Tutor):
         return self.folder / f"{hashlib.sha256(asked.encode()).hexdigest()}.json"
 
 
+def _signal_group(process, number):
+    """Send a signal to a helper and to whatever it started."""
+    try:
+        os.killpg(process.pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass  # they have already ended
+
+
 def helper_environment():
     """The environment a helper runs in. src/Provider.swift does the same for grading."""
     environment = dict(os.environ)
@@ -476,30 +604,68 @@ def _claude_answer(printed, errors, status):
     try:
         report = json.loads(printed)
         answer = report["result"]
-    except (ValueError, KeyError, TypeError):
-        raise Failure(_explain(printed + errors)) from None
+    except KeyError:
+        # The rest of the report can name files and commands, which say nothing about the cause.
+        raise _failure(f"{report.get('subtype')} {report.get('errors')} {errors}") from None
+    except (ValueError, TypeError):
+        raise _failure(printed + errors) from None
     if status != 0 or report.get("is_error") or not isinstance(answer, str):
-        raise Failure(_explain(f"{answer} {errors}"))
+        # Only a report of an error holds an error. Otherwise the answer is the book's text.
+        raise _failure(f"{answer}\n{errors}" if report.get("is_error") else errors)
     models = report.get("modelUsage")
     return answer, next(iter(models), "") if isinstance(models, dict) else ""
 
 
+def _said_by_codex(errors, prompt):
+    """What codex itself reported. It first repeats the prompt, whose words are the book's."""
+    after = errors.rpartition(prompt.strip())[2]  # everything, when the prompt is not there
+    reports = [
+        line for line in after.splitlines() if line.lstrip().lower().startswith(("error", "stream error"))
+    ]
+    return "\n".join(reports) or after[-2000:]
+
+
 def _explain(output):
     """One sentence about why a helper failed, from what it printed."""
-    text = output.lower()
+    text = output.lower().replace("’", "'")
     if any(sign in text for sign in SIGNS_OF_NO_SIGN_IN):
         return SIGN_IN
+    if any(sign in text for sign in SIGNS_OF_A_BUSY_PROVIDER):
+        return BUSY
     if any(sign in text for sign in SIGNS_OF_A_LIMIT):
+        # The helpers often say when to come back. That is worth more than "later".
+        resets = re.search(r'\bresets? ([^|\n"{}·]{1,60})', output)
+        if resets:
+            return f"{LIMIT_REACHED} It resets {resets[1].rstrip(' .,;')}. Try again then."
+        again = re.search(r'\btry again ((?:at|in) [^|\n"{}·]{1,60})', output, re.IGNORECASE)
+        if again:
+            return f"{LIMIT_REACHED} Try again {again[1].rstrip(' .,;')}."
         return LIMIT
     return "The tutor stopped without an answer. Check your connection and try again."
+
+
+def _failure(output):
+    reason = _explain(output)
+    account = reason == SIGN_IN or reason.startswith(LIMIT_REACHED)
+    return (AccountFailure if account else Failure)(reason)
 
 
 def read_answer(text):
     """The JSON object in a tutor's answer, which may be wrapped in a fence or a sentence."""
     text = text.strip()
-    for candidate in (text, text[text.find("{") : text.rfind("}") + 1]):
+    # Not strict: a real line break or tab inside a string is a slip that costs nothing to accept.
+    decoder = json.JSONDecoder(strict=False)
+    start = text.find("{")
+    if start < 0:
+        return None
+    # The last try reads the first object and ignores a remark that follows it.
+    for read, candidate in (
+        (decoder.decode, text),
+        (decoder.decode, text[start : text.rfind("}") + 1]),
+        (lambda rest: decoder.raw_decode(rest)[0], text[start:]),
+    ):
         try:
-            answer = json.loads(candidate)
+            answer = read(candidate)
         except (ValueError, RecursionError):
             continue
         if isinstance(answer, dict):
@@ -594,10 +760,11 @@ def _save(request, lesson, tutor_name, model, index):
         by=tutor_name,
         model=model,
         made=datetime.date.today().isoformat(),
+        field=index.teaching["k"],
         **{
-            field: lesson[field]
-            for field in ("checked", "covered", "skipped", "lost", "scenes", "discovery")
-            if field in lesson
+            name: lesson[name]
+            for name in ("checked", "covered", "skipped", "lost", "scenes", "discovery")
+            if name in lesson
         },
     )
     if "discovery" in lesson:
@@ -658,7 +825,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
     """
     name = TUTORS[tutor.provider]
     say(f"Step 1 of 3 · {name} is reading the whole repository. This takes a few minutes.")
-    survey, accepted = _survey(edition, tutor, depth)
+    survey, accepted = _survey(edition, tutor, depth, index.teaching)
     parts = {part["k"]: part for part in survey["parts"]}
     inside = [part for part in survey["parts"] if part["inside"]]
     most = min(
@@ -717,7 +884,9 @@ def write_walkthrough(edition, index, tutor, depth, say):
 
     about = dict(kind="repo", walk="picture")
     request = Request("w0", chapters[0]["title"], "", picture, False, about)
-    keep(chapters[0], _save(request, lesson, name, tutor.model or "", index), {})
+    # A saved first chapter is kept as well, because the learner's answers belong to it.
+    saved = index.lesson(chapters[0]["id"]) if chapters[0]["id"] in finished else None
+    keep(chapters[0], saved or _save(request, lesson, name, tutor.model or "", index), {})
 
     def write_all(step, doing, wanted, prepare):
         def report():
@@ -740,7 +909,10 @@ def write_walkthrough(edition, index, tutor, depth, say):
             except Cancelled:
                 raise
             except Exception as error:  # one chapter's trouble must not cost the others
-                tutor.forget(prompt)
+                # The answer is forgotten when it was no use. One that only could not be saved,
+                # or whose correction met the limit, was paid for and is kept.
+                if not isinstance(error, (OSError, AccountFailure)):
+                    tutor.forget(prompt)
                 if not isinstance(error, Failure):
                     error = Failure(f"“{chapter['title']}” could not be saved: {error}")
                 failures.append(error)
@@ -750,7 +922,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
         done = []
         if wanted:
             report()
-        with ThreadPoolExecutor(AT_A_TIME) as pool:
+        with ThreadPoolExecutor(at_a_time()) as pool:
             list(pool.map(work, wanted))
 
     def prepare_part(chapter):
@@ -763,8 +935,18 @@ def write_walkthrough(edition, index, tutor, depth, say):
         hidden = "\n".join(edition.files[file]["path"] for file in unseen[:400])
         part = parts[chapter["part"]]["name"]
         uses = walkthrough_sources.uses(edition, groups[turn])
-        prompt = walkthrough_prompts.part(
-            edition.title, part, turn + 1, len(turns), system, source, uses, hidden, history
+        prompt = taught(
+            walkthrough_prompts.part,
+            index.teaching,
+            edition.title,
+            part,
+            turn + 1,
+            len(turns),
+            system,
+            source,
+            uses,
+            hidden,
+            history,
         )
         return prompt, shown
 
@@ -777,8 +959,16 @@ def write_walkthrough(edition, index, tutor, depth, say):
         established, source, shown = walkthrough_sources.journey_source(edition, lessons)
         paths = {edition.files[file]["path"] for file in shown}
         history = walkthrough_sources.commits(edition, paths, walkthrough_sources.PART_COMMITS)
-        prompt = walkthrough_prompts.journey(
-            edition.title, journey["name"], journey["say"], system, established, source, history
+        prompt = taught(
+            walkthrough_prompts.journey,
+            index.teaching,
+            edition.title,
+            journey["name"],
+            journey["say"],
+            system,
+            established,
+            source,
+            history,
         )
         return prompt, shown
 
@@ -800,7 +990,7 @@ def _walk_context(edition, survey=None, proofs=3):
     return context
 
 
-def _survey(edition, tutor, depth):
+def _survey(edition, tutor, depth, field):
     """Returns the survey, and the (answer, model) it came from if it is a new one.
 
     Trying again must come to the same parts, because the chapters already written belong to them.
@@ -815,7 +1005,9 @@ def _survey(edition, tutor, depth):
             return survey, None
     source, is_whole = walkthrough_sources.survey_source(edition)
     files = len(edition.files)
-    prompt = walkthrough_prompts.survey(
+    prompt = taught(
+        walkthrough_prompts.survey,
+        field,
         edition.title,
         files,
         walkthrough.most_parts(files),
@@ -864,7 +1056,20 @@ def make(edition, arguments, stoppable=False):
             print(text, flush=True)
 
     index = Index(edition)
+    if arguments.field:
+        if arguments.field not in fields.NAMES:
+            say("ERROR That way of teaching is not known. Update Cadence or choose another.")
+            return 1
+        index.chosen = dict(
+            k=arguments.field,
+            name=fields.NAMES[arguments.field][0],
+            sure=True,
+            paper=bool(index.field.get("paper")),
+        )
+    index.again = arguments.again
     index.save()
+    for kept in index.damaged:
+        say(f"A saved lesson was damaged. It is kept as {kept}.")
     tutor = Tutor(arguments.provider, arguments.helper, arguments.model)
     if arguments.walk:
         tutor = RememberingTutor(
@@ -877,6 +1082,8 @@ def make(edition, arguments, stoppable=False):
     if stoppable:
         # The app stops this script when the person cancels. Helpers must not outlive it.
         signal.signal(signal.SIGTERM, tutor.cancel)
+        # A helper has a group of its own, so Ctrl-C in a terminal only reaches this script.
+        signal.signal(signal.SIGINT, tutor.cancel)
     if not os.access(arguments.helper, os.X_OK):
         say(f"ERROR The {TUTORS[arguments.provider]} helper was not found. Check Tutor Settings.")
         return 1
@@ -891,7 +1098,9 @@ def make(edition, arguments, stoppable=False):
 
     def work(request):
         try:
-            if not edition.is_code and request.id in index.ready:
+            if not edition.is_code and not arguments.again and request.id in index.ready:
+                if index.lesson(request.id) is None:
+                    raise Failure(f"Saved lesson {request.id} could not be read. Check its file.")
                 say(f"READY {request.id}")
                 return None
             if "part" in request.source and len(request.prompt) > tutor_sources.PACKED_CHARACTERS:
@@ -900,8 +1109,18 @@ def make(edition, arguments, stoppable=False):
                 for label, i in request.context.stops.items():
                     item = edition.book["items"][i]
                     evidence += f"\n{label}: page {item['p']}, {item.get('title') or 'page detail'}"
+                for i, lines in request.context.code.items():
+                    lines = lines if isinstance(lines, str) else "\n".join(lines)
+                    evidence += f"\nCode on page {edition.book['items'][i]['p']}:\n{lines}\nEnd of code"
                 chapter = edition.book["chapters"][request.source["ch"]]["name"]
-                prompt = tutor_prompts.book_part(edition.title, chapter, request.source, evidence)
+                prompt = taught(
+                    tutor_prompts.book_part,
+                    index.teaching,
+                    edition.title,
+                    chapter,
+                    request.source,
+                    evidence,
+                )
                 if len(prompt) > tutor_sources.PACKED_CHARACTERS:
                     raise Failure("The chapter evidence and figures do not fit. Try a deep dive.")
                 request = request._replace(prompt=prompt)
@@ -921,7 +1140,7 @@ def make(edition, arguments, stoppable=False):
             tutor_sources.export_snapshot(edition, snapshot)
             tutor.snapshot = snapshot
         try:
-            with ThreadPoolExecutor(AT_A_TIME) as pool:
+            with ThreadPoolExecutor(at_a_time()) as pool:
                 failures += [failure for failure in pool.map(work, requests) if failure]
         except Cancelled:
             return 2
@@ -930,11 +1149,17 @@ def make(edition, arguments, stoppable=False):
     if not failures:
         say("DONE")
         return 0
-    reason = " ".join(str(failures[0]).split())
+    reason = " ".join(str(_main_reason(failures)).split())
     if len(wanted) > 1:
         reason = f"{len(failures)} of {len(wanted)} lessons could not be written. {reason}"
     say(f"ERROR {reason}")
     return 1
+
+
+def _main_reason(failures):
+    """The limit or the sign-in explains a whole batch, whichever lesson happened to fail first."""
+    account = (failure for failure in failures if isinstance(failure, AccountFailure))
+    return next(account, failures[0])
 
 
 def make_walkthrough(edition, index, tutor, arguments, say):
@@ -955,7 +1180,7 @@ def make_walkthrough(edition, index, tutor, arguments, say):
     else:
         total = len(index.walk["chapters"])
         reason = f"{len(failures)} of {total} chapters could not be explained."
-        reason += f" {failures[0]}" if failures else ""
+        reason += f" {_main_reason(failures)}" if failures else ""
     if tutor.cancelled.is_set():
         return 2
     say(f"ERROR {' '.join(reason.split())}" if failures else "DONE")
@@ -990,6 +1215,8 @@ def main(arguments=None, stoppable=False):
     parser.add_argument(
         "--large", action="store_true", help="also when most of the repository does not fit"
     )
+    parser.add_argument("--field", help="how to teach the book, such as computer-systems")
+    parser.add_argument("--again", action="store_true", help="write saved lessons anew")
     # "Intermixed" lets the lesson ids stand before or after the options.
     arguments = parser.parse_intermixed_args(arguments)
     if arguments.lab and (
@@ -997,6 +1224,8 @@ def main(arguments=None, stoppable=False):
         or arguments.ids or arguments.file is not None or arguments.walk
     ):
         parser.error("--lab needs a question and no other lesson requests")
+    if arguments.again and arguments.walk:
+        parser.error("--again writes single lessons anew, not a walkthrough")
     if arguments.command == "make" and not (arguments.provider and arguments.helper):
         parser.error("make needs --provider and --helper")
     try:

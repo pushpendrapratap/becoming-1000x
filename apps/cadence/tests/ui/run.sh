@@ -91,20 +91,21 @@ PY
                 .venv/bin/python3 - "$folder" <<'PY'
 import json, sys
 from pathlib import Path
+sys.path.insert(0, "pipeline")
+from edition import read_script
+from voice import audio_id
 folder = Path(sys.argv[1])
 data = folder / "book.js"
-book = json.loads(data.read_text().split("=", 1)[1])
+book = read_script(data)
 del book["sourceAudit"]
 data.write_text("const book=" + json.dumps(book))
-sys.path.insert(0, "pipeline")
-from voice import audio_id
 item = book["items"][1]
 text = "Two workers can drain the queue faster."
 track = dict(i=1, p=item["p"], source=item["id"], t=text, id=audio_id(text), image=True)
 (folder / "listening.js").write_text("const listening=" + json.dumps(dict(count=len(book["items"]), tracks=[track])))
 html = folder / "index.html"
 html.write_text("".join(line for line in html.read_text().splitlines(True)
-                        if not any("../../" + name in line for name in ("lesson", "scenes", "discovery"))))
+                        if not any("../../" + name in line for name in ("lesson", "scenes", "discovery", "recall", "today"))))
 PY
                 print -n '{"i":1,"marks":{"1":true},"notes":{"1":"winter"}}' > build/original
                 cp build/original "$folder/progress.json"
