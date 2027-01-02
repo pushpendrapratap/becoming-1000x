@@ -124,7 +124,6 @@
 .sc-track-open {
   border-right: none;
   border-radius: 16px 0 0 16px;
-  -webkit-mask-image: linear-gradient(90deg, #000 60%, transparent);
   mask-image: linear-gradient(90deg, #000 60%, transparent);
 }
 .sc-track-slot {
@@ -394,10 +393,9 @@
   font-size: var(--sc-size);
   line-height: var(--sc-lead);
 }
-/* Code that goes on above or below the frame fades out there. */
+/* Code that goes on above or below the frame: its edges are soft, and show nothing of the next line. */
 .sc-trace-long {
-  -webkit-mask-image: linear-gradient(transparent, #000 14px calc(100% - 14px), transparent);
-  mask-image: linear-gradient(transparent, #000 14px calc(100% - 14px), transparent);
+  mask-image: linear-gradient(transparent 11px, #000 14px calc(100% - 14px), transparent calc(100% - 11px));
 }
 .sc-trace-block {
   position: relative;

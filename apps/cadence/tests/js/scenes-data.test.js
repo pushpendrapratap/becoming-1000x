@@ -710,6 +710,7 @@ console.log('PASS cells pass each other, a queue moves up, a record flies in, an
       band = long.all('.sc-trace-band')[0].style,
       own = rows.filter((row) => row.line === busy[2].steps[n].line - 1).length
     assert.equal(parseFloat(band.height), own * lead)
+    assert.ok(slid % lead === 0 && (h - 28) % lead === 0, 'no half lines at the edges')
     assert.ok(slid + parseFloat(band.top) >= -1, 'not above the frame')
     assert.ok(slid + parseFloat(band.top) + own * lead <= h - 27, 'not below it')
   }
@@ -808,11 +809,12 @@ console.log('PASS the picture can be heard, and says what it shows')
 
 // ---- trace: a name has the colour of its variable only where it is that variable
 {
-  const code = ['total = 0  # the total', 'print("total", total)', 'größe = total']
-  const view = draw({ kind: 'trace', title: 't', lang: 'python', code, vars: ['total', 'größe'], steps: [{ line: 1 }] })
+  const code = ['größe = 0  # the größe', 'print("größe", größe)', 'self.x[$i] = self + subgröße'],
+    vars = ['größe', 'self', 'self.x', '$i']
+  const view = draw({ kind: 'trace', title: 't', lang: 'python', code, vars, steps: [{ line: 1 }] })
   const marked = view.all('.sc-trace-code').map((line) => line.children.map((part) => (part.tagName === 'b' ? '[' + part.textContent + ']' : part.textContent)).join('')) // prettier-ignore
-  assert.deepEqual(marked, ['[total] = 0  # the total', 'print("total", [total])', '[größe] = [total]'])
-  assert.equal(view.all('.sc-comment').map((part) => part.textContent).join(''), '# the total') // prettier-ignore
+  assert.deepEqual(marked, ['[größe] = 0  # the größe', 'print("größe", [größe])', '[self.x][[$i]] = [self] + subgröße']) // prettier-ignore
+  assert.equal(view.all('.sc-comment').map((part) => part.textContent).join(''), '# the größe') // prettier-ignore
 }
 console.log('PASS a name inside a text or a comment is not taken for a variable')
 

@@ -1020,13 +1020,13 @@
     return lines.map((line) => line.slice(common))
   }
   /**
-   * Break the lines into rows of at most `columns` letters. What continues a line is set in further. `at` is
-   * where the words of a row begin in their line.
+   * Break the lines into rows of at most `columns` letters. What continues a line is set in by two more, which
+   * tells it from a new block. `at` is where the words of a row begin in their line.
    */
   function codeRows(lines, columns) {
     const rows = []
     lines.forEach((line, i) => {
-      const indent = ' '.repeat(Math.min(line.search(/\S|$/) + 4, columns >> 1))
+      const indent = ' '.repeat(Math.min(line.search(/\S|$/) + 2, columns >> 1))
       let words = line,
         at = 0
       while (words.length > columns) {
@@ -1041,6 +1041,15 @@
       rows.push({ line: i, words, at })
     })
     return rows
+  }
+
+  /** Cuts a line of code at its spaces and around these names, where they are not a part of a longer name. */
+  function aroundNames(names) {
+    // The longest comes first, or "self.dead" would be found as "self". `plain` is for signs such as its dot.
+    const plain = (name) => name.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&'),
+      any = [...names].sort((a, b) => b.length - a.length).map(plain),
+      letter = '[\\p{L}\\p{N}_$]'
+    return new RegExp('(\\s+' + any.map((name) => `|(?<!${letter})${name}(?!${letter})`).join('') + ')', 'u')
   }
 
   /** Where the code and the variables of a trace stand and how large they are, for the whole scene. */
@@ -1066,7 +1075,8 @@
     }
     const longest = most(rows.map((row) => row.words.length), 12),
       w = Math.min(widest, gutter + longest * MONO * size + 34),
-      h = Math.min(tallest, rows.length * lead + 28),
+      // If not all of the code fits, its frame is as high as some whole lines.
+      h = Math.min(rows.length, Math.floor((tallest - 28) / lead)) * lead + 28,
       x = (W - w - gap - side) / 2,
       y = top + (tallest - h) / 2,
       left = x + w + gap
@@ -1126,13 +1136,14 @@
     // Here a colour means a variable, so the other words get none. A comment steps back, and a name inside a
     // text or a comment is no variable. For that, `looks` knows of every letter what it is part of.
     const read = grammar(text(scene.lang)),
-      looks = plan.lines.map((line) => read(line).flatMap(([look, piece]) => Array(piece.length).fill(look)))
+      looks = plan.lines.map((line) => read(line).flatMap(([look, piece]) => Array(piece.length).fill(look))),
+      cut = aroundNames([...tones.keys()])
     rows.forEach((row, i) => {
       const isRest = rows[i - 1]?.line === row.line,
         number = make('i', '', isRest ? '' : start + row.line),
         code = make('span', 'sc-trace-code')
       let at = row.at
-      for (const part of row.words.split(/([\p{L}_$][\p{L}\p{N}_$]*|\s+)/u).filter(Boolean)) {
+      for (const part of row.words.split(cut).filter(Boolean)) {
         const look = looks[row.line][at],
           tone = look !== 'string' && tones.get(part)
         if (look === 'comment') code.append(make('span', 'sc-comment', part))
@@ -1145,8 +1156,9 @@
     })
     pane.append(block)
     board.append(pane)
-    const hidden = Math.max(0, rows.length * lead - (h - 28)) // how much of the code does not fit
-    pane.classList.toggle('sc-trace-long', hidden > 1)
+    const inView = Math.round((h - 28) / lead), // rows
+      hidden = rows.length - inView
+    pane.classList.toggle('sc-trace-long', hidden > 0)
     /** Where a line stands in the block: a long line has more than one row. */
     const placeOf = (line) => {
       const own = rows.filter((row) => row.line === line)
@@ -1234,7 +1246,8 @@
       else {
         const goal = placeOf(line),
           far = Math.abs(cursor.goal.y - goal.y)
-        up = limit(goal.y + (goal.h - h) / 2, 0, hidden)
+        // By whole lines, because half a line at the edge looks like a fault.
+        up = lead * limit(Math.round((goal.y + goal.h / 2) / lead - inView / 2), 0, hidden)
         if (cursor.goal.o) time = far && motion.travel(far)
         else moveTo(moves, cursor, goal, 0, 0)
         moveTo(moves, cursor, { ...goal, o: 1 }, 0, time || motion.enter)
