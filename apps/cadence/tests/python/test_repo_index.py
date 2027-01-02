@@ -228,6 +228,25 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(links["tools/run.py"], ["tools/helper.py"])
         self.assertEqual(links["ci/check.py"], ["tools/run.py"])
 
+    def test_a_library_is_not_a_file_of_the_same_name_in_some_package(self):
+        links = self.links(
+            {
+                "shop/__init__.py": "",
+                "shop/client.py": "from openai import OpenAI\n",
+                "shop/train.py": "import torch\n",
+                "shop/cli/__init__.py": "",
+                "shop/cli/openai.py": "x = 1\n",
+                "shop/cli/main.py": "import openai\nfrom shop.cli import openai\n",
+                "shop/kernels/__init__.py": "",
+                "shop/kernels/torch.py": "x = 1\n",
+                "shop/kernels/fused.py": "import torch\n",
+            }
+        )
+        self.assertEqual(links["shop/client.py"], [])
+        self.assertEqual(links["shop/train.py"], [])
+        self.assertEqual(links["shop/kernels/fused.py"], [])
+        self.assertEqual(links["shop/cli/main.py"], ["shop/cli/openai.py"])
+
     def test_script(self):
         links = self.links(
             {
