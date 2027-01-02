@@ -1,4 +1,4 @@
-// Checks the colours of reader/style.css: everything that is read has enough contrast, by day and
+// Checks the colours of reader/theme.css: everything that is read has enough contrast, by day and
 // by night, and no rule brings a colour of its own, which would stay bright on a dark page.
 //
 // Run with: node tests/js/theme.test.js
@@ -10,12 +10,12 @@ const path = require('node:path')
 
 const reader = path.join(__dirname, '..', '..', 'reader')
 const sheet = (name) => fs.readFileSync(path.join(reader, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const style = sheet('style.css')
+const style = sheet('theme.css')
 
 /** The names and values in the first block that follows `from`. */
 function colours(css, from) {
   const start = css.indexOf(from)
-  assert.ok(start >= 0, `style.css has “${from}”`)
+  assert.ok(start >= 0, `theme.css has “${from}”`)
   const block = css.slice(css.indexOf('{', css.indexOf(':root', start)) + 1)
   return Object.fromEntries(
     [...block.slice(0, block.indexOf('}')).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()])
@@ -98,13 +98,14 @@ for (const name of sheets)
     assert.ok(named.has(used), `${name} uses ${used}, which nothing sets`)
 
 // One place for colours. Sheets whose pictures are dark by day and by night have their own names.
-const OWN_BLOCK = { 'style.css': /:root\s*\{[^}]*\}/g, 'codebase.css': /\.repository\s*\{[^}]*\}/g }
-for (const name of ['style.css', 'codebase.css', 'lesson.css', 'discovery.css', 'discovery-reason.css', 'recall.css', 'today.css']) {
-  const rules = sheet(name).replace(OWN_BLOCK[name] || /^$/g, '')
+const ordinary = ['style', 'codebase', 'lesson', 'discovery', 'discovery-reason', 'recall', 'today']
+for (const name of ordinary.map((sheet) => sheet + '.css')) {
+  // codebase.css names the colours of code, which are checked above.
+  const rules = sheet(name).replace(/--cb-[\w-]+:[^;]+;/g, '')
   const own = [...rules.matchAll(/#[0-9a-f]{3,8}\b|\bwhite\b(?!-)/gi)].map((m) => m[0])
   // A shadow is black in both themes.
   const bright = own.filter((colour) => !/^#000([0-9a-f]|000([0-9a-f]{2})?)?$/i.test(colour))
-  assert.deepEqual(bright, [], `${name} uses the names of style.css`)
+  assert.deepEqual(bright, [], `${name} uses the names of theme.css`)
 }
 
 console.log('PASS theme: contrast by day and by night, and one place for colours')
