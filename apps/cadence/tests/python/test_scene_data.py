@@ -337,9 +337,19 @@ class TrackTests(unittest.TestCase):
         # More places make every cell smaller: cells that are added, and a pointer behind the last one.
         self.assertEqual(len(texts(["1234"] * 12, grow=4)[1]), 1)
         self.assertEqual(len(texts(["123"] * 16, pointers=[dict(k="p", label="P", row="r0", at=16)])[1]), 1)
+        # A single short row is drawn larger. The page has a test for the same widths.
+        word = ["transformation"]
+        self.assertEqual(texts(word * 4), (word * 4, []))
+        self.assertEqual([len(texts(word * 5)[1]), len(texts(word * 4, rows=2)[1])], [1, 1])
         # A text may take two lines, but not with three rows, where the cells are low and the names beside.
         self.assertEqual(texts(["request 12"] * 8)[1], [])
-        self.assertEqual(len(texts(["request 12"] * 6, rows=3)[1]), 1)
+        problems = texts(["request 12"] * 6, rows=3)[1]
+        self.assertEqual(problems, ["“request 12” is too long. With 6 places in a row a cell has room for 7 letters."])
+        problems = texts(["request number 12"] * 8)[1]
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].endswith("With 8 places in a row a cell has room for two lines of 7 letters."))
+        problems = texts(["request number 12"] * 5)[1]
+        self.assertTrue(problems[0].endswith("With 5 places in a row a cell has room for 11 letters."))
         self.assertEqual(texts([1 / 3] * 10), (["0.3333"] * 10, []))
 
     def test_everything_is_shown_in_time(self):
@@ -458,6 +468,16 @@ class GridTests(unittest.TestCase):
         scene, problems = checked(grid(rows=[long * 3, "two"]))
         self.assertEqual(len(problems), 1)
         self.assertIn("beside a row", problems[0])
+
+    def test_the_corner_has_room_for_two_directions(self):
+        scene, problems = checked(grid(corner="place (down) by order (across)"))
+        self.assertEqual((scene["corner"], problems), ("place (down) by order (across)", []))
+        scene, problems = checked(grid(corner="the place of every jar ↓ and the orders of a day →"))
+        self.assertTrue(scene["corner"].endswith("…"))
+        self.assertEqual(problems, [
+            "“the place of every jar ↓ and the orders of a day →” is too long. The corner of a table has room"
+            " for two lines of 17 letters."
+        ])  # fmt: skip
 
     def test_colours_need_numbers(self):
         scene, problems = checked(grid(shade=True))

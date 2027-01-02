@@ -359,7 +359,8 @@
       leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length)
     // A pointer may stand behind the last cell, so it needs a place there too.
     const ends = states.flatMap((state) => state.pointers.map((pointer) => pointer.at + 1)),
-      slots = most([...ends, ...states.flatMap((state) => state.rows.map((row) => row.cells.length))], 1)
+      slots = most([...ends, ...states.flatMap((state) => state.rows.map((row) => row.cells.length))], 1),
+      widest = rows.length === 1 && slots < 5 ? 240 : 200 // a single short row is drawn larger
     const flags = sum(pointers.map((pointer) => flagWidth(pointer, 1) + 10)),
       numbers = states.flatMap((state) => state.rows.map((row) => (row.numbered ? row.first + slots : ''))),
       digits = most(numbers.map((number) => bold(String(number)))) * 24
@@ -374,7 +375,7 @@
         pointer: pointed.has(row.k) ? (stem + 36) * u : 0,
       }))
       names = beside ? Math.min(250, most(rows.map((row) => narrowest(row.label))) * 28 * u) + 30 : 0
-      pitch = Math.min(200, (W - 2 * EDGE - names) / slots)
+      pitch = Math.min(widest, (W - 2 * EDGE - names) / slots)
       const taken = sum(parts.flatMap(Object.values)) + (rows.length - 1) * gap
       h = (H - 2 * (band ? EDGE : 38) - taken) / rows.length
       if (h >= least && (u === 1 || (flags * u < W - 40 && digits * u < pitch - 8))) break
@@ -770,6 +771,10 @@
     return state
   }
 
+  /** The cells that new values are worked out from: what a step is about while it writes into others. */
+  const sourcesOf = ({ spots, wrote }) =>
+    wrote.length ? spots.filter(([r, c]) => !wrote.some((one) => one.r === r && one.c === c)) : []
+
   /** Where the cells of a grid stand, how large everything is, and the scale of its colours. */
   function gridLayout(scene) {
     const count = list(scene?.steps).length + 1,
@@ -827,8 +832,9 @@
    * headings to the only cell a step is about. They have names, because "row 0" of one step glides to where
    * "row 0" of the next one is.
    */
-  function gridBands({ x, y, w, h, headW, headH }, { rows, columns, lit, spots }) {
-    const bands = new Map()
+  function gridBands({ x, y, w, h, headW, headH }, state) {
+    const { rows, columns, lit, spots } = state,
+      bands = new Map()
     const across = (i, [from, to], until, soft) => {
       const box = { x: x - headW - 4, y: y + from * h, w: headW + until * w + 4, h: (to - from + 1) * h }
       bands.set('row ' + i, { box, soft })
@@ -842,10 +848,12 @@
       across(0, [r, r], c + 1, true)
       down(0, [c, c], r + 1, true)
     }
-    // A band over everything would single out nothing. Then only the headings light up.
-    const part = (some, all) => (some.length < all.length ? runs(some) : [])
-    part(lit.rows, rows).forEach((run, i) => across(i, run, columns.length, false))
-    part(lit.columns, columns).forEach((run, i) => down(i, run, rows.length, false))
+    // A band over everything would single out nothing. Then only the headings light up. And where single
+    // cells have a ring because a value comes from them, whole rows and columns step back.
+    const part = (some, all) => (some.length < all.length ? runs(some) : []),
+      soft = sourcesOf(state).length > 0
+    part(lit.rows, rows).forEach((run, i) => across(i, run, columns.length, soft))
+    part(lit.columns, columns).forEach((run, i) => down(i, run, rows.length, soft))
     return bands
   }
 
@@ -936,6 +944,7 @@
         next = n === shown + 1 && !instant,
         state = gridState(scene, n),
         { lit, spots, wrote } = state,
+        sources = sourcesOf(state),
         only = spots.length === 1 ? spots[0] : [],
         focus = lit.rows.length + lit.columns.length + spots.length > 0,
         moves = []
@@ -951,10 +960,10 @@
       cells.forEach((row, r) =>
         row.forEach((one, c) => {
           const order = wrote.findIndex((write) => write.r === r && write.c === c),
-            isSpot = spots.some((spot) => spot[0] === r && spot[1] === c),
+            isIn = (some) => some.some((spot) => spot[0] === r && spot[1] === c),
             classes = []
           // What a new value is worked out from has a thin ring, and the value itself a strong one.
-          if (isSpot) classes.push(wrote.length && order < 0 ? 'sc-grid-source' : 'sc-hit')
+          if (isIn(spots)) classes.push(isIn(sources) ? 'sc-grid-source' : 'sc-hit')
           else if (focus && !lit.rows.includes(r) && !lit.columns.includes(c)) classes.push('sc-grid-dim')
           const was = order < 0 || h < 84 ? '' : wrote[order].was,
             change = () => dress(one, state.cells[r][c], classes, was === state.cells[r][c].text ? '' : was)
@@ -1045,8 +1054,8 @@
     return lines.map((line) => line.slice(common))
   }
   /**
-   * Break the lines into rows of at most `columns` letters. What continues a line is set in by two more, which
-   * tells it from a new block. `at` is where the words of a row begin in their line.
+   * Break the lines into rows of at most `columns` letters. What continues a line is set in by two more,
+   * which tells it from a new block. `at` is where the words of a row begin in their line.
    */
   function codeRows(lines, columns) {
     const rows = []

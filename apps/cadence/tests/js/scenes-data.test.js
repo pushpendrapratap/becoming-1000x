@@ -225,6 +225,14 @@ for (const count of range(1, 4))
         assert.ok(plan.h >= 40, name + ': a cell is high enough for its text')
         layouts++
       }
+{
+  // How wide a cell is. tests/python/test_scene_data.py expects that a text fits into the same widths.
+  const pitch = (count, cells) => {
+    const rows = range(1, count).map((n) => ({ k: 'r' + n, label: 'R', cells: Array(cells).fill('a') }))
+    return Math.round(Scenes.trackLayout({ rows }).pitch)
+  }
+  assert.deepEqual([pitch(1, 1), pitch(1, 4), pitch(1, 5), pitch(2, 4), pitch(1, 16)], [240, 240, 200, 200, 69])
+}
 console.log('PASS ' + layouts + ' tracks fit on the stage with one to four rows, up to 16 cells and four pointers')
 
 // ---- grid: what a step writes, marks and lights up
@@ -271,6 +279,10 @@ console.log('PASS ' + layouts + ' tracks fit on the stage with one to four rows,
   assert.deepEqual(bands(['r1', 'r2']), [], 'a band over everything would single out nothing')
   assert.deepEqual(bands(['r2c2']), ['row 0 over 1, soft', 'column 0 over 1, soft'])
   assert.deepEqual(bands(['r1'], [{ write: [2, 2], value: 1 }]), ['row 0 over 1'])
+  assert.deepEqual(bands(['r2', 'c2'], [{ write: [2, 2], value: 1 }]), ['row 0 over 1', 'column 0 over 1'])
+  const sources = bands(['r2', 'c2', 'r1c1'], [{ write: [2, 2], value: 1 }])
+  assert.deepEqual(sources, ['row 0 over 1, soft', 'column 0 over 1, soft'], 'they step back behind the sources')
+  assert.deepEqual(bands(['r1', 'r2c2']), ['row 0 over 1'], 'where nothing is written there are no sources')
   const cross = Scenes.gridBands(plan, after({ show: ['r2c2'] })),
     { box: across } = cross.get('row 0'),
     { box: down } = cross.get('column 0'),
@@ -306,7 +318,7 @@ console.log('PASS a table holds what its steps wrote, and a step lights up rows,
   for (const r of range(1, 8))
     for (const c of range(1, 8))
       for (const shade of [false, true])
-        for (const corner of ['', 'the word that looks ↓ at →']) {
+        for (const corner of ['', 'place on the shelf ↓ by each order →']) {
           const name = (n) => 'quite a long name ' + n,
             cells = Array(r).fill(Array(c).fill(0.123)),
             scene = { rows: range(1, r).map(name), columns: range(1, c).map(name), cells, shade, corner },

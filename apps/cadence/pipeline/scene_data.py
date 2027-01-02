@@ -25,11 +25,11 @@ WHEN = """\
 FORMAT = """\
 track: one to four "rows" of up to 16 short texts, or none yet, and up to four "pointers" that stand at a
 cell. A row may have a fixed "size" or be "numbered" from "start". Places count from 0, but in a numbered row
-use the number under the cell. A step may "do" up to four things, in order: {"add": row, "text"} at the end,
-{"take": row} from the front, either one elsewhere with "at", {"pop": row} from the end,
+use the number under the cell. A step may "do" up to four things, in order: {"add": row, "text", "at"},
+without "at" at the end, {"take": row, "at"}, without "at" the first, {"pop": row}, the last,
 {"write": row, "at", "text"}, {"swap": row, "at": [i, j]}, {"move": pointer, "to"},
-{"mark": row, "at": [i, …], "as": "good", "bad" or "old"}. Without "as" a mark only lights up. What a step
-takes and adds again, in the same row or another, travels there.
+{"mark": row, "at": [i, …], "as": "good", "bad" or "old"}, without "as" only lit. To move a cell to another
+place or row, take it and add it in one step.
   {"kind": "track", "rows": [{"k": "log", "label": "Partition 0", "cells": ["a", "b"], "numbered": true}],
    "pointers": [{"k": "bill", "label": "Billing", "row": "log", "at": 0}],
    "steps": [{"say": "…", "show": ["log", "bill"]}, {"say": "…", "do": [{"add": "log", "text": "c"}]},
@@ -165,7 +165,9 @@ class _Cutter:
         if not self.said:
             self.said = True
             letters = min(self.most, max(1, int(self.room / (_width("n") * SMALLEST))))
-            self.notes.add(f"{_quoted(text)} is too long. {self.where} has room for {letters} letters.")
+            # A text of several words can also stand in two lines.
+            two = "two lines of " if self.lines > 1 and " " in text and letters < self.most / 2 else ""
+            self.notes.add(f"{_quoted(text)} is too long. {self.where} has room for {two}{letters} letters.")
         while len(text) > 1 and not self.fits(text):
             text = clean_text(text, len(text) - 1)
         return text
@@ -193,7 +195,8 @@ def _track(raw, scene, context, notes):
         raise Unusable("Its rows stay empty.")
     # With more than two rows their names stand beside them, and the cells are too low for two lines.
     low = len(rows) > 2
-    room = min(200, (STAGE - 280 * low) / trial.places) - 22
+    widest = 240 if len(rows) == 1 and trial.places < 5 else 200
+    room = min(widest, (STAGE - 280 * low) / trial.places) - 22
     fitting = _Cutter(notes, room, 1 if low else 2, CELL_TEXT, f"With {trial.places} places in a row a cell")
     for row in rows:
         row["cells"] = [fitting(cell) for cell in row["cells"]]
@@ -461,13 +464,14 @@ class _Track:
 # ---- grid
 
 MOST_LINES = 8  # rows, and also columns
-CORNER, HEADING, GRID_TEXT = 28, 40, 24  # letters, where there is room for so many
+CORNER, HEADING, GRID_TEXT = 40, 40, 24  # letters, where there is room for so many
+SIDE = 268  # the most room for the names of the rows, and for the corner above them
 GRID_ACTIONS = ("write", "mark")
 
 
 def _grid(raw, scene, context, notes):
     rows, columns = (_headings(raw, name, notes) for name in ("rows", "columns"))
-    corner = clean_text(raw.get("corner"), CORNER)
+    corner = _Cutter(notes, SIDE, 2, CORNER, "The corner of a table")(raw.get("corner"))
     cells = _cells(raw, rows, columns, notes)
     # What the steps will write counts as well. Whether they do it right is checked when they are played.
     silent = Notes([], 0, "")
@@ -490,7 +494,7 @@ def _grid(raw, scene, context, notes):
     fitting = _Cutter(notes, width - 26, 2 if height >= 72 else 1, GRID_TEXT, f"{where} cell")
     above = _Cutter(notes, width - 10, 2, HEADING, f"{where} line above a column")
     # These letters are a little larger, so there is less room for them.
-    room, lines = 268 * SMALLEST / 28, 2 if height >= 66 else 1
+    room, lines = SIDE * SMALLEST / 28, 2 if height >= 66 else 1
     beside = _Cutter(notes, room, lines, HEADING, f"{where} line beside a row")
 
     def stored(value):
@@ -564,7 +568,7 @@ def _grid_room(rows, columns, corner, shade):
     above = (70 if any(" " in name for name in [corner, *columns]) else 42) * larger
     height = min(170, (620 - 80 - above - 64 * shade) / len(rows))
     names = max(map(_width if height < 66 else _narrowest, rows)) * 28
-    beside = min(max(names, _narrowest(corner) * SMALLEST) + 22, 290) * larger
+    beside = (min(max(names, _narrowest(corner) * SMALLEST), SIDE) + 22) * larger
     return min(290, 2.6 * height, (STAGE - beside) / len(columns)), height
 
 
