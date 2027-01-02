@@ -526,7 +526,529 @@ async function navigation() {
   })()`)
 }
 
+/** A page with a tutor, the plan, and a saved lesson for each id. */
+async function saved(ids = ['c1p1'], state) {
+  const page = open(state)
+  await settle()
+  page.run(`
+    updateTutor('Claude')
+    lessonIndex({ version: 1, plan: planned, ready: Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, summary(lesson)])) })
+    for (const id of ${JSON.stringify(ids)}) lessonData(id, { ...lesson, id })
+    var kindAt = (kind, step = 0) => Scenes.flatten(lesson).findIndex((x) => lesson.scenes[x.scene].kind === kind && x.step === step)
+    var html = () => $('panel').innerHTML
+  `)
+  return page
+}
+
+// Each case has a page of its own, so that one failure does not hide the next.
+const cases = {
+  async 'a finished lesson asks its questions again and keeps the first answers'() {
+    const { run } = await saved()
+    run(`
+      L.muted = true
+      watchLesson('c1p1')
+      const quiz = kindAt('quiz'), k = L.play.flat[quiz].scene
+      lessonGo(quiz)
+      key('2')
+      lessonGo(L.play.flat.length)
+      assert.equal(S.lessons.c1p1.picks[k], 1)
+      lessonStep(-1)
+      closePanel()
+      watchLesson('c1p1')
+      assert.equal(drawn.at(-1).options.picked, L.play.scene === k ? 1 : undefined, 'back from the end, the answers are still there')
+      lessonGo(L.play.flat.length)
+      closePanel()
+      watchLesson('c1p1')
+      lessonGo(quiz)
+      assert.equal(drawn.at(-1).options.picked, undefined, 'watched again, the question is open')
+      assert.equal(lessonAsks(L.play), 'pick')
+      key('1')
+      assert.equal(drawn.at(-1).options.picked, 0, 'the picture shows the answer of this time')
+      assert.equal(S.lessons.c1p1.picks[k], 1, 'the first answer stays')
+      // In the middle of watching it again, coming back keeps what was answered this time.
+      closePanel()
+      watchLesson('c1p1')
+      lessonGo(quiz)
+      assert.equal(drawn.at(-1).options.picked, 0)
+      // "Watch again" and a restart do the same.
+      watchLesson('c1p1', { restart: true })
+      lessonGo(quiz)
+      assert.equal(drawn.at(-1).options.picked, undefined)
+      assert.equal(S.lessons.c1p1.picks[k], 1)
+    `)
+  },
+
+  async 'a question names the scene it is about, and goes to the chapter of its file'() {
+    const { run } = await saved(['c1p1', 'f2', 'w1'])
+    run(`
+      L.muted = true
+      if (book.code) {
+        // The audio is in the first chapter, the file is not.
+        S.i = 0
+        const other = files.findIndex((file) => file.area !== C[0].name && C.some((c) => c.name === file.area))
+        const chapter = C.findIndex((c) => c.name === files[other].area)
+        const about = JSON.parse(JSON.stringify(lesson))
+        Object.assign(about, { source: { kind: 'repo', walk: 'part' } })
+        about.scenes[0].ref = { file: other, line: 1, checked: true }
+        lessonData('w1', about)
+        watchLesson('w1')
+        askLesson()
+        $('lsQuestion').value = 'Why does this wait?'
+        sendQuestion()
+        const asked = ops('lessonMake').at(-1)
+        assert.equal(asked.ch, chapter, 'the chapter that holds the file')
+        assert.equal(asked.question, 'About “The question” in ' + files[other].path + ': Why does this wait?')
+        lessonDone('')
+      } else {
+        watchLesson('c1p1')
+        askLesson()
+        assert.match(html(), /About “The question”/, 'the form says so before anything is sent')
+        $('lsQuestion').value = 'Why does this wait?'
+        sendQuestion()
+        assert.equal(ops('lessonMake').at(-1).question, 'About “The question”: Why does this wait?')
+      }
+    `)
+  },
+
+  async 'asking while lessons are written leaves the open lesson alone'() {
+    const { run } = await saved()
+    run(`
+      createLessons(['c2p1'])
+      lessonProgress('Writing')
+      closePanel()
+      watchLesson('c1p1')
+      const open = L.play
+      askLesson()
+      assert.equal(L.play, open, 'the lesson goes on')
+      assert.match($('toast').textContent, /wait/)
+    `)
+  },
+
+  async 'writing a deep dive from the player does not close the lesson'() {
+    const { run } = open()
+    await settle()
+    if (run('!!book.code')) return
+    run(`
+      updateTutor('Claude')
+      const split = [planned[0], { ...planned[1], parts: 2, to: 2 }, { ...planned[1], id: 'c1p2', from: 2, part: 2, parts: 2 }, planned[2]]
+      lessonIndex({ version: 1, plan: split, ready: { c1p0: summary(lesson) } })
+      lessonData('c1p0', lesson)
+      watchLesson('c1p0', { paused: true })
+      const open = L.play
+      createLessons(['c1p1'])
+      assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p1'])
+      assert.equal(L.play, open, 'the lesson stays')
+      assert.match($('lsParts').innerHTML, /Writing…/)
+      // At the end there is nothing left to watch, so the progress is shown, with a way back.
+      lessonDone('')
+    `)
+    await settle()
+    run(`
+      lessonGo(L.play.flat.length)
+      createLessons(['c2p1'])
+      assert.equal(L.view, 'progress')
+      assert.ok($('panel').innerHTML.includes("watchLesson('c1p0',{paused:true})"))
+      assert.match($('panel').innerHTML, /Back to the lesson/)
+    `)
+  },
+
+  async 'the progress of a question leads back to the lesson it came from'() {
+    const { run } = await saved()
+    run(`
+      watchLesson('c1p1', { paused: true })
+      askLesson()
+      $('lsQuestion').value = 'Why a limit?'
+      sendQuestion()
+      assert.equal(L.view, 'progress')
+      assert.ok(html().includes("watchLesson('c1p1',{paused:true})"))
+      assert.match(html(), /Back to the lesson/)
+    `)
+  },
+
+  async 'a list that is open when writing stops says so at once'() {
+    const { run } = await saved()
+    run(`
+      createLessons(['c2p1'])
+      lessonProgress('Writing')
+      openLessons()
+      assert.match(html(), /Writing a lesson/)
+      lessonDone('The usage limit was reached.')
+    `)
+    await settle()
+    run(`
+      assert.equal(L.view, 'shelf')
+      assert.doesNotMatch(html(), /Writing a lesson/)
+      assert.match(html(), /stopped early.*usage limit/)
+      // The same for the progress of a job that an earlier page had started.
+      lessonProgress('Writing 2 of 5')
+      lessonProgressPanel()
+      lessonDone('The connection was lost.')
+    `)
+    await settle()
+    run(`
+      assert.equal(L.view, 'shelf')
+      assert.match(html(), /connection was lost/)
+    `)
+  },
+
+  async 'pausing before a file has started to play keeps the Mac voice silent'() {
+    const { run } = await saved()
+    run(`
+      // As HTML describes it: pause() rejects a play() that has not begun.
+      Audio = function () {
+        this.play = () => new Promise((_, reject) => (this.reject = reject))
+        this.pause = () => this.reject?.(Object.assign(new Error('interrupted'), { name: 'AbortError' }))
+        players.push(this)
+      }
+      watchLesson('c1p1')
+      lessonAudio('c1p1', 0)
+      var spokenBefore = ops('speak').length
+      key(' ')
+      assert.equal(L.play.playing, false)
+    `)
+    await settle()
+    run(`
+      assert.equal(ops('speak').length, spokenBefore)
+      // The same after going on and pausing at once.
+      players[0].currentTime = 2
+      key(' ')
+      key(' ')
+    `)
+    await settle()
+    run("assert.deepEqual([L.play.playing, ops('speak').length], [false, spokenBefore])")
+  },
+
+  async 'a lesson whose file cannot be read can be created again'() {
+    const { run } = await saved(['c1p1', 'c2p1'])
+    run(`
+      delete L.data.c1p1
+      lessonScript = async () => 'loaded' // a file with a mistake in it loads and calls nothing
+      openLessons()
+      const plans = ops('lessonPlan').length
+      watchLesson('c1p1')
+    `)
+    await settle()
+    run(`
+      assert.match($('toast').textContent, /damaged/)
+      assert.equal(ops('lessonPlan').length, plans + 1, 'the plan leaves a damaged file out')
+      assert.equal(L.view, 'shelf')
+      assert.ok(html().includes("createLessons(['c1p1'])"), 'offered at once')
+      createLessons(['c1p1'])
+      assert.deepEqual(ops('lessonMake').at(-1).ids, ['c1p1'])
+      lessonIndex({ version: 1, plan: planned, ready: { c1p1: summary(lesson), c2p1: summary(lesson) } })
+      lessonData('c1p1', lesson)
+      lessonsChanged('c1p1')
+      lessonScript = async (name) => { if (name === 'c1p1') lessonData('c1p1', lesson); return 'loaded' }
+    `)
+    await settle()
+    await settle()
+    run(`
+      assert.equal(L.play?.id, 'c1p1', 'the new one opens')
+      closePanel()
+      openLessons()
+      assert.ok(html().includes("watchLesson('c1p1')"))
+    `)
+  },
+
+  async 'a question survives a job that fails'() {
+    const { run } = await saved()
+    run(`
+      watchLesson('c1p1', { paused: true })
+      askLesson()
+      $('lsQuestion').value = 'Why a <limit>?'
+      sendQuestion()
+      lessonProgress('Writing')
+      lessonDone('The usage limit was reached.')
+    `)
+    await settle()
+    run(`
+      assert.equal(L.view, 'failed')
+      assert.match(html(), /Why a &lt;limit&gt;\\?/, 'the question is shown')
+      assert.match(html(), /Ask again/)
+      $('lsQuestion').value = ''
+      askAgain()
+      assert.equal(L.view, 'ask')
+      assert.equal($('lsQuestion').value, 'Why a <limit>?')
+      const first = ops('lessonMake').at(-1)
+      sendQuestion()
+      assert.deepEqual(ops('lessonMake').at(-1), first, 'about the same place')
+      // The app is busy with another book and never answers: the form comes back as it was.
+      $('lsQuestion').value = ''
+      fire()
+      assert.equal(L.view, 'ask')
+      assert.equal($('lsQuestion').value, 'Why a <limit>?')
+      assert.match($('lsAskError').textContent, /not sent/)
+      // Answered, it is gone.
+      sendQuestion()
+      lessonIndex({ version: 1, plan: planned, ready: { c1p1: summary(lesson), q1: summary(lesson) } })
+      lessonData('q1', lesson)
+      lessonScript = async (name) => { if (name === 'q1') lessonData('q1', lesson) }
+      lessonsChanged('q1')
+      lessonDone('')
+    `)
+    await settle()
+    await settle()
+    run(`
+      assert.equal(L.play?.id, 'q1')
+      assert.equal(S.lessons.q1.back, 'c1p1', 'the answer knows the lesson it came from')
+      closePanel()
+      askLesson()
+      assert.equal($('lsQuestion').value, '')
+    `)
+  },
+
+  async 'a question stays in its form when other lessons have begun meanwhile'() {
+    const { run } = await saved()
+    run(`
+      askLesson()
+      $('lsQuestion').value = 'Why a limit?'
+      lessonProgress('Writing 1 of 30') // begun in another window
+      sendQuestion()
+      assert.equal(L.view, 'ask')
+      assert.equal($('lsQuestion').value, 'Why a limit?')
+      assert.match($('lsAskError').textContent, /being written/)
+      assert.equal(ops('lessonMake').length, 0)
+      // The tutor was switched off before the app's silence was noticed: no form, and no error.
+      L.job = null
+      sendQuestion()
+      updateTutor('')
+      fire()
+      assert.equal(L.view, 'shelf')
+      updateTutor('Claude')
+      askLesson()
+      assert.equal($('lsQuestion').value, 'Why a limit?', 'still there')
+    `)
+  },
+
+  async 'a lesson goes on speaking after the sound was off and on at a question'() {
+    const { run } = await saved()
+    run(`
+      watchLesson('c1p1')
+      L.play.flat.forEach((_, n) => L.play.ready.add(n))
+      lessonGo(kindAt('quiz'))
+      lessonSpoken(L.play.n, L.play.token)
+      assert.equal(L.play.wait, 'pick')
+      lessonSound()
+      lessonSound()
+      key(' ')
+      assert.deepEqual([L.play.n, L.play.playing], [kindAt('quiz', 1), true])
+      // With the sound off it still goes on step by step, in silence.
+      lessonSound()
+      lessonGo(kindAt('quiz'))
+      key(' ')
+      assert.deepEqual([L.play.n, L.play.playing], [kindAt('quiz', 1), false])
+    `)
+  },
+
+  async 'a lesson that was written again starts at its beginning'() {
+    const { run } = await saved(['c1p1', 'c2p1'])
+    run(`
+      L.muted = true
+      watchLesson('c1p1')
+      lessonGo(kindAt('quiz'))
+      key('1')
+      lessonGo(L.play.flat.length)
+      closePanel()
+      const first = JSON.stringify(S.lessons.c1p1)
+      assert.ok(S.lessons.c1p1.done)
+      // The same lesson arrives once more: nothing about it has changed.
+      lessonScript = async (name) => { if (name === 'c1p1') lessonData('c1p1', { ...lesson, made: 'later' }) }
+      lessonsChanged('c1p1')
+    `)
+    await settle()
+    await settle()
+    run(`
+      assert.equal(JSON.stringify(S.lessons.c1p1), first)
+      const other = JSON.parse(JSON.stringify(lesson))
+      other.scenes[0].steps[0] = { say: 'Another sentence.', id: 'another' }
+      lessonScript = async (name) => { if (name === 'c1p1') lessonData('c1p1', other) }
+      lessonsChanged('c1p1')
+    `)
+    await settle()
+    await settle()
+    run(`
+      assert.equal(S.lessons.c1p1, undefined, 'neither watched nor answered')
+      assert.equal(JSON.parse(ops('save').at(-1).value).lessons.c1p1, undefined)
+      // Written again while the book was closed: noticed when it is opened.
+      watchLesson('c2p1')
+      lessonGo(kindAt('quiz'))
+      closePanel()
+      lessonData('c2p1', other)
+      watchLesson('c2p1')
+      assert.equal(L.play.n, 0)
+      // A place from before this was kept stays valid.
+      closePanel()
+      lessonData('c2p1', lesson)
+      S.lessons.c2p1 = { scene: 2, step: 1, done: false, picks: { 9: 1 } }
+      watchLesson('c2p1')
+      assert.deepEqual([L.play.flat[L.play.n].scene, L.play.flat[L.play.n].step, S.lessons.c2p1.picks[9]], [2, 1, 1])
+    `)
+  },
+
+  async 'a number pressed after the answer was shown is not an answer'() {
+    const { run } = await saved()
+    run(`
+      L.muted = true
+      watchLesson('c1p1')
+      lessonGo(kindAt('quiz'))
+      key(' ')
+      assert.equal(L.play.n, kindAt('quiz', 1))
+      key('1')
+      assert.deepEqual(S.lessons.c1p1.picks, {})
+    `)
+  },
+
+  async 'keys: a pane of code scrolls, a slider lets Space through, a control of a scene keeps its own'() {
+    const { run } = await saved()
+    run(`
+      L.muted = true
+      watchLesson('c1p1')
+      const pane = (size) => ({ closest: (what) => (/sc-code-pane/.test(what) ? size : null) })
+      const tall = pane({ scrollHeight: 400, clientHeight: 200, scrollWidth: 100, clientWidth: 100 })
+      assert.deepEqual(key('ArrowDown', tall), [false, false], 'more lines below')
+      assert.deepEqual(key('ArrowRight', tall), [true, true], 'nothing to the side, so the lesson moves')
+      assert.equal(L.play.n, 1)
+      assert.deepEqual(key(']', tall), [true, true])
+      assert.equal(L.play.scene, 1)
+      const wide = pane({ scrollHeight: 100, clientHeight: 100, scrollWidth: 400, clientWidth: 200 })
+      assert.deepEqual(key('ArrowLeft', wide), [false, false])
+      // The hint of a lab says: move the sliders, then press Space.
+      const slider = { type: 'range', matches: () => true }
+      let n = L.play.n
+      assert.deepEqual(key('ArrowRight', slider), [false, false])
+      assert.equal(L.play.n, n)
+      assert.deepEqual(key(' ', slider), [true, true])
+      assert.equal(L.play.n, n + 1)
+      assert.deepEqual(key(' ', { matches: () => true }), [false, false], 'a space that is typed stays text')
+      // A new kind of scene handles the keys of its own control first.
+      n = L.play.n
+      assert.equal(lessonKey({ key: 'ArrowRight', defaultPrevented: true, target: { matches: () => false, closest: () => null }, preventDefault() {} }), false)
+      assert.equal(L.play.n, n)
+      // Caps Lock.
+      if (window.walkRead) lesson.scenes[L.play.scene].precise = 'Exactly so.'
+      if (window.walkRead) assert.deepEqual(key('D'), [true, true])
+    `)
+  },
+
+  async 'a list without a plan says that it failed and can be asked again'() {
+    const { run } = open()
+    await settle()
+    run(`
+      updateTutor('Claude')
+      openLessons()
+      assert.match($('panel').innerHTML, /Preparing the list/)
+      const asked = ops('lessonPlan').length
+      lessonPlanFailed()
+      assert.doesNotMatch($('panel').innerHTML, /Preparing the list/)
+      assert.match($('panel').innerHTML, /couldn’t prepare the list/)
+      openLessons()
+      assert.equal(ops('lessonPlan').length, asked, 'it does not ask for ever')
+      lessonPlanAgain()
+      assert.equal(ops('lessonPlan').length, asked + 1)
+      assert.match($('panel').innerHTML, /Preparing the list/)
+    `)
+  },
+
+  async 'the practice map stays where it was when a lesson arrives'() {
+    const { run } = await saved()
+    run(`
+      const folds = [{ open: false }]
+      dlg.querySelectorAll = (what) => (what === 'details' ? folds : [])
+      Discovery.path()
+      folds[0].open = true
+      dlg.scrollTop = 900
+      const draw = lessonPanel
+      lessonPanel = (...args) => { draw(...args); folds[0] = { open: false } } // a new element, folded again
+      lessonRedraw()
+      assert.deepEqual([dlg.scrollTop, folds[0].open], [900, true])
+    `)
+  },
+
+  async 'a step plays in the format it was made in, and the Mac voice says what the narrator cannot'() {
+    const { run } = await saved()
+    run(`
+      watchLesson('c1p1')
+      const flat = L.play.flat
+      lessonAudio('c1p1', 0, 'm4a')
+      assert.equal(players[0].src, 'audio/' + flat[0].id + '.m4a')
+      lessonAudio('c1p1', 1, 'wav')
+      lessonGo(1)
+      assert.equal(players[0].src, 'audio/' + flat[1].id + '.wav')
+      // Step 3 cannot be spoken. It is known before its turn, and the steps after it keep their narrator.
+      lessonUnspeakable('other', 2)
+      lessonUnspeakable('c1p1', 2)
+      lessonAudio('c1p1', 3, 'm4a')
+      lessonGo(2)
+      assert.equal(ops('speak').at(-1).t, flat[2].say)
+      spoken(gen)
+      fire()
+      assert.equal(players[0].src, 'audio/' + flat[3].id + '.m4a')
+      // And when the lesson is waiting for it.
+      lessonGo(4)
+      assert.equal(L.play.loading, 4)
+      lessonUnspeakable('c1p1', 4)
+      assert.deepEqual([L.play.loading, ops('speak').at(-1).t], [-1, flat[4].say])
+      lessonGo(3)
+      assert.deepEqual(ops('warmLesson').at(-1).steps, [5, 6, 7, 8, 9, 10], 'it is not asked for again')
+    `)
+  },
+
+  async 'the media keys go to an open lesson'() {
+    const { run } = await saved()
+    run(`
+      assert.equal(lessonMedia('toggle'), false, 'no lesson is open')
+      watchLesson('c1p1')
+      L.play.flat.forEach((_, n) => L.play.ready.add(n))
+      lessonGo(0)
+      assert.deepEqual(ops('playing').at(-1), { op: 'playing', active: true, title: lesson.title })
+      assert.deepEqual([lessonMedia('play'), L.play.playing], [true, true], 'already playing')
+      assert.deepEqual([lessonMedia('pause'), L.play.playing], [true, false])
+      assert.equal(ops('playing').at(-1).active, false)
+      assert.deepEqual([lessonMedia('pause'), L.play.playing], [true, false])
+      assert.deepEqual([lessonMedia('toggle'), L.play.playing], [true, true])
+      // Headphones that are put back in must not give an answer away.
+      lessonGo(kindAt('quiz'))
+      lessonSpoken(L.play.n, L.play.token)
+      const n = L.play.n
+      assert.deepEqual([lessonMedia('play'), lessonMedia('pause'), L.play.n], [true, true, n])
+      lessonMedia('toggle')
+      assert.equal(L.play.n, n + 1)
+      closePanel()
+      assert.equal(ops('playing').at(-1).active, false)
+    `)
+  },
+
+  async 'a scene with numbers that are not in the book says so beside its source'() {
+    const { run } = await saved()
+    if (run('!!book.code')) return
+    run(`
+      const doubtful = JSON.parse(JSON.stringify(lesson))
+      doubtful.scenes[0].checked = false
+      lessonData('c1p1', doubtful)
+      watchLesson('c1p1', { paused: true })
+      const links = $('lsLinks').innerHTML
+      assert.match(links, /Some numbers or code here are not in the book\\. Check them against the source\\./)
+      assert.match(links, /p\\. 1 ✓/, 'its quote was found all the same')
+      assert.doesNotMatch(links, /not found in the text/)
+      lessonScene(1)
+      assert.doesNotMatch($('lsLinks').innerHTML, /Some numbers/)
+    `)
+  },
+}
+
+async function each() {
+  const failed = []
+  for (const [name, test] of Object.entries(cases))
+    try {
+      await test()
+    } catch (error) {
+      failed.push('✗ ' + name + '\n  ' + String(error.stack).split('\n').slice(0, 9).join('\n  '))
+    }
+  if (failed.length) throw Error(failed.length + ' of ' + Object.keys(cases).length + ' cases failed\n' + failed.join('\n'))
+}
+
 async function main() {
+  await each()
   await navigation()
   // ---- No tutor chosen: nothing is asked of the app, and nothing is offered.
   let { run, sent } = open()
@@ -872,7 +1394,8 @@ async function main() {
       assert.ok($('lsStage').innerHTML.includes("watchLesson('c2p1')"))
       assert.doesNotMatch($('lsStage').innerHTML, /c1p2/)
       assert.equal(S.i, 2, 'chapter animations leave the listening position unchanged')
-      assert.equal(JSON.stringify(S.lessons.c1p1), savedPart)
+      const { text: mark, ...place } = S.lessons.c1p1 // it was opened, which adds the mark of its text
+      assert.equal(JSON.stringify(place), savedPart)
       updateTutor('Claude')
       lessonData('c2p1', { ...lesson, id: 'c2p1', source: { ch: 2, from: C[2].at } })
       watchLesson('c2p1', { paused: true })

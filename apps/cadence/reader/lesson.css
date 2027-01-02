@@ -278,6 +278,20 @@ dialog.theater {
   border-color: #ecd2a6;
   background: #f8e7ce;
 }
+/* A caution about the numbers of a scene, beside its source. Two lines fit beside a title. */
+.ls-unsure {
+  align-self: center;
+  max-width: 270px;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: right;
+  color: #8a5410;
+}
+#panel .ls-about {
+  margin: -6px 0 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .ls-parts {
   display: flex;
   flex: none;

@@ -4,7 +4,12 @@
 // does what. docs/architecture.md, section "Lessons", describes the files and the messages.
 //
 //   L                 this file's state. Nothing in it is saved
-//   S.lessons[id]     your place in a lesson: scene, step, done, picks. Saved with the rest of S
+//   S.lessons[id]     your place in a lesson. Saved with the rest of S:
+//                       scene, step   where you are, back at the start once it is done
+//                       picks         your first answer to each question scene, which stays
+//                       again         the answers of this time, when it is watched once more
+//                       text          a mark of what the lesson says, see lessonText
+//                       back          for an answer: the lesson it was asked from
 //   L.index           lessons/index.js: `plan` is what could be written, `ready` what has been
 //   L.play            the open player, or null
 //
@@ -15,6 +20,7 @@
 S.lessons ??= {}
 const LESSON_INDEX = 1 // the version of lessons/index.js this file understands
 const LESSON_BATCH = 400 // TutorMessages.request limits the number of ids per job
+const LESSON_QUESTION = 600 // the longest question that TutorMessages.request accepts
 // How the helper is signed in is not known here, so both ways to pay are named.
 const LESSON_COST = 'This uses your plan, or is billed separately if you signed in with an API key.'
 const LESSON_RATES = [0.8, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2]
@@ -22,11 +28,14 @@ const L = {
   index: null,
   chapters: [], // book chapter lessons, derived even for editions with the original part-only index
   data: {}, // lessons read so far, by id
+  broken: {}, // lessons whose file could not be read, by id. They count as missing
   requests: 0,
   reading: new Map(), // the script allowed to fill each lesson's cache entry
   navigation: 0, // only the latest selection may open a player or exercise after a file read
   planAsked: false,
-  // What the app is writing: {ids, done, open, question, lab, walk, line, started, waiting, own, heard, cancelled}.
+  planFailed: false, // asking again by itself would only fail again
+  // What the app is writing: {ids, done, open, question, lab, walk, line, started, waiting, own, heard, cancelled, back}.
+  // `back` is the lesson that the progress panel took the place of.
   // `own` is false for a job this page did not start: it was begun before the edition was opened again.
   job: null,
   view: '', // which panel of this file is open: shelf, progress, ask, tutor, confirm, player, part, coverage
@@ -38,7 +47,8 @@ const L = {
   unfolded: {}, // chapters opened or closed by hand in the list
   pending: [], // ids waiting for "Create N lessons?" to be confirmed
   divePanel: null, // chapter and verified part when the full list replaces the player
-  askAt: null,
+  askAt: null, // what the question form is about: {ch, i, about, back, tutor, lab}
+  draft: null, // the question that was sent, {question, askAt}, until its answer has arrived
   queuedWalk: null, // a walkthrough that waits for the plan, which says how much of it fits
   cardKey: '',
   clock: 0,
@@ -46,11 +56,13 @@ const L = {
 }
 const lessonIdOK = (id) => /^[a-z0-9]{1,24}$/.test(id)
 const lessonParts = () => L.index?.plan || []
-const lessonReady = (id) => L.index?.ready?.[id]
+const lessonReady = (id) => (L.broken[id] ? undefined : L.index?.ready?.[id])
 const lessonTutor = () => window.tutorLabel || ''
 const lessonWriting = (id) =>
   !!L.job && (L.job.ids.includes(id) || (L.job.walk && id[0] === 'w')) && !L.job.done.includes(id)
 const lessonMinutes = (info) => Math.max(1, Math.round((info.minutes || 0) / S.rate)) + ' min'
+/** The answers that count now: those of this time, if the lesson is being watched once more. */
+const lessonPicks = (mine) => mine.again || mine.picks
 
 // ---- Reading the files in lessons/
 
@@ -77,6 +89,8 @@ function lessonScript(name) {
 }
 function lessonIndex(data) {
   L.index = data?.version === LESSON_INDEX ? data : null
+  L.planFailed = false
+  L.broken = {} // the pipeline leaves a damaged file out of every index it makes
   L.chapters = book.code ? [] : bookChapters()
 }
 function lessonData(id, lesson) {
@@ -95,28 +109,44 @@ async function lessonRefresh() {
 // An index from before walkthroughs does not say how much of a repository one can read.
 function lessonNeedPlan() {
   const complete = lessonParts().length && (!book.code || L.index.walk?.reach)
-  if (bridge && lessonTutor() && !complete && !L.planAsked) {
+  if (bridge && lessonTutor() && !complete && !L.planAsked && !L.planFailed) {
     L.planAsked = true
     send('lessonPlan')
   }
 }
+const LESSON_NO_PLAN = 'Cadence couldn’t prepare the list of lessons.'
 function lessonPlanFailed() {
   L.planAsked = false
+  L.planFailed = true
   L.queuedWalk = null
-  const reason = 'Cadence couldn’t prepare the list of lessons.'
-  if (L.view !== 'prepare') return toast(reason)
+  if (L.view === 'shelf') return openLessons() // the list says it, and offers to try again
+  if (L.view !== 'prepare') return toast(LESSON_NO_PLAN)
   lessonPanel('failed', 'Animated lessons',
-    '<h2>' + reason + '</h2><p>Your PDF is available. No lesson text was sent.</p>' +
+    '<h2>' + LESSON_NO_PLAN + '</h2><p>Your PDF is available. No lesson text was sent.</p>' +
     '<div class="actions">' + btn('Read without lessons', 'closePanel()') +
     btn('Try again', "prepareBook('import')", 'solid') + '</div>')
+}
+function lessonPlanAgain() {
+  L.planFailed = false
+  openLessons() // asks for the plan
 }
 function lessonRedraw() {
   if (L.view === 'shelf') openLessons()
   if (L.view === 'prepare') prepareBook('import')
   if (L.view === 'dives') showDives()
   if (L.view === 'player') lessonPartsBar()
-  if (L.view === 'path') window.Discovery?.path()
+  if (L.view === 'path') lessonInPlace(() => window.Discovery?.path())
   lessonStats()
+}
+/** Draw a panel again while it is being read: it stays scrolled and unfolded as it was, and keeps the focus. */
+function lessonInPlace(draw) {
+  const top = dlg.scrollTop,
+    open = Array.from(dlg.querySelectorAll('details'), (fold) => fold.open),
+    action = dlg.contains?.(document.activeElement) && document.activeElement.getAttribute('onclick')
+  draw()
+  Array.from(dlg.querySelectorAll('details')).forEach((fold, i) => (fold.open = !!open[i]))
+  if (action) Array.from(dlg.querySelectorAll('button')).find((b) => b.getAttribute('onclick') === action)?.focus()
+  dlg.scrollTop = top
 }
 
 // ---- Which lesson belongs to a passage
@@ -271,8 +301,8 @@ function lessonRow(id, title, sub = '') {
       mine?.done ? 'ghost' : 'solid',
     )
   else if (lessonWriting(id)) action = '<button class="ghost" disabled>Writing…</button>'
-  // The chapters of a walkthrough are written together, never alone.
-  else if (bridge && lessonTutor() && id[0] !== 'w')
+  // Only what the plan offers can be created from here. The chapters of a walkthrough are written together.
+  else if (bridge && lessonTutor() && id[0] === 'c')
     action = L.job
       ? '<button class="ghost" disabled>Create</button>'
       : btn('Create', "createLessons(['" + id + "'])")
@@ -349,7 +379,10 @@ function openLessons() {
     if (missing.length && dives.length && !L.job)
       body += '<div class="actions">' + chapters +
         btn('Create only deep dives · ' + dives.length, "prepareBook('dives')") + '</div>'
-    if (!lessonParts().length) body += '<p class="summary">Preparing the list of lessons…</p>'
+    if (!lessonParts().length)
+      body += L.planFailed
+        ? '<div class="ls-note ls-warn" role="status">' + LESSON_NO_PLAN + btn('Try again', 'lessonPlanAgain()') + '</div>'
+        : '<p class="summary" role="status">Preparing the list of lessons…</p>'
   }
   if (book.code) {
     body += window.walkShelf?.() ?? ''
@@ -419,10 +452,16 @@ function lessonJob(job) {
   return { ids: [], done: [], open: '', question: '', line: '', started: Date.now(), waiting: false, ...job }
 }
 function lessonStartJob(job, message) {
-  const started = (L.job = lessonJob({ own: true, ...job }))
+  // A lesson being watched goes on. Its list of deep dives shows what is being written.
+  const stay = L.play && !L.play.ended && L.view === 'player'
+  const back = job.question ? L.askAt.back : L.play?.id
+  const started = (L.job = lessonJob({ own: true, back, ...job }))
   L.error = ''
   lessonSubmit(started, message)
-  lessonProgressPanel()
+  if (stay) {
+    toast('Writing it now. You can keep watching.')
+    lessonPartsBar()
+  } else lessonProgressPanel()
   lessonStats()
 }
 function lessonSubmit(started, message) {
@@ -435,7 +474,9 @@ function lessonSubmit(started, message) {
   setTimeout(() => {
     if (L.job !== started || started.heard) return
     L.job = null
-    if (L.view === 'progress') openLessons()
+    if (L.view === 'progress' && started.question)
+      askAgain('Your question was not sent, because other lessons are being written. Try again later.')
+    else if (L.view === 'progress') openLessons()
     else lessonRedraw()
   }, 5000)
 }
@@ -467,6 +508,7 @@ function createLessons(ids) {
 // or receiving a late plan must never submit a request or replace an unrelated panel.
 function prepareBook(scope = 'all') {
   if (book.code || !bridge) return
+  L.planFailed = false
   if (!lessonTutor() || !lessonParts().length) {
     lessonPanel('prepare', 'Animated lessons',
       '<h2>Prepare lessons for this book?</h2>' +
@@ -545,6 +587,7 @@ function lessonProgressPanel() {
         : 'A lesson usually takes a few minutes.') +
       '</p><div class="actions">' +
       btn('Cancel', 'lessonCancel()') +
+      (lessonIdOK(job.back || '') ? btn('Back to the lesson', "watchLesson('" + job.back + "',{paused:true})") : '') +
       btn('Keep studying', 'closePanel()', 'solid') +
       '</div><p class="summary">Keep studying closes this window. Writing goes on, and Cadence tells you when a lesson is ready.</p>',
   )
@@ -598,7 +641,8 @@ function lessonDone(error = '') {
 function lessonNext(work) {
   return (L.busy = L.busy.then(work).catch((error) => globalThis.console?.error(error)))
 }
-function lessonArrived(id) {
+async function lessonArrived(id) {
+  delete L.broken[id]
   const info = id && lessonReady(id)
   if (!info) return
   L.reading.delete(id)
@@ -606,7 +650,21 @@ function lessonArrived(id) {
   const job = L.job
   if (job) job.heard = true
   if (job && !job.done.includes(id)) job.done.push(id)
-  const awaited = job && (job.open === id || (job.question && id[0] === 'q'))
+  const answer = job?.question && id[0] === 'q'
+  const awaited = job && (job.open === id || answer)
+  if (answer) {
+    L.draft = null
+    if (job.back) {
+      lessonPlace(id).back = job.back
+      save()
+    }
+  }
+  // Written again, it has other scenes. Your place and "watched" belong to the old ones, and would
+  // keep the new lesson from being offered.
+  if (S.lessons[id]?.text) {
+    await lessonScript(id)
+    if (lessonForget(id)) save()
+  }
   if (awaited && job.waiting && L.view === 'progress' && lessonIdOK(id)) {
     if (!job.lab) return watchLesson(id)
     // Start with a prediction. Narration could give away the answer.
@@ -659,6 +717,7 @@ function lessonFinished(error) {
           '</h2><p>' +
           esc(error) +
           '</p>' +
+          (job.question ? '<div class="ls-note">' + esc(job.question) + btn('Ask again', 'askAgain()') + '</div>' : '') +
           (made
             ? '<p class="summary">' +
               made +
@@ -670,7 +729,10 @@ function lessonFinished(error) {
           btn('Lessons', 'openLessons()', 'solid') +
           '</div>',
       )
-    } else toast('Lessons stopped: ' + error)
+    } else {
+      toast('Lessons stopped: ' + error)
+      if (L.view === 'progress' || L.view === 'shelf') openLessons() // it still says "Writing…"
+    }
   } else if (L.view === 'progress' || L.view === 'shelf') openLessons()
   lessonStats()
 }
@@ -698,25 +760,50 @@ function labPosition() {
   if (book.code || !generatedOpening(cur())) return S.i
   return A.findIndex(item => !generatedOpening(item) && !item.focus && !item.quiz)
 }
+/** The file that a scene, or a lesson about one file, explains. Null in a book. */
+function lessonFile(P, scene) {
+  return book.code ? files[scene?.ref?.file ?? scene?.file ?? P.lesson.source?.file] : null
+}
+/** What a question from a lesson is about. "Why does this wait?" means what is on the screen, not
+    where the audio is, and the tutor does not see the screen. So the question names it. */
+function lessonPlaceAsked(P) {
+  const scene = P.ended ? null : P.lesson.scenes[P.scene],
+    file = lessonFile(P, scene),
+    source = P.lesson.source || {}
+  // A walkthrough and a lesson about one file belong to no chapter. The chapter of the file decides
+  // which other files the tutor is given.
+  const named = source.ch ?? (file ? C.findIndex((chapter) => chapter.name === file.area) : -1)
+  const ch = named >= 0 ? named : A[S.i].ch
+  return {
+    ch,
+    i: scene?.ref?.i ?? source.from ?? C[ch]?.at ?? S.i,
+    about: 'About “' + (scene?.title || P.lesson.title || '').slice(0, 120) + '”' + (file ? ' in ' + file.path.slice(-160) : '') + ': ',
+    back: P.id,
+  }
+}
 function askLesson(lab = false) {
+  // Only one job can run. The lesson on the screen need not end for that.
+  if (L.play && L.job) return toast('A question has to wait until the other lessons are written. You can stop those in Lessons.')
   if (!lessonCanWrite()) return
-  // Asked from a lesson, the question is about what that lesson shows, not about where the audio is.
-  const P = lab ? null : L.play,
-    scene = P && !P.ended && P.lesson.scenes[P.scene]
   const position = lab ? labPosition() : S.i
   if (position < 0) return toast('No readable passage for a lab. Try the offline sample.')
-  const ch = P?.lesson.source?.ch ?? A[position].ch
-  L.askAt = P
-    ? { ch, i: scene?.ref?.i ?? P.lesson.source?.from ?? C[ch]?.at ?? S.i, back: P.id }
-    : { ch, i: position, back: '' }
-  L.askAt.tutor = lessonTutor()
-  L.askAt.lab = lab
-  const tutor = esc(L.askAt.tutor)
+  const at = L.play && !lab ? lessonPlaceAsked(L.play) : { ch: A[position].ch, i: position, about: '', back: '' }
+  askForm({ ...at, tutor: lessonTutor(), lab }, L.draft?.askAt.lab === lab ? L.draft.question : '')
+}
+/** The form once more with a question that has no answer yet, about the same place. */
+function askAgain(problem = '') {
+  if (L.draft && lessonCanWrite()) askForm({ ...L.draft.askAt, tutor: lessonTutor() }, L.draft.question, problem)
+}
+function askForm(askAt, question, problem = '') {
+  L.askAt = askAt
+  const { lab, ch, about } = askAt
+  const tutor = esc(askAt.tutor)
   const back = lab ? 'Discovery.path()'
-    : L.askAt.back ? "watchLesson('" + L.askAt.back + "',{paused:true})" : 'openLessons()'
+    : askAt.back ? "watchLesson('" + askAt.back + "',{paused:true})" : 'openLessons()'
   const prompt = lab
     ? '<h2>Build a lab · ' + esc(C[ch].name) + '</h2><p class="summary">Pick one thing to change. Your tutor will try to build an experiment alongside the animation. Your request and '
-    : '<h2>What is unclear?</h2><p class="summary">' + tutor + ' answers with a short animated lesson. Your question and '
+    : '<h2>What is unclear?</h2>' + (about ? '<p class="ls-about">' + esc(about.replace(/: $/, '')) + '</p>' : '') +
+      '<p class="summary">' + tutor + ' answers with a short animated lesson. Your question and '
   lessonPanel(
     'ask',
     'Ask ' + lessonTutor(),
@@ -725,14 +812,18 @@ function askLesson(lab = false) {
       ' are sent to ' +
       tutor +
       (lab ? '. ' + LESSON_COST + ' This request excludes your practice history' : '') +
-      '.</p><textarea id="lsQuestion" maxlength="600" aria-label="Your question" placeholder="For example: why does this step come first?"></textarea><p id="lsAskError" class="summary error" role="alert"></p><div class="actions">' +
+      '.</p><textarea id="lsQuestion" maxlength="' +
+      (LESSON_QUESTION - about.length) +
+      '" aria-label="Your question" placeholder="For example: why does this step come first?"></textarea><p id="lsAskError" class="summary error" role="alert"></p><div class="actions">' +
       btn('Back', back) +
       btn('Ask ' + tutor, 'sendQuestion()', 'solid') +
       '</div>',
   )
-  if (lab) $('lsQuestion').value = book.code
+  const example = book.code
     ? 'Trace one input through this chapter’s code. If I change one condition, what breaks first and why?'
     : 'What changes if I remove one key assumption? Compare the outcomes and show where the idea stops working.'
+  $('lsQuestion').value = question || (lab ? example : '')
+  $('lsAskError').textContent = problem
   $('lsQuestion').focus?.()
 }
 function sendQuestion() {
@@ -744,14 +835,46 @@ function sendQuestion() {
     return ($('lsAskError').textContent =
       'Your tutor is now ' + (lessonTutor() || 'off') + '. Press the button again to send it there.')
   }
-  if (L.job) return lessonProgressPanel()
+  // Begun meanwhile, for example in another window. The form keeps what was typed.
+  if (L.job)
+    return ($('lsAskError').textContent = 'Other lessons are being written. Send your question when they are ready.')
   if (!lessonCanWrite()) return
-  const job = L.askAt.lab ? { question, lab: true } : { question }
+  // Kept until the answer is there. A usage limit must not cost what was typed.
+  L.draft = { question, askAt: L.askAt }
+  const job = { question: L.askAt.about + question, ...(L.askAt.lab ? { lab: true } : {}) }
   lessonStartJob(job, { ...job, ch: L.askAt.ch, i: L.askAt.i })
 }
 
 // ---- The player
 
+/** A short mark of what a lesson says. The id of a step is made from its sentence. */
+function lessonText(flat) {
+  let mark = 0
+  for (const letter of flat.map((entry) => entry.id).join()) mark = (mark * 31 + letter.charCodeAt(0)) >>> 0
+  return flat.length + '.' + mark.toString(36)
+}
+/** Forget your place in a lesson that says something else now. A place from before this was kept has no
+    mark and counts as unchanged. True when a place was forgotten. */
+function lessonForget(id) {
+  const text = S.lessons[id]?.text,
+    flat = Scenes.flatten(L.data[id])
+  return !!text && flat.length > 0 && text !== lessonText(flat) && delete S.lessons[id]
+}
+/** Your place in a lesson, at the start if there is none yet. */
+function lessonPlace(id) {
+  const mine = (S.lessons[id] ??= { scene: 0, step: 0, done: false, picks: {} })
+  mine.picks ??= {}
+  return mine
+}
+/** A lesson that is listed but cannot be read counts as missing, so that it can be created again. The
+    pipeline keeps a damaged file under another name and leaves it out of the next plan. */
+function lessonUnreadable(id, missing) {
+  L.broken[id] = true
+  toast('This lesson can’t be opened, because its file is ' + (missing ? 'missing' : 'damaged') +
+    (bridge && lessonTutor() && id[0] === 'c' ? '. You can create it again in Lessons.' : '.'))
+  lessonRedraw()
+  if (bridge) send('lessonPlan')
+}
 /** Open a lesson where you left it. `restart` begins again, `paused` shows it without speaking. */
 async function watchLesson(id, { restart = false, paused = false } = {}) {
   if (!lessonIdOK(id)) return
@@ -760,13 +883,15 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
   if (token !== L.navigation) return
   if (result === 'replaced') return toast('This lesson was updated. Select it again in Lessons.')
   const lesson = L.data[id]
-  if (!lesson?.scenes?.length || typeof Scenes === 'undefined')
-    return toast('This lesson can’t be opened. Create it again from the list of lessons.')
   const flat = Scenes.flatten(lesson)
-  if (!flat.length) return toast('This lesson is empty.')
-  const mine = (S.lessons[id] ??= { scene: 0, step: 0, done: false, picks: {} })
-  mine.picks ??= {}
-  if (restart) Object.assign(mine, { scene: 0, step: 0, picks: {} })
+  if (!flat.length) return lessonUnreadable(id, !lesson && result === 'missing')
+  delete L.broken[id]
+  lessonForget(id)
+  const mine = lessonPlace(id)
+  mine.text = lessonText(flat)
+  if (restart) Object.assign(mine, { scene: 0, step: 0 })
+  // Seen to the end and opened again, its questions are asked again. What was answered first stays.
+  if (restart || (mine.done && !mine.scene && !mine.step)) mine.again = {}
   const chapter = L.chapters.find((entry) => entry.id === id)
   const group = chapter || L.chapters.find(entry => entry.dives.some(part => part.id === id))
   const at = flat.findIndex((entry) => entry.scene === mine.scene && entry.step === mine.step)
@@ -811,6 +936,9 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
     loading: -1, // the step whose audio is being made
     heard: -1, // the step in the audio element
     ready: new Set(), // steps whose audio exists
+    kinds: {}, // and the kind of its file, by step: 'm4a' or 'wav'
+    mute: new Set(), // steps that the narrator cannot say. The Mac voice says them
+    told: false, // whether the app has been told that this lesson is playing
     audio: typeof Audio === 'function' ? new Audio() : null,
     speaking: false,
     timer: 0,
@@ -850,7 +978,7 @@ function lessonPartsBar() {
       action = "watchLesson('" + id + "')"
       const mine = S.lessons[id]
       state = mine?.done ? 'Watch again' : mine?.scene || mine?.step ? 'Continue' : 'Watch'
-    } else if (lessonWriting(id)) state = 'Queued'
+    } else if (lessonWriting(id)) state = L.job.ids.length > 1 ? 'Queued' : 'Writing…'
     else if (bridge && lessonTutor() && !L.job) {
       action = "createLessons(['" + id + "'])"
       state = 'Create'
@@ -920,7 +1048,7 @@ function lessonDraw(P, k) {
     open: lessonOpenAt,
     part: window.walkPart && ((k) => walkPart(k)),
     pick: (choice) => lessonPick(choice),
-    picked: P.mine.picks[k],
+    picked: lessonPicks(P.mine)[k],
   })
 }
 /** Show step n of the flat list, and speak it when the lesson is playing. */
@@ -981,7 +1109,7 @@ function lessonCoverage() {
 /** The link from a scene to its place in the source, which also says whether that place was found. */
 function lessonChip(scene) {
   const ref = scene.ref,
-    lost = ref?.checked === false || scene.checked === false
+    lost = ref?.checked === false || (book.code && scene.checked === false)
   if (book.code) {
     const file = ref?.file ?? scene.file,
       line = ref?.line ?? scene.start ?? 1
@@ -1002,18 +1130,23 @@ function lessonChip(scene) {
       '</button>'
     )
   }
+  // The tutor may quote the book and still show a number that is not in it.
+  const unsure = scene.checked === false
+    ? '<small class="ls-unsure">Some numbers or code here are not in the book. Check them against the source.</small>'
+    : ''
   if (!ref) {
     // A figure is the book's own picture: nothing was quoted, so there is nothing to tick.
     const from = lessonFigurePage(scene)
-    return from
+    return unsure + (from
       ? '<button class="ls-chip" onclick="lessonSource()" title="Open the page this picture is from.">p. ' +
           esc(from) +
           '</button>'
-      : ''
+      : '')
   }
   const page = ref.p != null ? 'p. ' + ref.p : ''
   if (lost || !page)
     return (
+      unsure +
       '<button class="ls-chip ls-warn" ' +
       (page ? 'onclick="lessonSource()"' : 'disabled') +
       ' title="Cadence could not find this scene’s quote in the book. Check the page before you rely on it.">' +
@@ -1021,8 +1154,9 @@ function lessonChip(scene) {
       '</button>'
     )
   if (ref.quote && !A[ref.i]?.t?.replace(/\s+/g, ' ').includes(ref.quote.replace(/\s+/g, ' ')))
-    return btn(esc(page) + ' · approximate match', 'lessonSource()', 'ls-chip ls-warn')
+    return unsure + btn(esc(page) + ' · approximate match', 'lessonSource()', 'ls-chip ls-warn')
   return (
+    unsure +
     '<button class="ls-chip" onclick="lessonSource()" title="This scene’s quote was found on this page. Open the page.">' +
     esc(page) +
     ' ✓</button>' +
@@ -1080,7 +1214,7 @@ function lessonNarrate(n) {
   const token = ++P.token,
     { say } = P.flat[n]
   send('speaking') // pauses the other windows
-  if (bridge && P.audio && voiceNow() === 'heart') {
+  if (bridge && P.audio && voiceNow() === 'heart' && !P.mute.has(n)) {
     lessonWarm(n)
     if (P.ready.has(n)) return lessonStream(n, token)
     P.loading = n
@@ -1102,14 +1236,24 @@ function lessonNarrate(n) {
 function lessonWarm(n) {
   const P = L.play,
     steps = []
-  for (let k = n; k < P.flat.length && steps.length < 6; k++) if (!P.ready.has(k)) steps.push(k)
+  for (let k = n; k < P.flat.length && steps.length < 6; k++)
+    if (!P.ready.has(k) && !P.mute.has(k)) steps.push(k)
   if (steps.length) send('warmLesson', { lesson: P.id, steps, keys: steps.map((k) => P.flat[k].id) })
 }
-function lessonAudio(lesson, step) {
+/** The app has the audio of a step. `kind` is the ending of its file, which an older app does not say. */
+function lessonAudio(lesson, step, kind = 'wav') {
   const P = L.play
   if (!P || P.id !== lesson) return
   P.ready.add(step)
+  P.kinds[step] = kind === 'm4a' ? 'm4a' : 'wav'
   if (P.playing && P.loading === step) lessonStream(step, P.token)
+}
+/** The narrator cannot say this step, but can go on with the others. */
+function lessonUnspeakable(lesson, step) {
+  const P = L.play
+  if (!P || P.id !== lesson) return
+  P.mute.add(step)
+  if (P.loading === step) lessonVoiceChanged()
 }
 function lessonStream(n, token) {
   const P = L.play,
@@ -1119,7 +1263,9 @@ function lessonStream(n, token) {
   $('lsOffer').hidden = true
   P.loading = -1
   P.heard = n
-  const fail = () => {
+  const fail = (error) => {
+    // Paused before the file had begun to play, which the browser reports here as well.
+    if (error?.name === 'AbortError') return
     // One file that will not play should not end the lesson. Speak this step with the Mac voice.
     if (L.play !== P || token !== P.token) return
     P.ready.delete(n)
@@ -1128,7 +1274,7 @@ function lessonStream(n, token) {
   }
   audio.onended = () => lessonSpoken(n, token)
   audio.onerror = fail
-  audio.src = 'audio/' + P.flat[n].id + '.wav'
+  audio.src = 'audio/' + P.flat[n].id + '.' + (P.kinds[n] || 'wav')
   audio.playbackRate = S.rate
   audio
     .play()
@@ -1138,7 +1284,7 @@ function lessonStream(n, token) {
     .catch(fail)
   lessonControls()
 }
-/** The neural voice failed or was given up. fallback() in app.js calls this. */
+/** The neural voice failed or was given up, for good or for this step. fallback() in app.js calls this. */
 function lessonVoiceChanged() {
   const P = L.play
   if (!P || !P.playing || P.loading < 0) return
@@ -1150,7 +1296,7 @@ function lessonVoiceChanged() {
 function lessonAsks(P) {
   const entry = P.flat[P.n],
     scene = P.lesson.scenes[entry.scene]
-  if (scene.kind === 'quiz' && entry.step === 0 && P.mine.picks[entry.scene] == null) return 'pick'
+  if (scene.kind === 'quiz' && entry.step === 0 && lessonPicks(P.mine)[entry.scene] == null) return 'pick'
   if (scene.kind === 'lab' && P.flat[P.n + 1]?.scene !== entry.scene) return 'lab'
   return ''
 }
@@ -1177,7 +1323,11 @@ function lessonSpoken(n, token) {
 function lessonToggle() {
   const P = L.play
   if (!P || P.ended) return
-  if (P.wait || P.muted) return lessonGo(P.n + 1)
+  if (P.wait || P.muted) {
+    // The sound may have been off and on again while the lesson waited.
+    P.playing = !P.muted
+    return lessonGo(P.n + 1)
+  }
   if (P.playing) {
     P.playing = false
     // An audio file can go on from where it stopped. The Mac voice starts the sentence again.
@@ -1194,9 +1344,22 @@ function lessonToggle() {
   // Paused in the breath after a sentence: do not say it again.
   if (P.spoken === P.n) lessonSpoken(P.n, P.token)
   else if (audio && P.heard === P.n && audio.onended && !audio.ended && audio.currentTime > 0)
-    audio.play()?.catch(() => lessonNarrate(P.n))
+    audio.play()?.catch((error) => {
+      if (error?.name !== 'AbortError' && L.play === P && P.playing) lessonNarrate(P.n)
+    })
   else lessonNarrate(P.n)
   lessonControls()
+}
+/** The media keys and the buttons of headphones. app.js asks here first, and true means that a lesson is
+    open and has dealt with it. Only `toggle` moves a waiting lesson on: headphones also send `play` when
+    they are put in, and that must not give an answer away. */
+function lessonMedia(action) {
+  const P = L.play
+  if (!P) return false
+  const waits = P.wait || P.muted
+  if (action === 'pause' && P.exact) lessonHush() // walkthrough.js: the exact details are being read
+  else if (action === 'toggle' || (!waits && P.playing === (action === 'pause'))) lessonToggle()
+  return true
 }
 /** A click on the caption moves on when the sound is off, which makes reading a lesson comfortable. */
 function lessonTap() {
@@ -1231,9 +1394,11 @@ function lessonPick(choice, redraw = false) {
   const P = L.play
   if (!P || P.ended) return
   const scene = P.lesson.scenes[P.scene],
-    mine = P.mine
-  if (scene.kind !== 'quiz' || mine.picks[P.scene] != null || !scene.options?.[choice]) return
-  mine.picks[P.scene] = choice
+    picks = lessonPicks(P.mine)
+  if (scene.kind !== 'quiz' || picks[P.scene] != null || !scene.options?.[choice]) return
+  if (P.flat[P.n].step > 0) return // the answer is on the screen, so a choice says nothing now
+  picks[P.scene] = choice
+  P.mine.picks[P.scene] ??= choice
   save()
   if (redraw) {
     const step = P.flat[P.n].step
@@ -1270,6 +1435,9 @@ function lessonSound() {
 function lessonControls() {
   const P = L.play
   if (!P) return
+  // The media keys go to what the app was told is playing.
+  const speaks = P.playing && !P.wait && !P.ended
+  if (speaks !== P.told) send('playing', { active: (P.told = speaks), title: P.lesson.title || 'Cadence' })
   const label = P.ended
     ? 'Finished'
     : P.muted
@@ -1336,11 +1504,20 @@ function lessonControls() {
 function lessonKey(e) {
   const P = L.play
   if (!P || L.view !== 'player') return false
-  const target = e.target
-  // Sliders of a lab and anything typed into keep their own keys.
-  if (target?.matches?.('input,textarea,select')) return false
+  const target = e.target,
+    arrow = /^Arrow(Up|Down|Left|Right)$/.exec(e.key)?.[1]
+  // A scene may have a control of its own that has used this key already.
+  if (e.defaultPrevented) return false
+  // What is typed stays in its field, and the arrows move the slider that has the focus. Space does
+  // nothing in a slider, and the hint asks for it there.
+  if (target?.matches?.('input,textarea,select') && !(e.key === ' ' && target.type === 'range')) return false
   // Space presses a focused button, as everywhere else. The play button has the focus at first.
-  if (e.key === ' ' && target?.closest?.('button,a')) return false
+  if (e.key === ' ' && target?.closest?.('button,a,summary')) return false
+  // The arrows scroll a pane of code as far as there is more of it. [ and ] still change the scene.
+  const pane = arrow && target?.closest?.('.sc-code-pane'),
+    upDown = arrow === 'Up' || arrow === 'Down'
+  if (pane && (upDown ? pane.scrollHeight > pane.clientHeight + 1 : pane.scrollWidth > pane.clientWidth + 1))
+    return false
   const quiz = !P.ended && P.lesson.scenes[P.scene].kind === 'quiz'
   const action =
     {
@@ -1352,7 +1529,9 @@ function lessonKey(e) {
       ArrowDown: () => lessonSceneBy(1),
       ']': () => lessonSceneBy(1),
       d: window.walkRead,
-    }[e.key] || (quiz && /^[123]$/.test(e.key) ? () => lessonPick(e.key - 1, true) : null)
+      // A letter means the same with Caps Lock on.
+    }[e.key.length === 1 ? e.key.toLowerCase() : e.key] ||
+    (quiz && /^[123]$/.test(e.key) ? () => lessonPick(e.key - 1, true) : null)
   if (!action) return false
   e.preventDefault()
   if (!e.repeat) action()
@@ -1435,6 +1614,7 @@ function lessonClosed(nextView) {
     lessonHush()
     P.drawing?.destroy()
     L.play = null
+    if (P.told) send('playing', { active: false, title: P.lesson.title || 'Cadence' })
     save() // the place inside the scene, which lessonGo leaves unsaved between scenes
   }
   if (L.job) L.job.waiting = false
