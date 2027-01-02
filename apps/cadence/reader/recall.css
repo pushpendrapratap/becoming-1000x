@@ -280,11 +280,22 @@ dialog:has(#recall) {
 }
 
 @media (max-height: 740px) {
+  dialog:has(#recall) {
+    margin-top: 22px;
+    max-height: calc(98vh - 22px);
+  }
   #panel:has(#recall) {
     padding: 20px 26px;
   }
+  .rc-bar {
+    margin: 8px 0;
+  }
   #panel #recall .question {
+    margin-bottom: 12px;
     font-size: 22px;
+  }
+  #recall .answer {
+    padding-block: 9px;
   }
   .rc-list li {
     padding-block: 6px;
