@@ -158,7 +158,8 @@ class PromptTests(unittest.TestCase):
                 if scene["kind"] not in ("figure",) and "path" not in scene:
                     scene["ref"] = ref
                 lesson, problems = lesson_format.check(dict(title="T", scenes=[scene]), context)
-                self.assertEqual(problems, [])
+                # The examples' own numbers and code stand in no book, which is checked elsewhere.
+                self.assertEqual([p for p in problems if "not in the source:" not in p], [])
                 self.assertEqual(lesson["scenes"][0]["kind"], scene["kind"])
                 seen.add(scene["kind"])
         self.assertEqual(seen, set(kinds))
@@ -343,16 +344,126 @@ class TutorTests(unittest.TestCase):
         self.assertEqual(self.make(edition, "c1p0")[0], 1)
         self.assertEqual(self.make(self.repo, "c1p0")[0], 1)
 
-    def test_damaged_lesson_is_never_replaced(self):
+    def test_damaged_lesson_is_kept_aside_and_written_again(self):
         edition = self.chapter_fixture()
         self.assertEqual(self.run_tutor("plan", edition)[0], 0)
         damaged = edition / "lessons/c0p1.js"
         damaged.write_text("incomplete")
         status, lines = self.make(edition, "c0p1")
+        self.assertEqual((status, lines[-2:]), (0, ["READY c0p1", "DONE"]), lines)
+        self.assertIn("c0p1.js.damaged", lines[0])
+        self.assertEqual(damaged.with_name("c0p1.js.damaged").read_text(), "incomplete")
+        self.assertEqual(self.lesson(edition, "c0p1")["id"], "c0p1")
+
+    def test_one_damaged_lesson_does_not_block_the_others(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.make(edition, "c0p1", "c1p1")[0], 0)
+        folder = edition / "lessons"
+        (folder / "c0p1.js").write_text("lesson(")
+        (folder / "c0p1.js.damaged").write_text("an earlier one")
+        for index in (True, False):  # with the index, and after it was lost
+            with self.subTest(index=index):
+                if not index:
+                    (folder / "index.js").unlink()
+                    (folder / "c0p1.js").write_text("lesson(")
+                self.assertEqual(self.run_tutor("plan", edition), (0, ["DONE"]))
+                self.assertEqual(set(self.index(edition)["ready"]), {"c1p1"})
+        self.assertEqual((folder / "c0p1.js.damaged").read_text(), "an earlier one")
+        self.assertEqual((folder / "c0p1.js.damaged2").read_text(), "lesson(")
+        self.assertEqual((folder / "c0p1.js.damaged3").read_text(), "lesson(")
+
+    def test_a_lesson_that_cannot_be_read_stays_where_it_is(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        file = edition / "lessons/c0p1.js"
+        saved = file.read_bytes()
+        file.chmod(0)
+        self.addCleanup(file.chmod, 0o644)
+        status, lines = self.make(edition, "c0p1")
         self.assertEqual(status, 1, lines)
-        self.assertIn("c0p1", lines[-1])
-        self.assertEqual(damaged.read_text(), "incomplete")
-        self.assertEqual(self.calls(), [])
+        self.assertIn("could not be read", lines[-1])
+        self.assertIn("c0p1", self.index(edition)["ready"])
+        file.chmod(0o644)
+        self.assertEqual(file.read_bytes(), saved)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_repository_lesson_that_was_not_listed_is_found(self):
+        self.assertEqual(self.make(self.repo, "c0p1")[0], 0)
+        files = read_script(self.repo / "pages.js")
+        number = next(n for n, record in enumerate(files) if record["path"] == "main.py")
+        index = (self.repo / "lessons/index.js").read_bytes()
+        self.make(self.repo, "--file", number)
+        (self.repo / "lessons/index.js").write_bytes(index)  # stopped before it was listed
+        self.run_tutor("plan", self.repo)
+        self.assertEqual(set(self.index(self.repo)["ready"]), {"c0p1", f"f{number}"})
+
+    def test_a_lesson_is_written_anew_only_when_asked(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        file = edition / "lessons/c0p1.js"
+        first = self.lesson(edition, "c0p1")
+        file.write_text(lesson_format.to_script("c0p1", dict(first, title="The old one")))
+        old = file.read_bytes()
+        self.assertEqual(self.make(edition, "c0p1")[1], ["READY c0p1", "DONE"])
+        # An answer that cannot be used leaves the old lesson as it was.
+        status, lines = self.make(edition, "c0p1", "--again", mode="garbage")
+        self.assertEqual(status, 1, lines)
+        self.assertEqual(file.read_bytes(), old)
+        status, lines = self.make(edition, "c0p1", "--again")
+        self.assertEqual((status, lines[-2:]), (0, ["READY c0p1", "DONE"]), lines)
+        self.assertEqual(self.lesson(edition, "c0p1")["title"], first["title"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.make(self.repo, "--walk", "essentials", "--again")
+
+    def test_the_field_is_guessed_chosen_and_stored(self):
+        names = dict(tutor.fields.NAMES, **{"computer-systems": ("Computer systems", "How it runs.")})
+        seen = []
+
+        def book_part(book_title, chapter, entry, source, field=None):
+            seen.append(field["k"])
+            return tutor_prompts.book_part(book_title, chapter, entry, source)
+
+        original = tutor_prompts.book_part
+        edition = self.chapter_fixture()
+        with patch.object(tutor.fields, "NAMES", names):
+            self.run_tutor("plan", edition)
+            index = self.index(edition)
+            self.assertEqual(index["field"]["k"], "general")
+            self.assertEqual(index["fields"], [[key, *about] for key, about in names.items()])
+            self.assertEqual(self.make(edition, "c0p1")[0], 0)
+            self.assertEqual(self.lesson(edition, "c0p1")["field"], "general")
+            with patch.object(tutor, "taught", wraps=tutor.taught) as taught:
+                self.assertEqual(self.make(edition, "c1p1", "--field", "computer-systems")[0], 0)
+            self.assertEqual(taught.call_args_list[0].args[1]["k"], "computer-systems")
+            self.assertEqual(self.lesson(edition, "c1p1")["field"], "computer-systems")
+            # The index keeps the guess. The learner's choice is the page's to remember.
+            self.assertEqual(self.index(edition)["field"]["k"], "general")
+            status, lines = self.make(edition, "c0p2", "--field", "astrology")
+        self.assertEqual(status, 1, lines)
+        self.assertTrue(lines[-1].startswith("ERROR That way of teaching is not known."))
+        # A prompt that takes the field is told it, and one that does not is called as before.
+        self.assertEqual(tutor.taught(lambda a, field=None: (a, field), "f", 1), (1, "f"))
+        self.assertEqual(tutor.taught(lambda a: a, "f", 1), 1)
+
+    def test_listings_reach_the_request_for_a_long_chapter(self):
+        edition = self.chapter_fixture(words=23000)
+        real, ask = tutor_sources.book_part, tutor.Tutor.ask
+
+        def with_code(edition, entry):
+            source = real(edition, entry)
+            source.context.code = {0: "workers = 4"}
+            return source
+
+        def select(helper, prompt, explore):
+            if "Select evidence" in prompt:
+                quote = "The opening example" if "opening example" in prompt else "The closing example"
+                return json.dumps({"quotes": [quote + " explains how many workers drain queues."]}), ""
+            return ask(helper, prompt, explore)
+
+        with patch.object(tutor_sources, "book_part", with_code), patch.object(tutor.Tutor, "ask", select):
+            status, lines = self.make(edition, "c0p0")
+        self.assertEqual(status, 0, lines)
+        self.assertIn("Code on page 1:\nworkers = 4\nEnd of code", self.calls()[-1]["prompt"])
 
     def test_another_writer_cannot_replace_a_lesson_after_it_was_published(self):
         edition = self.chapter_fixture()
@@ -803,8 +914,74 @@ class TutorTests(unittest.TestCase):
             status, printed = self.make(self.book, "c1p1", provider=provider, mode="limit")
             self.assertEqual(
                 (status, printed[-1]),
-                (1, "ERROR The provider's usage limit was reached. Try again later."),
+                (1, "ERROR The provider's usage limit was reached. It resets at 5 pm. Try again then."),
             )
+
+    def test_what_the_helpers_print_is_understood(self):
+        limit = tutor.LIMIT_REACHED
+        for printed, reason in {
+            "Not logged in · Please run /login": tutor.SIGN_IN,
+            "Failed to authenticate: OAuth token revoked. Log in again.": tutor.SIGN_IN,
+            "Your access token could not be refreshed. Please log out and sign in again.": tutor.SIGN_IN,
+            'API Error: 401 {"type":"authentication_error"}': tutor.SIGN_IN,
+            "You've hit your session limit · resets 3pm": f"{limit} It resets 3pm. Try again then.",
+            "You’ve hit your weekly limit · resets Mar 5 at 3.30pm": f"{limit} It resets Mar 5 at 3.30pm. Try again then.",
+            "ERROR: You've hit your usage limit. Try again in 3 days 2 hours.": f"{limit} Try again in 3 days 2 hours.",
+            "You've hit your monthly spend limit": tutor.LIMIT,
+            "You're out of usage credits": tutor.LIMIT,
+            "You've hit your limit": tutor.LIMIT,
+            "Server is temporarily limiting requests (not your usage limit)": tutor.BUSY,
+            "API Error: 529 Overloaded": tutor.BUSY,
+            "stream disconnected before completion": "The tutor stopped without an answer. "
+            "Check your connection and try again.",
+        }.items():
+            with self.subTest(printed=printed):
+                self.assertEqual(tutor._explain(printed), reason)
+        self.assertNotIsInstance(tutor._failure("API Error: 529 Overloaded"), tutor.AccountFailure)
+
+    def test_the_words_of_the_book_do_not_decide_the_reason(self):
+        edition = self.chapter_fixture()
+        book = read_script(edition / "book.js")
+        book["items"][0]["t"] += " Authentication, /login, unauthorized, quota and rate limit."
+        write_script(edition / "book.js", "book", book)
+        for reported, reason in [
+            ("stream disconnected before completion", "Check your connection"),
+            ("ERROR: You've hit your usage limit.", "usage limit was reached"),
+        ]:
+            with self.subTest(reported=reported):
+                def run(helper, command, prompt, folder, minutes):
+                    return "", f"user\n{prompt}\n{reported}\n", 1
+
+                with patch.object(tutor.Tutor, "_run", run):
+                    status, lines = self.make(edition, "c0p1", provider="codex")
+                self.assertEqual(status, 1)
+                self.assertIn(reason, lines[-1])
+        # A report of success that ends badly holds the lesson, whose words are the book's.
+        answer = json.dumps(dict(result="Unauthorized users hit your quota.", is_error=False))
+        with self.assertRaisesRegex(tutor.Failure, "connection"):
+            tutor._claude_answer(answer, "", 1)
+
+    def test_nothing_more_is_started_after_a_limit_or_a_missing_sign_in(self):
+        book = long_book(*[[[3000]] for _ in range(12)])
+        write_script(self.folder / "many.js", "book", book)
+        edition = self.folder / "many"
+        edition.mkdir(exist_ok=True)
+        shutil.copy(self.folder / "many.js", edition / "book.js")
+        names = [entry["id"] for entry in tutor_sources.plan(book) if entry["part"] == 1]
+        for mode, reason in [("limit", "usage limit"), ("signin", "Sign in first")]:
+            with self.subTest(mode=mode):
+                self.log.unlink(missing_ok=True)
+                status, lines = self.make(edition, *names, mode=mode)
+                self.assertEqual(status, 1)
+                self.assertTrue(lines[-1].startswith(f"ERROR {len(names)} of {len(names)}"), lines)
+                self.assertIn(reason, lines[-1])
+                # Only those that were already running.
+                self.assertLessEqual(len(self.calls()), tutor.at_a_time())
+
+    def test_more_lessons_at_once_on_a_larger_mac(self):
+        for gigabytes, lanes in [(8, 4), (16, 6), (64, 6)]:
+            with patch("os.sysconf", side_effect=[gigabytes * 2**30 // 4096, 4096]):
+                self.assertEqual(tutor.at_a_time(), lanes)
 
     def test_helper_that_is_missing(self):
         status, printed = self.make(self.book, "c1p1", "--helper", self.folder / "no-such-helper")
@@ -823,6 +1000,17 @@ class TutorTests(unittest.TestCase):
         time.sleep(0.2)
         with self.assertRaises(ProcessLookupError):
             os.kill(self.calls()[0]["pid"], 0)
+
+    def test_the_time_limit_also_ends_what_a_helper_started(self):
+        wrapper = self.folder / "wrapper"
+        wrapper.write_text("#!/bin/sh\nsleep 20 &\nwait\n")
+        wrapper.chmod(0o755)
+        started = time.time()
+        with patch.object(tutor, "MINUTES_WITHOUT_TOOLS", 0.01):
+            status, lines = self.make(self.book, "c1p1", "--helper", wrapper)
+        self.assertEqual(status, 1, lines)
+        self.assertIn("did not answer", lines[-1])
+        self.assertLess(time.time() - started, 10)
 
     def test_stopping_ends_the_helpers(self):
         command = [
@@ -929,6 +1117,9 @@ class TutorTests(unittest.TestCase):
         self.assertEqual(
             tutor.read_answer('Here it is:\n```json\n{"title": "T"}\n```\nEnjoy.'), dict(title="T")
         )
+        # A real line break or tab in a string, and a remark after the object.
+        self.assertEqual(tutor.read_answer('{"title": "one\ntwo\tthree"}'), dict(title="one\ntwo\tthree"))
+        self.assertEqual(tutor.read_answer('{"title": "T"}\nNote: I left out {x}.'), dict(title="T"))
         for text in ("", "No.", "[1, 2]", "{broken"):
             self.assertIsNone(tutor.read_answer(text))
 

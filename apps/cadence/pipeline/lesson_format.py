@@ -83,6 +83,7 @@ class BookContext:
 
     passages   (number, text, page, section) for each passage, in reading order
     stops      {"F1": passage number} for the figures the tutor may point at
+    code       {passage number: lines} for the listings the tutor was shown beside the prose
     minimum    the fewest scenes that make a lesson
     """
 
@@ -91,9 +92,11 @@ class BookContext:
     most = MOST_SCENES
     chapter_edges = None  # opening end and closing start of a chapter with optional deep dives
 
-    def __init__(self, passages, stops=None, minimum=3):
+    def __init__(self, passages, stops=None, minimum=3, code=None):
         self.passages = list(passages)
         self.stops = dict(stops or {})
+        # Not among the passages, because a quote has to come from the prose.
+        self.code = dict(code or {})
         self.minimum = minimum
         self.sections = list(dict.fromkeys(section for *_, section in self.passages))
         # One entry per word of the text: the word, and the passage it belongs to.
@@ -105,6 +108,13 @@ class BookContext:
         self.positions = {}
         for position, (word, _) in enumerate(self.words):
             self.positions.setdefault(word, []).append(position)
+
+    def source_text(self):
+        """Everything of the book that the tutor was shown, to check numbers and code against."""
+        listings = [
+            lines if isinstance(lines, str) else "\n".join(lines) for lines in self.code.values()
+        ]
+        return "\n".join([*(text for _, text, _, _ in self.passages), *listings])
 
     def spans_chapter(self, lesson):
         if not self.chapter_edges:
@@ -595,6 +605,15 @@ def _chart(raw, scene, context, notes):
     scene["type"] = raw.get("type") if raw.get("type") in ("bar", "line") else "bar"
     scene["x"] = x
     scene["series"] = elements(raw.get("series"), notes, "series", 1, 3, series)
+    if context.kind == "book":
+        known = discovery.numbers(context.source_text())
+        invented = [
+            f"{value:g}"
+            for made in scene["series"]
+            for value in made["values"]
+            if float(value) not in known
+        ]
+        _not_in_the_book("values", invented, scene, notes)
     if clean_text(raw.get("unit"), 24):
         scene["unit"] = clean_text(raw.get("unit"), 24)
     return [made["k"] for made in scene["series"]], {}
@@ -689,6 +708,17 @@ def _slider_moves(raw, variables, notes):
     return moved
 
 
+def _not_in_the_book(what, invented, scene, notes):
+    """Mark a scene that shows something the book does not, although its quote may well be real.
+
+    The mark is on the scene and not on its quote, which also decides what a lesson covers.
+    """
+    if invented:
+        scene["checked"] = False
+        shown = clean_text(", ".join(dict.fromkeys(invented)), 200)
+        notes.add(f"These {what} are not in the source: {shown}. Show only what it holds.")
+
+
 def _code(raw, scene, context, notes):
     if context.kind == "repo":
         first = _code_from_repository(raw, scene, context, notes)
@@ -703,6 +733,10 @@ def _code(raw, scene, context, notes):
             notes.add(f"It shows {len(lines)} lines. Show at most {MOST_CODE_LINES}.")
         scene["start"] = 1
         scene["code"] = [str(line).rstrip()[:LONGEST_CODE_LINE] for line in lines[:MOST_CODE_LINES]]
+        # Without white space, because the indentation of a listing does not survive a PDF.
+        source = "".join(context.source_text().split())
+        invented = [line.strip() for line in scene["code"] if "".join(line.split()) not in source]
+        _not_in_the_book("lines", invented, scene, notes)
         if clean_text(raw.get("lang"), 20):
             scene["lang"] = clean_text(raw.get("lang"), 20)
     shift = first - whole_number(raw.get("from"), first) if context.kind == "repo" else 0
