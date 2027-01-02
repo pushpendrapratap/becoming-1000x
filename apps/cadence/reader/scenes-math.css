@@ -1,1 +1,345 @@
-/* Styles for scenes-math.js. Sizes are in stage units, as in scenes.css. */
+/* Pictures of mathematics: formulas, derivations and plots. Loads after scenes.css, which has the
+   colours, the sizes and the speeds that all scenes share. */
+
+/* A formula takes the size and the colour of the place it stands in. */
+.sc-math {
+  font-weight: 400;
+}
+
+/* ---- derive: the lines of a derivation, each with its reason */
+
+.sc-derived,
+.sc-derived-why {
+  position: absolute;
+  opacity: 0;
+  color: var(--sc-ink);
+  transition: opacity var(--sc-leave) ease-in;
+}
+.sc-derived {
+  font-size: var(--sc-letters, 48px);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.sc-derived-why {
+  font-size: var(--sc-why, 28px);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.sc-derived.sc-shown,
+.sc-derived-why.sc-shown,
+.sc-derived-arrows.sc-shown {
+  opacity: 1;
+}
+/* A line that has been explained steps back with a darker colour, and stays easy to read. */
+.sc-derived.sc-past,
+.sc-derived-why.sc-past {
+  color: #93aca2;
+}
+.sc-derived .sc-math :is(mi, mn, mtext) {
+  transition: color var(--sc-mark) linear;
+}
+.sc-derived .sc-changed {
+  color: var(--sc-gold);
+}
+/* What the new line took from a line above, in a quieter gold. */
+.sc-derived .sc-used {
+  color: #cf9f6b;
+}
+/* Fraction bars and root signs have the colour of their element, and their pieces have their own. */
+.sc-derived :is(mfrac, msqrt) {
+  color: transparent;
+  transition: color var(--sc-enter) linear;
+}
+.sc-derived .sc-math :is(mi, mn, mo, mtext):not(.sc-changed, .sc-used) {
+  color: var(--sc-line-colour);
+}
+.sc-derived {
+  --sc-line-colour: var(--sc-ink);
+}
+.sc-derived.sc-past {
+  --sc-line-colour: #93aca2;
+}
+.sc-derived.sc-settled :is(mfrac, msqrt) {
+  color: var(--sc-line-colour);
+}
+
+.sc-derived-arrows {
+  opacity: 0;
+  fill: none;
+  stroke: var(--sc-soft);
+  stroke-width: 3;
+  transition: opacity var(--sc-leave) ease-in;
+}
+.sc-derived-arrows .sc-head {
+  fill: var(--sc-soft);
+  stroke: none;
+  opacity: 1;
+}
+.sc-derived-arrows.sc-shown.sc-past {
+  opacity: 0.45;
+}
+.sc-derived-trail {
+  stroke: var(--sc-gold);
+  stroke-width: 2.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--sc-drawn, 1));
+}
+.sc-derived-arrows:not(.sc-current) .sc-derived-trail {
+  display: none;
+}
+
+/* ---- plot: curves on axes */
+
+.sc-plane {
+  position: absolute;
+  inset: 0;
+  width: 1200px;
+  height: 620px;
+  overflow: visible;
+}
+.sc-plane-grid,
+.sc-plane-axis {
+  fill: none;
+  stroke: rgba(250, 249, 244, 0.1);
+  stroke-width: 1.5;
+}
+.sc-plane-axis {
+  stroke: rgba(250, 249, 244, 0.55);
+  stroke-width: 2.5;
+}
+.sc-plane-tick {
+  fill: var(--sc-soft);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.sc-plane-name {
+  position: absolute;
+  color: var(--sc-soft);
+  font-size: 26px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.sc-plane-across {
+  text-align: center;
+}
+
+/* A thing fades when it goes. Coming, it is drawn. */
+.sc-plot-curve,
+.sc-plot-area,
+.sc-plot-mark,
+.sc-plot-label {
+  opacity: 0;
+  transition: opacity var(--sc-leave) ease-in;
+}
+.sc-plot-curve.sc-shown,
+.sc-plot-area.sc-shown,
+.sc-plot-mark.sc-shown,
+.sc-plot-label.sc-shown {
+  opacity: 1;
+}
+/* The line of a thing that this step is not about gets a darker colour. Its name stays easy to read. */
+.sc-plot-curve,
+.sc-plot-area,
+.sc-plot-name {
+  --sc-line: var(--sc-tone);
+  --sc-word: var(--sc-tone);
+}
+.sc-plot-curve.sc-past,
+.sc-plot-area.sc-past,
+.sc-plot-name.sc-past {
+  --sc-line: color-mix(in srgb, var(--sc-tone) 58%, var(--sc-bg));
+  --sc-word: color-mix(in srgb, var(--sc-tone) 74%, var(--sc-bg));
+}
+.sc-plot-line,
+.sc-plot-ghost {
+  fill: none;
+  stroke: var(--sc-line);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--sc-mark) linear;
+}
+.sc-plot-dots .sc-plot-line {
+  stroke-width: 15;
+}
+.sc-plot-ghost {
+  stroke: color-mix(in srgb, var(--sc-tone) 60%, var(--sc-bg));
+  stroke-width: 3;
+  stroke-dasharray: 3 9;
+}
+.sc-plot-pen {
+  fill: var(--sc-ink);
+}
+.sc-plot-area path {
+  fill: var(--sc-line);
+  fill-opacity: 0.3;
+}
+/* Words can lie on a line of the grid, so they bring a little of the background with them. */
+.sc-plot-label {
+  position: absolute;
+  color: var(--sc-ink);
+  font-size: 27px;
+  line-height: 1.15;
+  text-shadow:
+    0 0 5px var(--sc-bg),
+    0 0 5px var(--sc-bg),
+    0 0 9px var(--sc-bg);
+}
+.sc-plot-name {
+  max-width: 220px;
+  text-wrap: balance;
+  color: var(--sc-word);
+  font-size: 28px;
+  font-weight: 600;
+  transition:
+    opacity var(--sc-leave) ease-in,
+    color var(--sc-mark) linear;
+}
+.sc-plot-name .sc-math {
+  font-size: 32px;
+}
+.sc-plot-inside {
+  transform: translate(-50%, -50%);
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+}
+.sc-plot-note,
+.sc-plot-mark {
+  --sc-line: var(--sc-ink);
+  color: var(--sc-line);
+}
+.sc-plot-note {
+  text-wrap: balance;
+}
+.sc-plot-note.sc-past,
+.sc-plot-mark.sc-past {
+  --sc-line: #a3bab1;
+}
+.sc-plot-note.sc-current,
+.sc-plot-mark.sc-current,
+.sc-plot-inside.sc-current {
+  --sc-line: var(--sc-gold);
+  color: var(--sc-gold);
+}
+.sc-plot-rule,
+.sc-plot-lead {
+  fill: none;
+  stroke: var(--sc-line);
+  stroke-width: 2;
+}
+.sc-plot-rule {
+  stroke-width: 3;
+  stroke-dasharray: 9 8;
+}
+.sc-plot-mark circle {
+  fill: var(--sc-bg);
+  stroke: var(--sc-line);
+  stroke-width: 4;
+}
+
+.sc-plot-dot {
+  --sc-line: var(--sc-ink);
+}
+.sc-plot-dot.sc-past {
+  --sc-line: #a3bab1;
+}
+.sc-plot-dot.sc-current {
+  --sc-line: var(--sc-gold);
+}
+.sc-plot-point {
+  fill: var(--sc-line);
+  stroke: var(--sc-bg);
+  stroke-width: 3;
+}
+.sc-plot-halo {
+  fill: var(--sc-line);
+  fill-opacity: 0.2;
+}
+.sc-plot-guide {
+  fill: none;
+  stroke: var(--sc-line);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 7;
+}
+.sc-plot-plate rect {
+  fill: var(--sc-line);
+}
+.sc-plot-plate text {
+  fill: #10302a;
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+}
+.sc-plot-tangent {
+  fill: none;
+  stroke: var(--sc-line);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.sc-plot-slope {
+  fill: var(--sc-line);
+  stroke: var(--sc-bg);
+  stroke-width: 7;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 32px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sc-plot-trace {
+  fill: none;
+  stroke: var(--sc-soft);
+  stroke-width: 3;
+}
+.sc-plot-trace .sc-head {
+  fill: var(--sc-soft);
+  stroke: none;
+  opacity: 1;
+}
+.sc-plot-zone {
+  fill: transparent;
+}
+.sc-plot-grab {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* The dot is a slider too, for the keyboard and for a screen reader. Only its focus can be seen. */
+.sc-plot-x {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.sc-stage:has(.sc-plot-x:focus-visible) .sc-plot-halo {
+  stroke: var(--sc-gold);
+  stroke-width: 4;
+}
+.sc-plot-controls {
+  position: absolute;
+  display: flex;
+  gap: 56px;
+  justify-content: center;
+}
+.sc-plot-controls .sc-control {
+  flex: 0 1 560px;
+}
+.sc-plot-controls .sc-control-head {
+  margin-bottom: 6px;
+  font-size: 26px;
+}
+.sc-plot-controls .sc-control-head b {
+  font-size: 32px;
+}
+/* The slider that this step moves. */
+.sc-plot-controls .sc-current b {
+  color: var(--sc-gold);
+}
+.sc-plot-controls .sc-current input {
+  --sc-thumb: var(--sc-gold);
+}
