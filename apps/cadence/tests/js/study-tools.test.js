@@ -1,17 +1,30 @@
-// Study tools around the questions: number keys, sources of follow-ups, the online grading notice,
-// and for repositories the file viewer and file practice.
+// Study tools around the questions: number keys, messages, the picture above a chapter, the figure of a
+// visual stop, sources of follow-ups, the online grading notice, and for repositories the file viewer and
+// file practice.
 //   node tests/js/study-tools.test.js EDITION_FOLDER
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const assert = require('node:assert/strict')
 
-// load-edition.js ignores event listeners. Keep them, so a test can press a real key.
+// load-edition.js ignores event listeners, timers and attributes. Keep those that a test uses.
 let keydown = []
 const createContext = vm.createContext
 vm.createContext = (globals) => {
   keydown = []
   globals.document.addEventListener = (type, listener) => type === 'keydown' && keydown.push(listener)
+  globals.timers = []
+  globals.setTimeout = (callback, ms) => globals.timers.push({ callback, ms })
+  globals.document.getElementById('toast').setAttribute = function (name, value) {
+    this[name] = value
+  }
+  // Watches the attributes of the dialog. A test says when they have changed.
+  globals.MutationObserver = class {
+    constructor(callback) {
+      globals.dialogChanged = callback
+    }
+    observe() {}
+  }
   return createContext(globals)
 }
 const { loadEdition } = require('./load-edition')
@@ -96,6 +109,52 @@ async function main() {
   )
 
   await check(
+    'a message is shown where you look, is announced and stays long enough to read',
+    `
+    for (const place of [dlg, document.body]) place.append = (element) => (element.parentNode = place)
+    const place = () => $('toast').parentNode
+    assert.equal($('toast').role, 'status')
+    toast('Saved for revision')
+    assert.equal(place(), document.body)
+    test(1)
+    dialogChanged()
+    assert.equal(place(), dlg, 'the dialog covers the page')
+    closePanel()
+    dialogChanged()
+    assert.equal(place(), document.body, 'and hides what is in it when it closes')
+    test(1)
+    toast('Another message')
+    assert.equal(place(), dlg)
+    closePanel()
+
+    const shownFor = (text) => {
+      toast(text)
+      const { callback, ms } = timers.at(-1)
+      assert.equal($('toast').textContent, text)
+      callback()
+      assert.equal($('toast').textContent, '')
+      return ms
+    }
+    assert.equal(shownFor('Saved'), 3000)
+    const sentence = 'This lesson can’t be opened, because its file is missing. Create it again from the list.'
+    assert.ok(shownFor(sentence) > 6000, 'time for ' + sentence.split(' ').length + ' words')
+    assert.equal(shownFor(sentence.repeat(9)), 12000)
+  `,
+  )
+
+  const theme = fs.readFileSync(path.join(__dirname, '../../reader/theme.css'), 'utf8')
+  await check(
+    'the picture above a chapter takes its colours from the theme',
+    `
+    assert.doesNotMatch(landscape, /#[0-9a-f]{3}/i)
+    const names = new Set([...landscape.matchAll(/var\\((--[a-z-]+)\\)/g)].map(([, name]) => name))
+    assert.equal(names.size, 6)
+    for (const name of names) assert.ok(theme.includes(name + ':'), name)
+  `,
+    (run) => run('(css) => (theme = css)')(theme),
+  )
+
+  await check(
     'a follow-up opens its own source',
     `
     let opened
@@ -145,6 +204,30 @@ async function main() {
     assert.match(examinerPrivacy(), /Local grading only/)
   `,
   )
+
+  // Only an imported book has pictures of whole pages. The stops of the Evals edition are excerpts already.
+  if (!isCode && loadEdition(folder).run('!!book.title'))
+    await check(
+      'a visual stop shows its figure alone as soon as its place on the page is known',
+      `
+      let script
+      document.createElement = () => (script = {})
+      document.head = { append() {} }
+      const i = A.findIndex((q) => q.focus && q.crops?.length === 1)
+      jump(i)
+      assert.match($('stage').innerHTML, /<img id="crop0"/, 'the whole page until then')
+      assert.equal(script.src, 'regions.js')
+      script.onerror()
+      script = null
+      jump(i)
+      assert.equal(script.src, 'regions.js', 'asked for again, because it may have been made since')
+      window.regions = { [i]: [0.25, 0.25, 0.75, 0.75, 0.8] }
+      script.onload()
+      assert.match($('stage').innerHTML, /viewBox="0 0 400 500"/)
+      assert.match($('stage').innerHTML, /viewBox="200 250 400 500"/)
+      assert.doesNotMatch($('stage').innerHTML, /id="crop0"/)
+    `,
+    )
 
   if (!isCode) return
 
