@@ -17,13 +17,15 @@ extension ReaderWindow {
 
         switch op {
         // Library
-        case "library": js("shelf(\(encoded(shelf())),\(encoded(key)))")
+        case "library": listLibrary()
         case "select": if let id = data["key"] as? String { select(id) }
         case "import": choosePDF()
         case "repo": chooseRepo()
         case "github":
-            if let url = data["url"] as? String, url.hasPrefix("https://github.com/") {
+            if let url = (data["url"] as? String).flatMap(GitHubAddress.complete) {
                 offerRepository(url)
+            } else {
+                js("toast('Enter a public https://github.com/owner/repo URL.')")
             }
         case "quick": skipGeneratedQuestions()
         case "cancelImport":
@@ -37,10 +39,12 @@ extension ReaderWindow {
             if let state = data["value"] as? String {
                 saveProgress(state, isRetry: data["retry"] as? Bool == true)
             }
+        case "progressUnreadable": progressUnreadable = true  // From PageStart, before any save.
         case "reloadProgress":
             unsaved = false  // Nothing was saved since the page opened, by design.
-            select(key)
-        case "showProgress": NSWorkspace.shared.activateFileViewerSelecting([stateFile])
+            reopen()
+        case "showProgress":
+            NSWorkspace.shared.activateFileViewerSelecting([Shelf.placeOfProgress(in: edition)])
         case "resetProgress": setProgressAside()
 
         // Narration
@@ -54,7 +58,7 @@ extension ReaderWindow {
             if let text = data["t"] as? String, let token = data["token"] as? Int {
                 speakWithSystemVoice(
                     text, voice: data["voice"] as? String ?? "",
-                    rate: (data["rate"] as? NSNumber)?.floatValue ?? 1, token: token)
+                    speed: (data["rate"] as? NSNumber)?.floatValue ?? 1, token: token)
             }
         case "stop": stopSystemVoice()
         case "speaking": app.quietAll(except: self)
@@ -68,7 +72,8 @@ extension ReaderWindow {
         // Spoken answers
         case "record": if let token = data["token"] as? Int { beginAnswer(token) }
         case "finishAnswer": if data["token"] as? Int == oralToken { recorder?.stop() }
-        case "cancelOral": cancelOral()
+        case "transcribeAgain": if let token = data["token"] as? Int { transcribeAgain(token) }
+        case "cancelOral": cancelOral(keepRecording: data["keep"] as? Bool == true)
         case "assess": if let token = data["token"] as? Int { examine(token, data) }
         case "examSettings": examSettings()
 

@@ -92,16 +92,19 @@ class ImportPDFTests(TemporaryLibrary):
         edition = self.library / key
         (edition / "progress.json").write_text('{"i": 1}')
         book = (edition / "book.js").read_bytes()
-        for damage in ("meta.json", "unreadable", "pages.js", "tests.js", "book.js"):
+        for damage in ("meta.json", "unreadable", "no title", "pages.js", "tests.js", "book.js"):
             with self.subTest(damage=damage):
                 if damage == "unreadable":
                     (edition / "meta.json").write_text('{"tit')
+                elif damage == "no title":
+                    (edition / "meta.json").write_text('{"pages": 3}')
                 else:
                     (edition / damage).unlink()
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     self.assertEqual(self.install(), key)
                 self.assertNotIn("NEW PDF", output.getvalue())
                 self.assertTrue(is_complete(edition))
+                self.assertIn('"title"', (edition / "meta.json").read_text())
                 self.assertEqual((edition / "book.js").read_bytes(), book)
                 self.assertEqual((edition / "progress.json").read_text(), '{"i": 1}')
                 self.assertEqual(list(self.library.iterdir()), [edition])
