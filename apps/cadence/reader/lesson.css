@@ -1022,6 +1022,15 @@ dialog.theater:has(.ls-cinema) {
   inset: 0 0 auto;
   padding: 0 56px 0 14px;
 }
+/* A shadow behind the first line, so that it can be read on any picture. It comes and goes with the line. */
+.ls-cinema .ls-head::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -26px;
+  background: linear-gradient(var(--paper) 40%, transparent);
+  pointer-events: none;
+}
 .ls-cinema .ls-body {
   gap: 0;
 }
@@ -1157,6 +1166,17 @@ dialog.theater:has(.ls-cinema) {
   #lsPlay {
     width: 40px;
     height: 40px;
+  }
+}
+/* A page that was made much larger in the View menu leaves less than this on a small screen. */
+@media (max-width: 700px) {
+  .ls-jump {
+    display: none; /* the line of scenes above it does the same */
+  }
+}
+@media (max-height: 540px) {
+  .ls-player:has(.ls-end) .ls-words {
+    display: none; /* the last screen has no sentence, so it can have the room */
   }
 }
 
