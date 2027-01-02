@@ -257,7 +257,7 @@
       while (Math.abs(n) < 1 && own < 20 && Number(n.toFixed(own)) !== Number(n.toPrecision(2))) own++
       return Math.max(digits, own)
     }
-    const write = (n) => plain(n, places(n))
+    const write = (n) => plain(n, places(n)).replace('-', '−')
     /** "1 year ago" and "3 days ago". */
     const counted = (n) =>
       ago && /^(second|minute|hour|day|week|month|year)s?$/i.test(unit)

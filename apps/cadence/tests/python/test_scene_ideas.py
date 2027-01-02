@@ -252,13 +252,22 @@ class TimelineTests(Case):
         for moments in ((2, 6, 12), (0, 30), (1, 120), (0, 150, 300), (0, 5.271, 10.542)):
             self.assertIs(dates(*moments), False, moments)
         self.assertIs(dates(0, 100, title="A century of growth"), False)
-        self.assertIs(dates(14, 70, title="How AD patients live"), False, "here AD is a disease")
+        for title in ("How AD patients live", "In AD 14 years pass until then"):
+            self.assertIs(dates(14, 70, title=title), False, "here AD is a disease")
+        self.assertIs(dates(-5, 0, 5, title="The years around a merger"), False, "and no note says that there was no year 0")
         for moments in (("AD 14", 70), (14, "70 CE"), ("A.D. 14", 37), (14, "079-08-24"), (-27, 14), (30, 476)):
             self.assertIsNone(dates(*moments), moments)
         self.assertIsNone(dates(14, 70, steps=says(dict(say="Augustus dies in 14 CE.", show=[]))))
+        self.assertIsNone(dates(29, 70, **{"from": -40}), "a line that begins before our era")
+        # A title can name the era for all years on the line.
+        for title, found in (("Rome, 27 BCE to 68 CE", None), ("Rome in the first century AD", None),
+                             ("Rome in the first century", False), ("Before 27 BCE and after 30 CE", False)):
+            self.assertEqual(dates(14, 37, title=title), found, title)
         for text, found in (("He died in AD\u00a014. The temple fell in 70.", None), ("In year 14 the loan is paid, and in 70 AD.", None),
                             ("In year 14 half is paid, and all of it in year 70. AD 9 was long before.", False)):
             self.assertEqual(dates(14, 70, context=book(SENTENCE, text)), found, text)
+        place = dict(path="a.py", line=1, anchor="def put(job):")
+        self.assertIs(dates(14, 70, ref=place, context=repository()), False, "a repository has no text that could name an era")
 
     def test_units_that_count_backwards(self):
         def made(unit, *events, **fields):
@@ -363,7 +372,8 @@ class TimelineTests(Case):
         self.assertEqual(ends(1066, 1800, 1900, problem=["lies far outside the scale"], **{"from": 1790, "to": 1990}), (1066, 1990))
         # All events on one spot of a scale that is much too wide.
         self.assertEqual(ends(1914, 1918, **{"from": 1000, "to": 2000}), (1914, 1918))
-        self.kept(self.line(dict(at=-10), dict(at=0)), "There was no year 0")
+        self.kept(self.line(dict(at=-400), dict(at=0)), "There was no year 0")
+        self.kept(self.line(dict(at="10 BCE"), dict(at=0)), "There was no year 0")
         self.kept(self.line(dict(at=-10), dict(at=0), unit="day"))
         self.assertEqual(self.kept(self.line(dict(at=3), unit=None))["unit"], "year")
 

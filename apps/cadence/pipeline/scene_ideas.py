@@ -211,25 +211,40 @@ def _written(moment, in_years):
     return " ".join(date)
 
 
-# The number beside "AD" or "CE". Only capital letters, because "14 ad clicks" are no date.
-ERA = re.compile(r"\b(?:AD|CE|A\.D\.|C\.E\.)\s?(\d+)\b|\b(\d+)\s?(?:AD\b|CE\b|A\.D\.|C\.E\.)")
+# A year beside its era, in capital letters only. Neither "14 ad clicks" nor "In AD 5 years pass" names a date.
+ERA = re.compile(
+    r"\b(?:AD|CE|A\.D\.|C\.E\.)\s?(\d+)\b(?![.,]\d|\s+years?\b)"
+    r"|(?<![\d.,])(\d+)\s?(?:AD\b|CE\b|A\.D\.|C\.E\.)|(?<![\d.,])(\d+)\s?(?:BCE?\b|B\.C\.)"
+)
+FIRST_CENTURY = re.compile(r"\b(?:first|1st) century (?:AD\b|CE\b|A\.D\.|C\.E\.)", re.I)
+
+
+def _years_with_era(text):
+    """The years that stand beside their era in a text. Those before ours are negative."""
+    return {-int(before) if before else int(behind or ahead) for behind, ahead, before in ERA.findall(text)}
 
 
 def _are_dates(raw, scene, context):
     """Whether years are those of a calendar. The years of a life, a loan or a forest count from its start.
 
-    Small numbers can be either. They are dates where one of them is a day, or where the tutor or the book names
-    its era. A year 0 is no date, because there was none.
+    Small numbers can be either, and then they are written as "Year 14", which is true of both. A date has a month,
+    or its era is named: beside it, or around all of the line as in "Rome, 27 BCE to 68 CE".
     """
-    moments = [moment for made in scene["events"] for moment in (made["at"], _end(made))]
-    if min(moments) < 0 or (scene["to"] > 120 and 0 not in moments):
-        return True
     events = [entry for entry in _entries(raw.get("events")) if isinstance(entry, dict)]
     if any(_date(str(entry.get(key, ""))) is not None for entry in events for key in ("at", "from", "until", "to")):
         return True
-    text = str(raw) + (context.source_text() if context.kind == "book" else "")
-    named = {int(number) for found in ERA.finditer(text) for number in found.groups() if number}
-    return any(math.floor(moment) in named for moment in moments)
+    moments = [moment for made in scene["events"] for moment in (made["at"], _end(made))]
+    years = {math.floor(moment) for moment in moments}
+    low, high = min(scene["from"], *moments), max(scene["to"], *moments)
+    named = _years_with_era(str(raw)) | ({1, 100} if FIRST_CENTURY.search(str(raw)) else set())
+    if years & named or (len(named) > 1 and min(named) <= low and high <= max(named)):
+        return True
+    if 0 in years:
+        # No calendar has a year 0. Years before it count as well, as in the five years before and after a merger.
+        return low < 0 and max(-low, high) > 120
+    if low < 0 or high > 120:
+        return True
+    return context.kind == "book" and bool(years & _years_with_era(context.source_text()))
 
 
 def _timeline(raw, scene, context, notes):
@@ -305,7 +320,7 @@ def _timeline(raw, scene, context, notes):
             f"“{later['label']}” at {later['at']} {unit} lies after today. What lies before today is negative,"
             f" such as -{later['at']}."
         )
-    if in_years and 0 in moments and min(moments) < 0:
+    if in_years and "dates" not in scene and 0 in moments and min(moments) < 0:
         notes.add("There was no year 0. Write 1 BCE as -1 and 1 CE as 1.")
     if context.kind == "book":
         not_in_the_source("dates" if in_years else "times", _untold(events, in_years, context, counted), scene, notes)

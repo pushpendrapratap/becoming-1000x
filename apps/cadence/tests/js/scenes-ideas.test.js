@@ -166,6 +166,7 @@ function look(element) {
     [[[2], [6], [12]], 'Year 2'],
     [[[0], [150], [300]], 'Year 0'],
     [[[5.271], [10.542]], 'Year 5.27'],
+    [[[-5, 5]], 'Year −5 – 5, for 10 years'], // around a merger, and here there is a year 0
   ])
     assert.equal(said('year', events, { dates: false }), words)
   assert.equal(said('year', [[14]]), '14 CE')

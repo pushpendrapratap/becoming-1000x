@@ -21,7 +21,6 @@
   //
   //   x + 3 = 7          a single letter is a quantity, a longer name is a word: speed = distance/time
   //   m a, 2 x, 2*x      a product. * is drawn as a dot, and × or ÷ may be written as they are
-  //   2 x layers         an x between two amounts is a times sign
   //   x^2  e^(-k t)      a power            x_1  v_max   an index
   //   half-life  max_len  5-year  F1-score
   //                      one name each. x-y, 1-recall and (new-old)/old are subtractions
@@ -33,6 +32,10 @@
   //   alpha … omega  Gamma … Omega  inf
   //   <= >= != ~ -> => +-
   //   "any words"        stay as they are
+  //
+  // A tutor writes these lines by hand, and some can be read in two ways. Those are drawn as they were written:
+  // a slash that is left in the line is never wrong, and a bar over the wrong half is. The same holds for a name
+  // with a hyphen, and for an x that could be a times sign.
   //
   // The tree has these nodes. `spaced` says that a space stood before a node in the text.
   //
@@ -81,7 +84,7 @@
     LOWERED = '₀₁₂₃₄₅₆₇₈₉',
     PLAIN = '0123456789+−n'
   const LONGEST = 300 // a longer text is no formula, and deep nesting could not be drawn
-  // In code, max_tokens is a name. In max_x or sum_classes p^2 the same words are operators with an index.
+  // In code, max_tokens is a name. In max_x the same words are operators with an index.
   const CODE = namesIn('max min log sum int prod')
   // "5-year survival" is about five years, but 1-recall is a subtraction.
   const MEASURES = namesIn('year month week day hour minute second bit byte fold way shot')
@@ -119,49 +122,43 @@
 
   /**
    * How much of x-axis, max_tokens or x-y is one name: all of it, or only what stands before its first hyphen
-   * or underscore. A hyphen joins where a word stands beside it, and between single letters it is a minus.
-   * Nobody puts one name in brackets to divide by it, so (new-old)/old is a difference. But behind a word, as
-   * in revenue (pre-tax)/sales, the brackets hold a remark.
+   * or underscore.
    */
   function wholeName(found, before, after) {
-    const [first, ...rest] = found.split(/[-_]/),
-      last = rest.at(-1)
-    if (!rest.length) return found
-    if (found.includes('-') && !found.includes('_')) {
-      const isUsed = /^\)\s*[/*·×^(]/.test(after) || (/[\d/*·×)]\s*\($/.test(before) && after.startsWith(')')),
-        isDifference = isUsed && /(^|[^\p{L}\s])\s*\($/u.test(before),
-        // mean-sqrt(x) ends with a root. But soft-max(x) is one name.
-        isWorkedOut = after.startsWith('(') && isFunction(last) && !/^m(ax|in)$/.test(last)
-      return !isDifference && !isWorkedOut && [first, ...rest].some(isPlainWord) ? found : first
+    const parts = found.split(/[-_]/),
+      [first] = parts,
+      last = parts.at(-1)
+    if (parts.length === 1) return found
+    if (!found.includes('_')) {
+      // A hyphen joins where a word stands beside it, as in neg-log, and between single letters it is a minus.
+      // "log-sum-exp" is a name too, because nobody subtracts from a logarithm of nothing. But no name ends with
+      // a root, as in mean-sqrt(x).
+      const isBare = parts.slice(0, -1).some((name) => isFunction(name) && !/^m(ax|in)$/.test(name)),
+        isRoot = last === 'sqrt' && after.startsWith('(')
+      return isBare || (parts.some(isPlainWord) && !isRoot && !isDifference(before, after)) ? found : first
     }
-    // What follows an operator without a sign is what it is taken of, as in max_action Q(s, action). A sum has
-    // an upper limit, too, and a maximum has none, so max_len^2 is a square.
-    const next = /^\s+(?!x\s)([\p{L}\d(]+)/u.exec(after)?.[1],
-      isTaken = (after.startsWith('^') && own(BIG, first)) || (next && !LINKS.has(next))
-    const isCode = !found.includes('-') && CODE.has(first) && !isTaken,
-      isNamed = rest.some((part) => /^\p{L}{3}/u.test(part) && !own(GREEK, part))
-    return isCode && isNamed ? found : first
+    // No name in code has a hyphen, so max_tokens-used is a subtraction.
+    const code = found.split('-')[0]
+    if (code !== found) return wholeName(code, before, found.slice(code.length) + after)
+    // With a word as its index it is an operator only where something follows that can be nothing else: an upper
+    // limit, as in int_start^end, a function such as Q(s, a), or the p^2 of a sum.
+    const isNamed = parts.slice(1).some((part) => /^\p{L}{3}/u.test(part) && !own(GREEK, part)),
+      called = /^\s+(\p{L}+)\(/u.exec(after)?.[1],
+      isOperator =
+        (own(BIG, first) && /^\^\p{L}{3}/u.test(after)) ||
+        (called && first !== 'log' && !isFunction(called)) ||
+        (first === 'sum' && /^\s+\p{L}[_^]/u.test(after))
+    return CODE.has(first) && isNamed && !isOperator ? found : first
   }
-
-  /** In "2 x layers" and "3 kg x 5" the x is a times sign. In 2 x y and 2 x (x + 1) it is a quantity. */
-  function readTimesSigns(tokens) {
-    const isNamed = ({ is, raw = '' }) => is === 'words' || (is === 'name' && isPlainWord(raw) && !LINKS.has(raw))
-    /** True for an x with spaces around it that stands between two things. */
-    const isFree = (token, i) => {
-      const [before, next] = [tokens[i - 1], tokens[i + 1]]
-      return token.raw === 'x' && token.spaced && !!next?.spaced && !!before &&
-        before.is !== 'sign' && !BEFORE.has(before.text) && next.is !== 'sign' && !AFTER.has(next.text) // prettier-ignore
-    }
-    const isCertain = (token, i) => {
-      if (!isFree(token, i)) return false
-      const [before, next] = [tokens[i - 1], tokens[i + 1]]
-      if (next.is === 'number') return true
-      if (before.text === ')') return next.text === '(' || isNamed(next)
-      return isNamed(next) && (before.is === 'number' || UNITS.has(before.raw) || isNamed(before))
-    }
-    // Who writes one that way writes all of them that way.
-    if (tokens.some(isCertain))
-      tokens.filter(isFree).forEach((token) => Object.assign(token, { is: 'sign', text: '×', raw: '×' }))
+  /**
+   * Nobody puts one name in brackets to divide or to multiply it, so (new-old)/old is a difference. But behind a
+   * word or an amount, as in revenue (pre-tax)/sales and O(n) (worst-case), the brackets hold a remark.
+   */
+  function isDifference(before, after) {
+    if (!/\($/.test(before) || !after.startsWith(')')) return false
+    const isFirst = /(?:^|[-+*/·×÷^=≈≠<>≤≥~→⇒|,;:([{])\s*\($/.test(before),
+      isUsed = /^\)(?:\(|\s*[/*·×^])/.test(after) || /[/*·×]\s*\($/.test(before)
+    return (isFirst && isUsed) || /[\p{N})\]}]\($/u.test(before) // or it touches the amount, as in 2(new-old)
   }
 
   function tokensOf(line) {
@@ -209,7 +206,6 @@
       if ((before.is === 'number' && MEASURES.has(next.raw)) || (isIndex && next.raw === 'score'))
         Object.assign(token, { is: 'words', text: '-' })
     })
-    readTimesSigns(tokens)
     // In 25 m/s the letters are units. They stand upright, and their slash stays a slash.
     tokens.forEach((token, i) => {
       const before = tokens[i - 1],
@@ -291,10 +287,9 @@
 
     /**
      * Turn the last of `nodes` and what follows the slash into a fraction. In 2x/3 all that touches the slash
-     * belongs to it, and in G m M / r^2, with spaces around the slash, all of the product does. Where a line
-     * could be read in two ways it stays as it was written: a/2g and a / b c, where a name of several words
-     * touches the slash, as in net income/total revenue, and half-life/2. But 1/2mv^2 is clear. Returns whether
-     * there is a fraction.
+     * belongs to it, and in G m M / r^2, with spaces around the slash, all of the product does. It stays in the
+     * line where a half could go on beyond what would stand over or under the bar: a/2g, a / b c, net income/total
+     * revenue, 240 km/3 h and half-life/2. But 1/2mv^2 is clear. Returns whether there is a fraction.
      */
     function fraction(nodes, end) {
       const slash = at,
@@ -305,13 +300,25 @@
       if (isRemark(nodes, first)) first--
       at++
       const under = goesOn(end) ? factor(end) : null,
-        numbers = under?.is === 'number' && first === nodes.length - 1 && nodes[first].is === 'number',
+        before = nodes[first - 1],
+        isNumber = (node) => node?.is === 'number',
+        isNamed = (node) => isWord(node) || node?.is === 'words',
+        isJoined = (node) => /^\p{L}.*-/u.test((node.base || node).text),
+        numbers =
+          isNumber(under) && first === nodes.length - 1 && isNumber(nodes[first]) && !(spaced && isOperand(before)),
         isCut =
-          (isWord(nodes[first]) && isWord(nodes[first - 1])) ||
-          (isWord(under) && goesOn(end) && isWord(tokens[at]) && !startsAnew()) ||
-          (!spaced && nodes.at(-1).is === 'name' && nodes.at(-1).text.includes('-')),
-        isOpen = touches(end) || (spaced && goesOn(end) && !endsClearly(under) && !startsAnew())
-      if (spaced && !numbers && !isCut) while (first && isFactor(nodes[first - 1])) first--
+          (isWord(nodes[first]) && isWord(before)) ||
+          (isWord(under) && goesOn(end) && isWord(tokens[at]) && !isIndexed()) ||
+          (!spaced && nodes.slice(first).some(isJoined)) ||
+          (!spaced && isNumber(before) && isNamed(nodes[first]) && isNumber(under))
+      if (spaced && !numbers && !isCut) {
+        while (first && isFactor(nodes[first - 1])) first--
+        while (isWord(nodes[first - 1]) && !nodes[first].spaced) first++ // a name keeps the brackets that touch it
+        // The x of "part x 100 / total" may be a times sign, and over the bar that would belong to nothing.
+        const isLoose = isOperand(nodes[first - 1]) && !isTaken(nodes[first - 1])
+        if (isLoose && nodes[first].text === 'x' && first < nodes.length - 1) first++
+      }
+      const isOpen = touches(end) || (spaced && goesOn(end) && !isComplete(nodes, first, under))
       if (!under || (!numbers && (isCut || isOpen)) || isSign(nodes[first - 1], '/')) {
         at = slash
         return false
@@ -320,13 +327,23 @@
       nodes.push({ over: bare(over), under: bare(under), spaced: over.spaced })
       return true
     }
-    /** What stands in brackets is all that stands under the bar, and so is a small change such as dx. */
-    const endsClearly = (node) => !!(node.base || node).group || /^[dΔ∂]$/.test(node.row?.[0].text)
-    /** True where a sum, a limit or the dx of an integral comes next. None of them is a part of what was before. */
-    const startsAnew = () =>
-      !!own(BIG, tokens[at].raw || '') ||
-      (LIMITS.has(tokens[at].raw) && tokens[at + 1]?.raw === '_') ||
-      (tokens[at].text === 'd' && tokens[at].word !== undefined)
+    /** Whether "a / b" is a fraction of its own although the line goes on. Otherwise that may stand under the bar. */
+    function isComplete(nodes, first, under) {
+      const next = tokens[at],
+        isChange = (node) => /^[dΔ∂]$/.test((node.row?.[0] || node.base || node).text)
+      // A rate of change, as in dy / du du / dx
+      if (under.row && isChange(under) && nodes.slice(first).some(isChange)) return true
+      // A number over brackets, as in 1 / (4 pi) q
+      const isBracketed = (under.root || (under.group && under.open !== '[')) && AFTER.has(tokens[at - 1].text)
+      if (isBracketed && first === nodes.length - 1 && nodes[first].is === 'number') return !next.partner
+      // The dx of an integral comes next, or a sum or a limit with its index
+      const term = nodes.slice(nodes.findLastIndex((node) => node.is === 'sign' && !/[·×]/.test(node.text)) + 1)
+      return isIndexed() || (next.text === 'd' && term.some((node) => (node.base || node).text === '∫'))
+    }
+    /** True where a sum or a limit with an index comes next. It is taken of what follows it. */
+    const isIndexed = () =>
+      (!!own(BIG, tokens[at].raw || '') || LIMITS.has(tokens[at].raw)) &&
+      (/^[_^]$/.test(tokens[at + 1]?.raw) || tokens[at + 1]?.is === 'sub')
 
     /** One factor of a product: dx, v^2 or f(x) belong together. */
     function factor(end) {
@@ -337,8 +354,9 @@
       if (last.is === 'name' && touches(end) && tokens[at].partner && isCall(last.text)) nodes.push(atom(end))
       return joined(nodes)
     }
-    /** f(x), P(A) and N(0) are values of a function. b(c + d) is a product. */
-    const isCall = (name) => /^[fghFGPE]$/.test(name) || tokens[at].partner === at + 2
+    /** f(x), P(A), N(0) and neg-log(p_i) are values of a function. b(c + d) is a product. */
+    const isCall = (name) =>
+      /^[fghFGPE]$/.test(name) || isFunction(name.split('-').at(-1)) || tokens[at].partner === at + 2
 
     /** An atom with its powers and indices. A function takes what follows it, as in ln 2 or sin(x). */
     function unit(end) {
