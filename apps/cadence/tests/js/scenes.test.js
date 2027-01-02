@@ -227,6 +227,22 @@ console.log(
   })
   const besides = { cause: 'third', late: 'third', deeper: 'second', alone: 'last' }
   assert.deepEqual(Object.keys(besides).filter((k) => at[k].x !== at[besides[k]].x), []) // prettier-ignore
+  // Where a line of boxes turns back, an arrow that has to pass a box runs round the outside with its name.
+  // Inside it would cross the arrows that arrive there.
+  for (const [layout, along, size, end] of [['flow', 'x', 'w', W], ['down', 'y', 'h', H]]) {
+    const ways = ['a b raises', 'b c closes', 'b d closes', 'c e holds back', 'd e holds back', 'e f too little for']
+    const scene = {
+      kind: 'diagram', layout, nodes: [...'abcdef'].map((k) => ({ k, label: 'Part ' + k })),
+      edges: ways.map((way) => ({ k: way[0] + way[2], from: way[0], to: way[2], label: way.slice(4) })),
+    }
+    const { nodes, edges, labels } = Scenes.layout(scene),
+      last = Math.max(...Object.values(nodes).map((box) => box[along] + box[size])),
+      far = (k) => Number(edges[k].match(/-?[\d.]+/g)[along === 'x' ? 2 : 3]), // the first control point
+      outer = ['ce', 'de'].filter((k) => far(k) > last)
+    assert.equal(outer.length, 1, layout + ': one of the two stands beside its goal, and the other runs outside')
+    const name = labels[outer[0]]
+    assert.ok(name[along] >= last && name[along] + name[size] <= end, layout + ': its name stands there too')
+  } // prettier-ignore
   assert.deepEqual(Scenes.layout({ kind: 'diagram' }), { nodes: {}, edges: {}, labels: {} })
   assert.deepEqual(Scenes.layout({ kind: 'points' }), {})
   assert.deepEqual(Scenes.layout(null), {})
@@ -656,6 +672,10 @@ console.log('PASS empty and broken scenes do not throw')
     ],
   })
   assert.deepEqual(Object.fromEntries(ill), { ill: 1, healthy: 2, 'ill found': 1, 'healthy alarmed': 2 })
+
+  // So does a name that begins with the name of a thing and says whose or where. Two nouns in a row are another thing.
+  const owned = Scenes.tones({ scenes: [named('Ana', 'Log'), named("Ana's hours", 'Log on disk'), named('Log reader', 'Ana')] })
+  assert.deepEqual(Object.fromEntries(owned), { ana: 1, log: 2, 'ana s hour': 1, 'log on disk': 2 })
 
   // A seventh thing shares a colour with one that it never meets, for pictures that need a colour.
   const six = [...'abcdef'].map((k) => 'Part ' + k)
