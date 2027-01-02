@@ -19,7 +19,7 @@ import AppKit
             return "Nothing is sent. Listening, questions and practice work without lessons."
         }
         return
-            "When you ask for a lesson, Cadence sends that part of the book, or files and commit messages of the repository, to \(writer). It counts as your usage of \(writer), whose terms and data policies apply. Your notes, answers, audio and the PDF file are never sent."
+            "When you ask for a lesson or for better tests, Cadence sends that part of the book, or files and commit messages of the repository, to \(writer). It counts as your usage of \(writer), whose terms and data policies apply. Your notes, answers, audio and the PDF file are never sent."
     }
     private let grading: AccountQuestion = {
         let obstacle = AppleObstacle.now

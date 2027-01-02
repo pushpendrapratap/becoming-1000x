@@ -132,15 +132,19 @@ enum TutorMessages {
         matches(name, "[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
     }
 
-    /// The arguments of `tutor.py make`. `provider` is "claude" or "codex". An empty or odd
-    /// model name is left out, and the helper then uses its own default.
+    /// Who writes, for tutor.py and rewrite_tests.py. `provider` is "claude" or "codex". An empty or
+    /// odd model name is left out, and the helper then uses its own default.
+    static func writer(_ manner: Manner, provider: String, helper: String, model: String) -> [String] {
+        ["--provider", provider, "--helper", helper] + (validModel(model) ? ["--model", model] : [])
+            + (manner.field.map { ["--field", $0] } ?? [])
+    }
+
+    /// The arguments of `tutor.py make`.
     static func arguments(
         for request: Request, _ manner: Manner = Manner(), edition: String, provider: String, helper: String,
         model: String
     ) -> [String] {
-        var arguments = ["make", edition, "--provider", provider, "--helper", helper]
-        if validModel(model) { arguments += ["--model", model] }
-        if let field = manner.field { arguments += ["--field", field] }
+        var arguments = ["make", edition] + writer(manner, provider: provider, helper: helper, model: model)
         if manner.again { arguments.append("--again") }
         switch request {
         case .lessons(let ids): arguments += ids

@@ -549,8 +549,13 @@ async function main() {
     S.cards['1-0'] = { level: 2, due: day - 1, lastReview: ['kept'] }
     S.cards['1-1'] = { level: 3, due: day - 7 }
     S.cards['77-0'] = { level: 0, due: day }   // a test that this edition does not have
-    await Recall.open()
-    assert.match(words(), /Recall · 1 of 3 Chapter 1 · /)
+    const writers = book.generated
+    for (const [by, says] of [[undefined, 'Chapter test'], [[true], 'Made on this Mac'], [['Claude'], 'Written by Claude']]) {
+      book.generated = by
+      await Recall.open()
+      assert.match(words(), new RegExp('Recall · 1 of 3 Chapter 1 · ' + says))
+    }
+    book.generated = writers
     const answerTest = (k) => { Recall.reveal(); Recall.pick(k) }
     answerTest(0)
     assert.match(page(), new RegExp(esc(tests[1][1][2]).slice(0, 12).replace(/[.*+?^$()[\\]{}|\\\\]/g, '.')))

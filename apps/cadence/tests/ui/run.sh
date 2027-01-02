@@ -119,7 +119,10 @@ PY
                 for _ in {1..40}; do [[ -s "$folder/regions.js" ]] && break; sleep 0.5; done
                 [[ -s "$folder/regions.js" ]] && echo "PASS figures found" || echo "FAIL figures not looked for"
                 launch questions
-                grep -q "Figure 2 show" "$folder/tests.js" && echo "FAIL old question kept" || echo "PASS new questions saved" ;;
+                grep -q "Figure 2 show" "$folder/tests.js" && echo "FAIL old question kept" || echo "PASS new questions saved"
+                touch tests/slow
+                CADENCE_TUTOR=claude launch questions
+                grep -q '"Claude"' "$folder/meta.json" && echo "PASS tests of a tutor saved" || echo "FAIL no tests of a tutor" ;;
             save)
                 edition=$(CADENCE_MODELS="$app/../../models" .venv/bin/python3 pipeline/import_repo.py fixture-repo | sed -n 's/^OPEN //p')
                 chmod a-w "reader/library/$edition"
@@ -164,9 +167,10 @@ PY
             *) launch "$name" ;;
         esac
     ) > "$log" 2>&1 || true
-    # These launch the app twice, and both must finish.
+    # These launch the app more than once, and every launch must finish.
     local finished=1
-    [[ $name == (save|damaged|legacy) ]] && finished=2
+    [[ $name == (save|damaged) ]] && finished=2
+    [[ $name == legacy ]] && finished=3
     if (( $(grep -c 'COMPLETE\|RETRY TESTS\|on-demand synthesis' "$log") < finished )) || grep -q '^FAIL\|TESTS · [1-9]' "$log" || ! grep -qE 'TEST COMPLETE|OFFLINE COMPLETE|ORAL TESTS COMPLETE|RETRY TESTS|on-demand synthesis' "$log"; then
         echo "FAIL $name. Log and screenshots: $box"
         tail -5 "$log"

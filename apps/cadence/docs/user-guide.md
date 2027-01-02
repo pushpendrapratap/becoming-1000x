@@ -27,7 +27,7 @@ For code, a sheet asks two things. **Branch** is `main` or `master` unless you p
 
 After an import, **Check this book** appears if Cadence had trouble reading the PDF. The warning describes the original extraction and identifies any affected pages with added spoken descriptions. Opening it leaves your saved progress alone. New imports show the scanned page while reading recognized text. Other pages may still contain errors. Use **Check coverage** for a closer look.
 
-Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. Cadence checks every question and replaces one that points at a page or a figure, only asks for a fact, or gives its answer away. **Use text recall for remaining tests** finishes sooner. The questions are then made from sentences of the book that explain something. Where a chapter has too few of those, you fill in a missing word. The same questions are used if Apple Intelligence is unavailable or declines. Your Mac does not go to sleep by itself while it imports or while lessons are written. Only its display may go off.
+Importing a PDF takes a few minutes because Apple Intelligence writes some of the questions for most chapters. Cadence keeps one only if it asks about an idea and both wrong answers contradict the right one. The other questions are made from sentences of the book that explain something. Where a chapter has too few of those, you fill in a missing word. **Use text recall for remaining tests** finishes sooner. Then all questions are made from the book, as also happens if Apple Intelligence is unavailable or gives no answer. A tutor can [write better ones](#better-questions) later. Your Mac does not go to sleep by itself while it imports or while lessons or tests are written. Only its display may go off.
 
 The first time a PDF opens, Cadence offers to prepare its [animated lessons](#animated-lessons). Choose a tutor if needed. Review the counts for chapter lessons and deep dives, then press **Create** once for the book. **Read without lessons** keeps the import local. Reopening the same PDF skips this prompt.
 
@@ -202,9 +202,16 @@ Practicing again before a question is due does not postpone it. **Review tomorro
 
 If Cadence cannot turn a recording into text, it keeps the recording until you leave the question. **Transcribe again** tries once more.
 
-**Better questions for a book you already have.** Books from an earlier version of Cadence keep the questions they came with. Above their tests, **Write better questions** replaces the weak ones in every test you haven’t begun. You can go on reading meanwhile. Tests with an answer, an explanation or a review stay as they are.
-
 **Try an offline case** replaces grading with choices. It needs no microphone or AI. The result counts it apart from explanations in your own words.
+
+### Better questions
+
+The questions that Cadence makes while it imports a PDF each come from one sentence, so many only ask for a detail. **Write better questions**, above the list of tests, and **Get better questions**, at the start of a test, offer what can do better:
+
+- **Let Claude write them**, or ChatGPT, is there once you have [chosen a tutor](#who-writes-your-lessons). It reads each chapter and writes a whole test: why something happens, what follows from it, something to explain aloud and a new case to decide. After a wrong choice it asks about the same idea in a simpler case. The final test connects the chapters. A test takes about a minute and counts as usage, like a lesson. If you stop, the finished tests are kept.
+- **Let this Mac write them** is there for a book from an earlier version of Cadence, and for one that Apple Intelligence gave no answer about when it was imported. It replaces only the weak questions. Nothing leaves this Mac.
+
+You can go on reading meanwhile. Tests with an answer, an explanation or a review stay as they are, and so do those of a tutor. Each question says whether it was **Written by Claude** or **Made on this Mac**. Either can be wrong, so it also names the page to check.
 
 ## Repositories
 
@@ -255,7 +262,7 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. A question or lab about a book also sends up to 24 passages from its other chapters, and a deep dive sends the title, summary, opening and scene titles of the chapter's overview. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. A question or lab about a book also sends up to 24 passages from its other chapters, and a deep dive sends the title, summary, opening and scene titles of the chapter's overview. **Let Claude write them** for the [tests of a book](#better-questions) sends the text of every chapter whose test you haven’t begun, or parts from all of it if it is very long, and for the final test what the other tests explain. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
 
 Whole-book creation includes unfinished chapter animations and deep dives. Choosing chapters alone skips the deep dives. Both skip the automatically generated opening cue. Long chapters may need several requests to gather excerpts and then build the animation.
 

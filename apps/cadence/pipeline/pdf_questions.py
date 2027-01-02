@@ -51,9 +51,9 @@ class Passage(NamedTuple):
 def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
     """Four questions about source, a list of (page, text), and whether AI wrote any of them.
 
-    avoid has what other tests asked about, such as the reasons of their questions. That is asked
-    again only when the text has nothing else. keep has questions that are good already, with None
-    for each one to write.
+    The second is None if Apple Intelligence was asked and gave no answer at all. avoid has what other
+    tests asked about, such as the reasons of their questions. That is asked again only when the text
+    has nothing else. keep has questions that are good already, with None for each one to write.
     """
     passages = find_passages(source)
     askable = [passage for passage in passages if passage.worth > UNFIT]
@@ -64,14 +64,14 @@ def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
         askable = fresh
     quarters = _quarters(askable)
     questions = list(keep)
+    answered, problem = True, None
     if use_ai and not skip_requested():
-        try:
-            _ask_model(questions, quarters)
-        except NoReply as problem:
-            print(f"Using the words of the book: Apple Intelligence {problem}.", flush=True)
-            if problem.__cause__:
-                print(problem.__cause__, file=sys.stderr)
-    by_ai = questions != list(keep)
+        answered, problem = _ask_model(questions, quarters)
+    if problem:
+        print(f"Using the words of the book: Apple Intelligence {problem}.", flush=True)
+        if problem.__cause__:
+            print(problem.__cause__, file=sys.stderr)
+    by_ai = questions != list(keep) if answered or skip_requested() else None
     _fill_from_text(questions, quarters, askable, TextQuestions(passages))
     return questions, by_ai
 
@@ -195,11 +195,12 @@ def _worth(sentence, themes):
 def _ask_model(questions, quarters):
     """Put a question about each quarter in questions, where the model writes a good one.
 
-    It gives the same answer to the same text, so every further try is about another passage.
+    It gives the same answer to the same text, so every further try is about another passage. Returns
+    whether it answered at all when it was asked, and what kept it from writing more, or None.
     """
     waiting = [find_halves(quarter) for quarter in quarters]
     deadline = time.monotonic() + SECONDS_PER_CHAPTER
-    refusal = None
+    answered, refusal = False, None
     for attempt in range(MOST_TRIES):
         for number, own in enumerate(waiting):
             if attempt and not own:
@@ -212,10 +213,12 @@ def _ask_model(questions, quarters):
             except Refused as problem:
                 refusal = problem
                 continue
+            except NoReply as problem:
+                return answered, problem
+            answered = True
             if question and _is_good(question, passage, questions):
                 questions[number] = question
-    if refusal and not all(questions):
-        raise refusal
+    return answered or not refusal, None if answered else refusal
 
 
 def _is_good(question, passage, others):

@@ -234,8 +234,8 @@ window.Recall = (() => {
     const chapter = item.place === finalTest ? finalTitle : item.place ? 'Chapter ' + item.place : ''
     if (item.kind === 'lesson')
       return [Number.isInteger(item.place) ? chapter : '', lessonReady(item.lesson)?.title].filter(Boolean).join(' · ')
-    // Questions made on this Mac are sometimes wrong, so they say where they come from, as in the test itself.
-    return chapter + ' · ' + (book.generated ? 'Made on this Mac' : 'Chapter test')
+    // Questions that AI wrote are sometimes wrong, so they say where they come from, as in the test itself.
+    return chapter + ' · ' + (book.generated ? testMaker(item.place) : 'Chapter test')
   }
   function shuffled(length) {
     const order = Array.from({ length }, (_, k) => k)

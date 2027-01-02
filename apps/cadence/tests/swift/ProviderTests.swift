@@ -773,7 +773,7 @@ import JavaScriptCore
         print("PASS lesson requests")
     }
 
-    /// The command line of `tutor.py make`, as docs/architecture.md gives it.
+    /// The command lines of `tutor.py make` and `rewrite_tests.py`, as docs/architecture.md gives them.
     static func tutorArguments() {
         func arguments(_ request: TutorMessages.Request, model: String = "") -> [String] {
             TutorMessages.arguments(
@@ -806,6 +806,9 @@ import JavaScriptCore
             precondition(!TutorMessages.validModel(bad))
         }
         precondition(TutorMessages.validModel("claude-fable-5-2") && TutorMessages.validModel("gpt-6.3_astra"))
+        // For the tests of a book there is no request, only who writes and how the book is taught.
+        let writer = TutorMessages.writer(.init(field: "medicine"), provider: "codex", helper: "/bin/codex", model: "-m")
+        precondition(writer == ["--provider", "codex", "--helper", "/bin/codex", "--field", "medicine"])
         print("PASS tutor arguments")
     }
 

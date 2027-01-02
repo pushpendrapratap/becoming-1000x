@@ -4,13 +4,15 @@
 pipeline/tutor.py starts a helper, sends the prompt on standard input and reads a lesson
 back. This program answers like a helper, with a small lesson built from sentences and lines
 of the prompt's own source, so that the pipeline's checks against the source pass for real.
+Asked for the test of a chapter (pipeline/tutor_tests.py), it answers with one in the same way.
 
     Claude style (default)   prints the JSON object that `claude --output-format json` prints
     Codex style (-o FILE)    writes the answer to FILE
 
 It also lists made-up models when src/ModelCatalog.swift asks, in the format of each helper, and
 says how it is signed in when src/Provider.swift asks. A file called "signed-out" or "api-key" beside
-this program changes that answer, which a test can do while the app is running.
+this program changes that answer, and one called "slow" does the same as the word below. A test can
+rename them while the app is running.
 
 FAKE_TUTOR chooses what it does:
 
@@ -107,19 +109,54 @@ def prose_and_code(source):
     return prose, listings
 
 
-def book_lesson(source, interactive=False):
+def quotes_from(prose):
+    """The beginning of every passage that can be quoted."""
     # A quote needs a handful of real words. Headings, the names of figures and chapters, and the
     # list of figures are not the book.
-    prose, listings = prose_and_code(source)
     end = prose.index(FIGURES) if FIGURES in prose else len(prose)
     passages = [
         line
         for line in prose[:end]
         if len(re.findall(r"[A-Za-z]{2,}", line)) >= 5 and not line.startswith(("## ", "["))
     ]
-    quotes = [" ".join(passage.split()[:12]) for passage in passages] or [
-        "nothing to quote here at all"
+    return [" ".join(passage.split()[:12]) for passage in passages] or ["nothing to quote here at all"]
+
+
+def chapter_test(source, behaviour):
+    """A test with everything that tutor_tests.py asks for."""
+    quotes = quotes_from(prose_and_code(source)[0])
+    people = ("Ann", "Ben", "Cleo", "Dev", "Eve", "Finn", "Gus", "Hana", "Ivo")
+
+    def item(number, **more):
+        return {
+            "question": f"{people[number]} opens one more window in a cold room. What happens to the heat?",
+            "right": "More of it leaves, because the opening is larger.",
+            "wrong": "It stays inside, because the heating is on.",
+            "why": "Warm air leaves through an opening, and a larger opening lets more of it out.",
+            **more,
+        }
+
+    def placed(number, **more):
+        quote = quotes[number % len(quotes)]
+        return item(number, quote=quote, name=f"Idea {number}", belief="A heater makes up for any opening.", **more)
+
+    choices = [
+        {
+            **item(number, quote=quotes[number % len(quotes)], other="It is used up, because air burns it."),
+            "again": item(number + 4, belief="A heater makes up for any opening."),
+        }
+        for number in range(4)
     ]
+    if behaviour == "repair":
+        for choice in choices[:2]:
+            choice["quote"] = "zebras juggle quantum marmalade under seventeen purple telescopes"
+    explain = {"question": "Explain how a room loses its heat.", "parts": [placed(number) for number in (5, 6, 7)]}
+    return {"choices": choices, "explain": explain, "case": placed(8)}
+
+
+def book_lesson(source, interactive=False):
+    prose, listings = prose_and_code(source)
+    quotes = quotes_from(prose)
     first, second = quotes[0], quotes[min(1, len(quotes) - 1)]
     scenes = [
         {
@@ -375,6 +412,8 @@ def answer_to(prompt, behaviour):
     if behaviour == "garbage":
         return "I would rather talk about something else."
     source = source_of(prompt)
+    if prompt.startswith("You write the test of one chapter"):
+        return json.dumps(chapter_test(source, "" if REPAIR_MARKER in prompt else behaviour))
     walkthrough = walkthrough_answer(prompt, source, behaviour)
     if walkthrough:
         return "Here it is:\n" + json.dumps(walkthrough)
@@ -438,9 +477,8 @@ def list_models(arguments):
 
 def sign_in_status(is_claude, behaviour):
     """Answer like `claude auth status --json` or `codex login status`, which uses standard error."""
-    beside = os.path.dirname(os.path.abspath(__file__))
-    signed_out = behaviour == "signin" or os.path.exists(os.path.join(beside, "signed-out"))
-    with_key = os.path.exists(os.path.join(beside, "api-key"))
+    signed_out = behaviour == "signin" or is_beside("signed-out")
+    with_key = is_beside("api-key")
     if is_claude:
         print("a warning", file=sys.stderr)
         method = "none" if signed_out else "api_key_helper" if with_key else "claude.ai"
@@ -449,6 +487,10 @@ def sign_in_status(is_claude, behaviour):
         answer = "API key configured - sk-***" if with_key else "Logged in using ChatGPT"
         print("Not logged in" if signed_out else answer, file=sys.stderr)
     return 1 if signed_out else 0
+
+
+def is_beside(name):
+    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
 
 
 def main():
@@ -475,7 +517,7 @@ def main():
         }
         with open(os.environ["FAKE_TUTOR_LOG"], "a") as log:
             log.write(json.dumps(call) + "\n")
-    if behaviour == "slow":
+    if behaviour == "slow" or is_beside("slow"):
         time.sleep(120)
     if behaviour == "signin":
         print("Not logged in · Please run /login")

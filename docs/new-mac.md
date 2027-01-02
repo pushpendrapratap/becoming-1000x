@@ -44,7 +44,7 @@ macOS asks for the microphone, and for Voice to Work also other permissions, the
 - **Check your company's rules first.** Voice to Work uses the microphone and, if you allow it, reads and replaces selected text in other apps. Some companies do not permit that.
 - **Install only what you need**, for example `make cadence`.
 - **If downloads are blocked**, copy `models/` from your other Mac into the new checkout and run `scripts/fetch-models.sh`. It checks the copies and downloads only what is missing or damaged. Python packages come from pypi.org. If your company has its own package mirror, set `PIP_INDEX_URL` before you run setup.
-- **Keep work data on the work laptop.** Nothing leaves the Mac by itself. The exceptions are Cadence's online grading and its animated lessons, which send text of the book or the code you study to the provider you pick. Both are off until you choose them. Check your employer's rules before you turn them on for work code.
+- **Keep work data on the work laptop.** Nothing leaves the Mac by itself. The exceptions are Cadence's online grading and the lessons and tests that a tutor writes, which send text of the book or the code you study to the provider you pick. Both are off until you choose them. Check your employer's rules before you turn them on for work code.
 - **Do not copy the built apps between Macs.** They are signed for the Mac that built them, and others may refuse to open them. Build them again instead.
 
 ### If Python packages fail with a certificate error

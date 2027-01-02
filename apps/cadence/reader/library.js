@@ -54,9 +54,16 @@ function importGithub() {
 // The app reports each step of an import here. Only the first one opens the panel. After that it belongs to
 // you: close it or open something else, and the import goes on behind it. ⌘O brings it back.
 const imports = {
-  book: { title: 'Adding a book', heading: 'Preparing your listening plan', goesOn: 'The import goes on.' },
+  book: { title: 'Adding a book', heading: 'Preparing your listening plan', goesOn: 'The import goes on.', byAI: true },
   repository: { title: 'Codebase Cadence', heading: 'Building your source tour', goesOn: 'The import goes on.' },
-  questions: { title: 'Tests', heading: 'Writing better questions', goesOn: 'The questions are still being written.' },
+  questions: {
+    title: 'Tests', heading: 'Writing better questions', goesOn: 'The questions are still being written.', byAI: true,
+    aside: 'You can close this and go on reading.',
+  },
+  tests: {
+    title: 'Tests', heading: 'Your tutor writes the tests', goesOn: 'The tests are still being written.',
+    aside: 'You can close this and go on reading. If you stop, the finished tests are kept.',
+  },
 }
 let importKind = 'book',
   importNoted = false
@@ -64,7 +71,8 @@ function importing(status, kind) {
   // The app names the kind while it works. It leaves it out when you ask for the panel.
   const show = kind === undefined || /^(Opening PDF|Reading repository|Reading the questions)/.test(status)
   importKind = kind ?? importKind
-  const { title, heading, goesOn } = imports[importKind]
+  // byAI: Apple Intelligence writes questions, and the words of the book can take their place.
+  const { title, heading, goesOn, aside, byAI } = imports[importKind]
   if (!dlg.open || !$('importStatus')) {
     if (!show) {
       if (!importNoted) toast(goesOn + ' Press ⌘O to see it.')
@@ -76,15 +84,15 @@ function importing(status, kind) {
     panel(
       title,
       '<h2>' + heading + '</h2><p id="importStatus" class="summary" role="status"></p>' +
-        (importKind === 'questions' ? '<p>You can close this and go on reading.</p>' : '') +
+        (aside ? '<p>' + aside + '</p>' : '') +
         '<div class="actions">' +
-        (importKind === 'repository'
-          ? ''
-          : btn(
+        (byAI
+          ? btn(
               'Use text recall for remaining tests',
               "send('quick');this.disabled=true;this.textContent='Text recall selected'",
-            )) +
-        btn(importKind === 'questions' ? 'Stop' : 'Cancel import', "send('cancelImport')") +
+            )
+          : '') +
+        btn(aside ? 'Stop' : 'Cancel import', "importNoted=true;send('cancelImport')") +
         '</div>',
     )
   }

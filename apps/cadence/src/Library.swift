@@ -147,14 +147,15 @@ extension ReaderWindow {
 
     /// What a script that reports like an importer is at work on. The page has other words for each.
     enum Work: String {
-        case book, repository, questions
+        /// `tests` are written by the tutor, and `questions` by this Mac.
+        case book, repository, questions, tests
 
         /// The page opens its panel for a line that starts like these (reader/library.js).
         var start: String {
             switch self {
             case .book: "Opening PDF…"
             case .repository: "Reading repository…"
-            case .questions: "Reading the questions…"
+            case .questions, .tests: "Reading the questions…"
             }
         }
     }
@@ -198,6 +199,7 @@ extension ReaderWindow {
             return
         }
         importer = process
+        importWork = work
         importSource = source
         // A long book takes minutes. The display may go off, but the Mac stays awake.
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Importing")
@@ -227,10 +229,27 @@ extension ReaderWindow {
 
     /// Runs rewrite_tests.py for the book in this window, which may be read on or closed meanwhile. A page
     /// that shows the book at the end gets the new questions, because it would save answers to the old ones.
-    func rewriteQuestions() {
+    /// A message with the name of a tutor has that account write whole tests. It was confirmed on the page.
+    func rewriteQuestions(_ data: [String: Any]) {
         let id = key
         guard !id.isEmpty else { return }
-        run("rewrite_tests.py", [id, "--interactive"], for: id, work: .questions) { reader, end in
+        var arguments = [id, "--interactive"]
+        let asksTutor = data["tutor"] != nil
+        if asksTutor {
+            func refuse(_ reason: String) { js("questionsFailed(\(encoded(reason)))") }
+            guard let tutor = Provider.tutor, data["tutor"] as? String == tutor.title,
+                let manner = TutorMessages.manner(data)
+            else { return refuse("Your tutor changed, so nothing was sent. Choose again in Tests.") }
+            guard app.tutorJob == nil else {
+                return refuse("Lessons are being written. Try again when they are finished.")
+            }
+            guard let helper = tutor.helper else {
+                return refuse(tutor.title + "’s command-line helper was not found. " + tutor.tutorInstallHint)
+            }
+            arguments = [id] + TutorMessages.writer(
+                manner, provider: tutor.tutorName, helper: helper.path, model: tutor.tutorModel)
+        }
+        run("rewrite_tests.py", arguments, for: id, work: asksTutor ? .tests : .questions) { reader, end in
             let result = reader.importStatus
             guard end.edition != nil else {
                 let problem = Self.reason(in: result, otherwise: "The program that writes them stopped.")
@@ -239,11 +258,11 @@ extension ReaderWindow {
             guard let showing = reader.app.reader(showing: id) else { return }
             do {
                 // Each file is a script with one constant. In a function they do not meet those of the page.
-                let files = try ["tests", "rubrics", "repairs", "cases"].map {
-                    try String(contentsOf: showing.edition.appendingPathComponent($0 + ".js"), encoding: .utf8)
-                }
+                let read = { try String(contentsOf: showing.edition.appendingPathComponent($0), encoding: .utf8) }
+                let files = try ["tests.js", "rubrics.js", "repairs.js", "cases.js"].map(read)
                 let banks = "(() => {\(files.joined(separator: "\n"))\nreturn {tests, rubrics, repairs, caseBank}})()"
-                showing.js("newQuestions(\(banks),\(encoded(result)))")
+                // This one has who wrote each test.
+                showing.js("newQuestions(\(banks),\(encoded(result)),\(try read("meta.json")))")
             } catch {
                 showing.reopen()
             }
@@ -339,7 +358,8 @@ extension ReaderWindow {
     /// Also ends the look at a repository that comes before its import.
     func stopImport() {
         for process in [importer, inspector] where process?.isRunning == true { process?.terminate() }
-        importer = nil
+        // The program that asks a tutor saves what is finished, and then the page has to hear of it.
+        if importWork != .tests { importer = nil }
         inspector = nil
     }
 }

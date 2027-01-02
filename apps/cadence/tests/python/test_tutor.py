@@ -17,6 +17,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import support
@@ -113,6 +114,34 @@ class PlanTests(unittest.TestCase):
         book = long_book([[300] * 10] * 6)
         starts = {n for n, item in enumerate(book["items"]) if n % 10 == 0}
         self.assertTrue({entry["from"] for entry in tutor_sources.plan(book)} <= starts)
+
+    def test_a_test_sees_all_of_a_chapter_or_parts_spread_over_it(self):
+        def source(book):
+            edition = SimpleNamespace(book=book, chapter_end=lambda _: len(book["items"]))
+            return tutor_sources.chapter_for_test(edition, 0)
+
+        def sections(source):
+            """The numbers of the sections that have a passage in the source."""
+            return sorted({int(section.split(".")[1]) for *_, section in source.context.passages})
+
+        for count in (8, 40):
+            book = long_book([[500] * 6] * count)  # sections of 3,000 words
+            for number, item in enumerate(book["items"]):
+                item["t"] = f"passage{number} " + item["t"]
+            shown = dict(book["items"][0], t="Look at the figure.", w=4, focus="page-1", title="A pump")
+            book["items"].insert(1, shown)
+            made = source(book)
+            self.assertNotIn("A pump", made.text, "a question cannot show a figure")
+            words = len(made.text.split())
+            self.assertEqual(len(made.context.passages), made.text.count("passage"))
+            chosen = sections(made)
+            if count == 8:
+                self.assertEqual(chosen, list(range(8)))
+                continue
+            self.assertLess(words, tutor_sources.QUESTION_WORDS * 1.05)
+            self.assertEqual((chosen[0], chosen[-1]), (0, count - 1))
+            gaps = [after - before for before, after in zip(chosen, chosen[1:])]
+            self.assertLessEqual(max(gaps) - min(gaps), 1, "they are spread evenly")
 
     def test_repository_plan(self):
         book = dict(

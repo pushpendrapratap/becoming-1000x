@@ -577,6 +577,13 @@ dialog::backdrop {
   color: var(--muted);
   font-size: 14px;
 }
+/* A button among the words of a sentence. */
+.inText {
+  display: inline;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .close {
   font-size: 24px;
   width: 30px;
@@ -633,6 +640,23 @@ dialog::backdrop {
   line-height: 1.5;
   border-radius: 12px;
   margin: 12px 0;
+}
+/* One of several ways to do something, with what it means and its own button. */
+.offer {
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  margin-top: 14px;
+}
+#panel .offer h3 {
+  margin: 0 0 6px;
+}
+.offer .summary {
+  margin-top: 6px;
+}
+.offer button {
+  margin-top: 14px;
 }
 #panel .question {
   font: 25px/1.32 Georgia;

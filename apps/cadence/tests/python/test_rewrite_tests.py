@@ -1,4 +1,6 @@
-"""Better questions for a book that is in the library already. A test that was begun stays as it is."""
+"""Better questions for a book that is in the library already. A test that was begun stays as it is.
+
+Where a tutor writes the tests, tests/fake_tutor.py answers."""
 
 import contextlib
 import io
@@ -8,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,11 +18,13 @@ from unittest import mock
 import support
 import model_questions
 import rewrite_tests
+import tutor
 from edition import QUESTION_FILES, Question, QuestionBanks, read_script, write_script
-from question_rules import RULES
+from question_rules import RULES, UNANSWERED
 from test_pdf_questions import ABOUT_A_FIGURE, CLUSTER, DRONES, HIVE, MITES, QUEEN, Model, sentences
 
 KEY = "ab" * 32
+FAKE = str(support.APP / "tests/fake_tutor.py")
 
 
 def question(item):
@@ -46,7 +51,7 @@ def old_missing_words():
     ]
 
 
-class RewriteTests(unittest.TestCase):
+class EditionTests(unittest.TestCase):
     """An edition with two chapters. The test of the first has one bad question among good ones."""
 
     def setUp(self):
@@ -55,15 +60,26 @@ class RewriteTests(unittest.TestCase):
         self.folder = Path(folder.name) / "reader/library" / KEY
         for part in ("pages", "figures"):
             (self.folder / part).mkdir(parents=True)
-        items = [dict(t="Bees. Listen for the main idea.", ch=0, p=1)]
-        for chapter in (1, 2):
+        items, starts = [], []
+
+        def add(chapter, page, text, **more):
+            items.append(dict(t=text, w=len(text.split()), ch=chapter, p=page, sec="All", **more))
+
+        for chapter in range(3):
+            starts.append(len(items))
+            if not chapter:
+                add(0, 1, "Bees. Listen for the main idea.")
+                continue
             for page, text in HIVE:
-                items += [dict(t=part, ch=chapter, p=page) for part in sentences([(page, text)])]
-            items.append(dict(t="Look at page 7. What does this show?", ch=chapter, p=7, focus="Look."))
-            items.append(dict(t="Time for a field test.", ch=chapter, p=7, quiz=True))
+                for part in sentences([(page, text)]):
+                    add(chapter, page, part)
+            add(chapter, 7, "Look at page 7. What does this show?", focus="Look.")
+            add(chapter, 7, "Time for a field test.", quiz=True)
         self.book = dict(
             title="Bees",
-            chapters=[dict(name=name) for name in ("Introduction", "The hive", "The year")],
+            chapters=[
+                dict(name=name, at=at) for name, at in zip(("Introduction", "The hive", "The year"), starts)
+            ],
             items=items,
             generated=[True, True, False],
         )
@@ -99,6 +115,18 @@ class RewriteTests(unittest.TestCase):
             self.assertEqual(self.files()[name], before[name], name)
         self.assertEqual(read_script(self.folder / "book.js"), {**self.book, "questionRules": RULES})
         self.assertEqual(json.loads(self.files()["meta.json"])["generated"], self.book["generated"])
+
+    def copy_app(self):
+        """Put the scripts beside the edition, as in the app. Returns how the command is started."""
+        app = self.folder.parents[2]
+        shutil.copytree(
+            support.APP / "pipeline", app / "pipeline", ignore=shutil.ignore_patterns("__pycache__")
+        )
+        return [sys.executable, app / "pipeline/rewrite_tests.py"]
+
+
+class RewriteTests(EditionTests):
+    """What this Mac does alone."""
 
     def rewrite(self, use_ai=False):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -240,7 +268,7 @@ class RewriteTests(unittest.TestCase):
             items=[dict(t=text, ch=1, p=page) for page, text in parts],
         )
         self.assertEqual(
-            rewrite_tests._sources(book),
+            rewrite_tests.sources_of(book),
             [
                 [
                     (1, "Finding a new home"),
@@ -253,21 +281,189 @@ class RewriteTests(unittest.TestCase):
             ],
         )
 
+    def test_a_book_keeps_its_offer_while_the_model_gives_no_answer(self):
+        refused = model_questions.Refused("gave no answer")
+        with mock.patch.object(model_questions, "_run_helper", side_effect=refused):
+            self.rewrite(use_ai=True)
+        self.assertEqual(read_script(self.folder / "book.js")["questionRules"], UNANSWERED)
+        self.assertEqual(json.loads((self.folder / "meta.json").read_text())["questionRules"], UNANSWERED)
+        with mock.patch.object(model_questions, "_run_helper", Model()):
+            self.assertIn(3, self.rewrite(use_ai=True))
+        self.assertEqual(read_script(self.folder / "book.js")["questionRules"], RULES)
+
     def test_the_command_answers_like_the_importers(self):
-        app = self.folder.parents[2]
-        caches = shutil.ignore_patterns("__pycache__")
-        shutil.copytree(support.APP / "pipeline", app / "pipeline", ignore=caches)
-        command = [sys.executable, app / "pipeline/rewrite_tests.py"]
+        command = self.copy_app()
         done = subprocess.run([*command, KEY], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.splitlines()[0], "Writing new questions for test 1 of 3")
-        # The page shows the last line before OPEN as the result.
-        self.assertEqual(done.stdout.splitlines()[-2:], ["3 tests have new questions.", "OPEN " + KEY])
+        # The page shows the last line before OPEN as the result. There is no helper here. So the learner
+        # hears where these questions come from, and that another try can give better ones.
+        said = "3 tests have new questions, made from the words of the book. " + rewrite_tests.NO_ANSWER
+        self.assertEqual(done.stdout.splitlines()[-2:], [said, "OPEN " + KEY])
         again = subprocess.run([*command, KEY], capture_output=True, text=True)
-        self.assertEqual(again.stdout.splitlines()[-2:], [rewrite_tests.NOTHING_NEW, "OPEN " + KEY])
+        self.assertEqual(again.stdout.splitlines()[-2:], [rewrite_tests.NO_ANSWER, "OPEN " + KEY])
         failed = subprocess.run([*command, "cd" * 32], capture_output=True, text=True)
         self.assertEqual(failed.returncode, 1)
         self.assertRegex(failed.stdout, r"\AERROR This book is not in the library.*\n\Z")
+
+
+class TutorTests(EditionTests):
+    """Tests that the learner's own account writes."""
+
+    def ask(self, behaviour="", field=None):
+        """(the numbers of the new tests, the failures, what the helper was asked)."""
+        log = self.folder.parent / "asked.jsonl"
+        log.unlink(missing_ok=True)
+        self.said = []
+        with mock.patch.dict(os.environ, FAKE_TUTOR=behaviour, FAKE_TUTOR_LOG=str(log)):
+            self.writer = tutor.Tutor("claude", FAKE, "")
+            new, failures = rewrite_tests.rewrite_with_tutor(
+                self.folder, self.writer, field, lambda text, **_: self.said.append(text)
+            )
+        return new, failures, [json.loads(line) for line in log.read_text().splitlines()]
+
+    def book_js(self):
+        return read_script(self.folder / "book.js")
+
+    def rows(self, number):
+        return [read_script(self.folder / name)[number] for name in QUESTION_FILES]
+
+    def test_every_test_that_nobody_began_is_written(self):
+        self.save_progress(tests={"2": [True]})
+        begun = self.rows(2)
+        new, failures, asked = self.ask()
+        self.assertEqual((new, failures), ([1, 3], []))
+        self.assertEqual(self.rows(2), begun)
+        for number in new:
+            tests, rubrics, repairs, cases = self.rows(number)
+            self.assertEqual([len(tests), len(rubrics), len(repairs), len(cases)], [4, 4, 3, 7])
+            self.assertIn("opens one more window", tests[0][1])
+        # The page says who wrote a test, and the library list knows it too.
+        self.assertEqual(self.book_js()["generated"], ["Claude", True, "Claude"])
+        self.assertEqual(self.book_js()["questionRules"], RULES)
+        self.assertEqual(json.loads((self.folder / "meta.json").read_text())["generated"][2], "Claude")
+        # A chapter is asked about with its text. The final test comes last, from what all tests explain.
+        chapter, final = (call["prompt"] for call in asked)
+        self.assertIn('chapter "The hive" of the book "Bees"', chapter)
+        self.assertIn(sentences(HIVE)[0], chapter)
+        self.assertNotIn("Look at page 7", chapter)
+        self.assertIn("final test", final)
+        self.assertIn("More of it leaves, because the opening is larger. Warm air", final)
+        self.assertIn(begun[0][0][2], final, "also the tests that were not written again")
+        self.assertEqual(self.said, ["Asking Claude for 2 tests", "1 of 2 tests written", "2 of 2 tests written"])
+
+    def test_a_tutor_is_asked_only_once_for_a_test(self):
+        self.ask()
+        before = self.files()
+        with self.assertRaisesRegex(ValueError, "begun or written by a tutor before"):
+            self.ask()
+        # Nor do weaker questions from this Mac take their place.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rewrite_tests.rewrite_tests(self.folder, use_ai=False), [])
+        self.assertEqual(self.files(), before)
+
+    def test_the_way_of_teaching_that_the_learner_chose_counts(self):
+        _, _, asked = self.ask(field="medicine")
+        self.assertTrue(all("THE FIELD: Medicine" in call["prompt"] for call in asked))
+
+    def test_what_is_finished_is_kept_when_another_test_fails(self):
+        real, calls = tutor.Tutor.ask, []
+
+        def ask(writer, prompt, explore):
+            calls.append(prompt)
+            if 'chapter "The year"' in prompt:
+                raise tutor.AccountFailure("The usage limit is reached.")
+            return real(writer, prompt, explore)
+
+        before = self.rows(2)
+        with mock.patch.object(tutor.Tutor, "ask", ask), mock.patch.object(tutor, "at_a_time", lambda: 1):
+            new, failures, _ = self.ask()
+        self.assertEqual((new, [str(one) for one in failures]), ([1, 3], ["The usage limit is reached."]))
+        self.assertEqual(self.rows(2), before)
+        self.assertEqual(self.book_js()["generated"], ["Claude", True, "Claude"])
+        self.assertNotIn("questionRules", self.book_js(), "this book still has old questions")
+        self.assertEqual(self.ask()[0], [2], "and the next run writes only what is missing")
+        self.assertEqual(self.book_js()["questionRules"], RULES)
+
+    def test_a_faulty_answer_is_sent_back(self):
+        self.save_progress(tests={"2": [True], "3": [True]})
+        new, failures, asked = self.ask("repair")
+        self.assertEqual((new, failures, [call["repair"] for call in asked]), ([1], [], [False, True]))
+        self.assertIn("is not in the source. Copy it exactly.", asked[1]["prompt"])
+
+    def test_nothing_changes_when_nothing_was_written(self):
+        before = self.files()
+        for behaviour, reason in (("limit", "limit"), ("signin", "Sign in first"), ("garbage", "not one JSON object")):
+            new, failures, _ = self.ask(behaviour)
+            self.assertEqual((new, len(failures)), ([], 3))
+            self.assertRegex(str(tutor.main_reason(failures)), reason)
+            self.assertEqual(self.files(), before)
+
+    def test_what_is_finished_when_the_learner_stops_is_kept(self):
+        """It counts as usage."""
+        written = rewrite_tests.tutor_tests.write
+
+        def write_and_stop(*arguments):
+            test = written(*arguments)
+            self.writer.cancel()
+            return test
+
+        before = self.rows(2), self.rows(3)
+        with (
+            mock.patch.object(rewrite_tests.tutor_tests, "write", write_and_stop),
+            mock.patch.object(tutor, "at_a_time", lambda: 1),
+        ):
+            new, failures, asked = self.ask()
+        self.assertEqual((new, failures, len(asked)), ([1], [], 1))
+        self.assertEqual((self.rows(2), self.rows(3)), before)
+        self.assertEqual(self.book_js()["generated"], ["Claude", True, False])
+        self.assertNotIn("questionRules", self.book_js())
+
+    def test_a_test_begun_while_the_tutor_writes_stays(self):
+        before, written = self.rows(1), rewrite_tests.tutor_tests.write
+
+        def begin_and_write(*arguments):
+            self.save_progress(tests={"1": [True]})
+            return written(*arguments)
+
+        with mock.patch.object(rewrite_tests.tutor_tests, "write", begin_and_write):
+            self.assertEqual(self.ask()[0], [2, 3])
+        self.assertEqual(self.rows(1), before)
+
+    def test_the_command_says_what_came_of_it(self):
+        command = [*self.copy_app(), KEY, "--provider", "codex", "--helper"]
+        log = self.folder / "asked.jsonl"
+        with subprocess.Popen(
+            [*command, FAKE], stdout=subprocess.PIPE, text=True,
+            env={**os.environ, "FAKE_TUTOR": "slow", "FAKE_TUTOR_LOG": str(log)},
+        ) as running:  # fmt: skip
+            deadline = time.time() + 20
+            while not log.exists() and time.time() < deadline:
+                time.sleep(0.05)
+            running.terminate()
+            self.assertEqual(running.wait(timeout=10), 1)
+            self.assertEqual(
+                running.stdout.read().splitlines()[-1], "ERROR This was stopped before a test was finished."
+            )
+
+        def run(helper, behaviour=""):
+            environment = {**os.environ, "FAKE_TUTOR": behaviour}
+            done = subprocess.run([*command, helper], capture_output=True, text=True, env=environment)
+            return done.returncode, done.stdout.splitlines()[-2:]
+
+        self.assertEqual(run("/nowhere"), (1, ["ERROR The ChatGPT helper was not found. Check Tutor Settings."]))
+        code, lines = run(FAKE, "garbage")
+        self.assertEqual((code, lines[0]), (1, "0 of 3 tests written"))
+        self.assertRegex(lines[1], r"^ERROR An answer could not be used as a test\. The answer was not")
+        self.assertEqual(run(FAKE), (0, ["3 tests have new questions from ChatGPT.", "OPEN " + KEY]))
+
+    def test_the_finished_tests_are_kept_when_nobody_listens_any_more(self):
+        listener, output = os.pipe()
+        os.close(listener)
+        command = [*self.copy_app(), KEY, "--provider", "codex", "--helper", FAKE]
+        subprocess.run(command, stdout=output, stderr=subprocess.DEVNULL, timeout=60)
+        os.close(output)
+        self.assertEqual(json.loads(self.files()["meta.json"])["generated"], ["ChatGPT"] * 3)
 
 
 if __name__ == "__main__":

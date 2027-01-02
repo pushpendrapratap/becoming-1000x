@@ -44,8 +44,8 @@ from pdf_figures import find_shown, write_regions
 from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
 from pdf_paragraphs import CAPTION, HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
-from question_rules import RULES
-from rewrite_tests import _sources
+from question_rules import RULES, UNANSWERED
+from rewrite_tests import sources_of
 from voice import audio_id
 
 # What can follow such a name, as in "References and Further Reading". With anything else it is a
@@ -775,7 +775,7 @@ def _page_list(numbers):
 
 
 def write_tests(sources, use_ai):
-    """One test per chapter and a final one. Also returns which of them AI wrote."""
+    """One test per chapter and a final one. Also returns which of them AI wrote, as write_questions does."""
     # The final test samples every chapter equally, however long it is.
     sample = [pair for source in sources for pair in _spread(source, 20)]
     banks = QuestionBanks()
@@ -844,8 +844,7 @@ def compile_book(pdf, folder, use_ai=True):
         pages=len(document),
         chapters=narration.chapters,
         items=narration.items,
-        generated=written_by_ai,
-        questionRules=RULES,
+        **_about_tests(written_by_ai),
         ocr=sum(page.used_ocr for page in pages),
         problems=find_problems(narration, pages),
     )
@@ -866,7 +865,7 @@ def make_missing(missing, edition, pdf, folder, use_ai=True):
     """Make in folder what an edition of this PDF lacks. Its own book.js says what that must fit.
 
     The saved progress, lessons and listening notes count the passages of that file, and a new
-    import can divide the text in other places. So the file is read and never made again.
+    import can divide the text in other places. So its passages are read and never made again.
     """
     try:
         book = read_script(edition / "book.js")
@@ -876,7 +875,6 @@ def make_missing(missing, edition, pdf, folder, use_ai=True):
             f" to the Trash and import the same PDF again. It is in the folder {edition}"
         ) from error
     shutil.copyfile(pdf, folder / "source.pdf")
-    _write_meta(folder, book)
     (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")
     if any(name.startswith(("pages", "figures/")) for name in missing):
         (folder / "pages").mkdir()
@@ -885,11 +883,21 @@ def make_missing(missing, edition, pdf, folder, use_ai=True):
             pages = _read_pages(document, folder, survey(document))
         write_script(folder / "pages.js", "pageText", _page_text(pages))
     if "tests.js" in missing:
-        banks, _ = write_tests(_sources(book), use_ai)
+        banks, written_by_ai = write_tests(sources_of(book), use_ai)
         banks.write(folder)
+        book |= _about_tests(written_by_ai)
+    write_script(folder / "book.js", "book", book)
+    _write_meta(folder, book)
     if "regions.js" in missing:
-        shutil.copyfile(edition / "book.js", folder / "book.js")
         write_regions(folder)
+
+
+def _about_tests(written_by_ai):
+    """What a book notes about its tests, for its page and for rewrite_tests.py."""
+    return dict(
+        generated=[bool(by_ai) for by_ai in written_by_ai],
+        questionRules=UNANSWERED if None in written_by_ai else RULES,
+    )
 
 
 def _write_meta(folder, book):
@@ -1003,6 +1011,8 @@ def install(pdf):
                 )
         elif missing:
             make_missing(missing, destination, copy, edition)
+            if "tests.js" in missing:  # these say who wrote them
+                missing += [name for name in ("book.js", "meta.json") if name not in missing]
             fill_in(missing, edition, destination)
     return key
 

@@ -3,6 +3,7 @@
     NAMES       the fields, each with its name and one line for the learner
     guess       the field that a book or repository seems to belong to
     guidance    what the tutor is told about teaching it
+    asking      the same about testing it
     domain      the short form, for a repository about something else than programming
 
 Nobody remembers chemistry in another way than history, so every lesson asks, shows and repeats
@@ -695,6 +696,22 @@ def guidance(k, second=None, paper=False):
         lines.append(f"Where it turns to {_in_a_sentence(second)}, {FIELDS[second].also}.")
     if paper:
         lines.append(PAPER)
+    return "\n".join(lines)
+
+
+def asking(k, second=None):
+    """What the tutor is told about testing a text of field k that also touches the field second."""
+    k = k if k in FIELDS else GENERAL
+    field = FIELDS[k]
+    lines = [
+        f"THE FIELD: {field.name}",
+        "",
+        f"The learner should be able to {field.goal}.",
+        f"Ask {field.ask}.",
+        field.check,
+    ]
+    if second in FIELDS and second != k and FIELDS[second].also:
+        lines.append(f"Where it turns to {_in_a_sentence(second)}, {FIELDS[second].also}.")
     return "\n".join(lines)
 
 

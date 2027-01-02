@@ -916,6 +916,18 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(len(model.requests), 3)
         self.assertTrue(all(q.reason in sentences(HIVE) for q in questions))
 
+    def test_a_model_without_any_answer_can_be_asked_another_time(self):
+        """None says so. Bad answers would be as bad the next time."""
+        refused, stopped = Refused("gave no answer"), NoReply("took too long")
+        model = mock.Mock(side_effect=refused)
+        _, by_ai, printed = self.ask(model)
+        self.assertIsNone(by_ai)
+        self.assertEqual(printed, "Using the words of the book: Apple Intelligence gave no answer.\n")
+        self.assertGreater(model.call_count, 4, "it may still answer about another passage")
+        self.assertIsNone(self.ask(mock.Mock(side_effect=stopped))[1])
+        # It stopped soon, too, but it had answered once.
+        self.assertIs(self.ask(mock.Mock(side_effect=[ABOUT_A_FIGURE, stopped]))[1], False)
+
     def test_questions_in_another_language_are_kept(self):
         german = [
             written(
@@ -1015,7 +1027,7 @@ class HelperTests(unittest.TestCase):
                 if program:
                     self.program(program)
                 questions, by_ai, printed = self.ask()
-                self.assertFalse(by_ai)
+                self.assertIsNone(by_ai)
                 self.assertEqual(printed, f"Using the words of the book: Apple Intelligence {message}.\n")
                 self.assertIn(cause, self.cause.getvalue())
                 self.assertEqual(len(self.cause.getvalue().splitlines()), bool(cause))
@@ -1025,7 +1037,7 @@ class HelperTests(unittest.TestCase):
         self.program("exec sleep 30")
         with mock.patch.object(pdf_questions, "SECONDS_PER_CHAPTER", 0.1):
             _, by_ai, printed = self.ask()
-        self.assertFalse(by_ai)
+        self.assertIsNone(by_ai)
         self.assertIn("took too long", printed)
 
     def test_text_recall_can_be_chosen_at_any_time(self):
@@ -1042,7 +1054,7 @@ class HelperTests(unittest.TestCase):
                     with mock.patch.multiple(sys, argv=arguments, stdin=keyboard):
                         _, by_ai, printed = self.ask()
                     press.join()
-                self.assertFalse(by_ai)
+                self.assertIs(by_ai, False, "the learner chose the words of the book")
                 self.assertEqual("was skipped" in printed, bool(delay))
 
 

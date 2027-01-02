@@ -142,7 +142,7 @@ class Index:
     @cached_property
     def field(self):
         """The field that the book seems to belong to."""
-        return _guessed_field(self.edition)
+        return guessed_field(self.edition)
 
     @property
     def teaching(self):
@@ -273,7 +273,7 @@ class Index:
         return f"q{max(taken, default=0) + 1}"
 
 
-def _guessed_field(edition):
+def guessed_field(edition):
     """The field that a book or repository seems to belong to, as fields.guess describes it."""
     if edition.is_code:
         paths_of_files = [file["path"] for file in edition.files]
@@ -1104,6 +1104,16 @@ def plan(edition):
     return 0
 
 
+def cancel_when_told(tutor):
+    """Cancel when this script is told to stop, because the helpers must not outlive it."""
+    signal.signal(signal.SIGTERM, tutor.cancel)  # by the app, when the person cancels
+    # A helper has a group of its own, so Ctrl-C in a terminal only reaches this script.
+    signal.signal(signal.SIGINT, tutor.cancel)
+    # The same for a closed terminal window, unless the script was started with nohup.
+    if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, tutor.cancel)
+
+
 def make(edition, arguments, stoppable=False):
     """Write the requested lessons. Returns the exit code."""
     output = threading.Lock()
@@ -1137,13 +1147,7 @@ def make(edition, arguments, stoppable=False):
             walkthrough.EFFORT[arguments.walk],
         )
     if stoppable:
-        # The app stops this script when the person cancels. Helpers must not outlive it.
-        signal.signal(signal.SIGTERM, tutor.cancel)
-        # A helper has a group of its own, so Ctrl-C in a terminal only reaches this script.
-        signal.signal(signal.SIGINT, tutor.cancel)
-        # The same for a closed terminal window, unless the script was started with nohup.
-        if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
-            signal.signal(signal.SIGHUP, tutor.cancel)
+        cancel_when_told(tutor)
     if not os.access(arguments.helper, os.X_OK):
         say(f"ERROR The {TUTORS[arguments.provider]} helper was not found. Check Tutor Settings.")
         return 1
@@ -1204,14 +1208,14 @@ def make(edition, arguments, stoppable=False):
     if not failures:
         say("DONE")
         return 0
-    reason = " ".join(str(_main_reason(failures)).split())
+    reason = " ".join(str(main_reason(failures)).split())
     if len(wanted) > 1:
         reason = f"{len(failures)} of {len(wanted)} lessons could not be written. {reason}"
     say(f"ERROR {reason}")
     return 1
 
 
-def _main_reason(failures):
+def main_reason(failures):
     """The limit or the sign-in explains a whole batch, whichever lesson happened to fail first."""
     account = (failure for failure in failures if isinstance(failure, AccountFailure))
     return next(account, failures[0])
@@ -1235,7 +1239,7 @@ def make_walkthrough(edition, index, tutor, arguments, say):
     else:
         total = len(index.walk["chapters"])
         reason = f"{len(failures)} of {total} chapters could not be explained."
-        reason += f" {_main_reason(failures)}" if failures else ""
+        reason += f" {main_reason(failures)}" if failures else ""
     if tutor.cancelled.is_set():
         return 2
     say(f"ERROR {' '.join(reason.split())}" if failures else "DONE")

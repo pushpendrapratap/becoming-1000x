@@ -283,6 +283,23 @@ def book_chapter(edition, chapter, passage=None, question=""):
     return _book_text(edition, start, end, minimum=1, elsewhere=elsewhere)
 
 
+def chapter_for_test(edition, chapter):
+    """What a test about a chapter is written from: the same text and code as for a lesson, without the
+    figures. A very long chapter is represented by parts that are spread over all of it."""
+    start, end = edition.book["chapters"][chapter]["at"], edition.chapter_end(chapter)
+    parts = _split_chapter(edition.book["items"], start, end)
+    words = sum(size for *_, size in parts)
+    if words <= QUESTION_WORDS:
+        return _book_text(edition, start, end, minimum=1, figures=False)
+    count = max(2, len(parts) * QUESTION_WORDS // words)
+    spread = [parts[round(n * (len(parts) - 1) / (count - 1))] for n in range(count)]
+    texts = [_book_text(edition, first, after, minimum=1, figures=False) for first, after, _ in spread]
+    return Source(
+        "\n\n".join(source.text for source in texts),
+        BookContext([passage for source in texts for passage in source.context.passages]),
+    )
+
+
 def listing(item, lines):
     """What a visual stop shows in letters, as the tutor gets it: its code, or the words in a figure.
 
@@ -320,11 +337,12 @@ def figure_list(items, stops):
     ]
 
 
-def _book_text(edition, start, end, minimum, edges=None, elsewhere=()):
+def _book_text(edition, start, end, minimum, edges=None, elsewhere=(), figures=True):
     """The passages from start to end, and what an answer about them is checked against.
 
     edges is where the first deep dive of a chapter ends and where its last one begins.
-    elsewhere holds the numbers of passages from other parts of the book.
+    elsewhere holds the numbers of passages from other parts of the book. figures says whether the
+    answer may show them.
     """
     items = edition.book["items"]
     lines, passages, stops, code = [], [], {}, {}
@@ -356,11 +374,12 @@ def _book_text(edition, start, end, minimum, edges=None, elsewhere=()):
         if item.get("focus"):
             # What is narrated at a visual stop is Cadence's own cue, not a sentence of the book,
             # so it is offered as a figure and cannot be quoted.
-            label = f"F{len(stops) + 1}"
-            stops[label] = number
-            lines.append(
-                f"[Figure {label} on page {item['p']}: {item.get('title') or 'page detail'}]"
-            )
+            if figures:
+                label = f"F{len(stops) + 1}"
+                stops[label] = number
+                lines.append(
+                    f"[Figure {label} on page {item['p']}: {item.get('title') or 'page detail'}]"
+                )
             if words:
                 code[number] = words
                 lines += listing(item, words)

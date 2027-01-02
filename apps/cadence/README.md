@@ -6,7 +6,7 @@ A Mac app that turns a PDF book, research paper or code repository into a course
 
 Try **Interactive lessons → Try the print shop** to compare two tools offline. **Build a lab** asks the tutor you choose for an experiment about the current chapter. **[Check coverage](docs/user-guide.md#check-coverage)** shows where source text may be missing.
 
-Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** written by your own Claude or ChatGPT account. A lesson explains a book chapter or part of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
+Everything runs on your Mac. Two things can go online, and both are off until you choose them: grading, and **animated lessons** and chapter tests written by your own Claude or ChatGPT account. A lesson explains a book chapter or part of a codebase with pictures that build up while a voice explains them, and every scene is checked against the source. A repository can also get a **walkthrough**: the big picture, requests followed from start to end, and every part, with an account of what was left out.
 
 **New PDFs** offer chapter animations and deep dives together. Review the tutor and lesson count once, then keep reading as they finish. For an existing book, open **Lessons** to create missing lessons in one batch. In the player, click the name of the lesson to open a deep dive or **Overview** to return. Each keeps its own place. If you switch lessons while one is loading, only your latest choice opens. Closing the dialog cancels the pending selection. If a lesson changes while loading, select it again in **Lessons**.
 
@@ -50,6 +50,7 @@ Keep `Cadence.app` in this folder, because it uses the files beside it. Add it t
                                              ──► pipeline/transcribe.py  (speech to text)
                                              ──► Apple Intelligence or a provider you choose (grading)
                                              ──► pipeline/tutor.py ──► Claude or ChatGPT helper (lessons)
+                                             ──► pipeline/rewrite_tests.py ──► Apple Intelligence or that helper (tests)
 ```
 
 The JavaScript decides what to show. The Swift app does what a web page cannot: files, microphone, processes and Keychain. [docs/architecture.md](docs/architecture.md) lists every message and file format.
@@ -64,12 +65,13 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Change how PDFs are split into chapters | `plan_route` in `pipeline/import_pdf.py` |
 | Fix a PDF that is read badly | `pipeline/pdf_paragraphs.py` decides which lines belong together, and `pdf_pages.py` what is code, a page number or a scan. First add the layout to `tests/python/test_pdf_layouts.py`, so that it stays fixed |
 | Show another part of a page at a visual stop | `pipeline/pdf_figures.py` finds the figure, listing or table. Delete an edition's `regions.js`, and it is found again when you open the book |
-| Change which test questions are refused, or how they are made without AI | `pipeline/question_rules.py` and `pipeline/text_questions.py`. The instructions for Apple Intelligence are in `helper/StudyHelper.swift`. First add the bad question to `tests/python/test_pdf_questions.py` |
+| Change which test questions are refused, or how they are made without AI | `pipeline/question_rules.py` and `pipeline/text_questions.py`. The instructions for Apple Intelligence are in `pipeline/model_questions.py`. First add the bad question to `tests/python/test_pdf_questions.py` |
 | Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
 | Support another programming language | `DECLARATIONS`, `IMPORTS` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
 | Change how a field is taught, or add one | `pipeline/fields.py`. A new field needs a short text of your own in `tests/fields/` and the new number of fields in `tests/python/test_fields.py` |
 | Change how lessons teach | The instructions in `pipeline/tutor_prompts.py`, or `walkthrough_prompts.py` for a walkthrough. Lessons made from then on follow them |
+| Change what a tutor asks in chapter tests | `pipeline/tutor_tests.py`, and `ask` in the fields of `pipeline/fields.py`. Try a change on chapters of several fields, and compare the tests with the earlier ones without knowing which is which |
 | Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter and its optional deep dives are selected, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
 | Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
 | Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`, which also explain what every kind shares. The kinds for running programs and data are in `scenes-data`, maths in `scenes-math`, quantities in `scenes-amounts`, and time, arguments, texts and levels in `scenes-ideas`. Open `tests/lessons/demo.html` to see every kind |

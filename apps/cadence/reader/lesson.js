@@ -859,9 +859,11 @@ function updateTutor(label) {
   window.tutorLabel = String(label || '')
   L.queuedWalk = null
   lessonNeedPlan()
+  if (tab === 2) draw() // only a tutor may have better tests to offer
   // A form that names who gets the text must not stay open when that is someone else now.
   // With the same tutor only the model can have changed.
-  if (L.view === 'prepare') prepareBook('import')
+  if (dlg.open && $('panel').querySelector('#betterQuestions')) betterQuestions()
+  else if (L.view === 'prepare') prepareBook('import')
   else if (same && L.view === 'confirm') send('tutorModel')
   else if (L.view === 'path') window.Discovery?.path()
   else if (L.view === 'player') lessonPartsBar()

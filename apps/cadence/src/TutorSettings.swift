@@ -46,7 +46,7 @@ import AppKit
         alert.messageText = "Who writes your lessons?"
         alert.informativeText =
             "Lessons are written by your own Claude or ChatGPT account, through its command-line helper and with that helper’s sign-in.\n\n"
-            + "To write a lesson, Cadence sends the text of that part of the book, or files and commit messages of the repository, to the provider. Its terms and data policies apply. Your notes, answers, audio and the PDF file are never sent.\n\n"
+            + "To write a lesson or the test of a chapter, Cadence sends the text of that part of the book, or files and commit messages of the repository, to the provider. Its terms and data policies apply. Your notes, answers, audio and the PDF file are never sent.\n\n"
             + "A tutor can only read. For a repository, Claude may read a temporary copy of the snapshot, and ChatGPT gets the files Cadence picks.\n\n"
             + "Lessons can be wrong. Each scene shows whether its source was found."
         alert.addButton(withTitle: "Save")

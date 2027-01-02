@@ -86,20 +86,28 @@ loadEdition(edition).run(`
   // Those with an answer, an explanation or a review card stay as they are.
   const saved = JSON.stringify(S)
   S.tests = { 1: [{ ok: true }], 2: [] }
-  assert.equal(untouchedTests(), everyTest - 1)
+  assert.equal(openTests().length, everyTest - 1)
   S.tests = {}
   S.retakes = { 1: [] }
   S.oral = { '1-3': { stage: 'initial' } }
   S.cards = { '2-0': { level: 0, due: 1 }, '2-1': { level: 0, due: 1 } }
-  assert.equal(untouchedTests(), everyTest - 2)
+  assert.equal(openTests().length, everyTest - 2)
   assert.equal(offer(), 'For the ' + (everyTest - 2 === 1 ? 'test' : everyTest - 2 + ' tests') + ' you haven’t begun')
   for (let ch = 1; ch <= everyTest; ch++) S.cards[ch + '-0'] = { level: 0, due: 1 }
   assert.equal(offer(), undefined, 'nothing could change')
   Object.assign(S, { tests: {}, retakes: {}, oral: {}, cards: {} })
 
+  // Without a tutor this Mac writes them, and the panel says where better ones could come from.
+  const asked = (label) => {
+    sent.length = 0
+    eval($('panel').innerHTML.match(new RegExp('onclick="([^"]+)"[^>]*>' + label + '<'))[1])
+    return sent.find((message) => message.op === 'rewriteQuestions')
+  }
   betterQuestions()
   assert.match($('panel').innerHTML, new RegExp(everyTest + ' tests have no answer yet'))
-  assert.match($('panel').innerHTML, /rewriteQuestions/)
+  assert.match($('panel').innerHTML, /An earlier version of Cadence wrote/)
+  assert.match($('panel').innerHTML, /tutorSettings/)
+  assert.deepEqual(asked('Let this Mac write them'), { op: 'rewriteQuestions' })
   importing('Reading the questions…', 'questions')
   assert.equal(shown(), 'Reading the questions…')
   assert.match($('panel').innerHTML, /Writing better questions.*go on reading.*text recall.*>Stop</)
@@ -108,6 +116,62 @@ loadEdition(edition).run(`
   importing('Writing new questions for test 1 of ' + everyTest, 'questions')
   assert.ok(!dlg.open)
   assert.match($('toast').textContent, /^The questions are still being written.*⌘O/)
+
+  // A tutor writes better ones for every book, and its name on the panel says who gets the text.
+  closePanel()
+  const panelWith = (part) => $('panel').innerHTML.includes(part)
+  book.questionRules = 1
+  assert.equal(offer(), undefined)
+  updateTutor('Claude')
+  assert.match($('list').innerHTML, /Write better questions/, 'the list that is open changes with the tutor')
+  assert.equal(offer(), 'For the ' + everyTest + ' tests you haven’t begun', 'also for the newest questions of this Mac')
+  book.generated[0] = 'ChatGPT'
+  assert.deepEqual(openTests(), [...tests.keys()].slice(2), 'but not in place of those of a tutor')
+  betterQuestions()
+  assert.match($('panel').innerHTML, /sent to Claude\. This uses your plan/)
+  assert.ok(!panelWith('this Mac write them') && !panelWith('tutorSettings'))
+  L.index = { field: { k: 'general' }, fields: [['general', 'General', ''], ['medicine', 'Medicine', '']] }
+  window.canChooseField = true
+  S.field = 'medicine'
+  assert.deepEqual(asked('Let Claude write them'), { op: 'rewriteQuestions', tutor: 'Claude', field: 'medicine' })
+  importing('Reading the questions…', 'tests')
+  assert.match($('panel').innerHTML, /tutor writes the tests.*finished tests are kept.*>Stop</)
+  assert.ok(!panelWith('text recall'))
+  // After Stop the program still says what it has finished. That is no news of ongoing work.
+  toast('')
+  importNoted = false
+  eval($('panel').innerHTML.match(/onclick="([^"]+)"[^>]*>Stop</)[1])
+  closePanel()
+  importing('2 tests have new questions from Claude. The others stay as they are.', 'tests')
+  assert.equal($('toast').textContent, '')
+  // A test that one begins has the same offer, until the first answer.
+  const offersMore = (key) => {
+    session = { keys: [key], index: 0, ch: 2 }
+    question()
+    return $('panel').innerHTML.match(/onclick="([^"]+)">Get better questions</)?.[1]
+  }
+  assert.ok(!offersMore('1-0'), 'a tutor wrote this one')
+  eval(offersMore('2-0'))
+  assert.match($('panel').innerHTML, /sent to Claude.*onclick="test.2."[^>]*>Not now</)
+  S.tests[2] = [{ ok: true }]
+  assert.ok(!offersMore('2-1'))
+  delete S.tests[2]
+  closePanel()
+  // Apple Intelligence can be asked again when it gave no answer, with or without a tutor.
+  book.questionRules = 0
+  betterQuestions()
+  assert.match($('panel').innerHTML, /gave no answer while this book was imported/)
+  assert.ok(panelWith('Let Claude write them') && panelWith('Let this Mac write them'))
+  // Another tutor was chosen in another window.
+  $('panel').querySelector = (selector) => (selector === '#betterQuestions' ? {} : null)
+  updateTutor('ChatGPT')
+  $('panel').querySelector = () => null
+  assert.match($('panel').innerHTML, /sent to ChatGPT/)
+  updateTutor('')
+  closePanel()
+  book.generated[0] = true
+  delete book.questionRules
+  delete S.field
 
   // They take the place of the old ones in the open page. One that is on the screen is asked anew.
   const fresh = () => JSON.parse(JSON.stringify({ tests, rubrics, repairs, caseBank }))
@@ -121,22 +185,28 @@ loadEdition(edition).run(`
   const find1 = $('panel').querySelector
   $('panel').querySelector = (selector) => (selector === '.question' && $('panel').innerHTML.includes('class="question"') ? { style: {}, focus() {} } : null)
   assert.doesNotMatch($('panel').innerHTML, /never wait/)
-  newQuestions(banks, '3 tests have new questions.')
+  const about = { generated: tests.slice(1).map(() => true), questionRules: 1 }
+  newQuestions(banks, '3 tests have new questions.', about)
   assert.match($('panel').innerHTML, /never wait/)
   assert.equal($('toast').textContent, '3 tests have new questions.')
   for (const [name, rows] of Object.entries(queue)) assert.equal(JSON.stringify(rows), JSON.stringify(banks[name]), name)
   assert.equal(offer(), undefined, 'and the offer is gone')
+  // A question says who wrote it.
+  assert.match($('panel').innerHTML, /Made on this Mac · Check against PDF/)
+  about.generated[0] = 'Claude'
+  newQuestions(banks, '', about)
+  assert.match($('panel').innerHTML, /Written by Claude · Check against PDF/)
   // An answered question stays on the screen until you go on.
   banks.tests[1][0][1] = 'Another one?'
   session.answered = true
-  newQuestions(banks, '')
+  newQuestions(banks, '', about)
   assert.match($('panel').innerHTML, /never wait/)
   closePanel()
   $('panel').querySelector = find1
 
   // The panel that waited for them is closed, or says why there are none.
   importing('Writing new questions for test 2 of 3')
-  newQuestions(banks, 'One test has new questions.')
+  newQuestions(banks, 'One test has new questions.', about)
   assert.ok(!dlg.open)
   importing('Writing new questions for test 2 of 3')
   questionsFailed('The <b>disk</b> is full.')

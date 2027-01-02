@@ -10,8 +10,9 @@ import re
 
 from pdf_paragraphs import split_sentences
 
-# Stored with a book as book.questionRules. Its page offers better questions while that is missing.
+# Stored with a book as book.questionRules. Its page offers better questions while that is missing or 0.
 RULES = 1
+UNANSWERED = 0  # instead, when Apple Intelligence was asked for questions and gave no answer
 
 # ---- Words
 
@@ -410,15 +411,24 @@ LONGEST = 1.5, 12  # times and characters longer than the other answers that giv
 
 def flaw(question, around=""):
     """What is wrong with a question, or None. around is the text it was made from."""
-    answer, wrong = question.answer, [question.wrong, question.other]
+    answer, wrong = question.answer, [text for text in (question.wrong, question.other) if text]
     if around and not is_english(around):
         asks = re.search(r"[?？؟]\W*$", question.prompt)
         return _flaw_of_answers(answer, wrong) if asks else "is not a question"
     return (
         _flaw_of_prompt(question.prompt, around)
+        or ("the answer only judges" if JUDGES.search(answer) else None)
         or _flaw_of_answers(answer, wrong)
         or _flaw_of_both(question.prompt, answer, wrong, around)
     )
+
+
+def flaw_aloud(question):
+    """The same for a question that is answered aloud. It can be a request, such as "Explain why …", and
+    its answer a judgement, such as "It is good evidence for the prices", because the reason is asked for too."""
+    if ON_THE_PAGE.search(question.prompt):
+        return "points at the page"
+    return _flaw_of_answers(question.answer, [question.wrong])
 
 
 def _flaw_of_prompt(prompt, around):
@@ -458,9 +468,7 @@ def _defines(text, word):
 def _flaw_of_answers(answer, wrong):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
-    if JUDGES.search(answer):
-        return "the answer only judges"
-    if any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) == _said(wrong[1]):
+    if any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) in map(_said, wrong[1:]):
         return "two answers say the same"
     times, more = LONGEST
     longest = max(map(len, wrong))
@@ -474,7 +482,7 @@ def _flaw_of_answers(answer, wrong):
 def _flaw_of_both(prompt, answer, wrong, around):
     right, *others = (ideas(text) for text in [answer, *wrong])
     asked = ideas(prompt)
-    own = right - others[0] - others[1]  # words that all answers share do not give one away
+    own = right.difference(*others)  # words that all answers share do not give one away
     # A question that describes a case first has to name what the answers are about.
     if len(split_sentences(prompt)) == 1 and own and 2 * len(own & asked) > len(own):
         if not any(other & asked for other in others):

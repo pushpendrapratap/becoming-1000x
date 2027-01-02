@@ -1,28 +1,40 @@
 """Give a PDF that is already in the library better test questions.
 
     rewrite_tests.py EDITION [--interactive]
+    rewrite_tests.py EDITION --provider claude|codex --helper PATH [--model NAME] [--field KEY]
 
 Importing the same PDF again only opens its edition, so a book keeps the questions it was imported
-with. This judges them by the rules of question_rules.py and replaces those that fail, in the
-tests that nobody has begun. A test that was begun keeps its questions, because the saved answers
-and review cards only have the number of a question.
+with. The first form works on this Mac. It judges the questions by the rules of question_rules.py
+and replaces those that fail. The second has a tutor write whole tests (tutor_tests.py). The text of
+the chapters goes to that account, as for a lesson.
+
+A test that was begun keeps its questions either way, because the saved answers and review cards
+only have the number of a question.
 
 Prints progress lines, of which the last is a sentence about the result, then "OPEN <edition key>"
 or "ERROR <reason>", like the importers. The app runs this for an open book and hands its page the
 new questions. Without the app, close the book first: its page would go on with the old questions
 and save answers to them. With --interactive, any input on stdin skips AI questions for the tests
-that are left.
+that are left. Stopping the first form changes nothing. Stopping the second keeps what the tutor has
+finished, because that counts as usage.
 """
 
+import argparse
+import contextlib
 import json
 import os
 import re
 import signal
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import fields
 import paths
+import tutor
+import tutor_sources
+import tutor_tests
 from edition import (
     QUESTION_FILES,
     Question,
@@ -33,11 +45,12 @@ from edition import (
 )
 from pdf_paragraphs import NEW_ITEM, SENTENCE_END
 from pdf_questions import write_questions
-from question_rules import RULES, flaw, same_wording
+from question_rules import RULES, UNANSWERED, flaw, same_wording
 
 # The importer puts the same words around the questions of a test.
 TEACH_BACK, EXPLAIN = "Teach these three points in your own words.", "Explain your answer."
 NOTHING_NEW = "Nothing better was found, so the questions stay as they are."
+NO_ANSWER = "Apple Intelligence gave no answer. Try again later."
 SHORTEST_PART = 80  # characters. The importer cuts long sentences, but never earlier than this
 # Older importers left words in two parts: where a line of print ended, as in "spe-cific", and after
 # letters that are printed as one, as in "fulfi ll".
@@ -46,59 +59,126 @@ AFTER_FI = re.compile(r"(?<!-)\b(?!wifi\b)([^\W\d_]*f[il]) (?=[a-z])", re.I)
 WHOLE_WORD = re.compile(r"(?<![\w-])[^\W\d_]+(?![\w-])")
 
 
+class Tests:
+    """The tests of an edition, of which some are replaced.
+
+    stored   each test as its entries in the four files, from number 1 on
+    writers  who wrote each: a tutor's name, True for Apple Intelligence or False for nobody, when
+             the questions were made from the words of the book. book.generated in the edition
+    fixed    the numbers of those that stay as they are
+    """
+
+    def __init__(self, folder):
+        if not is_complete(folder):
+            raise ValueError("This book is not in the library, or some of its files are missing.")
+        self.folder = folder
+        self.book = read_script(folder / "book.js")
+        if "generated" not in self.book:
+            raise ValueError("Only the tests of an imported PDF can be written again.")
+        self.stored = list(zip(*(read_script(folder / name) for name in QUESTION_FILES), strict=True))
+        self.writers = list(self.book["generated"])
+        if not len(self.stored) - 1 == len(self.writers) == len(self.book["chapters"]):
+            raise ValueError("The tests of this book do not match its chapters.")
+        # A tutor's tests are better than what is written here, and cost something.
+        self.fixed = _begun(folder) | {n for n, by in enumerate(self.writers, 1) if isinstance(by, str)}
+        self.new = {}  # number -> (test, writer)
+
+    def publish(self, rules):
+        """Save the new tests and return their numbers. rules is what the edition notes about them."""
+        # The book can be open, and writing takes minutes. A test that was begun meanwhile stays, too.
+        begun = _begun(self.folder)
+        new = {number: made for number, made in self.new.items() if number not in begun}
+        for number, (test, writer) in new.items():
+            self.stored[number], self.writers[number - 1] = test, writer
+        if new or self.book.get("questionRules") != rules:
+            self.book["generated"] = self.writers
+            if rules is not None:
+                self.book["questionRules"] = rules
+            _publish(self.folder, self.stored, self.book)
+        return sorted(new)
+
+
 def rewrite_tests(folder, use_ai=True):
     """Replace the bad questions in the tests nobody has begun. Returns the numbers of those tests."""
-    if not is_complete(folder):
-        raise ValueError("This book is not in the library, or some of its files are missing.")
-    book = read_script(folder / "book.js")
-    if "generated" not in book:
-        raise ValueError("Only the tests of an imported PDF can be written again.")
-    begun = _begun(folder)
-    stored = list(zip(*(read_script(folder / name) for name in QUESTION_FILES), strict=True))
-    old = list(stored), list(book["generated"])
-    sources = _sources(book)
+    tests = Tests(folder)
+    sources = sources_of(tests.book)
     # The final test samples every chapter equally, as in import_pdf.py.
     sources.append([pair for source in sources for pair in source[:: len(source) // 20 + 1]])
-    if not len(stored) - 1 == len(sources) == len(book["generated"]):
-        raise ValueError("The tests of this book do not match its chapters.")
 
     kept = [None]  # for each test the good questions, and None for the others
     for number, source in enumerate(sources, 1):
         text = " ".join(text for _, text in source)
         good = []
-        for question in _questions(stored[number]):
-            stays = question and (number in begun or _is_good(question, text, good))
+        for question in _questions(tests.stored[number]):
+            stays = question and (number in tests.fixed or _is_good(question, text, good))
             good.append(question if stays else None)
         kept.append(good)
     asked = [q.reason for questions in kept[1:] for q in questions if q]
 
-    rewritten = []
+    answered = []  # whether Apple Intelligence did, for each test that it was asked about
     for number, source in enumerate(sources, 1):
-        if number in begun or all(kept[number]):
+        if number in tests.fixed or all(kept[number]):
             continue
         print(f"Writing new questions for test {number} of {len(sources)}", flush=True)
         questions, by_ai = write_questions(source, use_ai, asked, kept[number])
+        answered.append(by_ai is not None)
         # The words of the book give nothing better than they gave before. Only the model may.
-        before = _questions(stored[number])
+        before = _questions(tests.stored[number])
         questions = [
             had if _hides_a_fair_word(had, before) and (not by_ai or "____" in new.prompt) else new
             for had, new in zip(before, questions)
         ]
         asked += [question.reason for question in questions]
         test = _banks([questions])[1]
-        if test != stored[number]:
-            stored[number] = test
-            written_before = book["generated"][number - 1] and any(kept[number])
-            book["generated"][number - 1] = by_ai or written_before
-            rewritten.append(number)
-    # The book can be open, and writing takes minutes. A test that was begun meanwhile stays, too.
-    for number in _begun(folder).intersection(rewritten):
-        stored[number], book["generated"][number - 1] = old[0][number], old[1][number - 1]
-        rewritten.remove(number)
-    if rewritten or book.get("questionRules") != RULES:
-        book["questionRules"] = RULES
-        _publish(folder, stored, book)
-    return rewritten
+        if test != tests.stored[number]:
+            tests.new[number] = test, bool(by_ai or (tests.writers[number - 1] and any(kept[number])))
+    return tests.publish(UNANSWERED if answered and not any(answered) else RULES)
+
+
+def rewrite_with_tutor(folder, writer, field=None, say=print):
+    """Have a tutor write the tests nobody has begun. Returns the numbers of those it wrote, and why
+    others failed. writer is a tutor.Tutor, and field is the key of how the learner has the book taught."""
+    name = tutor.TUTORS[writer.provider]
+    tests = Tests(folder)
+    edition = tutor_sources.Edition(folder)
+    teaching = dict(k=field) if field in fields.NAMES else tutor.guessed_field(edition)
+    names = [chapter["name"] for chapter in tests.book["chapters"]]
+    final = len(tests.stored) - 1
+    wanted = [number for number in range(1, final + 1) if number not in tests.fixed]
+    failures = []
+
+    def write(number):
+        if number == final:
+            written = [tests.new[n][0] if n in tests.new else tests.stored[n] for n in range(1, final)]
+            source = tutor_tests.ideas_of(names[1:], written)
+            request = tutor_tests.final_test(edition.title, source.text, teaching)
+        else:
+            source = tutor_sources.chapter_for_test(edition, number)
+            request = tutor_tests.chapter_test(edition.title, names[number], source.text, teaching)
+        return tutor_tests.write(request, source.context, lambda prompt: writer.ask(prompt, False)[0])
+
+    def finish(number, work):
+        try:
+            tests.new[number] = work(), name
+        except tutor.Cancelled:
+            return
+        except tutor.Failure as failure:
+            failures.append(failure)
+        say(f"{len(tests.new)} of {len(wanted)} tests written", flush=True)
+
+    if not wanted:
+        raise ValueError("Every test was begun or written by a tutor before, so all keep their questions.")
+    count = "1 test" if len(wanted) == 1 else f"{len(wanted)} tests"
+    say(f"Asking {name} for {count}", flush=True)
+    with ThreadPoolExecutor(tutor.at_a_time()) as pool:
+        # The final test connects what the others ask about, so it comes last.
+        waiting = {pool.submit(write, number): number for number in wanted if number != final}
+        for done in as_completed(waiting):
+            finish(waiting[done], done.result)
+    if final in wanted:
+        finish(final, lambda: write(final))
+    complete = len(tests.new) == len(wanted)
+    return tests.publish(RULES if complete else tests.book.get("questionRules")), failures
 
 
 def _begun(folder):
@@ -120,7 +200,7 @@ def _begun(folder):
         raise ValueError(problem) from error
 
 
-def _sources(book):
+def sources_of(book):
     """The text of each chapter as (page, paragraph) pairs, without what the importer added."""
     chapters = [[] for _ in book["chapters"]]
     for item in book["items"]:
@@ -210,21 +290,74 @@ def _publish(folder, stored, book):
         new = Path(scratch)
         banks.write(new)
         write_script(new / "book.js", "book", book)
-        meta = {**meta, **{key: book[key] for key in ("generated", "questionRules")}}
+        meta = {**meta, **{key: book[key] for key in ("generated", "questionRules") if key in book}}
         (new / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         for name in (*QUESTION_FILES, "book.js", "meta.json"):
             os.replace(new / name, folder / name)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
+def _on_this_mac(folder):
+    """Rewrite the tests here, and say how it went."""
     # Exit normally when the app cancels, so that the temporary folder is removed.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
+    count = len(rewrite_tests(folder))
+    silent = read_script(folder / "book.js")["questionRules"] == UNANSWERED
+    if count:
+        source = ", made from the words of the book" if silent else ""
+        return f"{_tests(count)} new questions{source}.{' ' + NO_ANSWER if silent else ''}"
+    return NO_ANSWER if silent else NOTHING_NEW
+
+
+def _with_tutor(folder, arguments):
+    """The same with the account that the arguments name."""
+    name = tutor.TUTORS[arguments.provider]
+    if not os.access(arguments.helper or "", os.X_OK):
+        raise ValueError(f"The {name} helper was not found. Check Tutor Settings.")
+    writer = tutor.Tutor(arguments.provider, arguments.helper, arguments.model)
+    tutor.cancel_when_told(writer)
+
+    def say(text, **options):
+        with contextlib.suppress(OSError):  # the tests are kept also when the app is gone
+            print(text, **options)
+
+    written, failures = rewrite_with_tutor(folder, writer, arguments.field, say)
+    new = f"{_tests(len(written))} new questions from {name}"
+    if writer.cancelled.is_set():
+        if not written:
+            raise ValueError("This was stopped before a test was finished.")
+        return f"{new}. The others stay as they are."
+    if not failures:
+        return f"{new}."
+    reason = tutor.main_reason(failures)
+    if not written:
+        raise reason
+    return f"{new}, and {len(failures)} could not be written. {reason}"
+
+
+def _tests(count):
+    return "1 test has" if count == 1 else f"{count} tests have"
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("edition", help="the key of a book in the library")
+    parser.add_argument("--interactive", action="store_true", help="read stdin. See model_questions.py")
+    parser.add_argument("--provider", choices=list(tutor.TUTORS), help="whose tutor writes the tests")
+    parser.add_argument("--helper", help="path of the account's command-line helper")
+    parser.add_argument("--model", default="", help="a model name the helper knows")
+    parser.add_argument("--field", help="how the book is taught, such as computer-systems")
+    arguments = parser.parse_args()
+    folder = paths.LIBRARY / arguments.edition
     try:
-        count = len(rewrite_tests(paths.LIBRARY / sys.argv[1]))
-        print(f"{count} {'test has' if count == 1 else 'tests have'} new questions." if count else NOTHING_NEW)
-        print("OPEN " + sys.argv[1], flush=True)
+        print(_with_tutor(folder, arguments) if arguments.provider else _on_this_mac(folder), flush=True)
     except Exception as error:
-        print("ERROR " + str(error), flush=True)
-        sys.exit(1)
+        print("ERROR " + " ".join(str(error).split()), flush=True)
+        return 1
+    print("OPEN " + arguments.edition, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

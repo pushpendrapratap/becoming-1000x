@@ -544,45 +544,83 @@ function daysUntilReview(level) {
 function lateness(card, day = today()) {
   return (day - card.due) / daysUntilReview(card.level)
 }
-// ---- New questions for a book that an earlier version of Cadence imported
+// ---- Better questions for an imported book
 
-/** The tests without any answer, explanation or review card. rewrite_tests.py leaves the others alone. */
-function untouchedTests() {
+/** The tutor that wrote a test, or "" for one that was made on this Mac. */
+const testTutor = (ch) => (typeof book.generated?.[ch - 1] === 'string' ? book.generated[ch - 1] : '')
+const testMaker = (ch) => (testTutor(ch) ? 'Written by ' + testTutor(ch) : 'Made on this Mac')
+/** The numbers of the tests that can get better questions: those without any answer, explanation or review
+    card that no tutor has written. rewrite_tests.py leaves the others alone, too. This Mac can only do better
+    than an earlier version of Cadence, or when Apple Intelligence gave no answer during the import. A tutor
+    always can. */
+function openTests() {
+  if (!window.canRewriteQuestions || !book.generated || (book.questionRules && !lessonTutor())) return []
   const answered = Object.entries({ ...S.tests, ...S.retakes }).filter(([, answers]) => answers?.length).map(([ch]) => ch),
     discussed = Object.keys({ ...S.oral, ...S.cards }).map((key) => key.split('-')[0]),
     begun = new Set([...answered, ...discussed])
-  return tests.slice(1).filter((_, i) => !begun.has(String(i + 1))).length
+  return [...tests.keys()].slice(1).filter((ch) => !begun.has(String(ch)) && !testTutor(ch))
 }
 /** Above the list of tests, while there is something to gain. */
 function offerQuestions() {
-  const count = window.canRewriteQuestions && book.generated && !book.questionRules ? untouchedTests() : 0
+  const count = openTests().length
   return count
     ? '<button onclick="betterQuestions()"><span class="num">' + icon('spark', 15) + '</span><span>Write better questions<small>For ' +
         (count === 1 ? 'the test' : 'the ' + count + ' tests') + ' you haven’t begun</small></span></button>'
     : ''
 }
-function betterQuestions() {
-  const count = untouchedTests()
+/** from is the test that was just opened, to which Not now returns. */
+function betterQuestions(from) {
+  const count = openTests().length,
+    tutor = lessonTutor(),
+    here = !book.questionRules, // this Mac can write better ones than those the book has
+    offer = (title, what, button) => '<div class="offer"><h3>' + title + '</h3><p>' + what + '</p>' + button + '</div>'
   panel(
     'Tests',
-    '<h2>Better questions for this book</h2><p>An earlier version of Cadence wrote the questions of this book. New ones ask why something happens and what follows from it. Fewer hide a word, and none points at a page you can’t see.</p><p class="summary">' +
-      (count === 1 ? 'One test has' : count + ' tests have') +
-      ' no answer yet. Cadence replaces the weak questions in ' + (count === 1 ? 'it' : 'them') +
-      '. Tests you have begun stay as they are. With Apple Intelligence this takes a few minutes, all on this Mac, and you can go on reading.</p><div class="actions">' +
-      btn('Write new questions', "send('rewriteQuestions')", 'solid') +
-      btn('Not now', 'closePanel()') +
+    '<h2 id="betterQuestions">Better questions for this book</h2><p>' +
+      (!here
+        ? 'The questions of this book were made on this Mac, each from one sentence. Many only ask for a detail.'
+        : book.questionRules === 0
+          ? 'Apple Intelligence gave no answer while this book was imported. So its questions were made from the words of the book, and many only ask for a detail.'
+          : 'An earlier version of Cadence wrote the questions of this book. Many only ask for a word.') +
+      ' ' + (count === 1 ? 'One test has' : count + ' tests have') +
+      ' no answer yet and can get better ones. Those you have begun stay as they are.</p>' +
+      (tutor
+        ? offer(
+            esc(tutor) + ' reads the chapters',
+            'It writes whole tests: why something happens, what follows from it, and a new case to decide. That takes about a minute for each test.</p><p class="summary">The text of the chapters is sent to ' +
+              esc(tutor) + '. ' + LESSON_COST,
+            btn('Let ' + esc(tutor) + ' write them', "rewriteQuestions('" + esc(tutor) + "')", 'solid'),
+          )
+        : '') +
+      (here
+        ? offer(
+            'This Mac replaces the weak questions',
+            'The new ones are simpler than those of ' + (tutor ? esc(tutor) : 'a tutor') +
+              '. That takes a few minutes, and nothing leaves this Mac.',
+            btn('Let this Mac write them', 'rewriteQuestions()', tutor ? 'ghost' : 'solid'),
+          )
+        : '') +
+      '<div class="actions">' +
+      (tutor ? '' : btn('Choose a tutor', "send('tutorSettings')")) +
+      btn('Not now', from ? 'test(' + from + ')' : 'closePanel()') +
       '</div>',
   )
 }
+/** tutor is the one that the panel named. The setting can change in another window after that. */
+function rewriteQuestions(tutor) {
+  const field = tutor && lessonFieldChosen()
+  send('rewriteQuestions', { ...(tutor && { tutor }), ...(field && { field: field[0] }) })
+}
 /** The app has new questions for this book. They take the place of the old ones in this page, which would
-    otherwise save answers to questions that are gone. said is what the program reported. */
-function newQuestions(banks, said) {
+    otherwise save answers to questions that are gone. said is what the program reported, and about is the
+    meta.json of the book. */
+function newQuestions(banks, said, about) {
   const replace = (here, rows) => here.splice(0, here.length, ...rows)
   replace(tests, banks.tests)
   replace(rubrics, banks.rubrics)
   replace(repairs, banks.repairs)
   replace(caseBank, banks.caseBank)
-  book.questionRules = 1
+  Object.assign(book, { generated: about.generated, questionRules: about.questionRules })
   if (dlg.open && $('importStatus')) closePanel()
   // An old question may be on the screen. Nobody has answered it, or it would have stayed.
   else if (dlg.open && $('panel').querySelector('.question') && session && !session.review && !session.answered) question()
@@ -645,12 +683,12 @@ function question() {
   session.order = seq
   session.answered = false
   session.script = q + seq.map((k, j) => ' ' + (j + 1) + '. ' + options[k] + '.').join('')
+  // Before the first answer is the last chance for better ones.
+  const canChange = !session.review && openTests().includes(ch),
+    change = ' · <button class="inText" onclick="betterQuestions(' + ch + ')">Get better questions</button>'
   const body =
     (book.generated
-      ? '<p class="summary">' +
-        'Made on this Mac · Check against PDF ' +
-        p +
-        '</p>'
+      ? '<p class="summary">' + esc(testMaker(ch)) + ' · Check against PDF ' + p + (canChange ? change : '') + '</p>'
       : '') +
     '<div class="question">' +
     esc(q) +

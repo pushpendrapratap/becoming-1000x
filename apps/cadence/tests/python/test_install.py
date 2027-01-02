@@ -173,14 +173,16 @@ class ImportPDFTests(TemporaryLibrary):
             if not item.get("focus") and not item.get("quiz"):
                 item["t"] = item["t"].replace("the market", "the old market square")
         book["hue"] = 200  # A newer importer can describe a book with more words than this one.
+        book["generated"] = ["Claude"] * len(book["generated"])  # not true of the tests made here
         write_script(edition / "book.js", "book", book)
         (edition / "pages.js").write_text('const pageText=["", "a page of the older importer"]')
         for name in ("tests.js", "regions.js", "meta.json"):
             (edition / name).unlink()
-        kept = {name: (edition / name).read_bytes() for name in ("book.js", "pages.js")}
+        kept = (edition / "pages.js").read_bytes()
         self.install()
-        for name, data in kept.items():
-            self.assertEqual((edition / name).read_bytes(), data, name)
+        self.assertEqual((edition / "pages.js").read_bytes(), kept)
+        written = [False] * len(book["generated"])
+        self.assertEqual(read_script(edition / "book.js"), {**book, "generated": written})
         tests = read_script(edition / "tests.js")
         self.assertEqual(len(tests), len(book["chapters"]) + 1)
         for name in ("rubrics.js", "repairs.js", "cases.js"):
@@ -191,7 +193,7 @@ class ImportPDFTests(TemporaryLibrary):
         stops = {i for i, item in enumerate(book["items"]) if item.get("focus")}
         self.assertEqual(set(map(int, read_script(edition / "regions.js"))), stops)
         meta = json.loads((edition / "meta.json").read_text())
-        self.assertEqual((meta["title"], meta["hue"]), ("My book", 200))
+        self.assertEqual((meta["title"], meta["hue"], meta["generated"]), ("My book", 200, written))
         self.assertNotIn("items", meta)
 
     def lose_book(self):

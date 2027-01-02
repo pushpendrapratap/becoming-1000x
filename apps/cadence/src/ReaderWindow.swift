@@ -29,6 +29,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     var key = ""
     var bookTitle = ""
     var importer: Process?
+    var importWork = Work.book
     var coverageProcess: Process?
     var importSource = ""
     var importStatus = ""

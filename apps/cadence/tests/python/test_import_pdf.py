@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,9 +13,12 @@ import pymupdf
 
 import support
 import paths
+import model_questions
 from edition import read_script
+from question_rules import RULES, UNANSWERED
 from import_pdf import compile_book, find_equation, plan_route, write_tests
 from pdf_pages import TextBlock
+from test_pdf_questions import ABOUT_A_FIGURE, HIVE
 
 
 class ImportPDFTests(unittest.TestCase):
@@ -24,9 +28,9 @@ class ImportPDFTests(unittest.TestCase):
         self.folder = Path(folder.name)
         self.pdf = self.folder / "source test.pdf"
 
-    def compile(self):
+    def compile(self, use_ai=False):
         with contextlib.redirect_stdout(io.StringIO()):  # hides the progress lines
-            compile_book(self.pdf, self.folder, use_ai=False)
+            compile_book(self.pdf, self.folder, use_ai)
 
     def test_equation(self):
         def find(text):
@@ -250,6 +254,25 @@ class ImportPDFTests(unittest.TestCase):
         self.assertEqual(sum("quiz" in item for item in book["items"]), 2)
         self.assertTrue((self.folder / "pages/4.webp").exists())
         self.assertIn("../../app.js", (self.folder / "index.html").read_text())
+
+    def test_a_book_remembers_that_its_questions_can_get_better(self):
+        """Its page offers better ones later, but not when the model answered or was not wanted."""
+        document = pymupdf.open()
+        for _, text in HIVE:
+            document.new_page().insert_textbox((40, 80, 500, 700), text)
+        document.save(self.pdf)
+        silent = mock.Mock(side_effect=model_questions.NoReply("is not available at the moment"))
+        useless = mock.Mock(return_value=ABOUT_A_FIGURE)
+        for use_ai, model, rules in ((True, silent, UNANSWERED), (True, useless, RULES), (False, silent, RULES)):
+            with self.subTest(rules=rules, use_ai=use_ai):
+                with mock.patch.object(model_questions, "_run_helper", model):
+                    self.compile(use_ai)
+                for about in (
+                    read_script(self.folder / "book.js"), json.loads((self.folder / "meta.json").read_text())
+                ):  # fmt: skip
+                    self.assertEqual((about["questionRules"], about["generated"]), (rules, [False, False]))
+                for part in ("pages", "figures", "audio"):
+                    shutil.rmtree(self.folder / part)
 
 
 if __name__ == "__main__":
