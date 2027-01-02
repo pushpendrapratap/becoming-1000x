@@ -47,6 +47,8 @@ function startOral(choice = null) {
   if (!o.draft && last && !last.pass && sameTask(last)) {
     o.draft = last.answer
   }
+  // What went wrong with the grading the last time says nothing about now.
+  delete o.examError
   save()
   oralScreen()
 }
@@ -96,14 +98,29 @@ function examinerPrivacy() {
     ? 'Local grading only. Audio is deleted after transcription.'
     : 'Online grading shares your answer, the question and its criteria with the selected provider. These can include short passages of the book. Audio stays local.'
 }
-function onlineFeedback(o) {
+/** What an examiner said about the point that is asked now, if it was not accepted: about the last answer
+    to this question, or else about the first explanation, which was checked for all three ideas at once. */
+function missedFinding(o) {
   const last = o.history.at(-1)
-  if (!last || last.pass || last.offline) return
-  if (sameTask(last)) return last.findings.find((f) => f.source && !f.met)
-  if (o.stage === 'probe')
-    return o.history.find((h) => h.stage === 'initial')?.findings[o.index]?.source
-      ? o.history.find((h) => h.stage === 'initial').findings[o.index]
-      : null
+  if (last && !last.pass && sameTask(last)) return last.findings.find((f) => !f.met)
+  if (o.stage !== 'probe') return
+  const first = o.history.findLast((h) => h.stage === 'initial')?.findings[o.index]
+  return first?.met ? undefined : first
+}
+/** Online examiners have a name, and ask a follow-up question of their own for each idea that is missing. */
+function onlineFeedback(o) {
+  const finding = missedFinding(o)
+  return finding?.source ? finding : undefined
+}
+/** The same from the examiner on this Mac, which only sums up what it understood. Without this nobody
+    learns whether an answer was wrong, or just too short. */
+function localNote({ decision, reason }) {
+  const said = /^\W*(missing|absent|none)?\W*$/i.test(reason || '') ? '' : reason.trim()
+  if (decision === 'missing') return said || 'Your answer does not cover this idea yet.'
+  const understood = said && 'Cadence understood: ' + said.replace(/[.!?]*$/, '. ')
+  if (decision === 'wrong' || decision === 'contradicted')
+    return understood + (said ? 'That conflicts' : 'Your answer conflicts') + ' with this idea.'
+  return said ? understood + 'Something essential is missing.' : 'Your answer does not cover this idea yet.'
 }
 function oralScreen(edit = false) {
   cancelOral()
@@ -113,9 +130,17 @@ function oralScreen(edit = false) {
   const last = o.history.at(-1)
   session.answered = true
   if (o.localStep != null) return showCase()
+  // In an imported book the explanation of the right choice is also what an answer is checked for. Shown
+  // above the question, it would leave nothing to think about.
+  const givenAway = o.stage === 'repair' && why === task.criteria[0]
   let context = ''
   if (o.choice !== null)
-    context = '<div class="coach"><b>You chose “' + esc(options[o.choice]) + '”</b><br>' + esc(why) + '</div>'
+    context =
+      '<div class="coach"><b>You chose “' + esc(options[o.choice]) + '”</b><br>' +
+      (givenAway
+        ? 'That is not it. Work out why before you look.<details><summary>Show the explanation</summary>' + esc(why) + '</details>'
+        : esc(why)) +
+      '</div>'
   else if (last)
     context =
       '<details class="coach"><summary>' +
@@ -134,8 +159,9 @@ function oralScreen(edit = false) {
         .join('') +
       '</details>'
   const retry = last && !last.pass && sameTask(last)
-  const feedback = onlineFeedback(o)
-  const correction = feedback?.reason || 'Check this point. ' + task.criteria[0]
+  const feedback = onlineFeedback(o),
+    missed = missedFinding(o),
+    note = missed && !feedback ? localNote(missed) : ''
   if (feedback)
     context +=
       '<div class="coach retry codexFeedback"><b>' +
@@ -148,13 +174,16 @@ function oralScreen(edit = false) {
   // Two misses in one sitting are enough. Those from before a deferral do not count.
   const recent = o.history.slice(o.priorTurns || 0)
   const limitReached = retry && sameTask(recent.at(-2)) && !recent.at(-2).pass
+  const correction = [note, limitReached && 'The key idea: ' + task.criteria[0]].filter(Boolean).join(' ')
   if (limitReached && !edit && !feedback) {
     session.script = 'Let’s revisit this tomorrow. ' + correction
     panel(
       'Chapter ' + ch + ' · ' + (id + 1) + ' / 4',
       '<h2>Let’s revisit this one</h2><p>' +
         esc(task.prompt) +
-        '</p><div class="coach"><b>Key idea</b><p>' +
+        '</p>' +
+        (note ? '<div class="coach retry">' + esc(note) + '</div>' : '') +
+        '<div class="coach"><b>Key idea</b><p>' +
         esc(task.criteria[0]) +
         '</p></div><details class="coach"><summary>Your last answer</summary><p>' +
         esc(last.answer) +
@@ -167,12 +196,16 @@ function oralScreen(edit = false) {
     )
     return
   }
-  if (retry && !feedback)
-    context += '<div class="coach retry"><b>Check this point</b> · ' + esc(task.criteria[0]) + '</div>'
+  // The first miss says what is wrong and leaves the answer to the learner. Copying it teaches nothing.
+  // After a second one the key idea has been shown, so it stays in sight.
+  if (note)
+    context +=
+      '<div class="coach retry"><b>' + (retry ? 'Not there yet' : 'About your explanation') + '</b><br>' + esc(note) +
+      (limitReached ? '<p><b>Key idea</b> · ' + esc(task.criteria[0]) + '</p>' : '') + '</div>'
   let prefix =
     o.stage === 'repair' && !last
-      ? why + ' '
-      : retry
+      ? givenAway ? '' : why + ' '
+      : correction
         ? correction + ' '
         : o.stage === 'transfer'
           ? 'One more case. '
@@ -236,7 +269,7 @@ function oralSource() {
 function storeDraft() {
   const o = activeOral()
   o.draft = $('draft').value
-  save()
+  saveSoon(1500) // all progress goes into one file, which is too much to write for every letter
   document.querySelector('.check').disabled = oralBusy || !bridge || !o.draft.trim()
 }
 function busyOral(label, reply = null) {
@@ -263,11 +296,13 @@ function finishAnswer() {
   send('finishAnswer', { token: oralToken })
 }
 function checkAnswer() {
-  if (oralBusy || !bridge || !activeOral().draft.trim()) return
+  const o = activeOral()
+  if (oralBusy || !bridge || !o.draft.trim()) return
   const t = oralTask()
-  const follow = onlineFeedback(activeOral())?.followUp
+  const follow = onlineFeedback(o)?.followUp
   const question = follow ? t.prompt + ' Follow-up: ' + follow : t.prompt
-  requestAssessment(question, t.criteria, activeOral().draft.trim())
+  o.asked = follow // for the list of answers, where the standard question alone would not explain the answer
+  requestAssessment(question, t.criteria, o.draft.trim())
 }
 function requestAssessment(question, criteria, answer, reply) {
   const token = busyOral('Checking the reasoning in your answer…', reply)
@@ -300,10 +335,12 @@ function oralEvent(token, kind, value) {
     mic.classList.add('recording')
     mic.textContent = '■  Stop recording'
     mic.onclick = finishAnswer
-    const clock = () => {
-      $('oralStatus').textContent =
-        'Recording  ' + time((Date.now() - since) / 1000) + ' of 2:00 · Stop to transcribe'
-    }
+    // VoiceOver reads this line once. If it also read the seconds, they would end up in the recording.
+    const seconds = document.createElement('span')
+    seconds.setAttribute('aria-hidden', 'true')
+    $('oralStatus').textContent = 'Recording. Stop to transcribe. '
+    $('oralStatus').append(seconds)
+    const clock = () => (seconds.textContent = time((Date.now() - since) / 1000) + ' of 2:00')
     clock()
     oralClock = setInterval(clock, 500)
     return
@@ -355,11 +392,13 @@ function assessed(findings, local = null) {
     stage,
     index: o.index,
     prompt: t.prompt,
+    asked: local ? undefined : o.asked,
     answer: o.draft.trim(),
     findings,
     pass,
     ...local,
   })
+  delete o.asked
   if (!pass) o.missed = true
   if (stage === 'initial')
     findings.forEach((x, i) => {
@@ -404,7 +443,7 @@ function oralDone() {
       title +
       '</h2><p>' +
       esc(reasoning) +
-      '</p><p class="summary">' +
+      '</p><p class="summary" id="oralResult">' +
       note +
       '</p><div class="coach evidence">' +
       detail +
@@ -416,22 +455,33 @@ function oralDone() {
       btn('Next →', 'finishOral()', 'solid') +
       '</div>',
   )
+  focusNext($('panel'), 'oralResult')
+}
+/** Put the keyboard, and with it VoiceOver, on the button that goes on. `about` is the id of the text
+    that VoiceOver reads with it. Also for the multiple-choice questions of extras.js. */
+function focusNext(place, about) {
+  const next = place.querySelector?.('.solid')
+  if (about) next?.setAttribute('aria-describedby', about)
+  next?.focus({ preventScroll: true })
 }
 function finishOral() {
   const { key } = currentQuestion(),
     o = activeOral()
   if (o.stage !== 'passed') return
   delete S.oral[key]
-  grade(true, { history: o.history, coached: o.missed, choice: o.choice }, !o.review)
+  const offline = o.history.some((h) => h.offline) || undefined
+  grade(true, { history: o.history, coached: o.missed, choice: o.choice, offline }, !o.review)
 }
 function deferOral() {
   const { key } = currentQuestion(),
     o = activeOral()
   delete S.oral[key]
-  // A test keeps the draft with its result. A review has no result, so the card keeps the whole attempt
-  // and question() restores it when the card is due. With nothing written, a fresh start is better.
-  if (session.review && (o.draft || o.history.length))
+  // The card keeps the whole attempt, and question() goes on with it when the card is due. With nothing
+  // written, a fresh start is better. The result of a test keeps a copy, for its list of answers.
+  if (o.draft || o.history.length) {
+    S.cards[key] ??= { level: 0, due: today() }
     S.cards[key].deferred = { ...o, review: true, priorTurns: o.history.length }
+  }
   grade(false, { history: o.history, draft: o.draft, choice: o.choice })
 }
 
@@ -470,13 +520,22 @@ function caseSteps() {
   return slots.flatMap((slot, k) => {
     const [action, other, why, misconception] = caseBank[ch][slot]
     const q = slot < 3 ? repairs[ch][slot][0] : rubrics[ch][slot - 3][2]
-    function step(q, good, bad, hint, n) {
+    // `about` is what the learner has to have in sight, and `asked` names the step in the list of answers.
+    function step(q, good, bad, hint, n, more) {
       const correct = o.caseOrder[2 * k + n]
-      return { q, choices: correct ? [bad, good] : [good, bad], correct, hint }
+      return { q, choices: correct ? [bad, good] : [good, bad], correct, hint, k, ...more }
     }
+    // An imported book has no cases of its own for its three ideas: they are the questions of the test
+    // once more. Choosing the same answer again shows nothing, so only its reason is asked.
+    if (slot >= 3 && slot < 6 && String(caseBank[ch][slot]) === String(caseBank[ch][slot - 3]))
+      return [
+        step('Which explanation supports this answer?', why, misconception, oralTask().criteria[k], 1,
+          { about: q + ' ' + action, asked: q }),
+      ]
     return [
       step(q, action, other, why, 0),
-      step('Which explanation supports your decision?', why, misconception, oralTask().criteria[k], 1),
+      step('Which explanation supports your decision?', why, misconception, oralTask().criteria[k], 1,
+        { about: action, asked: '' }),
     ]
   })
 }
@@ -487,10 +546,10 @@ function showCase(hint = false) {
   stopSpeech()
   o.localStep ??= 0
   o.caseOrder ??= Array.from({ length: 6 }, () => Math.floor(Math.random() * 2))
-  const steps = caseSteps(),
-    item = steps[o.localStep]
-  const focus = o.localStep % 2 === 1 && steps !== agreementCase ? steps[o.localStep - 1] : null
-  const context = focus ? focus.choices[focus.correct] : ['initial', 'probe'].includes(o.stage) ? q : ''
+  const steps = caseSteps()
+  if (!steps[o.localStep]) o.localStep = 0 // saved when this case still had more steps
+  const item = steps[o.localStep]
+  const context = item.about ?? (['initial', 'probe'].includes(o.stage) ? q : '')
   save()
   session.answered = true
   session.script = [context, item.q, ...item.choices, hint ? item.hint : ''].filter(Boolean).join(' ')
@@ -531,20 +590,15 @@ function chooseCase(i) {
     return showCase(true)
   }
   if (++o.localStep < steps.length) return showCase()
-  const selected = steps.map((x) => x.choices[x.correct])
-  const findings = oralTask().criteria.map((_, k) => ({
-    met: true,
-    evidence: selected.slice(k * 2, k * 2 + 2).join(' '),
-    reason: selected[2 * k + 1],
-    decision: 'offline',
-  }))
+  const chosen = (list) => list.map((x) => x.choices[x.correct])
+  const findings = oralTask().criteria.map((_, k) => {
+    const mine = chosen(steps.filter((x) => (x.k ?? 0) === k))
+    return { met: true, evidence: mine.join(' '), reason: mine.at(-1), decision: 'offline' }
+  })
   const local = {
     offline: true,
-    prompt: steps
-      .filter((_, i) => i % 2 === 0 || steps === agreementCase)
-      .map((x) => x.q)
-      .join(' '),
-    answer: selected.join(' '),
+    prompt: steps.map((x) => x.asked ?? x.q).filter(Boolean).join(' '),
+    answer: chosen(steps).join(' '),
     unscoredDraft: o.draft,
   }
   delete o.localStep

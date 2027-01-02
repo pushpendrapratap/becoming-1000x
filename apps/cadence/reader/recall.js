@@ -110,10 +110,7 @@ window.Recall = (() => {
     }
     return list
   }
-  // A question that should have come back yesterday is nearly lost when it returns every day, and hardly
-  // at all when it returns twice a year. So days are measured in the card's own interval.
-  const urgency = ({ card }, day) => (day - card.due) / daysUntilReview(card.level)
-  const byUrgency = (day) => (a, b) => urgency(b, day) - urgency(a, day) || a.card.level - b.card.level
+  const byUrgency = (day) => (a, b) => lateness(b.card, day) - lateness(a.card, day) || a.card.level - b.card.level
   function due(day = today()) {
     return cards()
       .filter(({ card }) => card.due <= day)
@@ -496,7 +493,7 @@ window.Recall = (() => {
     leaveSentence = DiscoveryReason.mount($('rcReason'),
       { teach: 'Tell the main idea of “' + lesson.title + '” in one sentence.', criteria: [lesson.summary] }, mine, () => {
         buttons()
-        typeof saveSoon === 'function' ? saveSoon(1500) : save()
+        saveSoon(1500)
       })
     buttons()
   }

@@ -102,7 +102,7 @@ window.Today = (() => {
       marks: {
         seen: watched || heard >= HEARD,
         tried: picks > 0 || answers.length > 0 || begun || predicted || practised.some((record) => 'prediction' in record),
-        explained: !!answers[3]?.ok || told,
+        explained: (answers[3]?.ok && !answers[3].offline) || told, // an offline case needs no words of one's own
         remembered: memory.remembered,
       },
     }

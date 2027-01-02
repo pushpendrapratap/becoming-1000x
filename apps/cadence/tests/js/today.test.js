@@ -261,7 +261,10 @@ async function main() {
       assert.match(at(2), /^Tried\\. Not seen, explained or remembered yet/)
       S.tests[2] = [0, 1, 2, 3].map((k) => ({ ok: k < 3 }))
       assert.doesNotMatch(at(2), /Explained/, 'the explanation was put off')
-      S.tests[2][3].ok = true
+      S.tests[2][3] = { ok: true, offline: true } // chosen in an offline case, and not told
+      Today.open()
+      assert.match(at(2), /^Tried\\. Not seen, explained or remembered yet/)
+      S.tests[2][3] = { ok: true }
       S.cards['2-0'].level = 2
       assert.match(at(2), /^Tried, explained\\. Not seen or remembered yet/)
       S.cards['2-0'].level = 3 // right after seven days

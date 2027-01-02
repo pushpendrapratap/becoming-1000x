@@ -339,6 +339,11 @@ const REVIEW_DAYS = [1, 3, 7, 16, 35, 90, 180]
 function daysUntilReview(level) {
   return REVIEW_DAYS[clamp(Math.floor(level) || 0, 0, REVIEW_DAYS.length - 1)]
 }
+/** How close a question is to being forgotten. One that should have come back yesterday is nearly lost if it
+    returns every day, and hardly at all if it returns twice a year, so days count in its own interval. */
+function lateness(card, day = today()) {
+  return (day - card.due) / daysUntilReview(card.level)
+}
 let session = null
 // Answers of a test being taken again. The finished attempt in S.tests stays until all of these exist.
 S.retakes ??= {}
@@ -354,7 +359,8 @@ function retake(ch) {
   question()
 }
 function review() {
-  const keys = due().slice(0, 8)
+  const late = (key) => lateness(S.cards[key])
+  const keys = due().sort((a, b) => late(b) - late(a)).slice(0, 8) // those of a low level first, as before
   if (!keys.length) return toast('You’re caught up')
   session = { keys, index: 0, review: true, correct: 0 }
   question()
@@ -403,7 +409,7 @@ function question() {
     seq
       .map((k, i) => btn('<b>' + (i + 1) + '</b> ' + esc(options[k]), 'answer(' + k + ')', 'answer'))
       .join('') +
-    '<div id="response" class="actions">' +
+    '<div id="response" class="actions" role="status">' +
     btn(icon('sound', 16) + ' Hear question', 'sayText(session.script)') +
     '<span class="summary">Choose a response or press 1–3</span></div>'
   panel(
@@ -414,6 +420,14 @@ function question() {
       session.keys.length,
     body,
   )
+  focusText($('panel').querySelector?.('.question'))
+}
+/** Put the keyboard, and with it VoiceOver, at the beginning of a text. It is no button, so it gets no ring. */
+function focusText(element) {
+  if (!element) return
+  element.tabIndex = -1
+  element.style.outline = 'none'
+  element.focus({ preventScroll: true })
 }
 function answer(k) {
   if (session.answered || !session.order.includes(k)) return
@@ -443,6 +457,7 @@ function answer(k) {
     btn('Next →', 'nextQuestion()', 'solid') +
     '</div>'
   response.scrollIntoView({ block: 'nearest' })
+  focusNext(response) // Return goes on. The pressed answer is switched off now, and cannot keep the focus
 }
 function evidence() {
   const { p } = currentQuestion(),
@@ -452,6 +467,7 @@ function evidence() {
     dlg.classList.remove('wide')
     stopSpeech()
     $('response').scrollIntoView({ block: 'nearest' })
+    focusNext($('response'))
   })
 }
 /** Keep the result of the current question: its card, and its place in the test. `begun` is true when
@@ -466,8 +482,13 @@ function recordResult(ok, detail = {}, begun = false) {
   // Answering again before the due date shows little about memory, so a success then changes nothing.
   // A miss or a coached answer always returns tomorrow.
   if (!independent || card.due <= today()) {
-    card.level = independent ? card.level + 1 : 0
-    card.due = today() + daysUntilReview(card.level)
+    // Choosing in an offline case shows less than explaining. The card keeps its step, and comes back
+    // after three days or more, because without an examiner there is no other way to answer it.
+    if (independent && detail.offline) card.due = today() + Math.max(REVIEW_DAYS[1], daysUntilReview(card.level))
+    else {
+      card.level = independent ? card.level + 1 : 0
+      card.due = today() + daysUntilReview(card.level)
+    }
     if (independent) delete card.deferred
   }
   if (!session.review || begun) {
@@ -497,6 +518,7 @@ function nextQuestion() {
       ' of ' +
       session.index +
       ' resolved</h2><p>Skipped and coached answers return tomorrow. Independent successes move further apart.</p><div class="actions">' +
+      (due().length ? btn('Another round', 'review()') : '') +
       btn(book.code ? 'Return to tour' : 'Return to book', 'closePanel()', 'solid') +
       '</div>',
   )
@@ -507,7 +529,8 @@ function grade(ok, detail, begun) {
 }
 function result(ch) {
   const r = S.tests[ch],
-    independent = r.filter((x) => x.ok && !x.coached).length,
+    independent = r.filter((x) => x.ok && !x.coached && !x.offline).length,
+    offline = r.filter((x) => x.ok && !x.coached && x.offline).length,
     coached = r.filter((x) => x.coached).length,
     again = S.retakes[ch]?.length
   const here = ch < finalTest && cur().quiz && cur().ch === ch
@@ -521,9 +544,10 @@ function result(ch) {
     '<h2>' +
       independent +
       ' of 4 independently</h2><p class="summary">' +
+      (offline ? offline + ' by offline case · ' : '') +
       coached +
       ' corrected with help · ' +
-      (4 - independent - coached) +
+      (4 - independent - offline - coached) +
       ' unresolved. Coached and unresolved items return tomorrow. Tap a question for evidence.</p>' +
       tests[ch]
         .map(([p, q], i) =>
@@ -552,6 +576,14 @@ function result(ch) {
       '</div>',
   )
 }
+/** What an examiner said about one idea, with the question it asked next. */
+function verdictOf(finding) {
+  const { met, source, reason, followUp } = finding,
+    text = met || source ? reason : localNote(finding)
+  return text || followUp
+    ? (met ? '✓ ' : '○ ') + esc(text) + (followUp && !met ? ' <b>' + esc(followUp) + '</b>' : '')
+    : ''
+}
 function breakdown(ch, i) {
   const r = S.tests[ch][i],
     [p, q, why, ...opts] = tests[ch][i]
@@ -561,7 +593,9 @@ function breakdown(ch, i) {
     detail +=
       '<div class="coach"><b>' +
       esc(turn.prompt) +
-      '</b><p>' +
+      '</b>' +
+      (turn.asked ? '<p><b>Asked again</b> · ' + esc(turn.asked) + '</p>' : '') +
+      '<p>' +
       esc(turn.answer) +
       '</p>' +
       (turn.unscoredDraft
@@ -571,7 +605,11 @@ function breakdown(ch, i) {
       turn.findings.filter((x) => x.met).length +
       ' of ' +
       turn.findings.length +
-      ' criteria met</p></div>'
+      (turn.findings.length === 1 ? ' idea' : ' ideas') +
+      ' shown</p>' +
+      // An offline case has just been read: its findings are the choices themselves.
+      (turn.offline ? '' : turn.findings.map(verdictOf).filter(Boolean).map((text) => '<p>' + text + '</p>').join('')) +
+      '</div>'
   if (r.draft) detail += '<p>Unscored draft · ' + esc(r.draft) + '</p>'
   panel(
     'Your answers',
