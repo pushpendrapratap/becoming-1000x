@@ -18,8 +18,8 @@ PASSAGES = [
     "In 1796 Edward Jenner scratched matter from a cowpox sore into the arm of a boy. England made the"
     " vaccination of infants compulsory in 1853. In 1959 all nations agreed to end smallpox. From 1967 to"
     " 1977 teams searched for every outbreak, and in 1980 the disease was declared gone.",
-    "The page took 300 milliseconds. The prices came from memory and were there at once, while the orders"
-    " kept the database busy for 200 of them.",
+    "The page took 300 milliseconds. The shop service worked on it from 20 to 280. At 40 it asked for the prices,"
+    " which memory had 15 milliseconds later, and for the orders, which kept the database busy for 200.",
     "You must keep a promise even when nobody would notice that you broke it, for people plan around words"
     " that they cannot check. Ruben disagrees.",
     "The council asks whether Mill Street should be closed to cars. The crossing guard counted 212 children"
@@ -119,10 +119,11 @@ class FormatTests(Case):
 
     def test_examples_need_no_repair(self):
         sentence = "Queues help workers process traffic when demand grows faster than capacity."
+        dates = "In 1796 a doctor tried it on a boy. A campaign went on from 1967 to 1977."
         for part in scene_ideas.FORMAT.split("\n\n"):
             raw = json.loads("{" + part.split("\n  {", 1)[1])
             with self.subTest(raw["kind"]):
-                made = self.kept(raw | dict(ref=dict(quote=sentence)), context=book(sentence))
+                made = self.kept(raw | dict(ref=dict(quote=sentence)), context=book(sentence, dates))
                 for field, value in raw.items():
                     if field not in ("steps", "marks"):
                         for kept, asked in zip(made[field], value) if isinstance(value, list) else [(made[field], value)]:
@@ -202,6 +203,12 @@ class FormatTests(Case):
 
 
 class TimelineTests(Case):
+    # A book with every number of these tests. Only test_dates_come_from_the_book is about others.
+    EVERY = book(SENTENCE, ", ".join(map(str, range(2001))))
+
+    def kept(self, scene, *problems, context=None):
+        return super().kept(scene, *problems, context=context or self.EVERY)
+
     def line(self, *events, **fields):
         events = [dict(k=f"e{n}", label=f"Event {n}") | event for n, event in enumerate(events, 1)]
         return dict(kind="timeline", unit="year", events=events, steps=says([])) | fields
@@ -253,6 +260,38 @@ class TimelineTests(Case):
         self.kept(self.line(dict(at=-10), dict(at=0)), "There was no year 0")
         self.kept(self.line(dict(at=-10), dict(at=0), unit="day"))
         self.assertEqual(self.kept(self.line(dict(at=3), unit=None))["unit"], "year")
+
+    def test_dates_come_from_the_book(self):
+        def untold(text, *moments, unit="year"):
+            scene = self.line(*[dict(at=at) for at in moments], unit=unit)
+            made, problems = checked(scene, book(SENTENCE, text))
+            self.assertEqual(made.get("checked", True), not problems)
+            self.assertLessEqual(len(problems), 1)
+            return problems[0].partition(" are not in the source: ")[::2] if problems else None
+
+        jenner = "In 1796 Jenner tried it. Three years later it was known everywhere. In 1967 the campaign began."
+        self.assertIsNone(untold(jenner, 1796, 1799, 1967))
+        self.assertEqual(untold(jenner, 1796, 1853, 1967, 1980), ("These dates", "1853, 1980. Show only what it holds."))
+        # What readers work out, although nobody finds it by looking for the number.
+        self.assertIsNone(untold("The war of 1914–18 ruined the town.", 1914, 1918))
+        self.assertIsNone(untold("He was born in 1809 and sailed at the age of 22. Two years after that he returned.", 1809, 1831, 1833))
+        self.assertIsNone(untold("The war began in 1914. Three years later the tsar gave up.", 1917))
+        self.assertIsNone(untold("The bridge of 1850 stood for two decades.", 1850, 1870))
+        self.assertIsNone(untold("In the 18th century towns grew.", 1701, 1750, 1800))
+        self.assertEqual(untold("In the 18th century towns grew.", 1763)[1][:5], "1763.")
+        stone = "Around 1750 BC a ruler had it carved. It was found in 1901."
+        self.assertEqual(untold(stone, -1750, -1595, 1901)[1][:9], "1595 BCE.")
+        # Other units: the book may use another one, and small numbers are counted.
+        trace = "It took 0.2 seconds, and 40 ms of them passed in the cache."
+        self.assertIsNone(untold(trace, 0, 40, 160, 200, unit="ms"))
+        self.assertIsNone(untold("It began after 30 ms and took 0.2 seconds.", 30, 230, unit="ms"))
+        self.assertEqual(untold(trace, 0, 95, unit="ms"), ("These times", "95. Show only what it holds."))
+        self.assertIsNone(untold("The next day she was ill, and then she called.", 1, 2, 3, unit="day"))
+        self.assertIsNone(untold("They hired nobody at first, and then they did.", 1, 2, 5))
+        self.assertIsNone(untold("They died out 66 million years ago.", -66, unit="million years"))
+        # A repository has no dates to compare with. Its pictures of time are examples.
+        place = dict(path="a.py", line=1, anchor="def put(job):")
+        self.assertNotIn("checked", self.kept(self.line(dict(at=1853), ref=place), context=repository()))
 
     def test_lanes(self):
         def lanes(given, *events, problem=()):

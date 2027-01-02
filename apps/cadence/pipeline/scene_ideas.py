@@ -12,7 +12,10 @@ parts hang on each other in a long row, and have long texts, can lose the end of
 import re
 from difflib import SequenceMatcher
 
-from scene_tools import Unusable, clean_key, clean_text, elements, finite_number, tidy_number
+import stated
+from scene_tools import (
+    Unusable, clean_key, clean_text, elements, finite_number, not_in_the_source, tidy_number,
+)
 
 WHEN = """\
 - timeline: when it matters how long things took or how far apart they were: the years of an era or
@@ -172,6 +175,8 @@ def _timeline(raw, scene, context, notes):
     years = [made["at"] for made in events] if re.fullmatch(r"years?", unit, re.I) else []
     if 0 in years and min(years) < 0:
         notes.add("There was no year 0. Write 1 BCE as -1 and 1 CE as 1.")
+    if context.kind == "book":
+        not_in_the_source("dates" if years else "times", _untold(events, bool(years), context), scene, notes)
     links = _links(raw.get("links"), events, notes)
     if links:
         scene["links"] = links
@@ -187,6 +192,40 @@ def _timeline(raw, scene, context, notes):
             )
 
     return [made["k"] for made in events + links], dict(is_diagram=True, extra=crowd)
+
+
+def _untold(events, in_years, context):
+    """The moments that the book neither states nor lets its readers work out, in the words of a note.
+
+    A book says "three years later", "1914-18", "in the 18th century" or "on the next day", and a tutor is right
+    to turn that into numbers. So a moment also counts as told if a number of the book leads to it from another.
+    """
+    text = context.source_text()
+    known = stated.Numbers(text)
+    lengths, years, centuries = known, [], False
+    if in_years:
+        lengths = {number for number in known if number % 1 == 0}
+        years = [number for number in lengths if number > 99]
+        centuries = bool(re.search("centur", text, re.I))
+        for word, size in (("decade", 10), ("centur", 100)):
+            if re.search(word, text, re.I):
+                lengths |= {size} | {number * size for number in lengths if number < 30}
+
+    def told(moment):
+        size = abs(moment)
+        # Small numbers are often counted and not printed: the days of a week, the years of a plan.
+        if size in known or size in range(13):
+            return True
+        last_digits = size % 100 in known and any(size // 100 == year // 100 for year in years)
+        return last_digits or centuries and size % 50 in (0, 1)
+
+    moments = list(dict.fromkeys(at for made in events for at in (made["at"], made.get("until", made["at"]))))
+    left = [moment for moment in moments if not told(moment)]
+    starts = [abs(moment) for moment in moments if moment not in left] + years
+    while more := [moment for moment in left if any(abs(abs(moment) - start) in lengths for start in starts)]:
+        starts += map(abs, more)
+        left = [moment for moment in left if moment not in more]
+    return [f"{-moment} BCE" if in_years and moment < 0 else str(moment) for moment in left]
 
 
 def _keep_lanes(scene, lanes, notes):
