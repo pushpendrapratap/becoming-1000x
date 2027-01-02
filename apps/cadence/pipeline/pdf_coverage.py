@@ -10,6 +10,8 @@ from pathlib import Path
 import pymupdf
 
 from edition import EVALS_SHA256, EVALS_WATERMARK, read_script
+from pdf_pages import RAISED_DIGITS
+from pdf_paragraphs import plain_symbols
 
 # A full compatibility fold, as used for reading, would also turn x² into x2.
 TYPOGRAPHY = str.maketrans({
@@ -18,12 +20,16 @@ TYPOGRAPHY = str.maketrans({
 
 
 def _fold(text):
-    return " ".join(text.translate(TYPOGRAPHY).split())
+    text = " ".join(plain_symbols(text).translate(TYPOGRAPHY).split())
+    # Reading removes the false space that some PDFs put after "fi" and "fl". See pdf_pages.py.
+    text = re.sub(r"(?<=f[il]) (?=[a-z])", "", text)
+    # Reading writes "²" as "^2", so that it stays an exponent.
+    return RAISED_DIGITS.sub(lambda m: m[1] + "^" + unicodedata.normalize("NFKC", m[2]), text)
 
 
 def _candidates(lines, parts, index):
     """Try the printed line, then complete adjacent lines joined at word breaks."""
-    joined = ""
+    joined = [""]
     # Bound work even for malformed pages consisting entirely of hyphenated fragments.
     for end in range(index, min(index + 8, len(parts))):
         part = parts[end]
@@ -31,19 +37,26 @@ def _candidates(lines, parts, index):
             break
         if end > index and not re.match(r"\w", part):
             break
-        joined += part
-        yield end, " " + joined + " "
+        joined = [start + part for start in joined]
+        for candidate in joined:
+            yield end, " " + candidate + " "
         if not re.search(r"\w[-‐\xad]$", lines[end].rstrip()):
             break
-        # Like read_blocks, remove discretionary hyphens but keep ASCII ones.
-        if not joined.endswith("-"):
-            joined = joined[:-1]
+        # Like read_blocks, remove discretionary hyphens. An ASCII one is kept in compounds and in
+        # older editions, and removed from a word that was broken, which goes on in lowercase.
+        if not joined[0].endswith("-"):
+            joined = [start[:-1] for start in joined]
+        elif end + 1 < len(parts) and parts[end + 1][:1].islower():
+            joined += [start[:-1] for start in joined][: 8 - len(joined)]
 
 
 def matches(lines, text, *, whole_page=False):
     """Consume whole lines once in order. A wrap needs evidence for both sides."""
     words = " " + _fold(text) + " "
     parts = [_fold(line) for line in lines]
+    # Reading also marks exponents that are only set higher on the page, as "x^2" for "x2".
+    if not any("^" in line for line in parts):
+        words = re.sub(r"\^(?=\d)", "", words)
     found = []
     cursor = index = 0
     while index < len(lines):
