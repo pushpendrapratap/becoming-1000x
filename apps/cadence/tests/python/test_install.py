@@ -17,7 +17,14 @@ import support
 import build_edition
 import import_pdf
 import paths
-from edition import PDF_EDITION_PARTS, is_complete, missing_files, read_script, write_script
+from edition import (
+    PDF_EDITION_PARTS,
+    QUESTION_FILES,
+    is_complete,
+    missing_files,
+    read_script,
+    write_script,
+)
 
 real_compile_book = import_pdf.compile_book
 real_write_tests = import_pdf.write_tests
@@ -198,13 +205,16 @@ class ImportPDFTests(TemporaryLibrary):
         self.assertEqual((meta["title"], meta["hue"], meta["generated"]), ("My book", 200, written))
         self.assertNotIn("items", meta)
 
+    def ask_as_a_tutor(self, edition):
+        rubrics = read_script(edition / "rubrics.js")
+        rubrics[1][0][2] = "What does the tutor ask?"
+        write_script(edition / "rubrics.js", "rubrics", rubrics)
+
     def test_questions_that_are_made_again_keep_the_old_ones(self):
         """A tutor may have written them, and a saved answer only has the number of its question."""
         write_book(self.pdf)
         edition = self.library / self.install()
-        rubrics = read_script(edition / "rubrics.js")
-        rubrics[1][0][2] = "What does the tutor ask?"
-        write_script(edition / "rubrics.js", "rubrics", rubrics)
+        self.ask_as_a_tutor(edition)
         before = contents(edition)
         (edition / "cases.js").unlink()
         self.assertTrue(self.stop_at(3))  # when two of the new files are in their places
@@ -230,12 +240,14 @@ class ImportPDFTests(TemporaryLibrary):
         (edition / "lessons").mkdir()
         (edition / "lessons/one.json").write_text("a lesson")
         (edition / "audio/passage.wav").write_text("my recording")
+        self.ask_as_a_tutor(edition)
         (edition / "book.js").unlink()
         return edition
 
     def test_lost_book_is_made_again_and_what_counted_its_passages_is_set_aside(self):
         write_book(self.pdf)
         edition = self.lose_book()
+        before = contents(edition)
         with contextlib.redirect_stdout(io.StringIO()) as output:
             self.install()
         self.assertNotIn("NEW PDF", output.getvalue())
@@ -245,7 +257,7 @@ class ImportPDFTests(TemporaryLibrary):
             [False, False, False],
         )
         aside = {}
-        for name in ("progress.json", "lessons", "listening.js", "regions.js"):
+        for name in ("progress.json", "lessons", "listening.js", "regions.js", *QUESTION_FILES):
             stem, dot, ending = name.partition(".")
             [aside[name]] = edition.glob(f"{stem}-20[0-9][0-9]-[01][0-9]-[0-3][0-9]-*{dot}{ending}")
         self.assertEqual(aside["progress.json"].read_text(), '{"i": 1}')
@@ -254,6 +266,9 @@ class ImportPDFTests(TemporaryLibrary):
         self.assertEqual((aside["lessons"] / "one.json").read_text(), "a lesson")
         self.assertEqual((edition / "audio/passage.wav").read_text(), "my recording")
         self.assertNotEqual(read_script(edition / "regions.js"), {})
+        # A tutor's questions are work as well, and the old answers belong to them.
+        self.assertEqual([aside[name].read_bytes() for name in QUESTION_FILES], [before[n] for n in QUESTION_FILES])
+        self.assertNotIn("the tutor", (edition / "rubrics.js").read_text())
         # One plain line says it, and the book itself, because the line is gone when the book opens.
         names = [aside[name].name for name in aside]
         [line] = [line for line in output.getvalue().splitlines() if "book.js" in line]
@@ -332,6 +347,12 @@ class ImportPDFTests(TemporaryLibrary):
                     self.assertEqual(missing_files(edition, 1), [])
                     [progress] = edition.glob("progress*.json")
                     self.assertEqual(progress.read_text(), '{"i": 1}')
+                    if damage == self.lose_book:
+                        # Also what was set aside before the stop is named, and nothing is lost.
+                        named = read_script(edition / "book.js")["setAside"]
+                        self.assertIn(progress.name, named)
+                        kept = [(edition / name).read_text() for name in named if name.startswith("rubrics")]
+                        self.assertIn("the tutor", "".join(kept))
                     self.assertEqual(
                         len(read_script(edition / "tests.js")), len(read_script(edition / "cases.js"))
                     )

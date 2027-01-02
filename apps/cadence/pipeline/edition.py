@@ -172,44 +172,56 @@ COUNT_PASSAGES = ("progress.json", "lessons", "listening.js", "regions.js")
 def start_over(built, destination):
     """Give an edition that lost its book.js everything from a new import of the same PDF.
 
-    The new import can divide the text in other places than the lost one. What counted its passages
-    gets another name, with the date, and is never deleted. Returns these names. They are also in
-    book["setAside"], so that the page can say where the old progress is.
+    The new import can divide the text in other places than the lost one. What counted its passages, and
+    the questions about them, get names with the date and are never deleted. Returns these names. They are
+    also in book["setAside"], so that the page can say where the old progress is.
     """
     date = _now()
-    aside = {name: _dated(name, date) for name in COUNT_PASSAGES if (destination / name).exists()}
+    _copy_questions(built, destination, date)
+    for name in COUNT_PASSAGES:
+        if (destination / name).exists():
+            (destination / name).rename(destination / _dated(name, date))
+    aside = _names_with_date(destination, (*COUNT_PASSAGES, *QUESTION_FILES))
     if aside:
         book = read_script(built / "book.js")
-        write_script(built / "book.js", "book", {**book, "setAside": list(aside.values())})
+        write_script(built / "book.js", "book", {**book, "setAside": aside})
     # Without book.js, the next import starts over again. So that file goes last.
-    last = ("regions.js", "book.js")
-    for file in sorted(built.rglob("*")):
-        name = str(file.relative_to(built))
-        if file.is_file() and name not in last:
-            _move(name, built, destination)
-    for name, new_name in aside.items():
-        (destination / name).rename(destination / new_name)
-    for name in last:
-        _move(name, built, destination)
-    return list(aside.values())
+    for file in sorted(built.rglob("*"), key=lambda file: (file.name == "book.js", file)):
+        if file.is_file():
+            _move(str(file.relative_to(built)), built, destination)
+    return aside
 
 
 def set_questions_aside(built, destination):
     """Keep copies of the question files that are left, because new ones are about to replace them.
 
-    A tutor may have written them. And a saved answer has only the number of its question, so it
-    belongs to them as well. Returns what book["newQuestions"] says about it, for the page to set the
-    answers aside, or None when the questions are the same as before.
+    A saved answer has only the number of its question, so it belongs to the old ones. Returns what
+    book["newQuestions"] says about them, for the page to set the answers aside, or None when the questions
+    are the same as before.
+    """
+    date = _now()
+    left = any((destination / name).exists() for name in QUESTION_FILES)
+    if left and not _copy_questions(built, destination, date):
+        return None
+    return dict(date=date, kept=_names_with_date(destination, QUESTION_FILES))
+
+
+def _copy_questions(built, destination, date):
+    """Copy the question files that are left to names with the date. A tutor may have written them.
+
+    Returns whether that was needed. It is not when the new ones are the same.
     """
     left = [name for name in QUESTION_FILES if (destination / name).exists()]
-    if left and all((destination / name).read_bytes() == (built / name).read_bytes() for name in left):
-        return None
-    date = _now()
+    if all((destination / name).read_bytes() == (built / name).read_bytes() for name in left):
+        return False
     for name in left:
         shutil.copyfile(destination / name, destination / _dated(name, date))
-    # An import that was stopped can have kept some before.
-    copies = [file.name for name in QUESTION_FILES for file in destination.glob(_dated(name, "*"))]
-    return dict(date=date, kept=sorted(copies))
+    return True
+
+
+def _names_with_date(folder, names):
+    """What was set aside in this folder, also by an import that was stopped before it could say so."""
+    return [file.name for name in names for file in sorted(folder.glob(_dated(name, "[0-9]*")))]
 
 
 def _now():

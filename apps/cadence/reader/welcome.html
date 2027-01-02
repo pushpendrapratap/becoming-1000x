@@ -328,7 +328,8 @@
         if (controls.hidden) quick.disabled = false
         controls.hidden = false
         ways.hidden = drop.hidden = true // one import at a time
-        quick.hidden = kind === 'repository' // it has no slow questions to skip
+        // A repository has no slow questions to skip. An app that was built before this page says true for one.
+        if (kind !== undefined) quick.hidden = kind === 'repository' || kind === true
         // “Reading page 12 of 300” and “Building field test 3 of 13” say how far this stage is.
         const [, done, all] = String(text).match(/(\d+) of (\d+)/) || []
         if (all > 0) bar.setAttribute('aria-valuenow', Math.round((100 * done) / all))

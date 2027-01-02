@@ -11,6 +11,19 @@ const { loadEdition } = require('./load-edition')
 const edition = process.argv[2]
 const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-problems-'))
 
+// ---- The start page, which no book is open on. Only a book has questions that text recall can replace.
+{
+  const html = fs.readFileSync(path.join(__dirname, '../../reader/welcome.html'), 'utf8'),
+    elements = {},
+    element = () => ({ setAttribute() {}, removeAttribute() {}, firstChild: { style: {} } }),
+    page = vm.createContext({ document: { getElementById: (id) => (elements[id] ??= element()) }, window: {} })
+  vm.runInContext(html.match(/<script>([^]*?)<\/script>/)[1] + '\nwindow.importing = importing', page)
+  const offers = (...given) => (page.window.importing('Reading…', ...given), !elements.quick.hidden)
+  assert.deepEqual([offers('book'), offers(), offers('repository'), offers()], [true, true, false, false])
+  // An app that was built before this page says only whether it is a repository.
+  assert.deepEqual([offers(false), offers(true)], [true, false])
+}
+
 // ---- While an import runs
 loadEdition(edition).run(`
   const find = document.getElementById

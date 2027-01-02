@@ -293,9 +293,11 @@ If a file of an edition is missing or damaged, for example because a copy to ano
 
 The questions are in four files that belong together: `tests.js`, `rubrics.js`, `repairs.js` and `cases.js`. If one is lost, Cadence makes all questions again. The files that are left stay in the folder with the date in their names. Your answers to the old questions are kept in `progress.json`, but no longer count. The book tells you so when it opens.
 
-`book.js` is different. Your place, answers and lessons count the passages in that file, so without it Cadence makes the book again and starts at the beginning. Your old progress, lessons and listening notes stay in the same folder with the date in their names, and the book tells you these names when it opens. If you get the old `book.js` back, replace the new one with it and give those files their old names.
+`book.js` is different. Your place, answers and lessons count the passages in that file, so without it Cadence makes the book again and starts at the beginning. Your old progress, lessons, listening notes and questions stay in the same folder with the date in their names, and the book tells you these names when it opens. If you get the old `book.js` back, replace the new one with it and give those files their old names.
 
 The importer does not repair the hand-made Evals edition. Cadence shows the command that does.
+
+It does not repair a repository either. Get the folder of the edition back from a backup. If you have none, move that folder to the Trash and import the repository again. Your progress, lessons and recordings are in the folder too, so you then start at the beginning.
 
 If the missing file is `meta.json`, the library lists the book as **Unreadable edition** and does not open it. Get the file back from a backup, or import the same PDF again. That keeps your progress, lessons and recordings.
 

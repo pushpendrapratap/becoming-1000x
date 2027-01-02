@@ -105,16 +105,20 @@ function importing(status, kind) {
 function incompleteText(file) {
   // The importer cannot make the hand-made edition. It would add an ordinary book beside it.
   const handMade = !!window.location?.pathname.includes('/library/evals/')
-  const repair = handMade
-    ? 'This course can also be repaired: open Terminal in the folder apps/cadence and run the line below with the PDF of the book. It keeps your progress and recordings.</p><p style="overflow-wrap:anywhere"><code>.venv/bin/python3 evals-edition/build_edition.py /path/to/book.pdf</code>'
-    : 'A book can also be repaired: move ' +
-      file +
-      ' to the Trash and import the same PDF again. ' +
-      (file === 'book.js'
-        ? 'Cadence then makes the book again, and it starts at the beginning. Your progress and lessons count the passages of the lost file, so they stay in the folder of the book under new names.'
-        : /^(tests|rubrics|repairs|cases)/.test(file)
-          ? 'Cadence then makes all questions again. Your answers to the old ones no longer count, and both stay in the folder of the book.'
-          : 'Cadence then adds what is missing.')
+  // `book` may be what is missing. The functions of codebase.js are there in every repository.
+  const isCode = typeof codeChapter === 'function'
+  const repair = isCode
+    ? 'Importing the repository again changes nothing while this folder is there. If you have no backup, move the folder to the Trash and import the repository again. Your progress, lessons and recordings are in that folder too, so you then start at the beginning.'
+    : handMade
+      ? 'This course can also be repaired: open Terminal in the folder apps/cadence and run the line below with the PDF of the book. It keeps your progress and recordings.</p><p style="overflow-wrap:anywhere"><code>.venv/bin/python3 evals-edition/build_edition.py /path/to/book.pdf</code>'
+      : 'A book can also be repaired: move ' +
+        file +
+        ' to the Trash and import the same PDF again. ' +
+        (file === 'book.js'
+          ? 'Cadence then makes the book again, and it starts at the beginning. Your progress, lessons and tests belong to the lost file, so they stay in the folder of the book under new names.'
+          : /^(tests|rubrics|repairs|cases)/.test(file)
+            ? 'Cadence then makes all questions again. Your answers to the old ones no longer count, and both stay in the folder of the book.'
+            : 'Cadence then adds what is missing.')
   return (
     '<h2>This edition is incomplete</h2><p class="summary">Its file ' +
     file +
@@ -122,7 +126,7 @@ function incompleteText(file) {
     repair +
     '</p><div class="actions">' +
     btn('Show folder', "send('showProgress')") +
-    (handMade ? '' : btn('Import PDF', "send('import')")) +
+    (handMade || isCode ? '' : btn('Import PDF', "send('import')")) +
     '</div>'
   )
 }

@@ -191,5 +191,17 @@ async function main() {
     assert.equal([...$('panel').innerHTML.matchAll(/f\\d\\d\\.py/g)].length, 80)
   `,
   )
+
+  await check(
+    'a damaged repository is not said to be repaired by a PDF, and nothing says that its progress is safe in the Trash',
+    `
+    for (const file of ['book.js', 'pages.js', 'tests.js', 'rubrics.js']) {
+      const html = incompleteText(file)
+      assert.ok(html.includes(file))
+      assert.match(html, /backup.*import the repository again.*progress.*in that folder too.*showProgress/)
+      assert.doesNotMatch(html, /PDF|'import'/)
+    }
+  `,
+  )
 }
 main()
