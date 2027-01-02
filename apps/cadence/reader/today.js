@@ -157,7 +157,8 @@ window.Today = (() => {
     const add = (verb, title, why, button, act) => list.push({ where: where(place), verb, title, why, button, act })
     const tryIt = () => exercise && !exercise.tried &&
       add('Try it', title, 'Guess what happens, then find out. A guess makes the answer stick.', 'Try it', exercise.open)
-    if (main && !marks.seen)
+    // The only part that is written may have been watched already. The chapter is still not seen then.
+    if (main && !marks.seen && !S.lessons[main]?.done)
       add('Watch', title, 'See the main idea first. The details are easier afterwards.', 'Watch · ' + rest(main), watch(main))
     if (main) tryIt()
     if (isChapter(place) && heard < HEARD && left)

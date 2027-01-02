@@ -167,6 +167,34 @@ async function main() {
     )
 
     await check(
+      'a part of a chapter that was watched is not offered again while the other parts are not written',
+      COURSE + `
+      S.rate = 1
+      lessons({ 1: 5, 2: 1 })
+      const { c2p1 } = L.index.ready
+      L.index.ready = { c1p1: ready('The first part', { ch: 1, discovery: true, discoveryId: 'a'.repeat(24) }), c2p1 }
+      lessonIndex(L.index)
+      Today.open()
+      same(offers()[0], "watchLesson('c1p1')")
+      watched('c1p1')
+      Today.open()
+      assert.match(main(), /Chapter 1 · Try it The first part/)
+      same(offers(), ["Discovery.tutor('c1p1')", 'jump(1,true)', "watchLesson('c2p1')"])
+      // On the page of the chapter it can be watched again, but that is not the next step there either.
+      Today.chapter(1)
+      const button = (words) => shown().match(new RegExp('<button class="([a-z]+)"[^>]*>' + words))?.[1]
+      same([button('Watch again'), button('Try it')], ['ghost', 'solid'])
+      // The next part is offered as soon as it is there.
+      L.index.ready.c1p2 = ready('The second part', { ch: 1 })
+      lessonIndex(L.index)
+      Today.open()
+      assert.match(main(), /Chapter 1 · Watch The second part/)
+      same(offers()[0], "watchLesson('c1p2')")
+    `,
+      { edition: book },
+    )
+
+    await check(
       'the exercise made from the text of a chapter is offered after the chapter, or after its lesson',
       COURSE + `
       const asked = []
