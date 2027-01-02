@@ -650,7 +650,7 @@ function warm(from = S.i) {
 const heartCan = (slot) => (failures.get(slot) || 0) < 2
 // Whether Heart reads this one. While a Mac voice stands in for it, what exists already is still played.
 const heartReads = (slot) =>
-  !!bridge && heartCan(slot) && (voiceNow() === 'heart' || (heartLate && cached.has(slot)))
+  !!bridge && heartCan(slot) && (voiceNow() === 'heart' || (heartWanted() && cached.has(slot)))
 // The app: this recording exists. An older app does not name the kind.
 function ready(i, kind = 'wav') {
   cached.set(i, kind)

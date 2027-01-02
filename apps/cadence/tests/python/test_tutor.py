@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -356,6 +357,24 @@ class TutorTests(unittest.TestCase):
         self.assertEqual(damaged.with_name("c0p1.js.damaged").read_text(), "incomplete")
         self.assertEqual(self.lesson(edition, "c0p1")["id"], "c0p1")
 
+    def test_nothing_is_asked_when_the_answer_could_not_be_kept(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        file = edition / "lessons/c0p1.js"
+        whole = file.read_text()
+        asked = len(self.calls())
+        for content, again in ((whole, ["--again"]), ("lesson(", []), ("lesson(", ["--again"])):
+            with self.subTest(content=content[:10], again=again):
+                file.write_text(content)
+                os.chflags(file, stat.UF_IMMUTABLE)  # "Locked" in Finder
+                try:
+                    status, lines = self.make(edition, "c0p1", *again)
+                finally:
+                    os.chflags(file, 0)
+                self.assertEqual((status, len(self.calls())), (1, asked), lines)
+                self.assertRegex(lines[-1], "Saved lesson c0p1 (is locked|could not be read)")
+                self.assertEqual(file.read_text(), content)
+
     def test_one_damaged_lesson_does_not_block_the_others(self):
         edition = self.chapter_fixture()
         self.assertEqual(self.make(edition, "c0p1", "c1p1")[0], 0)
@@ -417,34 +436,36 @@ class TutorTests(unittest.TestCase):
             self.make(self.repo, "--walk", "essentials", "--again")
 
     def test_the_field_is_guessed_chosen_and_stored(self):
-        names = dict(tutor.fields.NAMES, **{"computer-systems": ("Computer systems", "How it runs.")})
-        seen = []
-
-        def book_part(book_title, chapter, entry, source, field=None):
-            seen.append(field["k"])
-            return tutor_prompts.book_part(book_title, chapter, entry, source)
-
-        original = tutor_prompts.book_part
         edition = self.chapter_fixture()
-        with patch.object(tutor.fields, "NAMES", names):
-            self.run_tutor("plan", edition)
-            index = self.index(edition)
-            self.assertEqual(index["field"]["k"], "general")
-            self.assertEqual(index["fields"], [[key, *about] for key, about in names.items()])
-            self.assertEqual(self.make(edition, "c0p1")[0], 0)
-            self.assertEqual(self.lesson(edition, "c0p1")["field"], "general")
-            with patch.object(tutor, "taught", wraps=tutor.taught) as taught:
-                self.assertEqual(self.make(edition, "c1p1", "--field", "computer-systems")[0], 0)
-            self.assertEqual(taught.call_args_list[0].args[1]["k"], "computer-systems")
-            self.assertEqual(self.lesson(edition, "c1p1")["field"], "computer-systems")
-            # The index keeps the guess. The learner's choice is the page's to remember.
-            self.assertEqual(self.index(edition)["field"]["k"], "general")
-            status, lines = self.make(edition, "c0p2", "--field", "astrology")
+        self.run_tutor("plan", edition)
+        index = self.index(edition)
+        self.assertEqual(index["field"]["k"], "general")
+        names = [[key, *about] for key, about in tutor.fields.NAMES.items()]
+        self.assertEqual(index["fields"], names)
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        self.assertEqual(self.lesson(edition, "c0p1")["field"], "general")
+        self.assertIn("THE FIELD: General", self.calls()[-1]["prompt"])
+        self.assertEqual(self.make(edition, "c1p1", "--field", "computer-systems")[0], 0)
+        self.assertEqual(self.lesson(edition, "c1p1")["field"], "computer-systems")
+        self.assertIn("THE FIELD: Computer systems", self.calls()[-1]["prompt"])
+        # The index keeps the guess. The learner's choice is the page's to remember.
+        self.assertEqual(self.index(edition)["field"]["k"], "general")
+        status, lines = self.make(edition, "c0p2", "--field", "astrology")
         self.assertEqual(status, 1, lines)
         self.assertTrue(lines[-1].startswith("ERROR That way of teaching is not known."))
-        # A prompt that takes the field is told it, and one that does not is called as before.
-        self.assertEqual(tutor.taught(lambda a, field=None: (a, field), "f", 1), (1, "f"))
-        self.assertEqual(tutor.taught(lambda a: a, "f", 1), 1)
+
+    def test_every_kind_of_request_is_told_the_chosen_field(self):
+        domain = "Where it turns to biology"
+        for edition, options, told in [
+            (self.book, ["--ask=Why?", "--chapter", 1], "THE FIELD: Biology"),
+            (self.repo, ["c0p1"], domain),
+            (self.repo, ["c1p1"], domain),
+            (self.repo, ["--file", 0], domain),
+            (self.repo, ["--ask=Where?"], domain),
+        ]:
+            with self.subTest(options=options):
+                self.assertEqual(self.make(edition, *options, "--field", "biology")[0], 0)
+                self.assertIn(told, self.calls()[-1]["prompt"])
 
     def test_listings_reach_the_request_for_a_long_chapter(self):
         edition = self.chapter_fixture(words=23000)
@@ -957,6 +978,18 @@ class TutorTests(unittest.TestCase):
                     status, lines = self.make(edition, "c0p1", provider="codex")
                 self.assertEqual(status, 1)
                 self.assertIn(reason, lines[-1])
+        # A helper that is killed half-way leaves a part of the prompt or of its answer.
+        for provider, printed, end in [
+            ("codex", "", "and rate limit."), ("codex", '{"title": "Unauthorized quota', None),
+            ("claude", '{"type": "result", "result": "The rate limit and the quota', None),
+        ]:
+            with self.subTest(provider=provider, printed=printed, end=end):
+                def run(helper, command, prompt, folder, minutes):
+                    return printed, prompt[: prompt.index(end) + len(end)] if end else "", -9
+
+                with patch.object(tutor.Tutor, "_run", run):
+                    status, lines = self.make(edition, "c0p1", provider=provider)
+                self.assertEqual((status, "Check your connection" in lines[-1]), (1, True), lines)
         # A report of success that ends badly holds the lesson, whose words are the book's.
         answer = json.dumps(dict(result="Unauthorized users hit your quota.", is_error=False))
         with self.assertRaisesRegex(tutor.Failure, "connection"):
@@ -1027,21 +1060,23 @@ class TutorTests(unittest.TestCase):
             "c1p1",
             "c2p1",
         ]
-        with patch.dict(os.environ, FAKE_TUTOR="slow"):
-            running = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
-        with running:
-            deadline = time.time() + 20
-            while len(self.calls()) < 2 and time.time() < deadline:
-                time.sleep(0.05)
-            running.send_signal(signal.SIGTERM)
-            self.assertEqual(running.wait(timeout=10), 2)
-            printed = running.stdout.read().splitlines()
-        self.assertEqual([line for line in printed if not line.startswith("Writing")], [])
-        time.sleep(0.2)
-        for call in self.calls():
-            with self.assertRaises(ProcessLookupError):
-                os.kill(call["pid"], 0)
-        self.assertEqual(self.index(self.book)["ready"], {})
+        # The app stops it with the first. The other comes when its terminal window is closed.
+        for reason in (signal.SIGTERM, signal.SIGHUP):
+            self.log.unlink(missing_ok=True)
+            with self.subTest(reason=reason.name), patch.dict(os.environ, FAKE_TUTOR="slow"):
+                with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as running:
+                    deadline = time.time() + 20
+                    while len(self.calls()) < 2 and time.time() < deadline:
+                        time.sleep(0.05)
+                    running.send_signal(reason)
+                    self.assertEqual(running.wait(timeout=10), 2)
+                    printed = running.stdout.read().splitlines()
+                self.assertEqual([line for line in printed if not line.startswith("Writing")], [])
+                time.sleep(0.2)
+                for call in self.calls():
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(call["pid"], 0)
+                self.assertEqual(self.index(self.book)["ready"], {})
 
     # ---- what the tutor is sent
 

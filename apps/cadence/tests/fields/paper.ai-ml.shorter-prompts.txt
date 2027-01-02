@@ -1,0 +1,24 @@
+Shorter Prompts, Same Answers? Removing Examples From Context in Small Language Models
+
+Abstract. Language models are often given many worked examples in their prompt. We ask how many of them are needed. In this paper we propose a simple rule that drops an example when its embedding lies close to that of another one. On four classification benchmarks our method removes 62% of the tokens while accuracy falls by 0.8 points. On a fifth benchmark, which requires arithmetic, accuracy falls by 9 points. Our results suggest that redundancy and not length is what can be removed.
+
+1 Introduction
+
+Few-shot prompting improves the output of a transformer without changing its parameters, but each example adds latency and cost. Prior work chooses examples by similarity to the query (Ode et al., 2022; Marsh and Lin, 2023). In contrast, we look only at the examples themselves, so the choice can be made once. Our contributions are a deletion rule with a single threshold, an evaluation on five public data sets with three seeds each, and an analysis of the cases in which the rule fails.
+
+2 Method
+
+Let E be the set of examples. We embed every example, sort the pairs by cosine similarity and delete one example of each pair above the threshold t. Figure 1 shows the effect of t. We chose t on the validation split and report the test split only.
+
+3 Results
+
+Table 1 compares our method with random deletion at the same length. Random deletion loses 3.1 points on average, with a standard deviation of 0.6 across seeds.
+
+4 Limitations
+
+We tested models with at most seven billion parameters, in English only. Larger models may behave differently.
+
+References
+
+Marsh, P. and Lin, Q. (2023). Which examples help? arXiv preprint.
+Ode, R. et al. (2022). Retrieval for prompts. In Proceedings of the Workshop on Small Models.

@@ -306,7 +306,7 @@ function help() {
   if (book.code) return codeHelp()
   panel(
     'Cadence',
-    '<h2>Eyes up on cue</h2><p>When you hear a page number, the book will wait. Inspect the visual and press Space. For multi-page examples, scroll inside the image.</p><h3>Keyboard</h3><p>Space &nbsp; Play, pause or continue<br>← / → &nbsp; Previous or next passage<br>R &nbsp; Replay this passage or cue<br>B &nbsp; Save or remove a bookmark<br>P &nbsp; Show the PDF page<br>Esc &nbsp; Close a panel</p><h3>What counts</h3><p class="summary">Use PDF to inspect all ' +
+    '<h2>Eyes up on cue</h2><p>When you hear a page number, the book will wait. Inspect the visual and press Space. For multi-page examples, scroll inside the image.</p><h3>Keyboard</h3><p>Space &nbsp; Play, pause or continue<br>← / → &nbsp; Previous or next passage<br>R &nbsp; Replay this passage or cue<br>B &nbsp; Save or remove a bookmark<br>P &nbsp; Show the PDF page<br>Esc &nbsp; Close a panel<br>⌘+ / ⌘− &nbsp; Larger or smaller</p><h3>What counts</h3><p class="summary">Use PDF to inspect all ' +
       pageCount +
       ' pages. Visual pauses highlight material to inspect. Only finished audio and confirmed stops count toward coverage. Tests and notes save locally. Coached or deferred answers return tomorrow. The examiner checks your explanation and a new case. Use Record answer or type, then check the transcript before submitting.</p><div class="actions">' +
       btn('Visual library', 'looks()') +

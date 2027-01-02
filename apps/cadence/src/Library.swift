@@ -3,49 +3,25 @@ import UniformTypeIdentifiers
 
 /// An edition is a folder in reader/library with everything needed to study one source:
 /// text, questions, page images, audio and progress.json. Folder names are the SHA-256 of
-/// the source, except the hand-made edition, which is called "evals".
+/// the source, except the hand-made edition, which is called "evals". Shelf.swift reads the list.
 extension ReaderWindow {
-    static let handMadeEdition = "evals"
-
     var edition: URL { Locations.library.appendingPathComponent(key) }
     var stateFile: URL { edition.appendingPathComponent("progress.json") }
 
-    struct Book: Encodable {
-        let key, title, detail: String
-    }
-
-    func books() -> [Book] {
-        let folders =
-            (try? FileManager.default.contentsOfDirectory(
-                at: Locations.library, includingPropertiesForKeys: nil)) ?? []
-        let books = folders.compactMap { folder -> Book? in
-            let id = folder.lastPathComponent
-            // Skips hidden folders, including the ".building-" folder of an unfinished import.
-            guard id == Self.handMadeEdition || (id.count == 64 && id.allSatisfy(\.isHexDigit)),
-                let data = try? Data(contentsOf: folder.appendingPathComponent("meta.json")),
-                let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let title = meta["title"] as? String, let pages = meta["pages"] as? Int
-            else { return nil }
-            if id == Self.handMadeEdition {
-                return Book(key: id, title: title, detail: "Curated · \(pages) pages")
+    /// Send the page the library. An edition that another window shows says so, because choosing it
+    /// goes to that window instead of opening it here.
+    func listLibrary() {
+        do {
+            let books = try Shelf.books(in: Locations.library).map { book in
+                guard let other = app.reader(showing: book.key), other !== self else { return book }
+                var elsewhere = book
+                elsewhere.detail = "In another window · " + book.detail
+                return elsewhere
             }
-            let isCode = meta["code"] as? Bool == true
-            return Book(
-                key: id, title: title, detail: isCode ? "\(pages) files · \(id.prefix(8))" : "\(pages) pages")
-        }
-        return books.sorted {
-            ($0.key == Self.handMadeEdition ? 0 : 1, $0.title) < (
-                $1.key == Self.handMadeEdition ? 0 : 1, $1.title
-            )
-        }
-    }
-
-    /// The library as this window's page lists it. An edition that another window shows says
-    /// so, because choosing it goes to that window instead of opening it here.
-    func shelf() -> [Book] {
-        books().map { book in
-            guard let other = app.reader(showing: book.key), other !== self else { return book }
-            return Book(key: book.key, title: book.title, detail: "In another window · " + book.detail)
+            js("shelf(\(encoded(books)),\(encoded(key)))")
+        } catch {
+            // Not an empty list, which would look as if every book was lost.
+            js("toast(\(encoded("The library can’t be read. " + error.localizedDescription)))")
         }
     }
 
@@ -58,7 +34,8 @@ extension ReaderWindow {
 
     /// Reopen the last edition, else the first one, else the welcome page.
     func openLastEdition() {
-        let available = books()
+        // The welcome page asks for the library again, and then says why it cannot be read.
+        let available = ((try? Shelf.books(in: Locations.library)) ?? []).filter(\.canOpen)
         #if UITEST
             let last = ""
         #else
@@ -71,8 +48,13 @@ extension ReaderWindow {
         }
     }
 
-    func select(_ id: String, newPDF: Bool = false) {
-        guard let book = books().first(where: { $0.key == id }) else { return }
+    func select(_ id: String) {
+        let book = Shelf.book(id, in: Locations.library)
+        guard let book, book.canOpen else {
+            let reason = book == nil ? "That edition is no longer in the library." : Self.cannotOpen
+            js("closePanel();toast(\(encoded(reason)))")
+            return
+        }
         if yieldToWindow(showing: id) { return }
         if view != nil {
             guard mayLeaveReader() else {
@@ -83,22 +65,19 @@ extension ReaderWindow {
             }
             // While that question was on screen, an import in another window may have opened it.
             if yieldToWindow(showing: id) { return }
-            cancelOral()
-            stopCoverage()
-            stopSystemVoice()
-            stopNarrator()
-            view.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")
-            view.stopLoading()
+            closePage()
         }
         key = id
-        queuedWalk = nil
-        // The old page was removed without a chance to say that it stopped playing.
-        nowPlaying = false
         rememberEdition()
         bookTitle = book.title
         window.title = "Cadence  —  " + bookTitle
-        loadReader(newPDF: newPDF)
+        let wishes = takeImported(id)
+        queuedWalk = wishes?.walk
+        loadReader(newPDF: wishes?.isNewPDF == true)
     }
+
+    private static let cannotOpen =
+        "That edition can’t be opened. Its file meta.json is missing or damaged. Get it back from a backup, or import the PDF again."
 
     /// One window per edition: two pages would overwrite each other's progress.json. If another
     /// window shows `id`, bring it forward and return true.
@@ -107,6 +86,10 @@ extension ReaderWindow {
         other.window.makeKeyAndOrderFront(nil)
         queuedMoment = nil
         approvedMoment = nil
+        if let walk = takeImported(id)?.walk {
+            other.queuedWalk = walk
+            if !other.view.isLoading { other.startQueuedWalk() }
+        }
         // A window that shows nothing yet has no reason to stay behind.
         if key.isEmpty && importer == nil && inspector == nil { window.close() } else { js("closePanel()") }
         return true
@@ -174,7 +157,7 @@ extension ReaderWindow {
         let process = Locations.pythonProcess(code ? "import_repo.py" : "import_pdf.py", [source] + options)
         let output = Pipe()
         process.standardOutput = output
-        process.standardInput = Pipe()
+        process.standardInput = Pipe.toScript()
         importStatus = code ? "Reading repository…" : "Opening PDF…"
         js("importing(\(encoded(importStatus)),\(code))")
         do { try process.run() } catch {
@@ -183,7 +166,10 @@ extension ReaderWindow {
         }
         importer = process
         importSource = source
+        // A long book takes minutes. The display may go off, but the Mac stays awake.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Importing")
         Task {
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             var result: String?
             var newPDF = false
             for await line in output.lines {
@@ -199,26 +185,96 @@ extension ReaderWindow {
                 importStatus = line
                 js("importing(\(encoded(line)),\(code))")
             }
+            let isWatched = await showsImport()
             guard importer === process else { return }
             importer = nil
             if let result {
-                if newPDF {
-                    select(result, newPDF: true)
-                } else {
-                    openImported(result == "curated" ? Self.handMadeEdition : result, walk: walk)
-                }
+                let edition = result == "curated" ? Shelf.handMadeEdition : result
+                finishImport(
+                    Imported(edition: edition, isNewPDF: newPDF, walk: walk), of: source, isWatched: isWatched)
             } else {
-                showImportFailure(importStatus)
+                failImport(of: source, Self.reason(in: importStatus), isWatched: isWatched)
             }
         }
     }
 
-    /// `line` is the last one a script printed. It has the reason if it starts with "ERROR".
-    func showImportFailure(_ line: String) {
-        let error = line.hasPrefix("ERROR ") ? String(line.dropFirst(6)) : "Unable to read this source."
-        js(
-            "closePanel();panel('Import failed','<h2>Couldn’t add this edition</h2><p>'+esc(\(encoded(error)))+'</p>')"
-        )
+    /// An edition that was just imported, and what its page does when it is opened for the first time.
+    struct Imported {
+        let edition: String
+        /// A PDF that was not in the library before. Its page offers lessons for the whole book.
+        let isNewPDF: Bool
+        let walk: RepositoryOptions.Walkthrough?
+        /// Offers it while it has to wait.
+        weak var banner: Banner?
+    }
+
+    /// Whether the import is what this window shows. An import can take minutes, and meanwhile the window
+    /// may be used for a test, a lesson or another book. Its end must not replace those.
+    func showsImport() async -> Bool {
+        if key.isEmpty { return true }
+        let panel = "document.getElementById('importStatus')?.checkVisibility() === true"
+        return (try? await view.evaluateJavaScript(panel)) as? Bool == true
+    }
+
+    private func finishImport(_ new: Imported, of source: String, isWatched: Bool) {
+        guard let book = Shelf.book(new.edition, in: Locations.library), book.canOpen else {
+            // A repository that is in the library already is not read again, so its edition stays as it is.
+            return failImport(of: source, Self.cannotOpen, isWatched: isWatched)
+        }
+        imported = new
+        if isWatched { select(new.edition) }
+        // Still there if it has to wait, or if the person chose to stay with unsaved progress.
+        guard imported != nil else { return }
+        let promise = new.walk == nil ? "" : " Its walkthrough starts when you open it."
+        imported?.banner = show("“\(book.title)” is ready.\(promise)", button: "Open", dismiss: "Later") {
+            $0.select(new.edition)
+        }
+    }
+
+    /// What the import of this edition asked for. It happens once, in the window that opens it first.
+    private func takeImported(_ id: String) -> Imported? {
+        guard let reader = app.readers.first(where: { $0.imported?.edition == id }) else { return nil }
+        defer { reader.imported = nil }
+        reader.imported?.banner?.close()
+        return reader.imported
+    }
+
+    /// The last line of a script that did not succeed. It has the reason if it starts with "ERROR".
+    static func reason(in line: String) -> String {
+        line.hasPrefix("ERROR ") ? String(line.dropFirst(6)) : "Unable to read this source."
+    }
+
+    func failImport(of source: String, _ reason: String, isWatched: Bool) {
+        guard !isWatched else {
+            js(
+                "closePanel();panel('Import failed','<h2>Couldn’t add this edition</h2><p>'+esc(\(encoded(reason)))+'</p>')"
+            )
+            return
+        }
+        let name = URL(fileURLWithPath: source).lastPathComponent
+        show("“\(name)” could not be added.", button: "Why?", dismiss: "Close") {
+            let answer = NSAlert()
+            answer.messageText = "Couldn’t add this edition"
+            answer.informativeText = reason
+            answer.beginSheetModal(for: $0.window)
+        }
+    }
+
+    /// Show a banner in this window. It takes the place of an earlier one.
+    @discardableResult private func show(
+        _ text: String, button: String, dismiss: String, act: @escaping (ReaderWindow) -> Void
+    ) -> Banner {
+        banner?.close()
+        let news = Banner(text, button: button, dismiss: dismiss) { [weak self] in
+            if let self { act(self) }
+        }
+        window.addTitlebarAccessoryViewController(news)
+        banner = news
+        // It appears without a sound, and not where VoiceOver is reading.
+        NSAccessibility.post(
+            element: window, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        return news
     }
 
     /// A newline tells import_pdf.py to stop generating questions and use text recall.

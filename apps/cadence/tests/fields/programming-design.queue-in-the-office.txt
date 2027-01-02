@@ -1,0 +1,9 @@
+Patterns for a Growing Program
+
+The ordering program started as one file. Now it has forty classes, and a change to the discount rules breaks the printing of invoices. Nobody knows why. This chapter repairs it in small steps.
+
+First we write down what the code does today. We cover the invoice printer with a few tests, even though we do not like its design. They are our safety net. Then we look for the place where two reasons to change meet. In the class Order, one method computes the discount, formats the text and sends the email. Extract the calculation into a function of its own that takes the items and returns an amount. Nothing else may change, so run the tests after each step and commit.
+
+Now the discount can be replaced. We define an interface with a single method and let each kind of customer bring its own implementation. Do not do this on the first day. With one rule, an interface is just one more file to open. With three rules that change every month, it pays for itself.
+
+Was inheritance an option? A subclass for each kind of customer looks natural, but a customer who becomes a member would need to change its class at run time. Composition lets us swap the object. The rule behind the pattern is older than the pattern: keep together what changes together. In code review, ask what the next change will be, and who has to read the code to make it.

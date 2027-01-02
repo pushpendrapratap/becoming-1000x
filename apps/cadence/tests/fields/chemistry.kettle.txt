@@ -1,0 +1,9 @@
+Cleaning a Kettle
+
+The white crust in a kettle is calcium carbonate. Pour vinegar on it and it fizzes, and after a while it is gone. Where did the solid go, and what is in the bubbles?
+
+Vinegar is a dilute solution of acetic acid in water. A small part of the acid molecules has given away a hydrogen ion. When such an ion meets a carbonate ion at the surface of the crust, the two combine, and a second hydrogen ion completes the job: the carbonate falls apart into water and carbon dioxide. The gas forms the bubbles. The calcium ions are left over. They drift off into the liquid, surrounded by water molecules, and can no longer be seen.
+
+Now write it in symbols. On the left stand one unit of CaCO3 and two molecules of acid, on the right one calcium ion, two acetate ions, one water and one carbon dioxide. Count the atoms of each element, then the charges. Both sides agree, so nothing was lost, although the crust has vanished. One mole of the solid, 100 grams, gives 44 grams of gas.
+
+Warm vinegar works faster because more collisions have enough energy to react. A stronger acid of the same concentration works faster as well, since nearly all of its molecules have released their hydrogen ions. As the acid is used up the pH rises and the fizzing fades, even if some crust remains. Then add fresh vinegar.

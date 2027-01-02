@@ -1,6 +1,5 @@
 import AVFoundation
 import AppKit
-import MediaPlayer
 import WebKit
 
 /// One window: the edition it shows, and everything that belongs to that edition while it is
@@ -19,6 +18,11 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     unowned let app: AppController
     let window: NSWindow
     var view: WKWebView!
+    /// True once `view` has been given its page. It gets that page only once: see PageVisit.
+    var pageWasLoaded = false
+    var pageStops = PageStops()
+    /// Something to say as soon as the page that is loading now can show it.
+    var notice = ""
 
     // Library: the open edition and the import in progress.
     /// Folder name inside reader/library. Empty on the welcome page.
@@ -32,10 +36,13 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     var inspector: Process?
     /// Asked for with the import of the edition that is loading now.
     var queuedWalk: RepositoryOptions.Walkthrough?
+    /// The last import of this window, until its edition is opened.
+    var imported: Imported?
+    /// Says that an import has ended while this window was used for something else.
+    weak var banner: Banner?
 
     // Narration.
-    var narrator: Process?
-    var narratorInput: Pipe?
+    var narrator: NarrationWorker?
     let speaker = AVSpeechSynthesizer()
     var utterance: AVSpeechUtterance?
     var utteranceToken = 0
@@ -46,8 +53,12 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     // unless its token is still current, so a cancelled task can never change the screen.
     var oralToken = -1
     var recorder: AVAudioRecorder?
+    /// The file of the recording in progress. A finished one belongs to `transcription`.
     var recordingURL: URL?
-    var transcriber: Process?
+    /// The page gives up after 90 seconds. The app is faster, so it can say that the recording is kept.
+    let transcription = Transcription(limit: .seconds(80)) {
+        Locations.pythonProcess("transcribe.py", [$0.path])
+    }
     var grading: Task<Void, Never>?
 
     // Lessons. The job that writes them belongs to the app. Listing them is quick and is done here.
@@ -61,8 +72,9 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
 
     /// True after a failed save, until a later save succeeds or the user discards the changes.
     var unsaved = false
-    /// True while the open edition has a progress.json that cannot be read. Nothing is saved then,
-    /// because the page starts empty and saving that would destroy what the file still holds.
+    /// True while the open edition has a progress.json that cannot be opened or that the page cannot
+    /// read. Nothing is saved then, because the page starts empty and saving that would destroy what
+    /// the file still holds.
     var progressUnreadable = false
 
     /// The first window remembers its place on screen. Later ones open a step down and to the
@@ -77,7 +89,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         super.init()
         speaker.delegate = self
         window.title = "Cadence"
-        window.minSize = NSSize(width: 900, height: 620)
+        // What shows before a page is there. White would be a flash at night.
+        window.backgroundColor = .paper
         // This object owns the window. AppKit's default would free it a second time on close.
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -90,6 +103,22 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+
+    /// Show the page as large as the View menu says. Every new web view needs this. A larger page also
+    /// needs a larger window.
+    func applyZoom() {
+        view?.pageZoom = app.zoom
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        let room = Zoom.leastRoom(at: app.zoom, available: window.contentRect(forFrameRect: screen).size)
+        window.contentMinSize = room
+        // A window in full screen gets its turn when it leaves it.
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: room)).size
+        let frame = Zoom.grow(window.frame, to: least, on: screen)
+        if frame != window.frame { window.setFrame(frame, display: true) }
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) { applyZoom() }
 
     /// Ask before closing, quitting or switching editions while a save has failed.
     func mayLeaveReader() -> Bool {
@@ -112,7 +141,13 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         rememberEdition()
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { mayLeaveReader() }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard app.readers.count == 1 else { return mayLeaveReader() }
+        // Closing the last window quits the app. That has questions of its own, and asks this window's
+        // too. Afterwards it would be too late to keep the window.
+        NSApp.terminate(nil)
+        return false
+    }
 
     func windowWillClose(_ notification: Notification) {
         shutDown()
@@ -127,20 +162,9 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     /// Stop everything this window started, when it closes or the app quits. A job that writes
     /// lessons belongs to the app and goes on while another window is open.
     func shutDown() {
-        stopCoverage()
         stopImport()
-        cancelOral()
-        stopSystemVoice()
-        stopNarrator()
         stopPlan()
-        if nowPlaying {
-            nowPlaying = false
-            MPNowPlayingInfoCenter.default().playbackState = .paused
-        }
-        // A page keeps playing its audio file until the web view is gone, which can take a moment.
-        view?.pauseAllMediaPlayback(completionHandler: nil)
-        // The page holds this object through its message handler, so it has to let go.
-        view?.configuration.userContentController.removeScriptMessageHandler(forName: "cadence")
-        view?.stopLoading()
+        closePage()
+        banner?.close()
     }
 }
