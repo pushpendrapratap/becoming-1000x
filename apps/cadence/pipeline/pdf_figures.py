@@ -5,19 +5,32 @@ figure itself, as large as the window allows (app.js). They go to regions.js in 
 which can be made for a book that was imported long ago, because its PDF is kept:
 
     pdf_figures.py EDITION_FOLDER
+
+Nobody can tell from a part of a page what is missing around it. So a pause gets a place only when
+it is clear what belongs to its figure, and shows the whole page otherwise.
 """
 
 import os
 import re
 import sys
-from collections import Counter
+from collections import defaultdict
 from pathlib import Path
 
 import pymupdf
 
 from edition import read_script, write_script
-from pdf_pages import _in_margin, _is_code, _layout, _pictures, _top, _underlines, clean
-from pdf_paragraphs import CAPTION, line_text
+from pdf_pages import (
+    PAGE_NUMBER,
+    _is_code,
+    _is_formula,
+    _is_running,
+    _layout,
+    _pictures,
+    _underlines,
+    clean,
+    survey,
+)
+from pdf_paragraphs import CAPTION, join_paragraphs, line_text
 
 LABEL = re.compile(r"^\S+\s+\S+?(?=[.:|]?(?:\s|$))")  # "Figure 3.2" in "Figure 3.2. Two brokers"
 SECTION = re.compile(r"\d+(\.\d+)+\s+[A-Z]")  # a heading such as "4.2.1 Broker lists"
@@ -33,23 +46,66 @@ class Piece:
     def __init__(self, rect, kind, text="", size=0):
         self.rect, self.kind, self.text, self.size = pymupdf.Rect(rect), kind, text, size
         self.strokes = 0  # how many lines and shapes a drawing has. A photo counts as many.
+        self.is_formula = False
 
 
-def find_region(page, title, body):
-    """The place of a figure as [left, top, right, bottom], shares of the page. None if unsure.
+def find_regions(page, titles, about):
+    """The places of the figures that the visual pauses of one page show, one for each title.
 
-    title is that of the visual pause: the caption of the figure, or "Page detail" without one.
-    body is the size of the book's ordinary text.
+    A title is the caption of a figure, or for example "Page detail" without one. A place is
+    [left, top, right, bottom] in shares of the page, or None for the whole page. about is the
+    survey of the book.
     """
-    pieces = _pieces(page, body)
+    share = pymupdf.Matrix(1 / page.rect.width, 1 / page.rect.height)
+    places = _find_places(page, titles, _pieces(page, about), about.body)
+    return [place and [round(edge, 3) for edge in place * share] for place in places]
+
+
+def _find_places(page, titles, pieces, body):
+    """The rectangles of find_regions."""
     captions = [piece for piece in pieces if piece.kind == "caption"]
-    if CAPTION.match(title):
-        label = LABEL.match(title)[0].casefold()
-        captions = [piece for piece in captions if piece.text.casefold().startswith(label)]
-        if not captions:
-            return None
-    if len(captions) == 1 or CAPTION.match(title):
-        caption = captions[0]
+    # Older editions have one pause for all the figures of a page.
+    if len(captions) > len(titles):
+        return [None] * len(titles)
+    own = [_caption_of(title, captions) for title in titles]
+    places = [
+        None if CAPTION.match(title) and not caption else _place(page, caption, pieces, body)
+        for title, caption in zip(titles, own)
+    ]
+
+    # The narration leaves code and formulas to the pauses, so all of them must be seen, also the
+    # end of a listing from the page before. It belongs to the caption above it, or to the first
+    # one, as in import_pdf.py.
+    has_code = any(piece.kind == "code" and len(piece.text) > 12 for piece in pieces)
+    for piece in pieces:
+        is_silent = piece.is_formula or (has_code and piece.kind == "code")
+        if is_silent and not _is_shown(piece, places):
+            above = [i for i, caption in enumerate(own) if caption and _is_above(caption, piece)]
+            places[above[-1] if above else 0] = None
+    if all(places) and any(
+        piece.strokes > 2 and not _is_ornament(page, piece.rect) and not _is_shown(piece, places)
+        for piece in pieces
+    ):
+        places[0] = None  # a picture without a caption
+    return [None if place and _has_odd_size(page, place) else place for place in places]
+
+
+def _caption_of(title, captions):
+    """The caption on the page that a title was made from, or the only one there is."""
+    if not CAPTION.match(title):
+        return captions[0] if len(captions) == 1 else None
+    label = LABEL.match(title)[0].casefold()
+    # A paragraph can begin in the same way, as in "Figure 2.1. Every harbour has three parts".
+    return max(
+        (piece for piece in captions if LABEL.match(piece.text)[0].casefold() == label),
+        key=lambda piece: len(os.path.commonprefix([piece.text, title])),
+        default=None,
+    )
+
+
+def _place(page, caption, pieces, body):
+    """The part of a page that holds a figure with all its labels and notes, or None if unsure."""
+    if caption:
         is_listing = not caption.text.casefold().startswith("fig")
         for wide in (False, True):
             above, below = (_beside(pieces, caption, direction, wide) for direction in (-1, 1))
@@ -68,28 +124,53 @@ def find_region(page, title, body):
     rect = pymupdf.Rect(found[0].rect)
     for piece in found:
         rect |= piece.rect
-    if found[0].kind != "caption" and rect.get_area() < SMALLEST * page.rect.get_area():
+    if not caption and _is_ornament(page, rect):
         return None
-    return _share_of(page, _without_text(_with_notes(rect, pieces), pieces))
+
+    width, height = MARGIN * page.rect.width, MARGIN * page.rect.height
+    # What is nearer than the margin would be cut by it.
+    rect = _with_labels(_with_notes(rect, pieces), pieces, max(body, height))
+    rect = _without_text((rect + (-width, -height, width, height)) & page.rect, pieces)
+    if caption and _share(caption.rect, rect) < 0.9:
+        return None
+    # Two listings or formulas with a paragraph between them are not one figure.
+    texts = [] if caption else [piece.rect for piece in pieces if piece.kind == "text"]
+    if any(_share(text, rect) > 0.15 for text in texts):
+        return None
+    return rect
 
 
-def body_size(document):
-    """The size of most letters in the book, from pages all over it."""
-    sizes = Counter()
-    for number in range(0, len(document), max(1, len(document) // 40)):
-        for lines in _layout(document[number]):
-            for line in lines:
-                for span in line["spans"]:
-                    sizes[round(span["size"], 1)] += len(span["text"])
-    return max(sizes, key=sizes.get, default=0)
+def _share(rect, place):
+    """How much of something lies inside a place, from 0 to 1."""
+    common = rect & place
+    return 0 if common.is_empty else common.get_area() / rect.get_area()
 
 
-def _pieces(page, body):
+def _is_shown(piece, places):
+    return any(place and _share(piece.rect, place) > 0.9 for place in places)
+
+
+def _is_above(piece, other):
+    return piece.rect.y0 < other.rect.y0
+
+
+def _is_ornament(page, rect):
+    return rect.get_area() < SMALLEST * page.rect.get_area()
+
+
+def _has_odd_size(page, rect):
+    """Whether a place is nearly the whole page, or only a line of it, which cannot be right."""
+    return (
+        rect.get_area() > LARGEST * page.rect.get_area() or rect.height < 0.05 * page.rect.height
+    )
+
+
+def _pieces(page, about):
     """What is printed on a page, from top to bottom, without running titles."""
     area, pieces = page.rect.get_area(), []
-    blocks = _layout(page)
-    links = [pymupdf.Rect(link["from"]) for link in page.get_links()]
+    layout = _layout(page)
     shapes = page.get_drawings()
+    links = [pymupdf.Rect(link["from"]) for link in page.get_links()]
     clusters = page.cluster_drawings(drawings=shapes, x_tolerance=6, y_tolerance=6)
     drawn = [(rect, 99) for rect in _pictures(page)]
     drawn += [(rect, sum(shape["rect"] in rect for shape in shapes)) for rect in clusters]
@@ -101,20 +182,29 @@ def _pieces(page, body):
                 pieces.append(Piece(rect, "drawing"))
                 pieces[-1].strokes = strokes
     pictures = list(pieces)
-    for lines in blocks:
+
+    # The same paragraphs, captions and running titles as in the narration. See read_blocks.
+    code = [not about.is_typewritten and _is_code(lines) for lines in layout]
+    running = [_is_running(page, lines, about, len(layout)) for lines in layout]
+    for lines, number, _ in join_paragraphs(layout, map(max, code, running)):
         rect = pymupdf.Rect(lines[0]["bbox"])
         for line in lines:
             rect |= pymupdf.Rect(line["bbox"])
         text, size = clean("\n".join(map(line_text, lines))), lines[0]["spans"][0]["size"]
-        if CAPTION.match(text):
-            kind = "caption"
-        elif _in_margin(_top(page, lines)) and rect.height < 2 * size and not _inside(rect, pictures):
+        # Code also where running titles are, and in a box. Page numbers can be in its font.
+        if code[number] and not (running[number] and PAGE_NUMBER.fullmatch(text)):
+            kind = "code"
+        elif running[number]:
             continue
+        elif CAPTION.match(text):
+            kind = "caption"
         elif _inside(rect, pictures):
             kind = "label"
-        elif _is_code(lines):
-            kind = "code"
-        elif size > body + 0.8 or SECTION.match(text) or (len(text) > 70 and size > body - 0.6):
+        elif (
+            size > about.body + 0.8
+            or SECTION.match(text)
+            or (len(text) > 70 and size > about.body - 0.6)
+        ):
             kind = "text"  # a heading or a paragraph, which ends a figure
         else:
             kind = "label"
@@ -126,6 +216,7 @@ def _pieces(page, body):
                 continue
         for part in _parts(lines) if kind == "text" else [rect]:
             pieces.append(Piece(part, kind, text, size))
+            pieces[-1].is_formula = not code[number] and _is_formula(lines)
     return sorted(pieces, key=lambda piece: (piece.rect.y0, piece.rect.x0))
 
 
@@ -206,29 +297,40 @@ def _with_notes(rect, pieces):
     return rect if any((text & rect).is_empty for text in beside) else wide
 
 
-def _without_text(rect, pieces):
-    """Cut off lines of the paragraphs above and below, which a picture with a wide border reaches."""
-    for piece in pieces:
-        text = piece.rect
-        if piece.kind == "text" and min(text.x1, rect.x1) > max(text.x0, rect.x0):
-            if text.y0 <= rect.y0 < text.y1 < rect.y0 + 0.25 * rect.height:
-                rect.y0 = text.y1 + 2
-            elif rect.y1 - 0.25 * rect.height < text.y0 < rect.y1 <= text.y1:
-                rect.y1 = text.y0 - 2
+def _with_labels(rect, pieces, near):
+    """Let a figure grow over labels, code and lines that almost touch it, but over no paragraph."""
+    texts = [piece.rect for piece in pieces if piece.kind in ("text", "caption")]
+    others = [piece.rect for piece in pieces if piece.kind not in ("text", "caption")]
+    before = None
+    while rect != before:
+        before = rect
+        for other in others:
+            larger = rect | other
+            if not ((rect + (-2, -near, 2, near)) & other).is_empty and not any(
+                _share(text, larger) > _share(text, rect) + 0.15 for text in texts
+            ):
+                rect = larger
     return rect
 
 
-def _share_of(page, rect):
-    width, height = page.rect.width, page.rect.height
-    share = [
-        max(rect.x0 / width - MARGIN, 0),
-        max(rect.y0 / height - MARGIN, 0),
-        min(rect.x1 / width + MARGIN, 1),
-        min(rect.y1 / height + MARGIN, 1),
-    ]
-    if (share[2] - share[0]) * (share[3] - share[1]) > LARGEST or share[3] - share[1] < 0.05:
-        return None
-    return [round(value, 3) for value in share]
+def _without_text(rect, pieces):
+    """Cut off lines of the paragraphs above and below, which the margin or a border reaches."""
+    for piece in pieces:
+        text = piece.rect
+        if piece.kind == "text" and min(text.x1, rect.x1) > max(text.x0, rect.x0):
+            # A heading can begin at the height of the last note beside it, which has to stay.
+            notes = [
+                other.rect
+                for other in pieces
+                if other.kind in ("label", "code")
+                and (other.rect & text).is_empty
+                and _share(other.rect, rect) > 0.9
+            ]
+            if text.y0 <= rect.y0 < text.y1 < rect.y0 + 0.25 * rect.height:
+                rect.y0 = min([text.y1 + 2, *(note.y0 for note in notes)])
+            elif rect.y1 - 0.25 * rect.height < text.y0 < rect.y1 <= text.y1:
+                rect.y1 = max([text.y0 - 2, *(note.y1 for note in notes)])
+    return rect
 
 
 def write_regions(folder):
@@ -236,16 +338,20 @@ def write_regions(folder):
     and the page's width divided by its height, without which a share is no length.
     """
     items = read_script(folder / "book.js")["items"]
+    pauses = defaultdict(list)  # page -> the numbers of its visual pauses
+    for i, item in enumerate(items):
+        # The Evals edition has its own pictures, and its pauses name other parts of a page.
+        if item.get("focus") and item.get("crops") == [[item["p"], 0]]:
+            pauses[item["p"]].append(i)
     regions = {}
     with pymupdf.open(folder / "source.pdf") as document:
-        body = body_size(document)
-        for i, item in enumerate(items):
-            # The Evals edition has its own pictures, and its pauses name other parts of a page.
-            if item.get("focus") and item.get("crops") == [[item["p"], 0]]:
-                page = document[item["p"] - 1]
-                region = find_region(page, item.get("title", ""), body)
-                if region:
-                    regions[i] = [*region, round(page.rect.width / page.rect.height, 4)]
+        about = survey(document)
+        for number, numbers in pauses.items():
+            page = document[number - 1]
+            titles = [items[i].get("title", "") for i in numbers]
+            for i, place in zip(numbers, find_regions(page, titles, about)):
+                if place:
+                    regions[i] = [*place, round(page.rect.width / page.rect.height, 4)]
     # Two windows can look at the same book, and a page must never load half a file.
     draft = folder / f"regions.{os.getpid()}.draft"
     write_script(draft, "regions", regions, separators=(",", ":"))
