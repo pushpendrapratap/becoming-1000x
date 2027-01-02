@@ -70,6 +70,19 @@ for (const [name, theme] of Object.entries({ light, dark })) {
 }
 assert.ok(luminance(dark['--paper']) < 0.02 && luminance(dark['--card']) > luminance(dark['--paper']))
 
+// The same for the colours of code in a listing, also on the highlighted line.
+const code = sheet('codebase.css')
+function codeColours(from) {
+  const block = code.slice(code.indexOf('.repository', code.indexOf(from)))
+  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--cb-[\w-]+):\s*(#\w+);/g)].map((m) => [m[1], m[2]]))
+}
+for (const [theme, from] of [[light, '.repository'], [dark, '@media (prefers-color-scheme: dark)']]) {
+  const named = codeColours(from)
+  for (const text of [theme['--ink'], named['--cb-word'], named['--cb-string'], named['--cb-number'], named['--cb-comment']])
+    for (const surface of [theme['--card'], named['--cb-mark']])
+      assert.ok(contrast(text, surface) >= 4.5, `code ${text} on ${surface} is ${contrast(text, surface).toFixed(2)}`)
+}
+
 // People who ask the Mac for more contrast get it in both themes.
 assert.ok(style.includes(strong))
 
