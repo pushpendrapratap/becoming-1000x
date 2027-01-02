@@ -484,6 +484,7 @@ function recordResult(ok, detail = {}, begun = false) {
 function nextQuestion() {
   session.index++
   if (session.index < session.keys.length) return question()
+  if (session.after) return session.after() // recall.js lends single questions to this review
   if (!session.review) return result(session.ch)
   panel(
     'Spaced review',
@@ -588,6 +589,7 @@ document.addEventListener('keydown', (e) => {
     return
   if (dlg.open) {
     if (window.lessonKey?.(e)) return // lesson.js: the keys of the lesson player
+    if (window.Recall?.key(e) || window.Today?.key(e)) return // recall.js and today.js
     if (!book.code && dlg.classList.contains('wide') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
       page(pageNo + (e.key === 'ArrowLeft' ? -1 : 1), returnPage)
       return
