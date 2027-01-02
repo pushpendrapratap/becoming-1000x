@@ -2553,11 +2553,19 @@ const Scenes = (() => {
    * A picture that changes sets view.after(now, instant, step): it is called after every move with the
    * number of the step, and must show the state after that step whether the learner came forwards,
    * backwards or from far away. The simple way is to replay the steps from the start.
+   *
+   * With `sliders` the scene's `vars` are sliders. A picture that hides something until the learner asks
+   * for it sets view.hidden(), how much that is now, and view.reveal(), which shows all of it. It calls
+   * options.revealed() after anything was shown.
    */
-  function add(kind, { elements = [], draw: fill }) {
+  function add(kind, { elements = [], draw: fill, sliders = false }) {
     ELEMENTS[kind] = elements
     KINDS[kind] = fill
+    if (sliders) WITH_SLIDERS.add(kind)
   }
+  const WITH_SLIDERS = new Set(['lab'])
+  /** How many things the learner can change in this scene to see what follows. A lesson waits for that. */
+  const slidersOf = (scene) => (WITH_SLIDERS.has(scene?.kind) ? list(scene.vars).length : 0)
 
   // ---- Colours that mean something
 
@@ -2774,6 +2782,8 @@ const Scenes = (() => {
           stage.classList.remove('sc-instant')
         }
       },
+      hidden: () => view.hidden?.() || 0,
+      reveal: () => view.reveal?.(),
       destroy() {
         observer?.disconnect()
         cancelAnimationFrame(view.frame)
@@ -2786,6 +2796,6 @@ const Scenes = (() => {
     list, text, isKey, limit, round, make, shape, place, centre, arrowHead, axis, compact, plain, decimalsOf,
     shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate, grammar, turnsOf,
   }
-  return { draw, flatten, evaluate, layout, state, tones, add, kit, width: W, height: H }
+  return { draw, flatten, evaluate, layout, state, tones, add, slidersOf, kit, width: W, height: H }
 })()
 if (typeof module === 'object') module.exports = Scenes

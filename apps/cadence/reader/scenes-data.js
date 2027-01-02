@@ -1256,7 +1256,11 @@
       output.classList.toggle('sc-hit', printed)
     }
 
-    let shown = -1
+    let shown = -1,
+      questions = [] // {question, reveal} for each value that this step asks for
+    const open = () => questions.filter(({ question }) => !answered.has(question))
+    view.hidden = () => open().length
+    view.reveal = () => open().forEach(({ reveal }) => reveal())
     view.after = (_, instant, step) => {
       const n = limit(step, -1, steps.length - 1),
         next = n === shown + 1 && !instant,
@@ -1264,6 +1268,7 @@
         { line, last } = state,
         moves = []
       shown = n
+      questions = []
       for (const one of [cursor, slide, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
       board.classList.toggle('sc-on', n >= 0)
       rows.forEach((row) => row.element.classList.toggle('sc-hit', row.line === line))
@@ -1318,7 +1323,9 @@
           const answer = []
           moveTo(answer, place.ink, { y: 0, o: 1 }, 0, motion.enter)
           play(view, answer, false)
+          view.options.revealed?.()
         }
+        if (one.asked) questions.push({ question, reveal })
         const change = () => dress(one, place, one.asked && !answered.has(question), reveal)
         if (next && one.changed) {
           // The old value moves out of the box to the side, and the new one takes its place.

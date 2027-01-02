@@ -1178,7 +1178,7 @@ function lessonSegments(P) {
   return P.lesson.scenes.map((scene, k) => {
     const late = 2 * before + P.steps[k] > P.flat.length // its tip opens to the left, inside the window
     before += P.steps[k]
-    const kind = scene.kind === 'quiz' ? 'question' : scene.kind === 'lab' ? 'lab' : '',
+    const kind = scene.kind === 'quiz' ? 'question' : Scenes.slidersOf(scene) ? 'lab' : '',
       title = esc(scene.title || ''),
       mark = kind && '<b class="ls-mark">' + (kind === 'lab' ? icon('tune', 11) : '?') + '</b>'
     return '<button class="ls-seg' + (late ? ' ls-late' : '') + '" style="flex:' + P.steps[k] + '" tabindex="-1" onclick="lessonScene(' + k + ')"' +
@@ -1332,6 +1332,7 @@ function lessonDraw(P, k) {
     part: window.walkPart && ((k) => walkPart(k)),
     pick: (choice) => lessonPick(choice),
     picked: lessonPicks(P.mine)[k],
+    revealed: lessonRevealed,
     tones: P.tones,
   })
 }
@@ -1590,13 +1591,28 @@ function lessonVoiceChanged() {
   lessonNarrate(P.n)
   lessonControls()
 }
-/** What this step wants from the viewer before the lesson goes on: 'pick', 'lab' or nothing. */
+/** What this step wants from the viewer before the lesson goes on: 'pick', 'guess', 'lab' or nothing. */
 function lessonAsks(P) {
   const entry = P.flat[P.n],
     scene = P.lesson.scenes[entry.scene]
   if (scene.kind === 'quiz' && entry.step === 0 && lessonPicks(P.mine)[entry.scene] == null) return 'pick'
-  if (scene.kind === 'lab' && P.flat[P.n + 1]?.scene !== entry.scene) return 'lab'
+  if (P.drawing.hidden()) return 'guess'
+  if (Scenes.slidersOf(scene) && P.flat[P.n + 1]?.scene !== entry.scene) return 'lab'
   return ''
+}
+/** A value that the picture hid was shown. After the last one a waiting lesson goes on, when it was read. */
+function lessonRevealed() {
+  const P = L.play
+  if (!P || P.drawing.hidden()) return
+  if (P.wait === 'guess') {
+    P.wait = lessonAsks(P) // the same picture can have sliders
+    const token = P.token
+    if (P.playing && !P.wait)
+      P.timer = setTimeout(() => {
+        if (L.play === P && token === P.token) lessonGo(P.n + 1)
+      }, 1600)
+  }
+  lessonControls()
 }
 /** The narration of step n ended: move on, unless the scene wants something from the learner first. */
 function lessonSpoken(n, token) {
@@ -1649,6 +1665,7 @@ function lessonToggle() {
 function lessonOn() {
   const P = L.play
   if (!P || P.ended) return
+  if (P.drawing.hidden()) return P.drawing.reveal() // and then lessonRevealed goes on
   P.playing = !P.muted // the sound may have been off and on again while the lesson waited
   lessonGo(P.n + 1)
 }
@@ -1786,7 +1803,14 @@ function lessonHint(P) {
     const keys = P.lesson.scenes[P.scene].options?.length === 2 ? '1 or 2' : '1, 2 or 3'
     return ['Choose an answer, or press ' + keys, 'Show the answer']
   }
-  if (asks === 'lab') return ['Move the sliders and see what happens', 'Continue']
+  if (asks === 'guess')
+    return P.drawing.hidden() > 1
+      ? ['Guess the new values. Each ? shows one', 'Show them']
+      : ['Guess the new value. The ? shows it', 'Show it']
+  if (asks === 'lab') {
+    const one = Scenes.slidersOf(P.lesson.scenes[P.scene]) === 1
+    return ['Move the slider' + (one ? '' : 's') + ' and see what happens', 'Continue']
+  }
   if (P.loading >= 0) return ['Preparing the voice…', '']
   return [P.tell ? 'The sound is off. Space shows the next sentence.' : '', '']
 }

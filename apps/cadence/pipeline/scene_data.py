@@ -50,7 +50,8 @@ counted from 1. Where a new value is worked out from other cells, "show" those, 
 
 trace: up to 16 lines of code and one to six variables. A step runs one "line", counted from 1, and "set"
 gives the values that change, each up to 24 letters. "out" is what the line prints. "ask": true hides the
-new values until the learner has guessed. Steps have no "show". Follow one input, and compute every value
+new values, and the lesson waits until the learner has guessed: its "say" asks for them and does not name
+them. Steps have no "show". Follow one input, and compute every value
 before you write it. A step may skip what only repeats, if "set" then gives all that has changed by now. For a
 file of a repository give "path", "from", "to" and "anchor" instead of "code", as in a code scene. "line" is
 then the number in the file.
@@ -674,7 +675,6 @@ def _program(raw, scene, context, notes):
     """Put the code into scene. Returns the number of its first line in the file, as the tutor counts, or
     None for a program that stands in the lesson itself."""
     if context.kind == "repo" and (raw.get("path") or not raw.get("code")):
-
         first, last = whole_number(raw.get("from"), 1), whole_number(raw.get("to"), 1)
         if last - first >= MOST_CODE:
             notes.add(f"It shows {last - first + 1} lines. Show at most {MOST_CODE}.")

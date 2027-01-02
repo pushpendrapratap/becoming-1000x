@@ -1792,7 +1792,7 @@
     paint()
   }
 
-  Scenes.add('sim', { draw: drawSim })
+  Scenes.add('sim', { draw: drawSim, sliders: true })
   Scenes.add('scale', { elements: ['items'], draw: drawScale })
   Scenes.add('dist', { elements: ['groups'], draw: drawDist })
   Object.assign(Scenes, {

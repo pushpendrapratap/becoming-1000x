@@ -854,6 +854,23 @@ console.log('PASS a step singles out what it is about, and shows where a value c
   page.later(2400)
   assert.equal(hasty.all('.sc-trace-value')[0].textContent, '12')
   assert.equal(page.waiting, 0)
+
+  // The lesson asks how much is still hidden, and can show it. It hears of every value that was shown.
+  const left = []
+  const lesson = draw(scene, { revealed: () => left.push(lesson.hidden()) })
+  for (const [step, hidden] of [[-1, 0], [2, 0], [3, 2], [4, 0], [3, 2]]) {
+    lesson.apply(step, true)
+    assert.equal(lesson.hidden(), hidden, 'step ' + step)
+  }
+  lesson.all('.sc-trace-ask')[1].fire('click')
+  assert.deepEqual(left, [1])
+  lesson.reveal()
+  page.later(1000)
+  assert.deepEqual(left, [1, 0])
+  assert.deepEqual(lesson.all('.sc-trace-value').map((value) => value.textContent), ['12', '6'])
+  lesson.reveal()
+  assert.deepEqual(left, [1, 0], 'nothing was left')
+  assert.equal(page.waiting, 0)
 }
 console.log('PASS a value that is asked for is neither shown nor read out before its button was pressed')
 

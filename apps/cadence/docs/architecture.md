@@ -251,8 +251,9 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Function | Purpose |
 |---|---|
-| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`), and `tones` (from `Scenes.tones(lesson)`, so that a thing keeps its colour in every scene) |
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy(), hidden(), reveal()}`. `apply` shows the state after that step. `hidden` is the number of values that wait for a guess now, and `reveal` shows them. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`), `revealed()` (a hidden value was shown), and `tones` (from `Scenes.tones(lesson)`, so that a thing keeps its colour in every scene) |
 | `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
+| `Scenes.slidersOf(scene)` | How many sliders a scene has. A lesson waits at the end of such a scene |
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
 | `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests. Newer kinds have their own, such as `trackLayout` |
 | `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests. Here too newer kinds have their own, such as `trackState`, and `trackWords` for what is read aloud |

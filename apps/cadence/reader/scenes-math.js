@@ -2123,5 +2123,5 @@
     seen.values = { ...plotState(scene, -1).values }
     view.after = (now, instant, step) => show(step, instant)
   }
-  Scenes.add('plot', { elements: ['curves', 'marks', 'areas'], draw: drawPlot })
+  Scenes.add('plot', { elements: ['curves', 'marks', 'areas'], draw: drawPlot, sliders: true })
 })()

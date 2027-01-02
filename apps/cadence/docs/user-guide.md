@@ -166,7 +166,15 @@ If Cadence says a lesson was updated while loading, select it again in **Lessons
 | ? | These keys |
 | Esc | Leave the cinema, then the lesson |
 
-At a question the lesson waits for your answer. At a lab it waits so that you can move the sliders.
+The lesson waits when it is your turn:
+
+| In the picture | What you can do |
+|---|---|
+| A question | Choose an answer |
+| Sliders | Move them and see what follows. Some pictures also have a button that lets time run |
+| A **?** in place of a value | Guess what the program has worked out, then click it |
+
+It does not wait at these, but you can pause and try: drag the line across a crowd of dots to count both sides, drag the dot along a curve, or choose any two sizes on a scale to compare them.
 
 **Read instead of watching.** **Transcript** shows the whole text beside the picture. Click a sentence to go there, or search for a word. With the voice off, Space or a click on the sentence below the picture shows the next one.
 
