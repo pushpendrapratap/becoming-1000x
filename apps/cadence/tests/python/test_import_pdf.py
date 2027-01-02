@@ -6,13 +6,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pymupdf
 
 import support
 import paths
 from edition import read_script
-from import_pdf import compile_book, find_equation, plan_route
+from import_pdf import compile_book, find_equation, plan_route, write_tests
 from pdf_pages import TextBlock
 
 
@@ -99,6 +100,102 @@ class ImportPDFTests(unittest.TestCase):
     def test_short_introduction_is_kept(self):
         toc = [[1, "Acknowledgments", 1], [1, "Introduction", 3], [1, "1. Roots", 4]]
         self.assertEqual(self.chapters(toc), [(3, "Introduction"), (4, "1. Roots")])
+
+    def route(self, toc, length=40, title="Coast"):
+        document = pymupdf.open()
+        for _ in range(length):
+            document.new_page()
+        document.set_toc(toc)
+        return plan_route(document, title, [])
+
+    def test_bookmark_of_the_book_itself_is_not_a_chapter(self):
+        # The shape of a real book's outline, with other names.
+        toc = [
+            [1, "Coast in Action", 1], [1, "contents", 3], [1, "preface", 5],
+            [1, "acknowledgments", 7], [1, "about this book", 9], [1, "Part 1 Land", 11],
+            [2, "1 Roots", 12], [2, "2 Waves", 20], [1, "appendix A Installation", 28],
+            [1, "appendix B Client", 31], [2, "References", 34], [1, "index", 36],
+            [1, "Coast - back", 39],
+        ]
+        for title in ("Coast in Action", "Another title: a guide"):
+            route = self.route(toc, title=title)
+            self.assertEqual(
+                route.chapters,
+                [(12, "1 Roots"), (20, "2 Waves"), (28, "appendix A Installation"),
+                 (31, "appendix B Client")],
+            )
+            self.assertEqual((route.preface, route.preface_end, route.end), (5, 7, 34))
+
+    def test_sections_on_one_page_and_an_appendix_after_the_references(self):
+        toc = [
+            [1, "1 Introduction", 1], [1, "2 Related Work", 3], [1, "3 Method", 3],
+            [1, "4 Conclusion", 7], [1, "References", 9], [1, "A Proofs", 11],
+        ]
+        route = self.route(toc, length=12)
+        self.assertEqual(
+            route.chapters,
+            [(1, "1 Introduction"), (3, "2 Related Work · 3 Method"), (7, "4 Conclusion"),
+             (11, "A Proofs")],
+        )
+        self.assertEqual(route.skipped, {9, 10})
+        self.assertEqual(route.end, 13)
+
+    def test_back_matter_below_the_first_level(self):
+        toc = [
+            [1, "Contents", 1], [2, "Chapter 1: Roots", 5], [2, "Chapter 2: Waves", 12],
+            [2, "Appendix A: Coast Glossary", 20], [2, "Appendix B: Recommended Reading", 25],
+            [2, "Acknowledgements", 30],
+        ]
+        self.assertEqual(self.route(toc).end, 20)
+
+    def test_numbered_list_inside_a_chapter(self):
+        for inner in (
+            [[2, "5 rules for focus", 15]],
+            [[2, "1. Cue", 13], [2, "2. Reward", 14], [2, "1. Plan", 16], [2, "2. Act", 18]],
+            [[2, "1. Cue", 13], [2, "2. Reward", 14]],
+        ):
+            toc = [[1, "Habits", 1], [1, "Attention", 12], *inner, [1, "Systems", 25]]
+            self.assertEqual(
+                [name for _, name in self.route(toc).chapters], ["Habits", "Attention", "Systems"]
+            )
+
+    def test_final_test_reaches_the_end_and_does_not_repeat(self):
+        source = [(n, f"The harbour number {n} requires a wall because waves arrive.")
+                  for n in range(1, 40)]
+        seen = []
+
+        def ask(given, use_ai):
+            seen.append(given)
+            from pdf_questions import write_questions
+            return write_questions(given, use_ai)
+
+        with mock.patch("import_pdf.write_questions", ask), contextlib.redirect_stdout(io.StringIO()):
+            banks, _ = write_tests([source], False)
+        final = seen[-1]
+        self.assertEqual(final[-1][0], 39)
+        asked = {question[2] for question in banks.tests[1][:3]}
+        self.assertFalse(asked & {text for _, text in final})
+
+    def test_damaged_and_locked_files(self):
+        self.pdf.write_bytes(b"%PDF-1.7 cut short")
+        with self.assertRaisesRegex(ValueError, "damaged or is not a PDF"):
+            self.compile()
+        self.pdf.write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "damaged or is not a PDF"):
+            self.compile()
+        document = pymupdf.open()
+        document.new_page()
+        document.save(self.pdf, encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="o", user_pw="u")
+        with self.assertRaisesRegex(ValueError, "needs a password"):
+            self.compile()
+
+    def test_every_page_image_is_saved(self):
+        document = pymupdf.open()
+        for number in range(15):
+            document.new_page().insert_text((40, 80), f"Page {number} of the coast is described here.")
+        document.save(self.pdf)
+        self.compile()
+        self.assertEqual(len(list((self.folder / "pages").iterdir())), 15)
 
     def test_problems_reach_the_app(self):
         document = pymupdf.open()
