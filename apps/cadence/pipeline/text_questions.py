@@ -45,6 +45,8 @@ class TextQuestions:
         self.answers = [*self.pairs.values(), *_statements(passages)]
         self.nouns, self.familiar = _nouns(passages)
         self.words = _common_words(passages)
+        # A word that the chapter also writes small is not a name.
+        self.small = {word for passage in passages for word in WORD.findall(passage.sentence)}
         self.offered = set()  # answers, right and wrong
         self.hidden = set()  # the same for single words, by their stem
 
@@ -52,7 +54,7 @@ class TextQuestions:
         """A question that asks why, what happens or what to do, or None."""
         pairs = [self.pairs[passage] for passage in passages if passage in self.pairs]
         for pair in sorted(pairs, key=_worth, reverse=True):
-            question = _question(pair, self.answers, self.offered)
+            question = _question(pair, self.answers, self.offered, self.small)
             if question and not flaw(question, pair.passage.around):
                 self.offered.update(question[3:6])
                 return question
@@ -281,10 +283,11 @@ def _capital(text):
     return text[:1].upper() + text[1:]
 
 
-def _lower(text):
+def _lower(text, small=frozenset()):
     """The text as it continues a sentence. A name keeps its capital."""
     first = text.split(" ")[0].lower()
-    return text[:1].lower() + text[1:] if first in COMMON | ORDERS else text
+    is_a_word = first in COMMON or first in ORDERS or first in small
+    return text[:1].lower() + text[1:] if is_a_word else text
 
 
 # ---- Finding wrong answers
@@ -342,7 +345,7 @@ def _names(text):
     return {stem(word) for word in re.findall(r"(?<=[\w,] )[A-Z]\w+", text)}
 
 
-def _question(pair, others, offered):
+def _question(pair, others, offered, small):
     """A question with two wrong answers from others, or None when there are not enough."""
     if pair.answer in offered:
         return None
@@ -377,7 +380,7 @@ def _question(pair, others, offered):
         return None
     page, sentence = pair.passage.page, pair.passage.sentence
     start, _, end = sentence.partition(_found_in(sentence, pair.answer))
-    false = start + (_lower(wrong[0]) if start else wrong[0]) + end
+    false = start + (_lower(wrong[0], small) if start else wrong[0]) + end
     return Question(page, f"Page {page}", pair.prompt, pair.answer, *wrong, sentence, false)
 
 

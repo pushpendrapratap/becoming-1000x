@@ -42,6 +42,7 @@ MOST_ROUNDS = 2  # of asking the model about a chapter, so that an import takes 
 UNFIT = -100  # the worth of a sentence that is too short or too long to ask about
 MOST_AROUND = 500  # characters around a sentence. Four of these have to fit the small model
 FIELDS = ("question", "answer", "wrong", "other", "reason", "misconception")
+LONGEST_PART = 300  # characters of a question, an answer or a reason, which the practice page shows
 
 
 class Passage(NamedTuple):
@@ -63,7 +64,9 @@ def write_questions(source, use_ai, avoid=()):
     the text has nothing else.
     """
     passages = find_passages(source)
-    askable = [passage for passage in passages if passage.worth > UNFIT] or passages
+    askable = [passage for passage in passages if passage.worth > UNFIT]
+    if len(askable) < 4:
+        askable = passages
     fresh = _without(askable, avoid)
     if len(fresh) >= 4:
         askable = fresh
@@ -135,7 +138,10 @@ def find_passages(source):
 
 
 def _around(prose, at):
-    """The sentence with its neighbours on the same or the next page, as far as they fit."""
+    """The sentence with its neighbours on the same or the next page, as far as they fit.
+
+    Without those that point at a figure or a chapter, which would invite a question about it.
+    """
     first = last = at
     length = len(prose[at][1])
     for i in (at - 1, at + 1, at - 2, at + 2, at + 3):
@@ -144,7 +150,10 @@ def _around(prose, at):
             if length > MOST_AROUND:
                 break
             first, last = min(first, i), max(last, i)
-    return " ".join(sentence for _, sentence in prose[first : last + 1])
+    near = [prose[i][1] for i in range(first, last + 1)]
+    return " ".join(
+        sentence for sentence in near if sentence == prose[at][1] or not ON_THE_PAGE.search(sentence)
+    )
 
 
 def _quarters(passages):
@@ -258,22 +267,29 @@ def _prompt(passages):
 def _read_item(item, passage):
     """The question in one item of the reply, or None when a part is missing or far too long."""
     try:
-        texts = [clean(item[field]) for field in FIELDS]
-    except (KeyError, TypeError, AttributeError):
+        texts = [clean(item.get(field, "")) for field in FIELDS]
+    except (AttributeError, TypeError):
         return None
-    if not all(1 < len(text) < 400 for text in texts):
+    prompt, answer, wrong, other, reason, misconception = texts
+    if not all(1 < len(text) < LONGEST_PART for text in (prompt, answer, wrong, other)):
         return None
-    prompt, answer, wrong, other, _, misconception = texts
-    # The book is a better witness than the model, which likes to write "the text says so".
-    told = ideas(f"{prompt} {answer}")
-    reason = max(
-        [passage.sentence, *split_sentences(passage.around)],
-        key=lambda sentence: len(ideas(sentence) & told),
-    )
-    if ON_THE_PAGE.search(misconception):
+    if not _explains(reason, ideas(f"{prompt} {answer}"), passage):
+        reason = passage.sentence
+    if ON_THE_PAGE.search(misconception) or not 1 < len(misconception) < LONGEST_PART:
         misconception = wrong
     page = passage.page
     return Question(page, f"Page {page}", prompt, answer, wrong, other, reason, misconception)
+
+
+def _explains(reason, told, passage):
+    """Whether the model's reason says more than "the text says so" or the answer once more."""
+    said = ideas(reason)
+    return (
+        len(reason) < LONGEST_PART
+        and not ON_THE_PAGE.search(reason)
+        and len(said & ideas(passage.around)) >= 2
+        and not said <= told
+    )
 
 
 def _run_model(prompt, deadline):
@@ -326,7 +342,7 @@ def _fill_from_text(questions, quarters, passages, writer):
     for number, quarter in enumerate(quarters):
         if questions[number]:
             continue
-        asked = [question.reason for question in questions if question]
+        asked = [f"{other.prompt} {other.answer} {other.reason}" for other in questions if other]
         here, anywhere = _without(quarter, asked), _without(by_worth, asked)
         # A question about an idea from elsewhere in the chapter beats a missing word from here.
         questions[number] = (

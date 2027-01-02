@@ -137,7 +137,9 @@ YES_OR_NO = re.compile(
     r"(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|had|may|might)\b", re.I
 )
 SEVERAL_ANSWERS = re.compile(
-    r"what\b[^,?]*\b(?:might|may|could|can)\b|what (?:is|are) (?:one|some|an?)\b", re.I
+    r"what\b[^,?]*\b(?:might|may|could|can)\b|what (?:is|are) (?:one|some)\b"
+    r"|what (?:is|are) an? .+ (?:of|for|to|in|when|if)\b",
+    re.I,
 )
 DEFINITION = re.compile(
     r"what (?:is|are) (?:an? |the )?(?P<word>\S+(?: \S+){0,3}?)(?: called)?\?"
@@ -181,6 +183,8 @@ KINDS = [
     )
 ]
 LONGEST = 1.5, 12  # times and characters longer than the other answers that give the right one away
+# Words that can differ between two answers that say the same.
+NO_DIFFERENCE = frozenset("a an the is are was were it its they their he she his her".split())
 
 
 def flaw(question, around=""):
@@ -206,9 +210,10 @@ def _flaw_of_prompt(prompt, around):
     if SEVERAL_ANSWERS.match(ask):
         return "has several right answers"
     if not IDEA.search(ask):
-        defined = DEFINITION.fullmatch(ask)
-        if not defined or not _defines(around, defined["word"] or defined["name"]):
-            return "asks for a fact"
+        # The meaning of a word is worth asking for where the book explains it.
+        asked = DEFINITION.fullmatch(ask)
+        explained = asked and _defines(around, asked["word"] or asked["name"])
+        return None if explained else "asks for a fact"
     if VAGUE.search(ask) or has_loose_pronoun(ask) or not ideas(ask) - THINGS or len(ask.split()) < 5:
         return "does not say what it is about"
     return None
@@ -224,8 +229,7 @@ def _defines(text, word):
 def _flaw_of_answers(answer, wrong):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
-    # In order, because "the topic, not the file" is the opposite of "the file, not the topic".
-    if len({" ".join(map(stem, WORD.findall(text))) for text in [answer, *wrong]}) < 3:
+    if len({_said(text) for text in [answer, *wrong]}) < 3:
         return "two answers say the same"
     times, more = LONGEST
     longest = max(map(len, wrong))
@@ -234,6 +238,11 @@ def _flaw_of_answers(answer, wrong):
     if any(bool(kind.match(answer)) != bool(kind.match(text)) for kind in KINDS for text in wrong):
         return "the answers are of different kinds"
     return None
+
+
+def _said(text):
+    # In order, because "the topic, not the file" is the opposite of "the file, not the topic".
+    return tuple(stem(word) for word in WORD.findall(text) if word.lower() not in NO_DIFFERENCE)
 
 
 def _flaw_of_both(prompt, answer, wrong, around):

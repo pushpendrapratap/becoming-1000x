@@ -164,10 +164,10 @@ class ImportPDFTests(unittest.TestCase):
                   for n in range(1, 40)]
         seen = []
 
-        def ask(given, use_ai):
+        def ask(given, use_ai, avoid):
             seen.append(given)
             from pdf_questions import write_questions
-            return write_questions(given, use_ai)
+            return write_questions(given, use_ai, avoid)
 
         with mock.patch("import_pdf.write_questions", ask), contextlib.redirect_stdout(io.StringIO()):
             banks, _ = write_tests([source], False)
