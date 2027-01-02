@@ -6,7 +6,6 @@ window.Discovery = (() => {
     files: typeof files === 'undefined' ? [] : files,
     pageText: typeof pageText === 'undefined' ? [] : pageText,
   }
-  const local = [], missing = []
   let spotlight, dispose
   // Keys distinguish changed questions and option order without copying source text into progress.
   function localRow(key, activity) {
@@ -16,19 +15,59 @@ window.Discovery = (() => {
       fingerprint = (Math.imul(fingerprint, 31) + character.codePointAt(0)) >>> 0
     return { key: key + '-' + fingerprint, activity, name: activity.title }
   }
-  for (let ch = 0; ch < C.length; ch++) {
-    try {
-      spotlight ??= DiscoveryLatency.build(data, ch)
-      const activity = DiscoverySource.build(data, ch)
-      if (activity) local.push(localRow('c' + ch, activity))
-      else missing.push(C[ch].name)
-    } catch (error) {
-      missing.push(C[ch].name + ' (could not build activity · ' + error.message + ')')
+  // Local exercises are built the first time the map or an exercise needs them,
+  // and kept: an edition never changes while it is open. Opening a book stays fast.
+  const built = new Map()
+  function variant(ch, bank) {
+    const id = ch + ':' + bank
+    if (!built.has(id)) {
+      let row = null, problem = ''
+      try {
+        const activity = DiscoverySource.build(data, ch, { bank })
+        if (activity) row = localRow('c' + ch, activity)
+      } catch (error) {
+        problem = ' (could not build activity · ' + error.message + ')'
+      }
+      built.set(id, { row, problem })
     }
+    return built.get(id)
   }
-  const feature = spotlight ? [localRow('race', spotlight)] : []
+  // Practice leaves the chapter test's questions unasked until the test is done.
+  // An exercise already begun stays the one it was, whichever kind it is.
+  function chapterExercise(ch) {
+    const records = S.discovery?.records || {}
+    const closed = variant(ch, false)
+    const tested = data.tests[ch]?.length && S.tests?.[ch]?.length === data.tests[ch].length
+    const begun = Object.keys(records).some(key => key.startsWith('c' + ch + '-'))
+    if (!data.tests[ch]?.length || !(tested || begun)) return closed
+    const open = variant(ch, true)
+    if (open.row && records[open.row.key]) return open
+    if (closed.row && records[closed.row.key]) return closed
+    return tested ? open : closed
+  }
+  let featured
+  function feature() {
+    if (featured) return featured
+    for (let ch = 0; ch < C.length && !spotlight; ch++) {
+      try {
+        spotlight = DiscoveryLatency.build(data, ch)
+      } catch {
+        // The chapter's own exercise reports what is wrong with its text.
+      }
+    }
+    return (featured = spotlight ? [localRow('race', spotlight)] : [])
+  }
+  function localExercises() {
+    const local = [], missing = []
+    for (let ch = 0; ch < C.length; ch++) {
+      const { row, problem } = chapterExercise(ch)
+      if (row) local.push(row)
+      else missing.push(C[ch].name + problem)
+    }
+    return { local, missing }
+  }
 
-  function rows() {
+  function rows(local = localExercises().local) {
     const guided = [], included = new Set()
     for (const [id, info] of Object.entries(L.index?.ready || {})) {
       if (!lessonIdOK(id) || !info.discovery || !/^[a-f0-9]{24}$/.test(info.discoveryId)) continue
@@ -36,7 +75,7 @@ window.Discovery = (() => {
       included.add(info.discoveryId)
       guided.push({ key: 'g' + info.discoveryId, id, name: info.title || id, graded: info.discoveryGraded === true })
     }
-    return [...feature, ...guided, ...local]
+    return [...feature(), ...guided, ...local]
   }
   function readable() {
     if (!('discovery' in S)) return true
@@ -86,7 +125,8 @@ window.Discovery = (() => {
 
   function path() {
     if (!readable()) return
-    const list = rows(), records = S.discovery?.records || {}, day = today()
+    const { local, missing } = localExercises()
+    const list = rows(local), records = S.discovery?.records || {}, day = today()
     const s = plan.stats(list, records, day)
     const next = plan.next(list, records, day)
     const count = list.filter(row => records[row.key]?.reason?.completed).length
@@ -114,7 +154,7 @@ window.Discovery = (() => {
       labOptions() + '<div class="dc-bar"><small>Practice on this Mac · Saved lessons work offline</small>' +
       (window.SourceAudit ? btn('Check coverage', 'SourceAudit.open()', 'dc-link') : '') + '</div>' +
       '<details class="dc-details"><summary>' + local.length + ' of ' + C.length + ' chapters sampled · ' +
-        (list.length - local.length - feature.length) + ' tutor activities · See scope</summary>' +
+        (list.length - local.length - feature().length) + ' tutor activities · See scope</summary>' +
         '<p>Spend two thirds of your time experimenting and the rest explaining. Choose “Test me tomorrow” for a fresh start. For a single day, try another chapter between practice and recall.</p>' +
         (missing.length ? '<p>Without a local puzzle · ' + esc(missing.join(' · ')) + '</p>' : '') +
         '<p>' + check + '</p><p>Only current tutor cases with a first choice and a graded explanation can pass. Every new case expands this set. It does not measure the whole field.</p></details>' +

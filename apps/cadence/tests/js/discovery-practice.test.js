@@ -35,3 +35,8 @@ assert.match(shop.teach, /3 s per card.*12 s/)
 const priced = build(pdf(['Decoding takes 10 ms per token.']), 0)
 assert.match(priced.teach, /10 ms per token/)
 console.log('PASS the grading prompt and criteria carry the question and its answer')
+
+const without = build(pdf([ferry, pilot], bank), 0, { bank: false })
+assert.ok(bank.every(row => ![without.predict, without.apply].some(q => q?.question === row[1])))
+assert.equal(tested.predict.question.endsWith('?'), true)
+console.log('PASS practice before the chapter test leaves its questions unasked')

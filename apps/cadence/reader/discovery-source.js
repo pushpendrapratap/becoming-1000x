@@ -514,9 +514,9 @@ const DiscoverySource = (() => {
     return chosen
   }
 
-  function pdf({ book, tests }, chapter, start, end) {
+  function pdf({ book, tests }, chapter, start, end, useBank) {
     const topic = termsOf(book.chapters[chapter].name)
-    const bank = (tests?.[chapter] || []).filter(row =>
+    const bank = (useBank && tests?.[chapter] || []).filter(row =>
       row.length === 6 && new Set(row.slice(3)).size === 3 && row[1].length <= 300 && row[2].length <= 320
     ).map(row => ({ row, tags: termsOf(row.slice(1, 4).join(' ')), score: -1 }))
     const links = []
@@ -591,12 +591,14 @@ const DiscoverySource = (() => {
     return first?.activity || null
   }
 
-  function build(data, chapter) {
+  // The rows of `data.tests` are also the chapter test. A caller that has not seen
+  // the test taken passes { bank: false } to leave its questions and answers unasked.
+  function build(data, chapter, { bank = true } = {}) {
     const { chapters, items } = data.book
     if (!chapters[chapter]) return null
     const start = chapters[chapter].at
     const end = chapters[chapter + 1]?.at ?? items.length
-    const activity = data.book.code ? repository(data, start, end) : pdf(data, chapter, start, end)
+    const activity = data.book.code ? repository(data, start, end) : pdf(data, chapter, start, end, bank)
     if (!activity) return null
     const name = short(chapters[chapter].name, 74)
     const answer = activity.predict.options[activity.predict.answer]
