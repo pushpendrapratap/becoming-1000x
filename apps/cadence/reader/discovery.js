@@ -186,7 +186,8 @@ window.Discovery = (() => {
           forward(r.reason?.completed ? 'Your review' : r.deferred ? 'Test me now anyway' : 'Test me now') + '</div></div>'
       } else if (!done) {
         speech = a.teach
-        body = (q ? '<p class="summary">' + esc(q.question) + ' · You chose ' + esc(q.options[r.last]) + '</p>' : '') +
+        body = (q ? '<p class="summary">' + (a.teach.includes(q.question) ? '' : esc(q.question) + ' · ') +
+          'You chose ' + esc(q.options[r.last]) + '</p>' : '') +
           '<div id="dcReason"></div><div class="dc-foot"><span>Explain before revealing the answer.</span>' + forward('See result') + '</div>'
       } else {
         const title = !q ? 'Your explanation' : correct ? 'Your choice fits.' : 'Here’s the missing step.'

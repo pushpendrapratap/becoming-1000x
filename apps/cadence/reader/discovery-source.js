@@ -20,6 +20,11 @@ const DiscoverySource = (() => {
     return test
   }
 
+  // An examiner receives only the teach-back prompt and the criteria, so together
+  // they must say what was asked and what counts. The prompt is on screen before
+  // the result is, so only the criteria name the right answer.
+  const offered = test => ' The choices were ' + test.options.map(o => '“' + o + '”').join(', ') + '.'
+
   // An invented example that works even in an edition with no readable passages.
   function sample() {
     return {
@@ -54,7 +59,7 @@ const DiscoverySource = (() => {
         'Stamp blue in 9 s and press red in 21 s for a total of 30 s. Either tool alone takes 36 s.',
         'Split the job by color. Compare the two tools once for three cards and again for nine.',
       ),
-      teach: 'Why choose a different tool for each color? What would you do if the press were already set up for blue?',
+      teach: 'A stamp takes 3 s per card. A press takes 12 s to set up, then 1 s per card, and each color needs its own setup. Why choose a different tool for 3 blue and 9 red cards? What would you do if the press were already set up for blue?',
       criteria: [
         'Count each setup separately and compare the two runs with the six-card tipping point.',
         'With blue ready, press blue in 3 s, then set up and press red in 21 s.',
@@ -189,7 +194,7 @@ const DiscoverySource = (() => {
         total(5) + ' ÷ ' + rate + ' gives 5 ' + count + '.',
         'Five fit exactly. Six would need ' + total(6) + '.',
       ),
-      teach: 'What changes if each batch also needs a fixed setup cost?',
+      teach: condition + ' What changes if each batch also needs a fixed setup cost?',
       criteria: ['Separate the one-time cost from the cost per ' + item + '.', 'Subtract setup from the budget before dividing.'],
     }
   }
@@ -220,7 +225,7 @@ const DiscoverySource = (() => {
         'The figures alone do not establish a cause or guarantee a future result.',
         'Cover the labels and imagine a third dot. Several positions would fit the first two readings.',
       ),
-      teach: 'Propose a reason for the difference. What comparison would rule it out?',
+      teach: '“' + text + '” Propose a reason for the difference. What comparison would rule it out?',
       criteria: ['Give both values with their unit.', 'Name one rival explanation and a control for it.'],
     }
   }
@@ -242,7 +247,7 @@ const DiscoverySource = (() => {
         ['13', '17', '169'], '5² + 12² = 169, the area of a square of side 13.',
         'The sum gives an area. Take its square root to get a length.',
       ),
-      teach: 'Why does the argument need a right angle?',
+      teach: 'Four right triangles in a square show that a² + b² = c². Why does the argument need a right angle?',
       criteria: ['Show how the four tiles leave a square.', 'Explain why the two arrangements cover the same area.'],
     }
   }
@@ -324,21 +329,24 @@ const DiscoverySource = (() => {
       predict,
       visual: { kind: 'sequence', steps },
       explain: text,
-      teach: 'Change one detail in “' + cue + '”. Would the author’s statement still apply?',
-      criteria: ['Rebuild the original argument in your words.', 'Name the changed assumption and defend your prediction.'],
+      teach: predict.question + offered(predict) +
+        ' Why does yours fit? Then change one detail: would the statement still hold?',
+      criteria: ['In this passage “' + cue + '” goes with “' + target + '”' + (reason ? ' because ' + reason : '') + '.',
+        'Names a changed detail and says whether the statement would still hold.'],
     }
   }
 
   function fromTest([page, prompt, why, ...options], text) {
     const cue = 'On page ' + page + ', look for the clue in “' + short(text) + '”'
+    const predict = choice(prompt, options, why, cue)
     return {
       goal: 'Test a decision against the passage.',
       prerequisite: 'Start with the evidence on page ' + page + '.',
-      predict: choice(prompt, options, why, cue),
+      predict,
       visual: { kind: 'sequence', steps: [step('On page ' + page, short(text)), step('Reasoning', why)] },
       explain: why,
-      teach: 'Which detail rules out the closest alternative?',
-      criteria: ['Point to the supporting passage.', 'Describe a case where your decision would change.'],
+      teach: prompt + offered(predict) + ' Which detail rules out the closest alternative to your choice?',
+      criteria: ['The answer is “' + options[0] + '”. ' + why, 'Says why “' + options[1] + '” does not fit.'],
     }
   }
 
@@ -362,15 +370,17 @@ const DiscoverySource = (() => {
       prompt = 'Fill the first gap. “' + hidden + '”'
     }
     const answer = options[0]
+    const predict = choice(prompt, options, text,
+      'Read around the gap. Try the passage aloud with “' + answer + '” in place.')
     return {
       goal: 'Recall the wording on page ' + page + '.',
       prerequisite: 'No prior reading required.',
-      predict: choice(prompt, options, text,
-        'Read around the gap. Try the passage aloud with “' + answer + '” in place.'),
+      predict,
       visual: { kind: 'sequence', steps: [step('Missing word', answer), step('In context', text)] },
       explain: 'This checks recognition. Can you reconstruct the idea without copying the sentence?',
-      teach: 'Give a concrete example of “' + answer + '” in this context.',
-      criteria: ['Use your own words.', 'Connect the example to a specific phrase on page ' + page + '.'],
+      teach: prompt + offered(predict) + ' Say what the sentence means in your own words and give an example.',
+      criteria: ['The missing word is “' + answer + '”: ' + text,
+        'Gives a concrete example or a restatement in the learner’s own words.'],
     }
   }
 
@@ -410,6 +420,9 @@ const DiscoverySource = (() => {
     const chosen = stops.find(s => s.item.branch) || stops[0]
     const { item, file, test, steps, ref } = chosen
     const other = stops.find(s => s.test.question !== test.question && !steps.some(line => line.detail.includes(s.item.solution)))
+    const graded = other || chosen
+    const code = graded.item.focus.split('\n').at(-1)
+    const where = graded.file + ' · L' + book.refs[graded.item.p].line
     const visual = { kind: 'trace', steps }
     if (item.branch) {
       const alternate = steps.map(s => s.detail)
@@ -424,10 +437,13 @@ const DiscoverySource = (() => {
       visual,
       explain: short(file, 72) + ' · ' + test.why,
       apply: other?.test || null,
-      teach: item.branch ? 'Give one input that enters this branch and one that skips it.' : 'Describe what the highlighted line does in context.',
-      criteria: item.branch
-        ? ['Evaluate the condition for both inputs.', 'Identify which line the second input skips.']
-        : ['Point to the exact line in ' + short(file, 72) + '.', 'Distinguish the source text from any guess about runtime behavior.'],
+      teach: where + ' · “' + short(code, 220) + '”. ' + (graded.item.branch
+        ? 'Give one input that enters this branch and one that skips it.'
+        : 'Describe what this line does here.'),
+      criteria: ['The answer is “' + graded.test.options[graded.test.answer] + '”. ' + graded.test.why,
+        graded.item.branch
+          ? 'Gives an input for each side of the condition and says which line is skipped.'
+          : 'Separates what the source says from any guess about what happens when it runs.'],
     }
   }
 
@@ -567,6 +583,8 @@ const DiscoverySource = (() => {
       if (!first) first = { activity: { ...activity, ref, apply: null }, text }
       else if (activity.predict.question !== first.activity.predict.question && !first.text.includes(activity.predict.why)) {
         first.activity.apply = { ...activity.predict, why: 'Page ' + ref.p + ' · ' + activity.predict.why }
+        // The Explain step comes after the second question, so it is graded as that one.
+        Object.assign(first.activity, { teach: activity.teach, criteria: activity.criteria })
         break
       }
     }
