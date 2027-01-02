@@ -1,17 +1,29 @@
-// Study tools around the questions: number keys, sources of follow-ups, the online grading notice,
-// and for repositories the file viewer and file practice.
+// Study tools around the questions: number keys, messages, sources of follow-ups, the online grading
+// notice, and for repositories the file viewer and file practice.
 //   node tests/js/study-tools.test.js EDITION_FOLDER
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const assert = require('node:assert/strict')
 
-// load-edition.js ignores event listeners. Keep them, so a test can press a real key.
+// load-edition.js ignores event listeners, timers and attributes. Keep those that a test uses.
 let keydown = []
 const createContext = vm.createContext
 vm.createContext = (globals) => {
   keydown = []
   globals.document.addEventListener = (type, listener) => type === 'keydown' && keydown.push(listener)
+  globals.timers = []
+  globals.setTimeout = (callback, ms) => globals.timers.push({ callback, ms })
+  globals.document.getElementById('toast').setAttribute = function (name, value) {
+    this[name] = value
+  }
+  // Watches the attributes of the dialog. A test says when they have changed.
+  globals.MutationObserver = class {
+    constructor(callback) {
+      globals.dialogChanged = callback
+    }
+    observe() {}
+  }
   return createContext(globals)
 }
 const { loadEdition } = require('./load-edition')
@@ -92,6 +104,40 @@ async function main() {
     assert.equal(activeOral().localStep, 0)
     press(String(caseSteps()[0].correct + 1))
     assert.equal(activeOral().localStep, 1)
+  `,
+  )
+
+  await check(
+    'a message is shown where you look, is announced and stays long enough to read',
+    `
+    for (const place of [dlg, document.body]) place.append = (element) => (element.parentNode = place)
+    const place = () => $('toast').parentNode
+    assert.equal($('toast').role, 'status')
+    toast('Saved for revision')
+    assert.equal(place(), document.body)
+    test(1)
+    dialogChanged()
+    assert.equal(place(), dlg, 'the dialog covers the page')
+    closePanel()
+    dialogChanged()
+    assert.equal(place(), document.body, 'and hides what is in it when it closes')
+    test(1)
+    toast('Another message')
+    assert.equal(place(), dlg)
+    closePanel()
+
+    const shownFor = (text) => {
+      toast(text)
+      const { callback, ms } = timers.at(-1)
+      assert.equal($('toast').textContent, text)
+      callback()
+      assert.equal($('toast').textContent, '')
+      return ms
+    }
+    assert.equal(shownFor('Saved'), 3000)
+    const sentence = 'This lesson can’t be opened, because its file is missing. Create it again from the list.'
+    assert.ok(shownFor(sentence) > 6000, 'time for ' + sentence.split(' ').length + ' words')
+    assert.equal(shownFor(sentence.repeat(9)), 12000)
   `,
   )
 

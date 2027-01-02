@@ -176,11 +176,22 @@ const due = () =>
   Object.keys(S.cards)
     .filter((k) => S.cards[k].due <= today())
     .sort((a, b) => S.cards[a].level - S.cards[b].level)
+// A message. It moves into an open dialog, which covers the rest of the page and silences it for VoiceOver.
+function placeToast() {
+  const place = dlg.open ? dlg : document.body
+  if ($('toast').parentNode !== place) place.append?.($('toast'))
+}
 function toast(t) {
   clearTimeout(toastId)
+  placeToast()
   $('toast').textContent = t
-  toastId = setTimeout(() => ($('toast').textContent = ''), 2900)
+  // Long enough to notice it and to read it.
+  toastId = setTimeout(() => ($('toast').textContent = ''), clamp(1500 + 65 * t.length, 3000, 12000))
 }
+$('toast').setAttribute('role', 'status') // here, because imported editions keep their older HTML
+// One that is still shown follows the dialog as it opens and closes.
+if (window.MutationObserver)
+  new MutationObserver(placeToast).observe(dlg, { attributes: true, attributeFilter: ['open'] })
 // Existing imported editions load these scripts with older HTML.
 $('hint').insertAdjacentHTML?.(
   'beforebegin',
