@@ -272,8 +272,9 @@
   text-align: center;
 }
 
-/* ---- Search, figures, notes and spoken answers. They have no sheet of their own, because an edition that
-   was imported earlier names its sheets itself, and would not load a new one. */
+/* ---- Search, figures, notes and spoken answers, and the buttons below every panel. They have no sheet of
+   their own, because an edition that was imported earlier names its sheets itself, and would not load a new
+   one. */
 #searchBtn {
   padding: 10px 11px;
 }
@@ -326,6 +327,20 @@
   min-height: 150px;
   padding: 14px 16px;
   font-size: 16px;
+}
+/* A panel that is higher than the window scrolls. The buttons that lead on stay in sight at its lower edge. */
+#panel > .actions:last-child,
+#recall > .actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 6px 0 -12px;
+  padding: 12px 0;
+  background: linear-gradient(transparent, var(--paper) 12px);
+}
+/* They hide nothing that is scrolled to or has the focus. */
+dialog:has(#panel > .actions:last-child, #recall > .actions) {
+  scroll-padding-bottom: 76px;
 }
 /* A figure alone is shown whole. Its frame is 56vh high, less the space around the figure. */
 #panel .gallery:not(.zoom) > svg {

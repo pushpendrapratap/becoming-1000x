@@ -345,7 +345,7 @@ window.Recall = (() => {
     item.picked = k
     if (!item.again) record(item, k === item.right)
     draw()
-    $('rcActions').scrollIntoView?.({ block: 'nearest' })
+    $('rcResult').scrollIntoView?.({ block: 'nearest' })
     $('panel').querySelector('.rc-main')?.focus({ preventScroll: true })
   }
   function record(item, ok) {

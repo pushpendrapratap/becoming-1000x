@@ -102,15 +102,16 @@ check(
   assert.equal(activeOral().stage, 'transfer')
   assert.doesNotMatch(words(), /Tutor feedback/)
 
-  // The list of answers shows what was asked and what was said.
+  // The list of answers shows what was asked and what was said, and about which idea.
+  ;[1, 2, 3].forEach((n) => (rubrics[1][n - 1][0] = 'Idea ' + n))
   type('The new case')
   assessed([{ ...met, source: 'Tutor', reason: 'Well <applied>.' }])
   finishOral()
   breakdown(1, 3)
   assert.match(words(), /Asked again · And one\\? About one/)
   assert.match(words(), /Asked again · And two\\? About two/)
-  assert.match(words(), /○ Gap one And one\\? ○ Gap two And two\\? ✓ It is there\\./)
-  assert.match(shown(), /✓ Well &lt;applied&gt;\\./)
+  assert.match(words(), /○ Idea 1 · Gap one And one\\? ○ Idea 2 · Gap two And two\\? ✓ Idea 3 · It is there\\./)
+  assert.match(shown(), /✓ Well &lt;applied&gt;\\./, 'a question about one idea needs no name for it')
   same(S.tests[1][3].history.map((turn) => turn.asked), [null, 'And one?', 'And two?', null].map((text) => text ?? undefined))
 `,
 )

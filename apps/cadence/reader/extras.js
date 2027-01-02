@@ -769,11 +769,11 @@ function result(ch) {
   )
 }
 /** What an examiner said about one idea, with the question it asked next. */
-function verdictOf(finding) {
+function verdictOf(finding, idea) {
   const { met, source, reason, followUp } = finding,
     text = met || source ? reason : localNote(finding)
   return text || followUp
-    ? (met ? '✓ ' : '○ ') + esc(text) + (followUp && !met ? ' <b>' + esc(followUp) + '</b>' : '')
+    ? (met ? '✓ ' : '○ ') + (idea ? esc(idea) + ' · ' : '') + esc(text) + (followUp && !met ? ' <b>' + esc(followUp) + '</b>' : '')
     : ''
 }
 function breakdown(ch, i) {
@@ -800,7 +800,9 @@ function breakdown(ch, i) {
       (turn.findings.length === 1 ? ' idea' : ' ideas') +
       ' shown</p>' +
       // An offline case has just been read: its findings are the choices themselves.
-      (turn.offline ? '' : turn.findings.map(verdictOf).filter(Boolean).map((text) => '<p>' + text + '</p>').join('')) +
+      // An explanation of several ideas says which one a finding is about, such as “Page 22”.
+      (turn.offline ? '' : turn.findings.map((x, k) => verdictOf(x, turn.findings.length > 1 && rubrics[ch]?.[k]?.[0]))
+        .filter(Boolean).map((text) => '<p>' + text + '</p>').join('')) +
       '</div>'
   if (r.draft) detail += '<p>Unscored draft · ' + esc(r.draft) + '</p>'
   panel(
