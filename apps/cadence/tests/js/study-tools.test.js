@@ -1,5 +1,6 @@
-// Study tools around the questions: number keys, messages, the picture above a chapter, sources of
-// follow-ups, the online grading notice, and for repositories the file viewer and file practice.
+// Study tools around the questions: number keys, messages, the picture above a chapter, the figure of a
+// visual stop, sources of follow-ups, the online grading notice, and for repositories the file viewer and
+// file practice.
 //   node tests/js/study-tools.test.js EDITION_FOLDER
 const fs = require('node:fs')
 const path = require('node:path')
@@ -204,7 +205,28 @@ async function main() {
   `,
   )
 
-  if (!isCode) return
+  if (!isCode)
+    return check(
+      'a visual stop shows its figure alone as soon as its place on the page is known',
+      `
+      let script
+      document.createElement = () => (script = {})
+      document.head = { append() {} }
+      const i = A.findIndex((q) => q.focus && q.crops?.length === 1)
+      jump(i)
+      assert.match($('stage').innerHTML, /<img id="crop0"/, 'the whole page until then')
+      assert.equal(script.src, 'regions.js')
+      script.onerror()
+      script = null
+      jump(i)
+      assert.equal(script.src, 'regions.js', 'asked for again, because it may have been made since')
+      window.regions = { [i]: [0.25, 0.25, 0.75, 0.75, 0.8] }
+      script.onload()
+      assert.match($('stage').innerHTML, /viewBox="0 0 400 500"/)
+      assert.match($('stage').innerHTML, /viewBox="200 250 400 500"/)
+      assert.doesNotMatch($('stage').innerHTML, /id="crop0"/)
+    `,
+    )
 
   await check(
     'number keys in file practice answer the file, not a chapter question',

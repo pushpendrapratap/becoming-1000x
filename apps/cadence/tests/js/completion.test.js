@@ -3,6 +3,9 @@
 const { loadEdition } = require('./load-edition')
 const { run } = loadEdition(process.argv[2])
 if (!run('book.code')) loadEdition(process.argv[2]).run(`
+  // A visual stop asks for regions.js, the places of the figures. Here it never arrives.
+  document.createElement = () => ({})
+  document.head = { append() {} }
   {
     const i = A.findIndex(x => x.focus)
     const old = A[i], original = JSON.stringify(A), state = JSON.stringify(S)

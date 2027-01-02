@@ -91,6 +91,9 @@ async function check(name, code, globals) {
     extra = { pass, emit, ...globals }
     const { run } = loadEdition(folder)
     run(`
+      // A visual stop asks for regions.js, the places of the figures. Here it never arrives.
+      document.createElement = () => ({})
+      document.head = { append() {} }
       const ops = (op) => Array.from(sent.filter((message) => message.op === op))
       const last = (op) => ops(op).at(-1)
       const same = (a, b, message = 'the same') => assert.equal(JSON.stringify(a), JSON.stringify(b), message)
