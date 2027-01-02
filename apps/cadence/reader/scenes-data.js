@@ -168,10 +168,50 @@
   const SAID = { good: ', right', bad: ', wrong', old: ', old', plain: '' } // how a mark is read out
   const markOf = (as) => (typeof as === 'string' && Object.hasOwn(SAID, as) ? as : 'plain')
 
+  // ---- The key: what the signs of a track or a grid stand for, once a lesson has said it
+
+  const KEYED = ['good', 'bad', 'old'] // the marks that can be seen, in the order of the key
+
+  /** What the marks stand for after one more action. Of two meanings for a mark, the last one counts. */
+  const meant = (means, { as, means: words }) =>
+    KEYED.includes(as) && text(words) ? { ...means, [as]: text(words) } : means
+  const said = (means, as) => (means?.[as] ? ', ' + means[as] : SAID[as])
+
+  /** The entries of the key and the height it needs, from everything the scene will ever say. */
+  function keyLayout(states) {
+    const entries = KEYED.map((as) => {
+      const all = states.map((state) => state.means[as]).filter(Boolean)
+      return all.length && { as, w: 42 + most(all.map(bold)) * 24 }
+    }).filter(Boolean)
+    if (!entries.length) return { entries, h: 0 }
+    const wide = sum(entries.map((entry) => entry.w + 36)) - 36
+    return { entries, h: (wide > W - 2 * EDGE ? 80 : 40) + 16 }
+  }
+
+  /** Make the key. Returns how to say which marks are in the picture now, and what they mean. */
+  function makeKey(view, { entries, h }, y) {
+    if (!entries.length) return () => {}
+    const key = put(make('div', 'sc-data-key'), { x: EDGE, y, w: W - 2 * EDGE, h: h - 16 })
+    const made = entries.map(({ as }) => {
+      const entry = make('span', 'sc-as-' + as + ' sc-off'),
+        words = make('span', '')
+      entry.append(make('i', 'sc-data-badge'), words)
+      key.append(entry)
+      return { as, entry, words }
+    })
+    view.stage.append(key)
+    return (shown, means) => {
+      for (const { as, entry, words } of made) {
+        words.textContent = means[as] || ''
+        entry.classList.toggle('sc-off', !means[as] || !shown.has(as))
+      }
+    }
+  }
+
   // ---- track: cells in a row, with pointers
 
   const MOST_CELLS = 16, // in a row at one time
-    ACTIONS = ['add', 'take', 'pop', 'write', 'swap', 'mark', 'move']
+    ACTIONS = ['add', 'take', 'pop', 'write', 'swap', 'mark', 'move', 'name']
 
   // What the current step has done so far. The drawing shows it until the next step.
   const NO_NEWS = {
@@ -217,7 +257,7 @@
       const at = reach(row, pointer.at)
       pointers.push({ k: String(pointer.k), label: text(pointer.label), row: row.k, at })
     }
-    return { rows, pointers, made, ...NO_NEWS }
+    return { rows, pointers, made, means: {}, ...NO_NEWS }
   }
 
   /** The state after one more action. What cannot be done changes nothing. */
@@ -237,6 +277,11 @@
     }
     if (!row) return before
 
+    if (did === 'name') {
+      if (!text(op.text)) return before
+      row.label = text(op.text)
+      return state
+    }
     if (did === 'add') {
       const at = op.at == null ? endOf(row) : placeIn(row, op.at),
         words = text(op.text),
@@ -292,6 +337,7 @@
       touch(row.cells[j])
       return state
     }
+    state.means = meant(state.means, op)
     for (const at of [op.at].flat()) {
       const cell = row.cells[placeIn(row, at)]
       if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
@@ -353,7 +399,10 @@
       // With more than two rows there is no height left for names above them.
       beside = rows.length > 2,
       pointed = new Set(states.flatMap((state) => state.pointers.map((pointer) => pointer.row))),
-      leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length)
+      leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length),
+      key = keyLayout(states),
+      // A row that is renamed has room for the longest name it ever has.
+      labels = states.flatMap((state) => state.rows.map((row) => row.label))
     // A pointer may stand behind the last cell, so it needs a place there too.
     const ends = states.flatMap((state) => state.pointers.map((pointer) => pointer.at + 1)),
       slots = most([...ends, ...states.flatMap((state) => state.rows.map((row) => row.cells.length))], 1),
@@ -371,10 +420,10 @@
         number: row.numbered ? 30 * u : 4,
         pointer: pointed.has(row.k) ? (stem + 36) * u : 0,
       }))
-      names = beside ? Math.min(250, most(rows.map((row) => narrowest(row.label))) * 28 * u) + 30 : 0
+      names = beside ? Math.min(250, most(labels.map(narrowest)) * 28 * u) + 30 : 0
       pitch = Math.min(widest, (W - 2 * EDGE - names) / slots)
       const taken = sum(parts.flatMap(Object.values)) + (rows.length - 1) * gap
-      h = (H - 2 * (band ? EDGE : 38) - taken) / rows.length
+      h = (H - 2 * (band ? EDGE : 38) - taken - key.h) / rows.length
       if (h >= least && (u === 1 || (flags * u < W - 40 && digits * u < pitch - 8))) break
     }
     const { u, gap, rim } = plan
@@ -382,11 +431,11 @@
 
     const cells = states.flatMap((state) => state.rows.flatMap((row) => row.cells)),
       heights = parts.map((part) => sum(Object.values(part)) + h),
-      spare = H - 2 * EDGE - sum(heights),
+      spare = H - 2 * EDGE - sum(heights) - key.h,
       between = rows.length > 1 ? limit(spare / (rows.length - 1), gap, 70) : 0,
       left = (W - names - slots * pitch) / 2,
       placed = new Map()
-    let y = (H - sum(heights) - (rows.length - 1) * between) / 2
+    let y = (H - sum(heights) - (rows.length - 1) * between - key.h) / 2
     rows.forEach((row, i) => {
       const top = y + parts[i].name + parts[i].band,
         number = top + h + rim - 1
@@ -395,6 +444,7 @@
     })
     return {
       ...{ u, rim, beside, left, names, slots, pitch, h, rows: placed },
+      key: { ...key, y: y - between + 16 },
       w: pitch - 6,
       size: cellText(cells.map((cell) => cell?.text || ''), pitch - 22, h, 64),
       band: leaves ? plan.band * u : 0,
@@ -455,10 +505,14 @@
       toneOf = new Map(rows.map((row, i) => [row.k, view.tone(row.label, few ? i : null)])),
       pointerTones = pointers.map((pointer, i) => view.tone(pointer.label, few ? rows.length + i : i))
 
+    const titles = new Map() // the name of each row, which a step can change
     for (const row of rows) {
       const { x, top, name } = plan.rows.get(row.k),
         back = make('div', 'sc-track-row' + toneOf.get(row.k)),
-        label = make('div', 'sc-track-name' + (plan.beside ? ' sc-track-beside' : ''), row.label)
+        label = make('div', 'sc-track-name' + (plan.beside ? ' sc-track-beside' : '')),
+        title = label.appendChild(make('span', 'sc-track-title', row.label))
+      const moving = thing({ x: 0, y: 0, o: 1 }, onStage(title))
+      titles.set(row.k, Object.assign(moving, { element: title, text: row.label }))
       if (plan.beside) put(label, { x: plan.left, y: top + h / 2 - 50, w: plan.names - 30, h: 100 })
       else put(label, { x, y: name, w: W - x - EDGE, h: 46 * u })
       // The tray shows how long a row can get. Without a fixed size it is open at its end.
@@ -474,6 +528,7 @@
       board = make('div', 'sc-track-board'),
       tips = sheet('sc-track-tips')
     view.stage.append(traces, board, tips)
+    const showKey = makeKey(view, plan.key, plan.key.y)
 
     // Everything that can move, by the keys of trackPlaces. Each is made when it first appears. Its `look`
     // gives it the colours of a state: whether the step is about it, the row it is in, and the cell.
@@ -581,6 +636,17 @@
         one.row = row
       }
 
+      for (const { k, label } of state.rows) {
+        const title = titles.get(k),
+          rename = () => (title.element.textContent = label)
+        if (next && title.text !== label) replace(moves, title, time + 130, rename)
+        else {
+          doAt(moves, time, rename)
+          moveTo(moves, title, { o: 1, y: 0 }, time, motion.mark)
+        }
+        title.text = label
+      }
+
       // Colours and marks change when the step begins, and a new text takes the place of the old one.
       let change = time
       for (const [key, { ink }] of things) {
@@ -607,6 +673,7 @@
         said = pointers.filter((pointer) => now.has(pointer.k)).map((pointer) => 'pointer ' + pointer.k),
         moves = []
       shown = n
+      for (const one of titles.values()) rest(one)
       for (const one of things.values()) {
         rest(one)
         if (one.ink) rest(one.ink)
@@ -625,6 +692,8 @@
           things.delete(key)
         }
       })
+      const visible = last.rows.filter((row) => n >= 0 && view.on.has(row.k))
+      showKey(new Set(visible.flatMap((row) => row.cells.map((cell) => cell?.as))), last.means)
       play(view, moves, instant)
       describe(view, n < 0 ? [] : trackWords(last, view.on))
     }
@@ -697,7 +766,7 @@
     const words = []
     for (const row of state.rows) {
       if (!on.has(row.k)) continue
-      const cells = row.cells.filter((cell) => cell?.text).map((cell) => cell.text + SAID[cell.as])
+      const cells = row.cells.filter((cell) => cell?.text).map((cell) => cell.text + said(state.means, cell.as))
       words.push(row.label + ': ' + (cells.join(', ') || 'empty'))
       for (const pointer of state.pointers) {
         if (pointer.row !== row.k || !on.has(pointer.k)) continue
@@ -733,7 +802,7 @@
       columns = list(scene?.columns).slice(0, MOST_LINES).map(text),
       given = list(scene?.cells)
     const cells = rows.map((_, r) => columns.map((_, c) => ({ text: text(list(given[r])[c]), as: 'plain' }))),
-      state = { rows, columns, cells, lit: { rows: [], columns: [] }, spots: [], wrote: [] }
+      state = { rows, columns, cells, lit: { rows: [], columns: [] }, spots: [], wrote: [], means: {} }
     /** Make the step about this cell. Returns it, or nothing if the table has no such place. */
     const spot = (r, c) => {
       if (!cells[r]?.[c]) return null
@@ -758,11 +827,13 @@
           if (!cell) continue
           state.wrote.push({ r: r - 1, c: c - 1, was: cell.text })
           Object.assign(cell, { text: text(op.value), as: 'plain' })
-        } else
-          for (const [r, c] of list(op?.mark).filter(Array.isArray)) {
+        } else if (op?.mark) {
+          state.means = meant(state.means, op)
+          for (const [r, c] of list(op.mark).filter(Array.isArray)) {
             const cell = spot(r - 1, c - 1)
             if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
           }
+        }
       }
     }
     return state
@@ -795,7 +866,8 @@
       twoLines = [corner, ...columns].some((name) => name.includes(' ')),
       headH = (twoLines ? 70 : 42) * u,
       legend = shade ? 64 : 0,
-      h = Math.min(170, (H - 80 - headH - legend) / Math.max(1, rows.length)),
+      key = keyLayout(states),
+      h = Math.min(170, (H - 80 - headH - legend - key.h) / Math.max(1, rows.length)),
       // Only a high row has space for a name in two lines.
       nameWidth = most(rows.map(h < 66 ? bold : narrowest)) * 28,
       headW = limit((Math.max(nameWidth, narrowest(corner) * SMALLEST) + 22) * u, 40, 290 * u),
@@ -805,11 +877,12 @@
       // A cell is hardly wider than it is high, so that a square of dots looks like one. It is wider where a
       // text would otherwise get smaller or be broken.
       needed = most([most(words.map(bold)) * size + 26, most(columns.map(bold)) * head + 10]),
-      w = Math.min(widest, Math.max((h - 6) * 1.25 + 6, needed))
+      w = Math.min(widest, Math.max((h - 6) * 1.25 + 6, needed)),
+      y = (H - headH - h * rows.length - legend - key.h) / 2 + headH
     return {
-      ...{ u, w, h, headW, headH, shade, scale, corner, size, head },
+      ...{ u, w, h, headW, headH, shade, scale, corner, size, head, y },
       x: (W - headW - w * columns.length) / 2 + headW,
-      y: (H - headH - h * rows.length - legend) / 2 + headH,
+      key: { ...key, y: y + h * rows.length + legend + 16 },
     }
   }
 
@@ -897,6 +970,7 @@
       }),
     )
     if (plan.shade) board.append(gridLegend(plan, rows.length, columns.length))
+    const showKey = makeKey(view, plan.key, plan.key.y)
 
     /** Give a cell its text and its colours. */
     function dress({ element, words, old }, cell, classes, was = '') {
@@ -978,6 +1052,7 @@
           replace(moves, one.ink, Math.max(arrived, 220) + 160 * order, change)
         }),
       )
+      showKey(new Set(n < 0 ? [] : state.cells.flat().map((cell) => cell.as)), state.means)
       play(view, moves, instant)
       describe(view, n < 0 ? [] : gridWords(state))
     }
@@ -999,8 +1074,8 @@
   }
 
   /** What the step is about, in words: "Row Mia: fed 0.7, cat 0.1" or "it, cat: 0.6". */
-  function gridWords({ rows, columns, cells, lit, spots }) {
-    const say = (r, c) => (cells[r][c].text || 'empty') + SAID[cells[r][c].as],
+  function gridWords({ rows, columns, cells, lit, spots, means }) {
+    const say = (r, c) => (cells[r][c].text || 'empty') + said(means, cells[r][c].as),
       inRow = (r) => columns.map((name, c) => name + ' ' + say(r, c)).join(', '),
       inColumn = (c) => rows.map((name, r) => name + ' ' + say(r, c)).join(', ')
     // If every row is lit, they have said it all.

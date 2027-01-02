@@ -25,24 +25,25 @@ WHEN = """\
 """
 
 FORMAT = """\
-track: one to four "rows" of up to 16 short texts, or none yet, and up to four "pointers" that stand at a
-cell. A row may have a fixed "size" or be "numbered" from "start". Places count from 0, but in a numbered row
-use the number under the cell. A step may "do" up to four things, in order: {"add": row, "text", "at"},
-without "at" at the end, {"take": row, "at"}, without "at" the first, {"pop": row}, the last,
-{"write": row, "at", "text"}, {"swap": row, "at": [i, j]}, {"move": pointer, "to"},
-{"mark": row, "at": [i, …], "as": "good", "bad" or "old"}, without "as" only lit. To move a cell to another
-place or row, take it and add it in one step.
+track: one to four "rows" of up to 16 short texts, or none yet, and up to four "pointers". A row
+may have a fixed "size" or be "numbered" from "start". Places count from 0; a numbered row uses the numbers
+under its cells. A step "do"es up to four things: {"add": row, "text", "at"} (no "at": at the end),
+{"take": row, "at"} (no "at": first), {"pop": row} (last), {"write": row, "at", "text"},
+{"swap": row, "at": [i, j]}, {"move": pointer, "to"}, {"name": row, "text"} (renames it),
+{"mark": row, "at": [i, …], "as", "means"}. "as": "good" or "bad" only for right and wrong, kept and lost;
+"old" greys; none only lights. "means" says what a badge stands for. To move a cell, take and add it.
   {"kind": "track", "rows": [{"k": "log", "label": "Partition 0", "cells": ["a", "b"], "numbered": true}],
    "pointers": [{"k": "bill", "label": "Billing", "row": "log", "at": 0}],
    "steps": [{"say": "…", "show": ["log", "bill"]}, {"say": "…", "do": [{"add": "log", "text": "c"}]},
              {"say": "…", "do": [{"move": "bill", "to": 1}]}]}
 
-grid: a table of one to eight "rows" by one to eight "columns". Cells hold numbers or short texts, and null
-is still empty. "shade": true colours numbers by size. "corner" names both directions. Everything is there
-from the start, and "show" lights up what a step is about: "r2" is the second row, "c1" the first column,
-"r2c1" the cell where they meet. A step may also "do" up to four things:
-{"write": [row, column], "value"} and {"mark": [[row, column], …], "as": "good", "bad" or "old"}, both
-counted from 1. Where a new value is worked out from other cells, "show" those, and they get a ring.
+grid: a table of one to eight "rows" by one to eight "columns". Cells hold numbers or short texts; null is
+empty. "shade": true colours numbers by size. "corner" names both directions. All is there from the start,
+and "show" lights what a step is about: "r2" (second row), "c1" (first column), "r2c1" (their cell). A step
+may also "do" up to four things: {"write": [row, column], "value"} and
+{"mark": [[row, column], …], "as", "means"}, counted from 1. "as": "good" or "bad" only for right and wrong,
+kept and lost; "old" greys; none only lights up. "means" says what a badge stands for. Where a new value
+comes from other cells, "show" those.
   {"kind": "grid", "corner": "mother ↓ father →", "rows": ["B", "b"], "columns": ["B", "b"],
    "cells": [["BB", "Bb"], ["Bb", null]],
    "steps": [{"say": "…", "show": ["r1"]},
@@ -63,6 +64,7 @@ then the number in the file.
 
 MOST_ACTIONS = 4  # in one step
 MARKS = ("good", "bad", "old", "plain")
+KEYED, MEANS = ("good", "bad", "old"), 28  # the marks that can be seen, and the letters for their meaning
 
 
 # ---- What the three have in common
@@ -107,13 +109,30 @@ def _actions(raw_step, names, notes):
 
 
 def _mark(entry, notes):
-    """{"as": mark} for the stored step. Without a mark the step only lights the cells up."""
+    """{"as": mark, "means": words} for the stored step. Without a mark the step only lights the cells up."""
     mark = clean_text(entry.get("as"), 20).lower()
-    if mark in MARKS:
-        return {"as": mark}
-    if mark:
+    means = clean_text(entry.get("means"), 1000)
+    stored = {"as": mark} if mark in MARKS else {}
+    if mark and not stored:
         notes.add(f"A step marks something as {_quoted(mark)}. Use “good”, “bad” or “old”.")
-    return {}
+    if means and mark not in KEYED:
+        notes.add("“means” explains the sign of a mark. Give that mark “as”: “good”, “bad” or “old”.")
+    elif means:
+        if len(means) > MEANS:
+            notes.add(f"{_quoted(means)} is too long. “means” has room for {MEANS} letters.")
+        stored["means"] = clean_text(means, MEANS)
+    return stored
+
+
+def _key_height(meanings):
+    """The height of the key under a picture, as keyLayout in reader/scenes-data.js works it out. `meanings`
+    are (mark, words) of every mark that a step explains."""
+    widest = {}
+    for mark, words in meanings:
+        widest[mark] = max(widest.get(mark, 0), 42 + _width(words) * SMALLEST)
+    if not widest:
+        return 0
+    return (80 if sum(widest.values()) + 36 * (len(widest) - 1) > STAGE else 40) + 16
 
 
 # Whether a text fits is measured in the same way as on the page: LETTERS in reader/scenes.js, and
@@ -180,7 +199,7 @@ class _Cutter:
 
 MOST_ROWS, MOST_POINTERS, MOST_CELLS = 4, 4, 16
 ROW_LABEL, POINTER_LABEL, CELL_TEXT = 28, 16, 16  # letters, where there is room for so many
-TRACK_ACTIONS = ("add", "take", "pop", "write", "swap", "move", "mark")
+TRACK_ACTIONS = ("add", "take", "pop", "write", "swap", "move", "mark", "name")
 
 
 def _track(raw, scene, context, notes):
@@ -331,12 +350,23 @@ class _Track:
             return None
         if action == "pop" and entry.get("at") is not None:
             action = "take"  # only that one is from any place
-        change = dict(add=self.add, take=self.remove, pop=self.remove).get(action, self.alter)
+        change = dict(add=self.add, take=self.remove, pop=self.remove, name=self.rename).get(action, self.alter)
         stored = change(row, action, entry)
         if stored is None:
             return None
         self.used.append(row["k"])
         return {action: row["k"], **stored}
+
+    def rename(self, row, action, entry):
+        """Give a row another name, when what it holds has become something else."""
+        label = clean_text(_first(entry, "text", "value", "label"), 1000)
+        if not label:
+            self.notes.add(f"A step renames “{row['label']}” to nothing. Give the “text” of the new name.")
+            return None
+        if len(label) > ROW_LABEL:
+            self.notes.add(f"{_quoted(label)} is too long. A row name has room for {ROW_LABEL} letters.")
+        row["label"] = clean_text(label, ROW_LABEL)
+        return dict(text=row["label"])
 
     def add(self, row, action, entry):
         """Add a cell at the end, or at the place “at”. The cells that stand there make room."""
@@ -478,12 +508,18 @@ def _grid(raw, scene, context, notes):
     cells = _cells(raw, rows, columns, notes)
     # What the steps will write counts as well. Whether they do it right is checked when they are played.
     silent = Notes([], 0, "")
+    actions = [
+        found
+        for step in _listed(raw.get("steps"))
+        for found in _actions(step if isinstance(step, dict) else {}, GRID_ACTIONS, silent)
+    ]
     written = [
         _first(entry, "value", "text")
-        for step in _listed(raw.get("steps"))
-        for action, entry in _actions(step if isinstance(step, dict) else {}, GRID_ACTIONS, silent)
+        for action, entry in actions
         if action == "write" and _Places(rows, columns, silent).cells(entry[action], "")
     ]
+    marks = [_mark(entry, silent) for action, entry in actions if action == "mark"]
+    key = _key_height([(mark["as"], mark["means"]) for mark in marks if "means" in mark])
     values = [value for value in [*sum(cells, []), *written] if value is not None]
     if not values:
         raise Unusable("All of its cells stay empty.")
@@ -492,7 +528,7 @@ def _grid(raw, scene, context, notes):
         notes.add("“shade” gives numbers a colour by their size, but this table has fewer than two numbers.")
         shade = False
 
-    width, height = _grid_room(rows, columns, corner, shade)
+    width, height = _grid_room(rows, columns, corner, shade, key)
     where = f"In a table of {len(rows)} by {len(columns)} a"
     fitting = _Cutter(notes, width - 26, 2 if height >= 72 else 1, GRID_TEXT, f"{where} cell")
     above = _Cutter(notes, width - 10, 2, HEADING, f"{where} line above a column")
@@ -565,11 +601,12 @@ def _cells(raw, rows, columns, notes):
     return [row[: len(columns)] for row in filled[: len(rows)]]
 
 
-def _grid_room(rows, columns, corner, shade):
-    """(width, height) of a cell, as gridLayout in reader/scenes-data.js works them out."""
+def _grid_room(rows, columns, corner, shade, key=0):
+    """(width, height) a text may use at most, as gridLayout in reader/scenes-data.js works them out. `key`
+    is the height of the key below the table."""
     larger = 1.35 if len(rows) < 4 and len(columns) < 5 else 1
     above = (70 if any(" " in name for name in [corner, *columns]) else 42) * larger
-    height = min(170, (620 - 80 - above - 64 * shade) / len(rows))
+    height = min(170, (620 - 80 - above - 64 * shade - key) / len(rows))
     names = max(map(_width if height < 66 else _narrowest, rows)) * 28
     beside = (min(max(names, _narrowest(corner) * SMALLEST), SIDE) + 22) * larger
     return min(290, 2.6 * height, (STAGE - beside) / len(columns)), height

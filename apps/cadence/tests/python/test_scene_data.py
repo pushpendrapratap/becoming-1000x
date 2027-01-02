@@ -114,7 +114,7 @@ class TrackTests(unittest.TestCase):
         self.assertEqual(self.do(track(*done, pointers=pointers)), (done, []))
 
     def test_what_is_impossible_is_reported_and_left_out(self):
-        known = "“add”, “take”, “pop”, “write”, “swap”, “move”, “mark”"
+        known = "“add”, “take”, “pop”, “write”, “swap”, “move”, “mark”, “name”"
         for action, words in (
             ({"take": "row"}, "A step does “take” with “Row”, which is empty by then."),
             ({"pop": "row"}, "A step does “pop” with “Row”, which is empty by then."),
@@ -510,6 +510,53 @@ class GridTests(unittest.TestCase):
         scene, problems = checked(grid(rows=["r"] * 9, cells=[[1, 2, 3]] * 9))
         self.assertEqual((len(scene["rows"]), len(scene["cells"])), (8, 8))
         self.assertEqual(problems, ["It has 9 rows. Use at most 8."])
+
+
+class MeaningTests(unittest.TestCase):
+    def marks(self, **fields):
+        """The stored mark of a track and of a grid that is written with these fields, and the problems."""
+        row, found = track([dict(mark="row", at=[0], **fields)]), grid(dict(do=[dict(mark=[[1, 1]], **fields)]))
+        (first, problems), (second, also) = checked(row), checked(found)
+        self.assertEqual(problems, also)
+        return first["steps"][0]["do"][0], second["steps"][0]["do"][0], problems
+
+    def test_a_mark_can_say_what_it_stands_for(self):
+        first, second, problems = self.marks(**{"as": "bad", "means": "sticks to the next"})
+        self.assertEqual((first["means"], second["means"], problems), ("sticks to the next",) * 2 + ([],))
+
+    def test_a_meaning_is_short_and_belongs_to_a_sign(self):
+        first, _, problems = self.marks(**{"as": "good", "means": "x" * 40})
+        self.assertEqual(len(first["means"]), 28)
+        self.assertEqual(problems, [f"“{'x' * 40}” is too long. “means” has room for 28 letters."])
+        for fields in (dict(means="here"), {"as": "plain", "means": "here"}):
+            first, second, problems = self.marks(**fields)
+            self.assertNotIn("means", {**first, **second})
+            self.assertEqual(
+                problems, ["“means” explains the sign of a mark. Give that mark “as”: “good”, “bad” or “old”."]
+            )
+        self.assertEqual(self.marks(**{"as": "bad", "means": 7})[0]["means"], "7")
+
+    def test_the_key_takes_room_from_the_table(self):
+        """A text that fits in a low table without a key has no room for two lines with one."""
+        self.assertEqual(scene_data._key_height([]), 0)
+        self.assertEqual(scene_data._key_height([("bad", "gone")]), 56)
+        self.assertEqual(scene_data._key_height([(mark, "m" * 28) for mark in ("good", "bad", "old")]), 96)
+        rows = ["a", "b", "c", "d", "e", "f"]
+        plain = scene_data._grid_room(rows, ["x"], "", False)[1]
+        self.assertEqual(scene_data._grid_room(rows, ["x"], "", False, 56)[1], plain - 56 / len(rows))
+
+    def test_a_row_can_be_renamed(self):
+        scene, problems = checked(track([{"name": "row", "text": "Rebuilt ship"}]))
+        self.assertEqual((scene["steps"][0]["do"], problems), ([dict(name="row", text="Rebuilt ship")], []))
+        scene, problems = checked(track([{"name": "row"}], [{"name": "row", "text": "y" * 30}]))
+        self.assertEqual(len(scene["steps"][1]["do"][0]["text"]), 28)
+        self.assertEqual(
+            problems,
+            [
+                "A step renames “Row” to nothing. Give the “text” of the new name.",
+                f"“{'y' * 30}” is too long. A row name has room for 28 letters.",
+            ],
+        )
 
 
 class TraceTests(unittest.TestCase):

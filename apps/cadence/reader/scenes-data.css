@@ -70,6 +70,42 @@
   right: -13px;
 }
 
+/* The key under a picture: each sign with the words for it. An entry keeps its place while it is hidden. */
+.sc-data-key {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  column-gap: 36px;
+  color: var(--sc-ink);
+  font-size: var(--sc-small);
+  line-height: 40px;
+}
+.sc-data-key > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  transition:
+    opacity var(--sc-mark),
+    visibility var(--sc-mark);
+}
+.sc-data-key > .sc-off {
+  visibility: hidden;
+  opacity: 0;
+}
+.sc-data-key .sc-data-badge {
+  position: static;
+}
+/* What is old has no badge on its cell. Its sign here is a small cell in the same quiet colours. */
+.sc-data-key .sc-as-old > .sc-data-badge {
+  display: block;
+  border-color: var(--sc-edge);
+  border-radius: 7px;
+  background: var(--sc-bg);
+}
+
 /* What a step leaves behind until the next one: where something was, and the way it took. */
 .sc-data-trace {
   fill: none;
@@ -110,6 +146,11 @@
   justify-content: flex-end;
   text-align: right;
   white-space: normal;
+}
+.sc-track-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sc-track-row.sc-now .sc-track-name {
   color: var(--sc-gold);

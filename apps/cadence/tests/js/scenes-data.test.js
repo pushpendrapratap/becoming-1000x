@@ -477,6 +477,17 @@ const busy = frozen([
       set: Object.fromEntries(range(0, 5).map((i) => ['a' + i, String(n * i).repeat(8)])),
     })),
   },
+  // Everything that stays from step to step: a new name, and a key.
+  {
+    kind: 'track',
+    title: 'Names and meanings',
+    rows: [{ k: 'r', label: 'Kept', cells: ['a', 'b'] }],
+    steps: [
+      { show: ['r'], do: [{ mark: 'r', at: [0], as: 'bad', means: 'lost' }] },
+      { do: [{ name: 'r', text: 'Rebuilt' }] },
+      { do: [{ mark: 'r', at: [1], as: 'old', means: 'before' }, { write: 'r', at: 0, text: 'c' }] },
+    ],
+  },
 ])
 
 // ---- Whichever way one came to a step, the picture is the same
@@ -945,6 +956,65 @@ console.log('PASS the picture can be heard, and says what it shows')
   assert.equal(view.all('.sc-comment').map((part) => part.textContent).join(''), '# the größe') // prettier-ignore
 }
 console.log('PASS a name inside a text or a comment is not taken for a variable')
+
+// ---- The key: once a lesson says what a mark stands for, the picture says it too
+{
+  const key = (view) =>
+    view.all('.sc-data-key').flatMap((one) => one.children.filter((entry) => !entry.classes.has('sc-off')).map((entry) => entry.className.split(' ')[0] + ' ' + entry.textContent)) // prettier-ignore
+  const rows = [{ k: 'r', label: 'Chain', cells: ['S', 'S', 'N'] }]
+  const mark = (at, as, means) => ({ do: [{ mark: 'r', at: [at], as, means }] })
+  const scene = { kind: 'track', title: 't', rows, steps: [{ show: ['r'] }, mark(0, 'bad', 'sticks'), mark(1, 'bad', 'sticks to the next'), mark(2, 'good'), { do: [{ write: 'r', at: 0, text: 'N' }, { write: 'r', at: 1, text: 'N' }] }] } // prettier-ignore
+  const view = draw(scene)
+  const after = (n) => (view.apply(n, true), key(view))
+  assert.deepEqual([0, 1, 2, 3, 4].map(after), [[], ['sc-as-bad sticks'], ['sc-as-bad sticks to the next'], ['sc-as-bad sticks to the next'], []]) // prettier-ignore
+  assert.deepEqual(after(1), ['sc-as-bad sticks'], 'also on the way back')
+  view.apply(3, true)
+  assert.equal(view.heard(), 'Chain: S, sticks to the next, S, sticks to the next, N, right')
+
+  // Room for the key is there from the beginning, so nothing jumps when it appears.
+  const without = { ...scene, steps: scene.steps.map(() => ({ show: ['r'] })) }
+  assert.ok(Scenes.trackLayout(scene).rows.get('r').top < Scenes.trackLayout(without).rows.get('r').top)
+  assert.deepEqual(Scenes.trackLayout(without).key.entries, [])
+
+  const full = { kind: 'grid', title: 't', rows: range(1, 8).map(String), columns: ['a'], cells: range(1, 8).map((n) => [n]), shade: true, steps: [{}, { do: [{ mark: [[1, 1]], as: 'old', means: 'before' }, { mark: [[2, 1]], as: 'good', means: 'kept' }] }] } // prettier-ignore
+  const grid = draw(full)
+  grid.apply(0, true)
+  assert.deepEqual(key(grid), [])
+  grid.apply(1, true)
+  assert.deepEqual(key(grid), ['sc-as-good kept', 'sc-as-old before'], 'one for each mark, in a fixed order')
+  assert.match(grid.heard(), /rows/)
+  const plan = Scenes.gridLayout(full)
+  assert.ok(plan.key.y >= plan.y + 8 * plan.h + 54 && plan.key.y + plan.key.h - 16 <= 620, 'below the scale')
+}
+console.log('PASS a mark that is explained has a key under the picture, as long as it can be seen')
+
+// ---- A row can get another name
+{
+  const rows = [{ k: 'r', label: 'Kept planks', cells: ['old'] }]
+  const rename = { do: [{ name: 'r', text: 'Rebuilt ship' }] }
+  const scene = { kind: 'track', title: 't', rows, steps: [{ show: ['r'] }, rename] }
+  const view = draw(scene),
+    name = () => view.all('.sc-track-name')[0].textContent,
+    tone = () => view.all('.sc-track-row')[0].className.match(/sc-tone\d/)[0]
+  view.apply(0, true)
+  const before = tone()
+  view.apply(1)
+  assert.equal(name(), 'Kept planks', 'the old one goes first')
+  page.later(2400)
+  assert.deepEqual([name(), tone(), view.heard()], ['Rebuilt ship', before, 'Rebuilt ship: old'])
+  view.apply(0, true)
+  assert.equal(name(), 'Kept planks')
+  view.apply(1)
+  page.later(48)
+  view.apply(0)
+  page.later(2400)
+  assert.equal(name(), 'Kept planks', 'also when Back comes in the middle')
+  // Beside the rows, the longest name that a row ever has sets the room.
+  const three = range(1, 3).map((n) => ({ k: 'r' + n, label: 'A', cells: ['x'] })),
+    names = (text) => Scenes.trackLayout({ rows: three, steps: [{ do: [{ name: 'r1', text }] }] }).names
+  assert.ok(names('A much longer name') > names('B'))
+}
+console.log('PASS a row of a track takes its new name, forwards and back')
 
 // ---- A grid of signs or short numbers is square, and a grid of words keeps its width
 {
