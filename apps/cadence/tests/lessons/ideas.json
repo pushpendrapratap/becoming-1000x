@@ -1,1 +1,197 @@
-{"title": "Samples", "summary": "", "scenes": []}
+{
+  "title": "Samples of ideas",
+  "summary": "Two timelines, two arguments, two passages read closely, and two ways into something.",
+  "scenes": [
+    {
+      "kind": "timeline",
+      "title": "How long it took to end smallpox",
+      "unit": "year",
+      "events": [
+        {"k": "jenner", "at": 1796, "label": "First vaccine", "note": "Edward Jenner tests cowpox matter on a boy of eight."},
+        {"k": "law", "at": 1853, "label": "England makes it compulsory", "note": "Parents must have every infant vaccinated."},
+        {"k": "plan", "at": 1959, "label": "The world sets a goal", "note": "All nations agree to end the disease everywhere."},
+        {"k": "push", "at": 1967, "label": "Search and contain", "until": 1977, "note": "Teams look for each outbreak and vaccinate all around it."},
+        {"k": "gone", "at": 1980, "label": "Smallpox is gone", "note": "The first human disease that people have ended."}
+      ],
+      "from": 1790,
+      "to": 1990,
+      "links": [
+        {"k": "jenner>law", "from": "jenner", "to": "law", "label": "makes it possible"},
+        {"k": "push>gone", "from": "push", "to": "gone", "label": "finishes it"}
+      ],
+      "steps": [
+        {"say": "In 1796 a country doctor, Edward Jenner, scratches matter from a cowpox sore into a boy's arm. The boy never catches smallpox.", "show": ["jenner"], "id": "6c75e8465eda457da2"},
+        {"say": "Now watch how slowly an idea travels. Fifty-seven years pass before England makes the vaccine compulsory for infants.", "show": ["law", "jenner>law"], "id": "f10fd103fc7e9e2e0f"},
+        {"say": "Then comes more than a century. Only in 1959 do all nations agree that the disease should end everywhere.", "show": ["plan"], "id": "905f147476bcd56676"},
+        {"say": "The last part is short. For ten years teams look for every outbreak and vaccinate everyone around it.", "show": ["push"], "id": "ae36223261b0d374f3"},
+        {"say": "The last searches find nothing, and in 1980 smallpox is declared gone.", "show": ["gone", "push>gone"], "id": "bbf4e22ed235cf8020"},
+        {"say": "Look at the whole line. The method was known for 184 years. What was missing for most of that time was not knowledge but a plan.", "show": [], "id": "7e1ffaa1758ac3a9a9"}
+      ],
+      "ref": {"quote": "In 1796 Edward Jenner scratched matter from a cowpox sore into the arm of a boy. England", "i": 0, "p": 10, "checked": true}
+    },
+    {
+      "kind": "timeline",
+      "title": "Where 300 milliseconds go",
+      "unit": "ms",
+      "events": [
+        {"k": "wait", "at": 0, "label": "Waits for the page", "lane": 0, "until": 300},
+        {"k": "build", "at": 20, "label": "Builds the page", "lane": 1, "until": 280, "note": "It asks two others for what it needs."},
+        {"k": "price", "at": 40, "label": "Finds the prices", "lane": 2, "until": 55, "note": "Memory answers almost at once."},
+        {"k": "orders", "at": 40, "label": "Reads the orders", "lane": 3, "until": 240, "note": "Both started together. Everyone waits for this one."}
+      ],
+      "lanes": ["Browser", "Shop service", "Price cache", "Database"],
+      "from": 0,
+      "to": 320,
+      "links": [
+        {"k": "wait>build", "from": "wait", "to": "build"},
+        {"k": "build>orders", "from": "build", "to": "orders", "label": "asks for the orders"},
+        {"k": "build>price", "from": "build", "to": "price"},
+        {"k": "orders>build", "from": "orders", "to": "build", "label": "the answer comes back"}
+      ],
+      "steps": [
+        {"say": "A shopper opens a page and waits. Three hundred milliseconds later it is there. Where did the time go?", "show": ["wait"], "id": "050d7c62ec011f74b6"},
+        {"say": "The shop builds the page, and for that it needs two things from others.", "show": ["build", "wait>build"], "id": "a20a0a64ea2b0a60d7"},
+        {"say": "It asks for both at the same moment. The prices come from memory, almost at once. The orders come from a database.", "show": ["price", "orders", "build>price", "build>orders"], "id": "743690574e91e68355"},
+        {"say": "So the whole page waits for the orders. A faster price list would not save a single millisecond.", "show": ["orders>build"], "id": "c5775520d6c0084125"},
+        {"say": "Only what lies on the longest way decides how long people wait. To make this page faster, start with the orders.", "show": [], "id": "ba5d4229a1e57147e4"}
+      ],
+      "ref": {"quote": "The page took 300 milliseconds.", "i": 1, "p": 11, "checked": true}
+    },
+    {
+      "kind": "argument",
+      "title": "A promise nobody would miss",
+      "claim": {"k": "keep", "text": "You must keep a promise even when nobody would notice that you broke it."},
+      "parts": [
+        {"k": "rely", "role": "reason", "of": "keep", "text": "A promise works only if people can rely on it unseen."},
+        {"k": "once", "role": "objection", "of": "rely", "text": "One secret exception changes nobody's trust.", "by": "Ruben"},
+        {"k": "all", "role": "reply", "of": "once", "text": "If everyone reasons like that, no promise is worth anything."},
+        {"k": "person", "role": "reason", "of": "keep", "text": "You gave your word to a person and not to an audience."},
+        {"k": "owed", "role": "assumption", "of": "person", "text": "What you owe someone does not depend on who is looking."}
+      ],
+      "steps": [
+        {"say": "A friend asked you to water a plant, moved away and forgot about it. Must you still do it? This claim says yes.", "show": ["keep"], "id": "bd75034b375e480ee3"},
+        {"say": "The first reason looks at what promises are for. They let other people plan, and that works only if nobody has to check.", "show": ["rely"], "id": "90e186f9adbdf766c9"},
+        {"say": "Ruben objects. One secret exception, he says, changes nobody's trust. See what that does. The claim has lost its support.", "show": ["once"], "id": "08a2ff32973531d359"},
+        {"say": "But if everyone may reason like that, nobody can rely on anything. So the first reason stands again.", "show": ["all"], "id": "5b1d01c01fa78edffd"},
+        {"say": "The second reason does not look at consequences at all. You gave your word to a person. Below it lies an assumption that you may doubt.", "show": ["person", "owed"], "id": "f07f7e83c2fb860bb9"},
+        {"say": "On these two reasons the claim holds. Take one of them away and see whether it still does.", "show": [], "weigh": "keep", "as": "holds", "id": "dd9ce1fb978db52042"}
+      ],
+      "ref": {"quote": "You must keep a promise even when nobody would notice that you broke", "i": 2, "p": 12, "checked": true}
+    },
+    {
+      "kind": "argument",
+      "title": "Should Mill Street be closed to cars?",
+      "claim": {"k": "close", "text": "The town should close Mill Street to cars."},
+      "parts": [
+        {"k": "safe", "role": "reason", "of": "close", "text": "Children cross it on their way to two schools."},
+        {"k": "count", "role": "evidence", "of": "safe", "text": "The crossing guard counted 212 children before eight.", "by": "School report"},
+        {"k": "shops", "role": "reason", "of": "close", "text": "Shops sell more where people stroll."},
+        {"k": "vans", "role": "objection", "of": "shops", "text": "Deliveries would no longer reach the shops.", "by": "The baker"},
+        {"k": "early", "role": "reply", "of": "vans", "text": "Vans may still come in until ten."}
+      ],
+      "steps": [
+        {"say": "A council has to decide about one street. Two reasons speak for closing it.", "show": ["close", "safe", "shops"], "id": "46e37a296fb374c310"},
+        {"say": "The first one is more than a feeling. Somebody stood there and counted.", "show": ["count"], "id": "13308c2806a698a960"},
+        {"say": "The second one is attacked. How will flour get to the baker if no van may enter?", "show": ["vans"], "id": "a198e8b3aad5194b85"},
+        {"say": "As long as nobody answers that, the second reason stays open.", "show": [], "weigh": "shops", "as": "open", "id": "f7ec2a9205ba223bf6"},
+        {"say": "The answer changes the plan a little. Vans may come in until ten. Now the reason carries weight again.", "show": ["early"], "weigh": "shops", "as": "holds", "id": "0d29aebfa8d07d49c4"}
+      ],
+      "ref": {"quote": "The council asks whether Mill Street should be closed to cars.", "i": 3, "p": 13, "checked": true}
+    },
+    {
+      "kind": "passage",
+      "title": "Four plates",
+      "quote": "We were three, and the table was laid for four, as it had been every evening since the spring. Nobody spoke of it. My aunt cut the bread, put the first slice on the plate by the window, and waited until the steam had left the soup before she took her own spoon.",
+      "ref": {"quote": "We were three, and the table was laid for four, as it had been every evening since the spring. Nobody spoke of it. My aunt cut the bread, put the first slice on the plate by the window, and waited until the steam had left the soup before she took her own spoon.", "i": 4, "p": 14, "checked": true},
+      "marks": [
+        {"k": "four", "words": "three, and the table was laid for four", "at": 8, "note": "Three people, four plates. We have to do the sum ourselves."},
+        {"k": "nobody", "words": "Nobody spoke of it.", "at": 95, "note": "So they all see it. Otherwise there would be nothing to be silent about."},
+        {"k": "wait", "words": "waited until the steam had left the soup", "at": 190, "note": "Her hope is measured in soup and not in minutes."}
+      ],
+      "by": "The Ferry Year, chapter two",
+      "steps": [
+        {"say": "Read this once, slowly. Nothing seems to happen, and still something is wrong in this room.", "show": [], "id": "a7d9f333d78190287d"},
+        {"say": "Count. Three people and four plates. The book does not explain it. It lets us find it.", "show": ["four"], "id": "c78d4c505b0b30d099"},
+        {"say": "Then comes the shortest sentence. Everyone sees the empty plate, and everyone has agreed to be silent.", "show": ["nobody"], "id": "cd2757e90243e0d72a"},
+        {"say": "And this is how long she waits. Until the soup is cold. The word hope is never used.", "show": ["wait"], "id": "9c8117d871203703bd"},
+        {"say": "Three small marks, and not one word about a feeling. That is why we feel it.", "show": [], "id": "cceae43f5039f21c1d"}
+      ]
+    },
+    {
+      "kind": "passage",
+      "title": "Who pays for the broken window?",
+      "quote": "The tenant shall keep the windows in good repair, except where damage is caused by weather or by the landlord. Small repairs up to eighty crowns a year are paid by the tenant.",
+      "ref": {"quote": "The tenant shall keep the windows in good repair, except where damage is caused by weather or by the landlord. Small repairs up to eighty crowns a year are paid by the tenant.", "i": 6, "p": 16, "checked": true},
+      "marks": [
+        {"k": "shall", "words": "shall keep", "at": 11, "note": "A duty and not a wish."},
+        {"k": "except", "words": "except where damage is caused by weather", "at": 50, "note": "The exception names our case: a storm is weather."},
+        {"k": "cap", "words": "up to eighty crowns a year", "at": 125, "note": "This limits what the tenant pays. It takes nothing back."}
+      ],
+      "steps": [
+        {"say": "A storm breaks a window. Who pays? The answer stands in two sentences. Let us read them the way a judge would.", "show": [], "id": "b6872ae246af5e2773"},
+        {"say": "Shall is a strong word. It makes a duty and not a wish. So far the tenant has to pay.", "show": ["shall"], "id": "de07eb02a21adbfb88"},
+        {"say": "But then comes an exception, and it names our case. A storm is weather.", "show": ["except"], "id": "fc5c4feffcadff6ab7"},
+        {"say": "Does the second sentence change that? It only limits what the tenant pays for small repairs. The exception stays.", "show": ["cap"], "id": "6b4f6569e6169bc844"}
+      ]
+    },
+    {
+      "kind": "nest",
+      "title": "What makes a heart beat?",
+      "levels": [
+        {"k": "body", "label": "Body", "note": "Five litres of blood that must keep moving"},
+        {"k": "heart", "label": "Heart", "note": "A pump of muscle as large as a fist", "also": ["Lungs", "Kidneys", "Blood vessels"]},
+        {"k": "cell", "label": "Muscle cell", "note": "Becomes a little shorter at every beat", "also": ["Connective tissue", "Nerve endings"]},
+        {"k": "myosin", "label": "Myosin", "note": "A protein that grips, bends and lets go", "also": ["Actin", "Mitochondria"]}
+      ],
+      "steps": [
+        {"say": "Put a hand on your chest. What makes that beat? Let us go in and look.", "show": ["body"], "id": "8d30a611495fe48ad4"},
+        {"say": "In the chest lies a pump, the heart. But that only says what it does. What moves it?", "show": ["heart"], "id": "ffe93756dd423ff7b2"},
+        {"say": "Its walls are made of cells that can become shorter. All of them together squeeze the blood out.", "show": ["cell"], "id": "b2e1f5b1fa9ac42369"},
+        {"say": "And inside each cell countless proteins grip, bend and let go. This is where the movement begins.", "show": ["myosin"], "id": "6fbcc1b6c07d0db3bb"},
+        {"say": "Now go back out. One beat in your chest is all of these bending at almost the same moment.", "show": ["body"], "id": "63a501ac36df66a019"}
+      ],
+      "ref": {"quote": "A heart is a pump of muscle. I", "i": 7, "p": 17, "checked": true}
+    },
+    {
+      "kind": "nest",
+      "title": "Where one order is kept",
+      "levels": [
+        {"k": "cluster", "label": "Cluster", "note": "Several machines that behave like one"},
+        {"k": "topic", "label": "Topic “orders”", "note": "Everything about one subject", "also": ["Topic “payments”", "Topic “returns”"]},
+        {"k": "part", "label": "Partition 2", "note": "One list in strict order", "also": ["Partition 0", "Partition 1"]},
+        {"k": "record", "label": "Record 4711", "note": "One order, with a number that never changes", "also": ["Record 4710", "Record 4712"]}
+      ],
+      "steps": [
+        {"say": "A shop writes down every order, on several machines that behave like one. So where is a single order kept?", "show": ["cluster"], "id": "5e40c6afa7d02bf3b3"},
+        {"say": "First by subject. All orders go into the topic with that name.", "show": ["topic"], "id": "cc1b05728fbc66ba9e"},
+        {"say": "The topic is split into partitions. Each of them is one list in strict order.", "show": ["part"], "id": "bde4360efff56302b9"},
+        {"say": "And there it is, one record with a number that never changes. Topic, partition and number are its address.", "show": ["record"], "id": "6be7ff723bbe2d7019"}
+      ],
+      "ref": {"quote": "A topic is split into partitions,", "i": 8, "p": 18, "checked": true}
+    }
+  ],
+  "standing": [
+    ["rc", "whole"],
+    ["rc sc", "whole"],
+    ["oc", "cut"],
+    ["rc oc", "cut"],
+    ["rc oc ao", "whole"],
+    ["rc or", "bare"],
+    ["rc or sc", "whole"],
+    ["rc or ao", "whole"],
+    ["rc or ao pa", "bare"],
+    ["rc or ao pa bp", "whole"],
+    ["rc er oe", "bare"],
+    ["rc er fr oe", "whole"],
+    ["rc er fr oe pf", "bare"],
+    ["rc er oe ao", "whole"],
+    ["rc uc", "whole"],
+    ["rc uc ou", "bare"],
+    ["rc ur ou", "bare"],
+    ["rc ur ou ao", "whole"],
+    ["rc sc ur ou", "whole"],
+    ["uc", "whole"],
+    ["rc or eo", "bare"],
+    ["rc or eo pe", "whole"]
+  ]
+}
