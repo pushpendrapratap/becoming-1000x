@@ -193,8 +193,21 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Quitting
 
+    /// The job that writes lessons ends with the app. A walkthrough can take half an hour, so ask.
+    private func mayStopWriting() -> Bool {
+        guard tutorJob?.isRunning == true else { return true }
+        let question = NSAlert()
+        question.messageText = "Lessons are still being written"
+        question.informativeText =
+            "Quitting ends that. Finished lessons are kept. What is being written now is lost, but still counts as your usage."
+        question.addButton(withTitle: "Keep Writing")
+        question.addButton(withTitle: "Quit")
+        return question.runModal() == .alertSecondButtonReturn
+    }
+
     /// Every window with a failed save asks before the app quits. The first "Stay" ends the asking.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard mayStopWriting() else { return .terminateCancel }
         let asking = readers.filter(\.unsaved)
         for (position, reader) in asking.enumerated() where !reader.mayLeaveReader() {
             // The app stays open, so the windows that agreed to discard still have changes to lose.

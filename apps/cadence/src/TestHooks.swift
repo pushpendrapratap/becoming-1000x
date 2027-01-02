@@ -20,8 +20,10 @@
             DispatchQueue.main.asyncAfter(deadline: .now() + 150) { [weak self] in self?.endTest() }
         }
 
-        /// The app does not quit while a settings sheet is open, so those are closed first.
+        /// The app does not quit while a settings sheet is open, and asks while lessons are being written.
+        /// Both are ended first.
         private func endTest() {
+            app.stopTutor()
             for window in app.readers.map(\.window) {
                 if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
             }

@@ -122,7 +122,13 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         rememberEdition()
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { mayLeaveReader() }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard app.readers.count == 1 else { return mayLeaveReader() }
+        // Closing the last window quits the app. That has questions of its own, and asks this window's
+        // too. Afterwards it would be too late to keep the window.
+        NSApp.terminate(nil)
+        return false
+    }
 
     func windowWillClose(_ notification: Notification) {
         shutDown()

@@ -176,7 +176,10 @@ extension ReaderWindow {
         }
         importer = process
         importSource = source
+        // A long book takes minutes. The display may go off, but the Mac stays awake.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Importing")
         Task {
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             var result: String?
             var newPDF = false
             for await line in output.lines {

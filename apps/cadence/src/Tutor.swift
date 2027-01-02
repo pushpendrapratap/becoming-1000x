@@ -100,8 +100,11 @@ extension ReaderWindow {
         app.tutorModel = tutor.tutorModel
         app.tutorCancelled = false
         app.tellLessonPage("lessonProgress(\(encoded("Asking " + tutor.title + "…")))")
+        // Nobody sits beside this for half an hour. The display may go off, but the Mac stays awake.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Writing lessons")
         // The job reports through `app` and never through this window, which may close first.
         Task { [app] in
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             var result: String?
             for await line in output.lines {
                 switch TutorMessages.line(line) {
