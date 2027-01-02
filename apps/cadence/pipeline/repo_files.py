@@ -44,10 +44,13 @@ SKIPPED_NAMES = re.compile(
 # A name with one of these words is left out, unless it is tracked source code.
 SECRET_WORDS = re.compile(r"secret|credential", re.I)
 # Even as tracked source, a file or folder with one of these names is where keys are written down.
-# The name counts up to its first dot, as in secrets.production.js, and so does one that ends like
-# prod_secrets.py or aws-credentials.sh.
-SECRET_STEMS = set("secret secrets credential credentials".split())
-SECRET_ENDINGS = tuple(mark + stem for mark in "_-" for stem in SECRET_STEMS)
+# The name counts up to its first dot, as in secrets.production.js. Something may stand before it, as
+# in aws-credentials.sh, but behind it only where the keys are valid, as in secrets_prod.py: a
+# secrets_manager.py is code. "test" is not among these, because secrets_test.go tests such code.
+SECRET_STEM = re.compile(
+    r"(?:.*[_-])?(?:secret|credential)s?"
+    r"(?:[_-](?:prod|production|live|staging|stage|dev|devel|development|local|private|sandbox|qa|uat))*"
+)
 SOURCE_SUFFIXES = tuple("""
     .py .pyi .js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .go .rs .c .h .cc .cpp .cxx .hpp
     .hh .cu .cuh .hip .m .mm .metal .java .kt .kts .scala .cs .swift .rb .php .sh .bash .zsh .sql
@@ -259,7 +262,7 @@ def is_allowed(name, tracked=False):
             return False
         if SECRET_WORDS.search(part):
             stem = part.lower().lstrip(".").partition(".")[0]
-            if not source or stem in SECRET_STEMS or stem.endswith(SECRET_ENDINGS):
+            if not source or SECRET_STEM.fullmatch(stem):
                 return False
     return True
 

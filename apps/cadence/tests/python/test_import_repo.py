@@ -429,9 +429,13 @@ class ImportRepoTests(unittest.TestCase):
             "config/secrets.production.js config/Secrets.Prod.ts config/credentials.local.py"
             " config/secrets.dev.sh src/prod_secrets.py src/aws_credentials.py src/app-credential.go"
             " src/stripe_secret.rb prod-secrets/db.py secrets.d/db.py .secrets.backup.py"
+            " src/secrets_production.py config/secrets-prod.js secrets_local_dev/db.py"
             " .env.production.local"
         ).split()
-        kept = "main.py src/secrets_test_helpers.py src/tokenizer.py src/secretary.py".split()
+        kept = (
+            "main.py src/secrets_test_helpers.py src/tokenizer.py src/secretary.py"
+            " src/secrets_test.go src/credentials_provider.ts"
+        ).split()
         for name in [*hidden, *kept]:
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / name).write_text("value = 1\n")
