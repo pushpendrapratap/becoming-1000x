@@ -402,11 +402,13 @@
       leaves = states.some((state) => state.left.length || state.was.length || state.swaps.length),
       key = keyLayout(states),
       // A row that is renamed has room for the longest name it ever has.
-      labels = states.flatMap((state) => state.rows.map((row) => row.label))
+      longest = most(states.flatMap((state) => state.rows.map((row) => narrowest(row.label))), 1)
     // A pointer may stand behind the last cell, so it needs a place there too.
     const ends = states.flatMap((state) => state.pointers.map((pointer) => pointer.at + 1)),
       slots = most([...ends, ...states.flatMap((state) => state.rows.map((row) => row.cells.length))], 1),
-      widest = rows.length === 1 && slots < 5 ? 240 : 200 // a single short row is drawn larger
+      widest = rows.length === 1 && slots < 5 ? 240 : 200, // a single short row is drawn larger
+      // Names beside the rows may take what the cells leave. They stand on two lines, in smaller letters if need be.
+      room = Math.max(250, W - 2 * EDGE - 30 - slots * widest)
     const flags = sum(pointers.map((pointer) => flagWidth(pointer, 1) + 10)),
       numbers = states.flatMap((state) => state.rows.map((row) => (row.numbered ? row.first + slots : ''))),
       digits = most(numbers.map((number) => bold(String(number)))) * 24
@@ -420,7 +422,7 @@
         number: row.numbered ? 30 * u : 4,
         pointer: pointed.has(row.k) ? (stem + 36) * u : 0,
       }))
-      names = beside ? Math.min(250, most(labels.map(narrowest)) * 28 * u) + 30 : 0
+      names = beside ? Math.min(room, longest * 28 * u) + 30 : 0
       pitch = Math.min(widest, (W - 2 * EDGE - names) / slots)
       const taken = sum(parts.flatMap(Object.values)) + (rows.length - 1) * gap
       h = (H - 2 * (band ? EDGE : 38) - taken - key.h) / rows.length
@@ -446,6 +448,7 @@
       ...{ u, rim, beside, left, names, slots, pitch, h, rows: placed },
       key: { ...key, y: y - between + 16 },
       w: pitch - 6,
+      name: beside ? Math.max(20, (names - 30) / longest) : 28 * u,
       size: cellText(cells.map((cell) => cell?.text || ''), pitch - 22, h, 64),
       band: leaves ? plan.band * u : 0,
       stem: plan.stem * u,
@@ -496,6 +499,7 @@
       { u, rim, pitch, w, h } = plan
     if (!rows.length) return nothing(view, 'There is nothing to draw.')
     view.stage.style.setProperty('--sc-size', round(plan.size) + 'px')
+    view.stage.style.setProperty('--sc-name', round(plan.name) + 'px')
     view.stage.style.setProperty('--sc-u', u)
     view.stage.classList.toggle('sc-data-dense', h < 66)
 

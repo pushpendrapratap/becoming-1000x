@@ -132,7 +132,7 @@
   position: absolute;
   overflow: hidden;
   color: var(--sc-tone, var(--sc-soft));
-  font-size: calc(28px * var(--sc-u));
+  font-size: max(var(--sc-name), var(--sc-least));
   font-weight: 650;
   line-height: 1.15;
   letter-spacing: -0.2px;

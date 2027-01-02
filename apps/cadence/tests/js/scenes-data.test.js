@@ -232,6 +232,18 @@ for (const count of range(1, 4))
     return Math.round(Scenes.trackLayout({ rows }).pitch)
   }
   assert.deepEqual([pitch(1, 1), pitch(1, 4), pitch(1, 5), pitch(2, 4), pitch(1, 16)], [240, 240, 200, 200, 69])
+
+  // A name beside its row has two lines, which fit into the 100 units that it has from top to bottom.
+  const LONG = 'Account file, one page each',
+    lines = [LONG.slice(0, 13), LONG.slice(14)]
+  for (const count of [3, 4])
+    for (const cells of [1, 2, 3, 6, 16]) {
+      const rows = range(1, count).map((n) => ({ k: 'r' + n, label: n < 2 ? LONG : 'Log', cells: Array(cells).fill('a') })),
+        plan = Scenes.trackLayout({ rows })
+      const width = Math.max(...lines.map(Scenes.kit.widthOf)) * 1.12 * plan.name
+      assert.ok(width <= plan.names - 29 && 2 * 1.15 * plan.name <= 100, [count, cells, plan.name].join(' '))
+      assert.ok(plan.name >= 20 && plan.left >= 39, [count, cells, plan.name, plan.left].join(' '))
+    } // prettier-ignore
 }
 console.log('PASS ' + layouts + ' tracks fit on the stage with one to four rows, up to 16 cells and four pointers')
 
