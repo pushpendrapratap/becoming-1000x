@@ -3,10 +3,12 @@
 Which lines form a paragraph is decided in pdf_paragraphs.py, what to narrate in import_pdf.py.
 """
 
+import functools
 import re
 import subprocess
 import unicodedata
 from collections import Counter, defaultdict
+from pathlib import Path
 from typing import NamedTuple
 
 import pymupdf
@@ -39,6 +41,11 @@ NUMBER_AT_AN_END = (
 WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
 # A plain hyphen at the end of a line: the word before it, and the word that follows.
 WRAPPED = re.compile(r"(\S*\w)-[^\S\n]*\n\s*(?=(\w+))")
+
+# The Mac's list of English words has "verify" but not "verified": an ending, and what it stands for.
+ENDINGS = (("s", ""), ("es", ""), ("ed", ""), ("ed", "e"), ("ing", ""), ("ing", "e"), ("ies", "y"),
+           ("ied", "y"), ("ly", ""), ("er", ""), ("er", "e"))  # fmt: skip
+SHORT_WORDS = frozenset("at by in no on to up".split())  # as in "in-memory" and "on-call"
 
 # Maths is set in these fonts, which have letters and signs that mean nothing read aloud.
 MATH_FONT = re.compile(r"CMMI|CMSY|CMEX|MSAM|MSBM|STIX|Symbol|Math")
@@ -163,8 +170,9 @@ def _printed_numbers(text):
 def keeps_hyphen(before, after, about):
     """Whether the hyphen that ends the text before belongs to the word, as in "high-level".
 
-    The book itself is the dictionary: a word that is broken on one line is usually whole on
-    another. Without anything to go by, the hyphen stays.
+    The book itself is the best dictionary: a word that is broken on one line is usually whole on
+    another. For a word that the book has only once, the word list of the Mac decides. Without
+    anything to go by, the hyphen stays.
     """
     token = before.rstrip().rstrip("-").split()[-1:] or [""]
     if not about.words or re.search(r"://|www\.|/", token[0]):
@@ -177,11 +185,39 @@ def keeps_hyphen(before, after, about):
         return True
     if a + b in about.words:
         return False
+    if not second[0][0].islower():  # "New-York"
+        return True
+    if _is_word(a + b):
+        return False
+    # Two words that are never written as one: "human-verified". Half a word is rarely a word itself.
+    if (len(a) >= 3 or a in SHORT_WORDS) and len(b) >= 3 and _is_word(a) and _is_word(b):
+        return True
     # Two words of the book that it never writes as one, as in "pet-friendly". A short half
     # must be seen twice, as a fragment such as "ger" can look like a word once.
-    if all(len(half) >= 3 and about.words[half] >= (1 if len(half) > 3 else 2) for half in (a, b)):
+    return all(
+        len(half) >= 3 and about.words[half] >= (1 if len(half) > 3 else 2) for half in (a, b)
+    )
+
+
+@functools.cache
+def _word_list():
+    try:
+        return frozenset(Path("/usr/share/dict/words").read_text(encoding="utf-8").lower().split())
+    except OSError:  # Without the list, the book alone decides, as for a book in another language.
+        return frozenset()
+
+
+def _is_word(word):
+    """Whether an English word, or a usual form of one."""
+    words = _word_list()
+    if word in words:
         return True
-    return not second[0][0].islower()
+    for ending, instead in ENDINGS:
+        stem = word[: -len(ending)]
+        if word.endswith(ending) and len(stem) >= 3:
+            if stem + instead in words or (stem[-1] == stem[-2] and stem[:-1] in words):  # "embedding"
+                return True
+    return False
 
 
 def _without_page_number(text):
