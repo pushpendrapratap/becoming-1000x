@@ -226,10 +226,10 @@ function toggleZoom() {
   $('zoom').textContent = enlarged ? 'Zoom out' : 'Zoom in'
 }
 function art() {
-  let paths = ''
+  let hills = ''
   for (let i = 0; i < 32; i++) {
     const y = 295 - i * 3
-    paths +=
+    hills +=
       '<path d="M-10 ' +
       y +
       ' C200 ' +
@@ -244,14 +244,15 @@ function art() {
       (256 - i * 6) +
       ' T1100 ' +
       (215 - i * 7) +
-      '" fill="none" stroke="#317661" opacity="' +
+      '" opacity="' +
       (0.26 + i * 0.005) +
-      '" stroke-width="1.1"/>'
+      '"/>'
   }
+  // Colours by name, from theme.css, so that the picture is dark at night.
   return (
-    '<svg class="art" viewBox="0 0 1000 290" preserveAspectRatio="none"><defs><linearGradient id="sky" x2="1" y2=".25"><stop stop-color="#c7dfcd"/><stop offset="1" stop-color="#e9efdb"/></linearGradient><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#f6ab65"/><stop offset="1" stop-color="#ffdba1"/></linearGradient></defs><rect width="1000" height="290" fill="url(#sky)"/><circle cx="861" cy="100" r="53" fill="url(#sun)"/><path d="M0 245 Q270 203 480 247 T810 170 T1020 68 V300H0" fill="#72ae91" opacity=".28"/>' +
-    paths +
-    '</svg>'
+    '<svg class="art" viewBox="0 0 1000 290" preserveAspectRatio="none"><defs><linearGradient id="sky" x2="1" y2=".25"><stop style="stop-color:var(--sky)"/><stop offset="1" style="stop-color:var(--horizon)"/></linearGradient><linearGradient id="sun" x2="0" y2="1"><stop style="stop-color:var(--sun)"/><stop offset="1" style="stop-color:var(--sun-low)"/></linearGradient></defs><rect width="1000" height="290" fill="url(#sky)"/><circle cx="861" cy="100" r="53" fill="url(#sun)"/><path d="M0 245 Q270 203 480 247 T810 170 T1020 68 V300H0" style="fill:var(--far-hills)" opacity=".28"/><g style="stroke:var(--hills)" fill="none" stroke-width="1.1">' +
+    hills +
+    '</g></svg>'
   )
 }
 const landscape = art()

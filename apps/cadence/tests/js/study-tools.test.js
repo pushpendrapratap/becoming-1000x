@@ -1,5 +1,5 @@
-// Study tools around the questions: number keys, messages, sources of follow-ups, the online grading
-// notice, and for repositories the file viewer and file practice.
+// Study tools around the questions: number keys, messages, the picture above a chapter, sources of
+// follow-ups, the online grading notice, and for repositories the file viewer and file practice.
 //   node tests/js/study-tools.test.js EDITION_FOLDER
 const fs = require('node:fs')
 const path = require('node:path')
@@ -139,6 +139,18 @@ async function main() {
     assert.ok(shownFor(sentence) > 6000, 'time for ' + sentence.split(' ').length + ' words')
     assert.equal(shownFor(sentence.repeat(9)), 12000)
   `,
+  )
+
+  const theme = fs.readFileSync(path.join(__dirname, '../../reader/theme.css'), 'utf8')
+  await check(
+    'the picture above a chapter takes its colours from the theme',
+    `
+    assert.doesNotMatch(landscape, /#[0-9a-f]{3}/i)
+    const names = new Set([...landscape.matchAll(/var\\((--[a-z-]+)\\)/g)].map(([, name]) => name))
+    assert.equal(names.size, 6)
+    for (const name of names) assert.ok(theme.includes(name + ':'), name)
+  `,
+    (run) => run('(css) => (theme = css)')(theme),
   )
 
   await check(
