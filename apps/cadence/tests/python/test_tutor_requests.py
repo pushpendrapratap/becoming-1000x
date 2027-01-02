@@ -242,7 +242,7 @@ class RequestTests(unittest.TestCase):
         self.assertIn("- one quantity with another: chart\n", few)
         self.assertNotIn("events in time", few)
         more = tutor_prompts.choosing(("diagram", "sequence", "timeline"))
-        self.assertIn("- events in time: timeline or sequence\n", more)
+        self.assertIn("- events in time: timeline, sequence\n", more)
         named = {kind for _, suitable in tutor_prompts.CHOICES for kind in suitable.split()}
         # These are chosen for another reason than what changes in the picture.
         self.assertEqual(set(lesson_format.KINDS) - named, {"points", "figure", "quiz"})

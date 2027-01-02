@@ -85,11 +85,15 @@ CHOICES = (
 
 def choosing(kinds):
     """How to choose a picture, naming only the kinds of scene that this version can draw."""
-    lines = ["CHOOSING THE PICTURE", "", "Ask of each idea what changes, and along what:"]
+    lines = [
+        "CHOOSING THE PICTURE",
+        "",
+        "Ask of each idea what changes, and along what. Take the first kind that can show it:",
+    ]
     for change, suitable in CHOICES:
         suitable = [kind for kind in suitable.split() if kind in kinds]
         if suitable:
-            lines.append(f"- {change}: {' or '.join(suitable)}")
+            lines.append(f"- {change}: {', '.join(suitable)}")
     return "\n".join(lines) + """
 - only who is connected to whom: diagram, the last resort
 If a scene would teach as much with the screen off, choose another kind.
