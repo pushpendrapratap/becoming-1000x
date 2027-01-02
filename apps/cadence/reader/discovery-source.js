@@ -414,14 +414,19 @@ const DiscoverySource = (() => {
         if (code?.trim()) steps.push(step('L' + (ref.start + n), short(code, 220)))
       }
       if (steps.length < 2) steps.unshift(step('File', file))
-      stops.push({ item, file, test, steps, ref: { p: item.p, i } })
+      const readmeGap = /\.(md|mdx|rst|txt)$/i.test(file) && item.focus.includes('____')
+      stops.push({ item, file, test, steps, readmeGap, ref: { p: item.p, i } })
     }
     if (!stops.length) return null
-    const chosen = stops.find(s => s.item.branch) || stops[0]
+    // A gap in a readme shows no code around it. Use one only when there is nothing else.
+    const code = stops.filter(s => !s.readmeGap)
+    const pool = code.length ? code : stops
+    const chosen = pool.find(s => s.item.branch) || pool[0]
     const { item, file, test, steps, ref } = chosen
-    const other = stops.find(s => s.test.question !== test.question && !steps.some(line => line.detail.includes(s.item.solution)))
+    const other = pool.find(s => s.file === file && s.test.question !== test.question &&
+      !steps.some(line => line.detail.includes(s.item.solution)))
     const graded = other || chosen
-    const code = graded.item.focus.split('\n').at(-1)
+    const line = graded.item.focus.split('\n').at(-1)
     const where = graded.file + ' · L' + book.refs[graded.item.p].line
     const visual = { kind: 'trace', steps }
     if (item.branch) {
@@ -437,7 +442,7 @@ const DiscoverySource = (() => {
       visual,
       explain: short(file, 72) + ' · ' + test.why,
       apply: other?.test || null,
-      teach: where + ' · “' + short(code, 220) + '”. ' + (graded.item.branch
+      teach: where + ' · “' + short(line, 220) + '”. ' + (graded.item.branch
         ? 'Give one input that enters this branch and one that skips it.'
         : 'Describe what this line does here.'),
       criteria: ['The answer is “' + graded.test.options[graded.test.answer] + '”. ' + graded.test.why,
@@ -477,6 +482,12 @@ const DiscoverySource = (() => {
     for (const term of tags) if (sentence.has(term)) score++
     return score
   }
+
+  // Words that tie two sentences to no particular subject.
+  const common = new Set(('about after also another because been before being between both could does down each even ' +
+    'every first from have here however into just like made make many might more most much must only other over ' +
+    'same should some such than that their them then there these they this those through under used uses using ' +
+    'very well were what when where which while will with without would your').split(' '))
 
   const noise = /[|�]|https?:|\b(?:chapter|section|copyright|ISBN|preface|my|I|mine|acknowledgments|dedication)\b/i
 
@@ -521,12 +532,17 @@ const DiscoverySource = (() => {
     ).map(row => ({ row, tags: termsOf(row.slice(1, 4).join(' ')), score: -1 }))
     const links = []
     const plain = []
+    // How many sentences use each word. A word found all over a chapter links nothing.
+    const uses = new Map()
+    let read = 0
     const vocabulary = new Set()
     let measurement, rate
     for (const source of sentences(book, start, end)) {
       const { ref, text } = source
       if (text.length > 260 || text.endsWith('?')) continue
       const words = termsOf(text)
+      read++
+      for (const word of words) uses.set(word, (uses.get(word) || 0) + 1)
       // Several unrelated topics may share a page. Match the question to its
       // closest passage instead of attaching it to the first sentence there.
       for (const test of bank) {
@@ -569,26 +585,41 @@ const DiscoverySource = (() => {
     const blanks = []
     for (const { row, source } of bank) {
       if (!source) continue
-      if (row[1].includes('____')) blanks.push({ ...source, text: row[2], make: () => recall(row[2], row[0], row) })
-      else candidates.push({ ...source, text: row[1], make: () => fromTest(row, source.text) })
+      if (row[1].includes('____')) blanks.push({ ...source, passage: source.text, text: row[2], make: () => recall(row[2], row[0], row) })
+      else candidates.push({ ...source, passage: source.text, text: row[1], make: () => fromTest(row, source.text) })
     }
     for (const link of links) candidates.push({ ...link, make: () => connection(link, links) })
     candidates.push(...blanks)
     for (const s of plain) candidates.push({ ...s, make: () => recall(s.text, s.ref.p, null, vocabulary) })
-    let first
-    for (const { ref, text, make } of candidates) {
-      if (first?.text === text) continue
-      const activity = make()
+    let first, opening
+    for (const candidate of candidates) {
+      const activity = candidate.make()
       if (!activity) continue
-      if (!first) first = { activity: { ...activity, ref, apply: null }, text }
-      else if (activity.predict.question !== first.activity.predict.question && !first.text.includes(activity.predict.why)) {
-        first.activity.apply = { ...activity.predict, why: 'Page ' + ref.p + ' · ' + activity.predict.why }
-        // The Explain step comes after the second question, so it is graded as that one.
-        Object.assign(first.activity, { teach: activity.teach, criteria: activity.criteria })
-        break
-      }
+      first = { ...activity, ref: candidate.ref, apply: null }
+      opening = candidate
+      break
     }
-    return first?.activity || null
+    if (!first) return null
+    // The second case has to come from what was just explored, or recalling it
+    // tomorrow recalls nothing. The same page or two shared ideas is best, one
+    // shared idea will do, and otherwise there is no second case.
+    const ideas = candidate => [...termsOf(candidate.passage || candidate.text)]
+      .filter(word => !common.has(word) && uses.get(word) <= Math.max(3, read / 10))
+    const studied = new Set(ideas(opening))
+    const shared = candidate => candidate.ref.p === opening.ref.p ? 2 : overlap(ideas(candidate), studied)
+    const related = candidates.filter(c => c !== opening && c.text !== opening.text && shared(c))
+      .sort((a, b) => Math.min(2, shared(b)) - Math.min(2, shared(a)))
+    for (const candidate of related) {
+      const activity = candidate.make()
+      // A sentence the first step has already shown is no test of anything.
+      if (!activity || activity.predict.question === first.predict.question ||
+          (opening.passage || opening.text).includes(activity.predict.why)) continue
+      first.apply = { ...activity.predict, why: 'Page ' + candidate.ref.p + ' · ' + activity.predict.why }
+      // The Explain step comes after the second question, so it is graded as that one.
+      Object.assign(first, { teach: activity.teach, criteria: activity.criteria })
+      break
+    }
+    return first
   }
 
   // The rows of `data.tests` are also the chapter test. A caller that has not seen
