@@ -1761,6 +1761,17 @@ const cases = {
       assert.match(words(), /Taught as General, because the subject was not clear: By what it holds\\. Change/)
       assert.doesNotMatch($('panel').innerHTML, /suggested/)
 
+      // A book about two fields is taught as the first, and as the second where it turns to that.
+      index({ ...guess, second: 'law-policy' })
+      openLessons()
+      assert.match(words(), /Taught as Computer &lt;systems&gt; with Law: Break the simple design\\. Change/)
+      lessonTeach('general')
+      assert.match(words(), /Taught as General: By what it holds/, 'a choice is taught as it is')
+      lessonTeach('computer-systems')
+      index({ ...guess, second: 'astrology' })
+      openLessons()
+      assert.match(words(), /Taught as Computer &lt;systems&gt;: Break/)
+
       // A list that an older Cadence made does not say it. It is made again, once.
       const plans = ops('lessonPlan').length
       L.planAsked = false // as when the edition has just been opened

@@ -380,10 +380,12 @@ function lessonFieldLine() {
     guess = L.index?.field,
     field = chosen || lessonFields().find(([k]) => k === guess.k)
   if (!field) return ''
+  const also = !chosen && guess.sure && lessonFields().find(([k]) => k === guess.second)
   const options = lessonFields().map(([k, name]) =>
     '<option value="' + esc(k) + '"' + (k === field[0] ? ' selected' : '') + '>' + esc(name) +
     (k === guess.k && guess.sure ? ' (suggested)' : '') + '</option>')
   return '<p class="ls-field">Taught as <b>' + esc(field[1]) + '</b>' +
+    (also ? ' with <b>' + esc(also[1]) + '</b>' : '') +
     (chosen || guess.sure ? '' : ', because the subject was not clear') + ': ' + esc(field[2]) +
     ' <label class="ls-change">Change<select id="lsField" aria-label="Taught as" onchange="lessonTeach(this.value)">' +
     options.join('') + '</select></label><small>A change counts for lessons written from now on.</small></p>'
