@@ -674,12 +674,22 @@
     return lines
   }
 
-  /** A reason is made of words, but a quantity looks the same in it as in the lines: x², v₀ or μ. */
+  // What can stand high or low in plain text, each sign above or below the one that it stands for.
+  const PAIRS = (plain, set) => new Map([...plain].map((sign, i) => [sign, [...set][i]])),
+    HIGH = PAIRS('0123456789+-−abcdefghijklmnoprstuvwxyz', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ'),
+    LOW = PAIRS('0123456789+-−aehijklmnoprstuvx', '₀₁₂₃₄₅₆₇₈₉₊₋₋ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ')
+
+  /** A reason is made of words, but a quantity looks the same in it as in the lines: x², v₀, Sₖ₊₁, k · k or μ. */
   function reasonIn(why, seen) {
-    const inDigits = (digits) => (_, number) => [...number].map((digit) => digits[digit]).join('')
+    const inSigns = (signs) => (all, number, letter, sum) => {
+      const plain = [...(number ?? letter ?? sum).replaceAll(' ', '')]
+      return plain.every((sign) => signs.has(sign)) ? plain.map((sign) => signs.get(sign)).join('') : all
+    }
+    // A number, or one letter or a short sum in brackets. Before a letter stands one letter, or it is a name.
     return why
-      .replace(/\^(\d+)/g, inDigits(RAISED))
-      .replace(/_(\d+)/g, inDigits(LOWERED))
+      .replace(/\^(?:(\d+)|([a-z])(?![\p{L}\p{N}_])|\(([^()]{1,7})\))/gu, inSigns(HIGH))
+      .replace(/_(\d+)|(?<=(?<![\p{L}\p{N}_])\p{L})_(?:([a-z])(?![\p{L}\p{N}_])|\(([^()]{1,7})\))/gu, inSigns(LOW))
+      .replace(/(?<=[\p{L}\p{N})])( ?)\*\1(?=[\p{L}\p{N}(])/gu, '$1·$1') // but *this* is no product
       .replace(/[A-Za-z]+/g, (name) => (seen.has(own(GREEK, name)) ? GREEK[name] : name))
   }
 

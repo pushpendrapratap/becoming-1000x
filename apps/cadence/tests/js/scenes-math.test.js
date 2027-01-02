@@ -236,6 +236,9 @@ console.log('PASS a formula becomes one MathML element, whatever it is, and can 
   assert.equal(reasonOf('x = 1', 'because x^2 = 1'), 'because x² = 1')
   assert.equal(reasonOf('d = v_0^2/(2 mu g)', 'divide by mu g, and v_0 stays'), 'divide by μ g, and v₀ stays')
   assert.equal(reasonOf('x = 1', 'not one iota is left, nor mu, v_max or snake_case'), 'not one iota is left, nor mu, v_max or snake_case') // prettier-ignore
+  assert.equal(reasonOf('S_k = k * k', 'S_n is a sum, so put k * k for S_k'), 'Sₙ is a sum, so put k · k for Sₖ')
+  assert.equal(reasonOf('x = 1', 'S_(k+1) grows like 2^(n - 1) or x^k'), 'Sₖ₊₁ grows like 2ⁿ⁻¹ or xᵏ')
+  assert.equal(reasonOf('x = 1', 'file_x, T_b and S_(a/b) are *not* changed'), 'file_x, T_b and S_(a/b) are *not* changed') // prettier-ignore
 }
 {
   // What is supposed or observed starts anew: nothing leads to it, glides into it or is taken for it.
