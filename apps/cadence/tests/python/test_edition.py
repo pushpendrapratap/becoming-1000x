@@ -12,11 +12,26 @@ from unittest.mock import patch
 import support
 import narrate
 from build_edition import build_edition
-from edition import Question, QuestionBanks, edition_html, write_script
+from edition import Question, QuestionBanks, edition_html, read_script, write_script
+import voice
 from voice import audio_id, normalize
 
 
 class EditionTests(unittest.TestCase):
+    def test_large_scripts_are_quoted_for_the_app(self):
+        value = {"t": 'Quote " and \\ and a line\u2028end, é.'}
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "book.js"
+            for options in ({}, {"ensure_ascii": False}, {"separators": (",", ":")}):
+                write_script(file, "book", value, **options)
+                self.assertTrue(file.read_text().startswith('const book=JSON.parse("'))
+                self.assertEqual(read_script(file), value)
+            # Editions that were saved before hold plain JavaScript.
+            file.write_text('const book={"t":"a=b"}')
+            self.assertEqual(read_script(file), {"t": "a=b"})
+            write_script(file, "tests", value)
+            self.assertTrue(file.read_text().startswith("const tests={"))
+
     def test_listening_tracks_cannot_renumber_or_replace_original_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             edition = Path(folder)
@@ -28,10 +43,14 @@ class EditionTests(unittest.TestCase):
             write_script(file, "listening", dict(count=1, tracks=[track]))
             self.assertEqual(narrate.recordings(edition, items), [*items, track])
             self.assertEqual(len(items), 1)
-            for change in (dict(i=-1), dict(source="stale"), dict(p=3), dict(t="Changed."), dict(id="../bad")):
+            for change in (dict(i=-1), dict(source="stale"), dict(p=3), dict(id="../bad")):
                 write_script(file, "listening", dict(count=1, tracks=[track | change]))
                 with self.assertRaises(ValueError):
                     narrate.recordings(edition, items)
+            # A new pronunciation rule changes audio_id, and must not reject notes recorded before.
+            write_script(file, "listening", dict(count=1, tracks=[track]))
+            with patch("voice.PRONUNCIATIONS", [("slope", "gradient")]):
+                self.assertEqual(narrate.recordings(edition, items), [*items, track])
             file.write_text("const listening={")
             with self.assertRaises(ValueError):
                 narrate.recordings(edition, items)
@@ -44,13 +63,13 @@ class EditionTests(unittest.TestCase):
         self.assertEqual(
             scripts(code=False),
             "book pages tests /app rubrics repairs cases /oral /extras /scenes /scenes-data /scenes-math /scenes-amounts /scenes-ideas /lesson "
-            "/discovery-source /discovery-visual /discovery-latency /discovery-reason "
+            "/recall /today /discovery-source /discovery-visual /discovery-latency /discovery-reason "
             "/discovery-plan /discovery-audit /discovery /library",
         )
         self.assertEqual(
             scripts(code=True),
             "book pages tests /app rubrics repairs cases /oral /codebase /extras /scenes /scenes-data /scenes-math /scenes-amounts /scenes-ideas /lesson"
-            " /discovery-source /discovery-visual /discovery-latency /discovery-reason "
+            " /recall /today /discovery-source /discovery-visual /discovery-latency /discovery-reason "
             "/discovery-plan /discovery-audit /discovery /walkthrough /library",
         )
 
@@ -70,7 +89,7 @@ class EditionTests(unittest.TestCase):
             items = [dict(id=f"passage{i}", t="Already recorded.") for i in range(3)]
             write_script(edition / "book.js", "book", dict(items=items, chapters=[]))
             for item in items:
-                (edition / f"audio/{item['id']}.wav").touch()
+                voice.write_wav(edition / f"audio/{item['id']}.wav", bytes(4000))
             worker = subprocess.Popen(
                 [sys.executable, "-u", support.APP / "pipeline/narrate.py", edition],
                 stdin=subprocess.PIPE,
@@ -79,7 +98,7 @@ class EditionTests(unittest.TestCase):
                 text=True,
             )
             with worker:
-                for wanted, answers in [([2, 0], ["2", "0"]), ([], []), ([9], ["error"])]:
+                for wanted, answers in [([2, 0], ["2", "0"]), ([], []), ([9], ["failed 9"])]:
                     worker.stdin.write(json.dumps(wanted) + "\n")
                     worker.stdin.flush()
                     self.assertEqual([worker.stdout.readline().strip() for _ in answers], answers)
@@ -91,7 +110,7 @@ class EditionTests(unittest.TestCase):
             audio = Path(folder) / "audio"
             with patch("narrate.synthesize", return_value=bytes(narrate.MINIMUM_BYTES)):
                 narrate.create_audio(dict(id="passage", t="Record this again."), audio)
-            self.assertEqual([file.name for file in audio.iterdir()], ["passage.wav"])
+            self.assertEqual([file.name for file in audio.iterdir()], ["passage.m4a"])
 
     def test_every_idea_names_its_own_source(self):
         """The follow-up on the last idea used to open the page of the first question."""

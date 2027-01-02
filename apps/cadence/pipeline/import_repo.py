@@ -5,7 +5,8 @@
 
 Prints progress lines, then "OPEN <edition key>" or "ERROR <reason>". The app shows the
 progress and opens the edition. The key depends on the name, revision and contents, so an
-unchanged repository opens its existing edition and a changed one gets a new edition. Without
+unchanged repository opens its existing edition and a changed one gets a new edition, which takes
+over the file practice of the files that did not change. Without
 --branch it reads the files on disk, or the default branch on GitHub.
 
 --inspect imports nothing. It prints one line of JSON with the branches to choose from and how
@@ -16,20 +17,35 @@ The steps: read the files (repo_files.py), index them (repo_index.py), choose le
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import signal
 import sys
 import tempfile
-from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
 import paths
 import vllm_course
 import walkthrough
-from edition import Question, QuestionBanks, edition_html, write_script
-from repo_files import MAX_FILE, open_repository, read_history, survey_repository
+from edition import (
+    Question,
+    QuestionBanks,
+    edition_html,
+    read_script,
+    sweep_abandoned,
+    write_script,
+)
+from repo_files import (
+    MAX_FILE,
+    Skipped,
+    decode_source,
+    holds_private_key,
+    open_repository,
+    read_history,
+    survey_repository,
+)
 from repo_index import index_file, link_imports, split_into_areas
 from repo_questions import SourceStop, tour_area
 from voice import audio_id
@@ -40,6 +56,7 @@ FORMAT_VERSION = "codebase-v3"
 
 MAX_TOTAL = 512 * 1024**2
 SOURCE_CHUNK = 400_000  # characters per source/*.js file, which the reader loads on demand
+LONGEST_LINE = 600  # characters of a line in a source stop
 
 
 class Lesson(NamedTuple):
@@ -67,7 +84,8 @@ def install(location, library=None, branch=""):
     """Add the repository to the library unless it is there already. Returns its key."""
     library = library or paths.LIBRARY
     library.mkdir(parents=True, exist_ok=True)
-    skipped = Counter()
+    sweep_abandoned(library, ".building-")
+    skipped = Skipped()
     title, revision, entries = open_repository(location, skipped, branch)
     files, source, key = read_source(title, revision, entries, skipped)
     if (library / key).exists():
@@ -95,11 +113,13 @@ def install(location, library=None, branch=""):
             pages=len(files),
             author=" · ".join(filter(None, ("Codebase", branch, revision or key[:10]))),
             skipped=dict(skipped),
+            skippedFiles=skipped.files,
             curated=curated,
         )
         if branch:
             details["branch"] = branch
-        write_edition(folder, details, course, files)
+        drills = earlier_practice(library, title, files, source)
+        write_edition(folder, details, course, files, drills)
         save_history(folder, location, branch)
         folder.rename(library / key)
     return key
@@ -108,6 +128,43 @@ def install(location, library=None, branch=""):
 def save_history(edition, location, branch):
     if history := read_history(location, branch):
         (edition / "history.json").write_text(json.dumps(history), encoding="utf-8")
+
+
+def earlier_practice(library, title, files, source):
+    """File practice of the last edition of this repository, for the files whose text is the same.
+
+    A changed repository is a new edition, and without this every pull would start practice over.
+    The old edition is only read.
+    """
+    editions = []
+    for progress in library.glob("*/progress.json"):
+        with contextlib.suppress(OSError, ValueError, KeyError):  # not an edition of this one
+            meta = json.loads((progress.parent / "meta.json").read_text(encoding="utf-8"))
+            if meta.get("code") and meta["title"] == title:
+                editions.append((progress.stat().st_mtime, progress.parent))
+    numbers = {file["path"]: i for i, file in enumerate(files)}
+    for _, edition in sorted(editions, reverse=True):
+        try:
+            drills = json.loads((edition / "progress.json").read_text(encoding="utf-8")).get("drills")
+            if not drills:
+                continue
+            old = read_script(edition / "pages.js")
+            carried, chunks = {}, {}
+            for number, drill in drills.items():
+                record = old[int(number)]
+                new = numbers.get(record["path"])
+                if new is None:
+                    continue
+                first = record["chunk"]
+                if first not in chunks:
+                    script = (edition / f"source/{first}.js").read_text(encoding="utf-8")
+                    chunks = {first: json.loads(script.split(",", 1)[1][:-1])}
+                if chunks[first][int(number) - first] == source[new]:
+                    carried[new] = drill
+            return carried
+        except (OSError, ValueError, LookupError, AttributeError, TypeError) as error:
+            print(f"Could not read the file practice of an earlier edition: {error}", flush=True)
+    return {}
 
 
 # ---- Reading
@@ -121,14 +178,18 @@ def read_source(title, revision, entries, skipped):
     for count, (path, data) in enumerate(entries, 1):
         if count % 500 == 0:
             print(f"Indexing file {count:,}…", flush=True)
-        if len(data) > MAX_FILE or b"\0" in data or not data.strip():
-            skipped["binary or empty"] += 1
+        if len(data) > MAX_FILE or not data.strip():
+            skipped.add(path, "binary or empty")
             continue
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            skipped["non-UTF-8"] += 1
+        text, note = decode_source(path, data)
+        if text is None:
+            skipped.add(path, note)
             continue
+        if holds_private_key(path, text):
+            skipped.add(path, "possible secret")
+            continue
+        if note:
+            skipped.add(path, note)
         total += len(data)
         if total > MAX_TOTAL:
             raise ValueError("More than 512 MiB of source. Choose a smaller folder.")
@@ -178,6 +239,14 @@ def _locate_anchors(anchors, numbers, source):
             return None
         stops.append(SourceStop(i, line, *question))
     return stops
+
+
+def _cut(line, around):
+    """At most LONGEST_LINE characters of a line. Every start of the edition loads these."""
+    if len(line) <= LONGEST_LINE:
+        return line
+    left = max(0, line.find(around) - 180)
+    return ("…" if left else "") + line[left : left + LONGEST_LINE] + "…"
 
 
 def _introduce_area(area, members, first_stop, files):
@@ -258,9 +327,11 @@ class Course:
         path = self.files[stop.file]["path"]
         first = max(1, stop.line - 4)
         excerpt = self.source[stop.file].splitlines()[first - 1 : stop.line + 4]
+        excerpt = [_cut(line, stop.answer) for line in excerpt]
         self.refs.append(dict(file=stop.file, line=stop.line, start=first, excerpt=excerpt))
         # Generated prompts end with a location and code, which should not be read aloud.
         spoken = stop.prompt if authored else stop.prompt.split("  ")[0]
+        extra = dict(ask=stop.ask) if stop.ask else {}
         self._add(
             page,
             spoken,
@@ -271,9 +342,10 @@ class Course:
             options=[stop.answer, stop.wrong, stop.other],
             branch=stop.prompt.startswith("Which statement comes first"),
             lab=authored and path == vllm_course.CACHE_LAB_FILE,
+            **extra,
         )
         self._add(page, stop.reason, stop.title)
-        return Question(page, *stop[2:])
+        return Question(page, *stop[2:9])
 
     def _add_test(self, questions):
         self.banks.add_test(questions, "Teach this path to a teammate.", "Explain your choice.")
@@ -296,9 +368,11 @@ def write_source_chunks(folder, files, source):
         (folder / f"source/{first}.js").write_text(script, encoding="utf-8")
 
 
-def write_edition(folder, details, course, files):
+def write_edition(folder, details, course, files, drills):
     compact = dict(separators=(",", ":"))
     book = dict(**details, chapters=course.chapters, items=course.items, refs=course.refs)
+    if drills:
+        book["drills"] = drills
     (folder / "audio").mkdir()
     write_script(folder / "book.js", "book", book, **compact)
     write_script(folder / "pages.js", "files", files, **compact)

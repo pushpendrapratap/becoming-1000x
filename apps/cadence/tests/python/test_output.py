@@ -55,7 +55,7 @@ runpy.run_module("narrate", run_name="__main__")
                     narrate.create_audio(dict(id="passage", t="Listen."), audio)
                 self.assertEqual(list(audio.iterdir()), [other])
                 narrate.create_audio(dict(id="passage", t="Listen."), audio)
-                self.assertEqual((audio / "passage.wav").read_bytes()[:4], b"RIFF")
+                self.assertEqual((audio / "passage.m4a").read_bytes()[4:8], b"ftyp")
                 self.assertEqual(other.read_bytes(), b"busy")
 
     def test_failed_publish_keeps_the_last_lesson(self):

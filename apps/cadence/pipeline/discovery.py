@@ -1,5 +1,6 @@
 """Validate one optional, self-contained activity against a checked scene of the lesson."""
 
+import hashlib
 import math
 import re
 from collections import Counter
@@ -66,7 +67,8 @@ def _text(value, limit, optional=False):
     if isinstance(value, str):
         text = " ".join(value.split())
         if (text or optional) and len(text) <= limit:
-            if not re.search(r"<[/!a-zA-Z][^>]*>|[\x00-\x1f\ud800-\udfff]", text):
+            # Types such as List<String> are ordinary text. The reader shows it all as text.
+            if not re.search(r"[\x00-\x1f\ud800-\udfff]", text):
                 return text
     raise ValueError(f"Use plain text up to {limit} characters.")
 
@@ -91,6 +93,25 @@ def _question(raw):
     )
     if "feedback" in raw:
         _optional(question, "feedback", lambda: _list(raw["feedback"], 3, 3, 180))
+    return _seated(question)
+
+
+def _seated(question):
+    """Put the options in an order that their own words decide.
+
+    A tutor copies the position of the right answer from the example in its instructions, which
+    the learner soon notices. The order is the same every time the same question is checked.
+    """
+
+    def place(number):
+        words = f"{question['question']}\n{question['options'][number]}"
+        return hashlib.sha256(words.encode()).hexdigest()
+
+    order = sorted(range(3), key=place)
+    question["answer"] = order.index(question["answer"])
+    for name in ("options", "feedback"):
+        if name in question:
+            question[name] = [question[name][number] for number in order]
     return question
 
 
@@ -145,18 +166,22 @@ def _number(value):
     return value
 
 
+def numbers(text):
+    """How often each number stands in text, also with a unit glued to it, as in 200ms or 16GB."""
+    tokens = re.findall(
+        r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\d_]|\.\d|,\d{3})",
+        text.replace("−", "-"),
+    )
+    return Counter(float(token.replace(",", "")) for token in tokens)
+
+
 def _comparison(raw, passage):
     labels = _list(raw.get("labels"), 2, 6, 40)
     values = raw.get("values")
     if not isinstance(values, list) or len(values) != len(labels):
         raise ValueError("Give one measurement per label.")
     # Only the cited passage counts. Finding the figures cannot prove the interpretation.
-    tokens = re.findall(
-        r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w|\.\d)",
-        passage.replace("−", "-"),
-    )
-    found = Counter(float(token.replace(",", "")) for token in tokens)
-    if not Counter(map(_number, values)) <= found:
+    if not Counter(map(_number, values)) <= numbers(passage):
         raise ValueError("Copy all measurements from the same cited passage.")
     return dict(
         kind="compare", labels=labels, values=values, unit=_text(raw.get("unit"), 40),

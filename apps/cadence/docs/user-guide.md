@@ -19,7 +19,9 @@ The voice that reads books aloud is not part of this. It always runs on this Mac
 
 - **PDF:** drop it on the window, or press ⌘O. It needs readable text or clear scans, and must not be password-protected.
 - **Your code:** drop a project folder, or press ⇧⌘O. Cadence copies the readable files and never changes or runs the project. In a Git checkout, or a folder inside one, it leaves out the files that Git ignores.
-- **Public GitHub repository:** open **Library → GitHub URL**.
+- **Public GitHub repository:** open **Library → GitHub URL**. The address works with or without `https://`.
+
+The first window shows the same three ways in, your library, and how far a running import has come. Inside a book you can close the panel of a running import or open something else. The import goes on, and ⌘O shows it again.
 
 For code, a sheet asks two things. **Branch** is `main` or `master` unless you pick another, and **Files on disk now** includes changes you have not committed, but not a new file that was never added to Git. Your working copy and the branch you are on stay as they are. **Explained by** is who writes a [walkthrough](#a-walkthrough-of-the-whole-project). With **Nobody**, nothing is sent and you get the tour that Cadence makes on this Mac.
 
@@ -35,7 +37,7 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 
 - A new window offers an import and your library. Import, test and take notes in each window as usual. Imports can run in several windows at once.
 - A book or repository is open in one window at a time. If you choose one that is already open, Cadence brings that window to the front. The library marks these **In another window**.
-- One window speaks at a time. Starting the voice in one window pauses the others. Media keys and headphone buttons control the window that is playing, else the one you used last.
+- One window speaks at a time. Starting the voice in one window pauses the others. Media keys and headphone buttons control the window that is playing, else the one you used last. An open lesson takes them first: play, pause, previous and next step.
 - The **Window** menu lists the open windows. Closing a window stops its voice and its import. Lessons that are being written continue, and they are there when you open that book again.
 - Cadence reopens the book you looked at last, in one window.
 
@@ -51,19 +53,21 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 | ⇧⌘S | Share this passage with Chief of Staff or Memory |
 | Esc | Close a panel |
 
-When Cadence names a page, it stops and waits. Look at the figure, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
+When Cadence names a page, it stops and waits, and shows the figure, listing or table large. **Zoom** and **Full page** show more of the page. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
 
 Some editions include **listening notes**. You hear the explanation during normal playback. If you jumped directly to a visual stop, choose **Hear explanation** or press **R**. **Read example** opens the extracted source and reads it with a system voice. The original PDF is the best reference for indentation, math symbols and clipped code. On a figure with a spoken description, **P → Read page** reads the description.
 
 Reopen the book after notes are added. An existing mid-passage recording resumes at its saved time. Replay from the beginning to hear the new version. Bookmarks, scores, shared links and the listening plan keep their original passage numbers. Time estimates still use the original script.
 
-The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one. If the neural voice is slow to start, **Use Mac voice now** switches for this session only.
+The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one.
+
+The voice takes a short breath between passages, and a longer one before a new section. If Heart, the neural voice, is slow to start, **Use Mac voice now** switches for this session only. If Heart does not answer, a Mac voice reads until it is ready. A passage that Heart cannot read is also read by a Mac voice. Cadence then takes the best American English voice on your Mac. You can add better ones in **System Settings → Accessibility**.
 
 ## Interactive lessons
 
 **Interactive lessons** → **Try it** → **Predict** → **Explore** → **Explain**
 
-Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. Open **See scope** for the chapters sampled and gaps.
+Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. It follows the order of the book and starts with the chapter you are reading. Questions of a chapter test stay out of it until you have taken that test. Open **See scope** for the chapters sampled and gaps.
 
 | What you bring | What to try |
 |---|---|
@@ -72,11 +76,11 @@ Open any edition and use the mint button in the sidebar. Practice is prepared on
 | A repository | Step through lines in the saved snapshot. Open **View code** to check the surrounding source. This is a static trace. |
 
 1. **Predict.** Choose with keys 1–3 or click. Even a wrong guess helps you see the missing step.
-2. **Explore.** Change one input or step through the evidence. Open **How it works** for the assumption behind it. **Listen** reads the prompt or feedback.
-3. **Recall.** Choose **Test me tomorrow**. When you return, Cadence offers saved exercises before new ones. To work in one day, study another topic, reopen the saved row and choose **Test me now anyway**.
+2. **Explore.** Change one input or step through the evidence. At the last step, say why before you open it. Open **How it works** for the assumption behind it. **Listen** reads the prompt or feedback.
+3. **Recall.** Choose **Test me tomorrow**. When you return, Cadence offers saved exercises before new ones. To work in one day, study another topic, reopen the saved row and choose **Test me now anyway**. Where there is only one case, the next day asks for the same one from memory. A finished exercise comes back later, after a longer break each time you still know it.
 4. **Explain.** Type or record a reason and edit the transcript. **Self-check** reveals the criteria locally. **Check answer** uses the examiner shown beside the button. [Check who grades your answers](#who-grades-your-answers) before sending excerpts.
 
-Local activities sample one idea per usable chapter, sometimes just passage recall. Some topics unlock an extra experiment. Very short chapters or chapters without readable text may have no activity. A second case appears only where one is available.
+Local activities sample one idea per usable chapter, sometimes just passage recall. Some topics unlock an extra experiment. Very short chapters or chapters without readable text may have no activity. A second case appears only where the book has one about the same idea, or the same file has another such line.
 
 For deeper coverage choose **Lesson options** and create [animated lessons](#animated-lessons). New ones with a verified activity offer **Try it** alongside **Watch**. Existing lessons stay available.
 
@@ -97,7 +101,7 @@ Open **Check coverage** on the practice map or in a lesson. The map checks the e
 
 | Check | What to inspect |
 |---|---|
-| PDF or paper | Expand a page. Compare its embedded lines with the extracted page text and narration script. Open the original page to inspect gaps, equations, tables and scans. |
+| PDF or paper | The list opens at the first page that the lesson cites, and **Only flagged rows** hides the rest. Expand a page. Compare its embedded lines with the extracted page text and narration script. Open the original page to inspect gaps, equations, tables and scans. |
 | Tutor lesson | Compare the cited passage with the scene narration. Check missing numbers, conditions, uncertainty and exceptions. A paraphrase can trigger a warning. Review uncited passages too. |
 | Repository | Expand a file to see lines without primary anchors. Open the snapshot at a cited line to check the reasoning. The report excludes files outside the import. |
 
@@ -119,9 +123,9 @@ Lessons are written by your own Claude or ChatGPT account, so they are off until
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
 3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
 
-If Cadence says a lesson was updated while loading, select it again in **Lessons**. This opens the saved replacement without asking the tutor to write it again.
+If Cadence says a lesson was updated while loading, select it again in **Lessons**. This opens the saved replacement without asking the tutor to write it again. If a saved lesson file is damaged, Cadence keeps it under a name ending in `.damaged` and offers to create the lesson again.
 
-**Prepare an existing book.** In **Lessons**, choose **Chapters + deep dives** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches.
+**Prepare an existing book.** In **Lessons**, choose **Chapters + deep dives** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Up to four lessons are written at a time, six on a Mac with 16 GB or more. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches. When your plan’s limit is reached or your sign-in has expired, Cadence starts no further requests and says which it was.
 
 **Jump to a topic.** Above a long chapter’s animation, pick a deep dive by title or page range. **This scene** marks the part linked to the scene’s source. Switch between parts or select **Overview** to resume the chapter. Scroll sideways for more topics. During listening, a saved deep dive appears beside the chapter button.
 
@@ -159,10 +163,10 @@ Practicing again before a question is due does not postpone it. **Review tomorro
 ## Repositories
 
 - **At a stop,** predict the hidden line, then press Space for the explanation.
-- **Files** searches by path or symbol. **Links** shows imports that Cadence could match. Dynamic calls are not resolved.
+- **Files** searches by path or symbol, and **Search inside files** finds any text in the snapshot. **Links** shows imports that Cadence could match, and every line that uses a name. Dynamic calls are not resolved.
 - **Practice file** asks you to recall a name in context. **Resume practice** takes due files first.
 
-Changed code creates a new edition, so old bookmarks still point at the lines you studied. For vLLM, Cadence adds hand-written chapters when the expected code is present.
+Changed code creates a new edition, so old bookmarks still point at the lines you studied. Your file practice comes along for files that did not change. For vLLM, Cadence adds hand-written chapters when the expected code is present.
 
 ### A walkthrough of the whole project
 
@@ -230,8 +234,12 @@ Your place, notes and answers for each book are in `progress.json`. If that file
 - **Try again** after you have put back a copy from a backup such as Time Machine. **Show file** opens the right folder.
 - **Start over** renames the old file and begins with empty progress.
 
+## If a book is incomplete
+
+If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Your progress is in a file of its own and stays as it is.
+
 ## Privacy
 
 - Recordings are temporary and deleted after transcription.
 - Your answers and notes are stored as plain text in `progress.json`.
-- A repository import skips common secret files such as `.env`, but no filter catches every secret.
+- A repository import skips files that usually hold secrets, such as `.env` and key files, and any file with a private key in it. **Help** lists what was left out and why. No filter catches every secret.

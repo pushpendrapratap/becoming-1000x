@@ -20,6 +20,11 @@ const DiscoverySource = (() => {
     return test
   }
 
+  // An examiner receives only the teach-back prompt and the criteria, so together
+  // they must say what was asked and what counts. The prompt is on screen before
+  // the result is, so only the criteria name the right answer.
+  const offered = test => ' The choices were ' + test.options.map(o => '“' + o + '”').join(', ') + '.'
+
   // An invented example that works even in an edition with no readable passages.
   function sample() {
     return {
@@ -54,7 +59,7 @@ const DiscoverySource = (() => {
         'Stamp blue in 9 s and press red in 21 s for a total of 30 s. Either tool alone takes 36 s.',
         'Split the job by color. Compare the two tools once for three cards and again for nine.',
       ),
-      teach: 'Why choose a different tool for each color? What would you do if the press were already set up for blue?',
+      teach: 'A stamp takes 3 s per card. A press takes 12 s to set up, then 1 s per card, and each color needs its own setup. Why choose a different tool for 3 blue and 9 red cards? What would you do if the press were already set up for blue?',
       criteria: [
         'Count each setup separately and compare the two runs with the six-card tipping point.',
         'With blue ready, press blue in 3 s, then set up and press red in 21 s.',
@@ -120,7 +125,8 @@ const DiscoverySource = (() => {
     {
       topic: /\b(?:batch\w*|throughput|scheduling)\b/i,
       matches: text => /\b(?:batch(?:es|ing|ed)?|mini[- ]?batch)\b/i.test(text)
-        && /\b(?:throughput|requests?|latency|tokens?|GPU|overhead|utilization|inference)\b/i.test(text),
+        && /\b(?:throughput|latency|GPU|overhead|utilization)\b/i.test(text)
+        && !/\bbatch(?:es)? (?:size )?of (?:one|1)\b/i.test(text),
       compare: /\b(?:setup|overhead)\b/i,
       duel: {
         kind: 'duel', variable: 'Requests', min: 1, max: 16, value: 4, step: 1, unit: 'ms per request',
@@ -189,7 +195,7 @@ const DiscoverySource = (() => {
         total(5) + ' ÷ ' + rate + ' gives 5 ' + count + '.',
         'Five fit exactly. Six would need ' + total(6) + '.',
       ),
-      teach: 'What changes if each batch also needs a fixed setup cost?',
+      teach: condition + ' What changes if each batch also needs a fixed setup cost?',
       criteria: ['Separate the one-time cost from the cost per ' + item + '.', 'Subtract setup from the budget before dividing.'],
     }
   }
@@ -220,7 +226,7 @@ const DiscoverySource = (() => {
         'The figures alone do not establish a cause or guarantee a future result.',
         'Cover the labels and imagine a third dot. Several positions would fit the first two readings.',
       ),
-      teach: 'Propose a reason for the difference. What comparison would rule it out?',
+      teach: '“' + text + '” Propose a reason for the difference. What comparison would rule it out?',
       criteria: ['Give both values with their unit.', 'Name one rival explanation and a control for it.'],
     }
   }
@@ -242,29 +248,43 @@ const DiscoverySource = (() => {
         ['13', '17', '169'], '5² + 12² = 169, the area of a square of side 13.',
         'The sum gives an area. Take its square root to get a length.',
       ),
-      teach: 'Why does the argument need a right angle?',
+      teach: 'Four right triangles in a square show that a² + b² = c². Why does the argument need a right angle?',
       criteria: ['Show how the four tiles leave a square.', 'Explain why the two arrangements cover the same area.'],
     }
   }
 
   // A cue and its missing consequence, reason or counterpoint. Keep hedges in
   // the original wording. A contrast is not necessarily a causal relationship.
+  // Splitting only works when both halves stand by themselves. A condition needs
+  // its own subject (not "when arriving" or "if needed"), and a claim cannot stop
+  // on a word that expects more. Passing a sentence over beats asking nonsense.
+  const noClause = /^(?:one (?:is|was)|to|not|\w+(?:ing|ed)|it|they|this|that|these|those|there|he|she|desired|left|done|possible|necessary|so|any)\b/i
+  const dangling = /[:;]$|\b(?:of|to|in|on|at|by|for|with|and|or|but|as|than|from|the|a|an|even|just|not|only|know|knowing)$/i
+  const leaning = /^(?:(?:but|however|and|so|also|otherwise|then|this|that['’]?s?|these|those|they|he|she|for (?:example|instance)|check|see)\b|(?:Figure|Table|Listing|Chapter)\b)/i
   function relation(text) {
+    text = text.replace(/\s*\[\d+\]/g, '')
     const result = text.match(/^(?:We|The authors) (?:observed|found|measured|reported|achieved) (.{5,105}?) ((?:in the (?:presence|absence) of|with|under|at|after|on) .{2,105})[.!]$/)
     if (result) return { type: 'finding', cue: result[2], target: result[1] }
     const lead = text.match(/^(When|If|Because) (.{6,105}?), (?:then )?(.{6,125})[.!]$/)
-    if (lead) return { type: 'outcome', cue: lead[1] + ' ' + lead[2], target: lead[3] }
+    if (lead) return lead[1] !== 'Because' && noClause.test(lead[2]) && !/^(?:there|it|they|this|these)\b/i.test(lead[2])
+      ? null : { type: 'outcome', cue: lead[1] + ' ' + lead[2], target: lead[3] }
     const mid = text.match(/^(.{6,125}?) (because|when|if|but|so) (.{6,105})[.!]$/)
     if (mid) {
       const [, first, word, last] = mid
       const claim = first.replace(/,$/, '')
-      if (word === 'when' || word === 'if') return { type: 'outcome', cue: word + ' ' + last, target: claim }
+      if (word === 'when' || word === 'if') {
+        if (noClause.test(last) || last.split(' ').length < 3 || dangling.test(claim)) return null
+        return { type: 'outcome', cue: word + ' ' + last, target: claim }
+      }
+      if ((word === 'because' || word === 'but') && dangling.test(claim)) return null
       if (word === 'because') return { type: 'reason', cue: claim, target: last }
       if (word === 'but') return { type: 'contrast', cue: claim, target: last }
       if (first.endsWith(',')) return { type: 'outcome', cue: claim, target: last }
     }
     const action = text.match(/^([^,;]{4,80}?) ((?:(?:can|may|will|could) )?(?:reduces?|increases?|lowers?|raises?|improves?|decreases?|limits?|prevents?|avoids?|adds?|enables?|requires?|allows?|eliminates?|results? in|leads? to|causes?) .{5,115})[.!]$/)
-    if (action && !/\b(?:not|never|does|cannot|to)$/i.test(action[1]))
+    // "One of the causes is" and "The second requires" name no subject to ask about.
+    if (action && !/\bwhose\b|\b(?:not|never|does|cannot|to|and|or|also|of|the|a|an|that|which|first|second|third|other)$/i.test(action[1]) &&
+        !/^\S+ (?:is|are|was|were)\b/.test(action[2]))
       return { type: 'action', cue: action[1], target: action[2] }
     return null
   }
@@ -295,7 +315,9 @@ const DiscoverySource = (() => {
     return [what + ' ' + reverse + ending, what + ' stay' + ending + ' constant']
   }
 
-  function connection(source, candidates) {
+  // `used` are the choices of the first question. Offering them again would let
+  // the learner rule out the answer just revealed.
+  function connection(source, candidates, used = []) {
     const { text, type, cue } = source
     const [target, reason] = source.target.split(/ because (.+)/)
     const [from, to, ask] = roles[type]
@@ -305,7 +327,7 @@ const DiscoverySource = (() => {
     alternatives.sort((a, b) => Number(b.type === type) - Number(a.type === type))
     for (const c of alternatives) {
       if (options.size === 3) break
-      if (!cue.includes(c.target) && !c.target.includes(target)) options.add(c.target)
+      if (!used.includes(c.target) && !cue.includes(c.target) && !c.target.includes(target)) options.add(c.target)
     }
     const steps = [step(from, cue), step(to, target)]
     if (reason) steps.push(step('Why', reason))
@@ -324,21 +346,26 @@ const DiscoverySource = (() => {
       predict,
       visual: { kind: 'sequence', steps },
       explain: text,
-      teach: 'Change one detail in “' + cue + '”. Would the author’s statement still apply?',
-      criteria: ['Rebuild the original argument in your words.', 'Name the changed assumption and defend your prediction.'],
+      teach: predict.question + offered(predict) +
+        ' Why does yours fit? Then change one detail: would the statement still hold?',
+      criteria: ['In this passage “' + cue + '” goes with “' + target + '”' + (reason ? ' because ' + reason : '') + '.',
+        'Names a changed detail and says whether the statement would still hold.'],
     }
   }
 
   function fromTest([page, prompt, why, ...options], text) {
-    const cue = 'On page ' + page + ', look for the clue in “' + short(text) + '”'
+    // Without a passage that visibly bears on the question, name only the page.
+    const cue = text ? 'On page ' + page + ', look for the clue in “' + short(text) + '”'
+      : 'Reread page ' + page + ' with this question in mind.'
+    const predict = choice(prompt, options, why, cue)
     return {
       goal: 'Test a decision against the passage.',
       prerequisite: 'Start with the evidence on page ' + page + '.',
-      predict: choice(prompt, options, why, cue),
-      visual: { kind: 'sequence', steps: [step('On page ' + page, short(text)), step('Reasoning', why)] },
+      predict,
+      visual: { kind: 'sequence', steps: [step('On page ' + page, text ? short(text) : 'Check this page in the original.'), step('Reasoning', why)] },
       explain: why,
-      teach: 'Which detail rules out the closest alternative?',
-      criteria: ['Point to the supporting passage.', 'Describe a case where your decision would change.'],
+      teach: prompt + offered(predict) + ' Which detail rules out the closest alternative to your choice?',
+      criteria: ['The answer is “' + options[0] + '”. ' + why, 'Says why “' + options[1] + '” does not fit.'],
     }
   }
 
@@ -362,15 +389,17 @@ const DiscoverySource = (() => {
       prompt = 'Fill the first gap. “' + hidden + '”'
     }
     const answer = options[0]
+    const predict = choice(prompt, options, text,
+      'Read around the gap. Try the passage aloud with “' + answer + '” in place.')
     return {
       goal: 'Recall the wording on page ' + page + '.',
       prerequisite: 'No prior reading required.',
-      predict: choice(prompt, options, text,
-        'Read around the gap. Try the passage aloud with “' + answer + '” in place.'),
+      predict,
       visual: { kind: 'sequence', steps: [step('Missing word', answer), step('In context', text)] },
       explain: 'This checks recognition. Can you reconstruct the idea without copying the sentence?',
-      teach: 'Give a concrete example of “' + answer + '” in this context.',
-      criteria: ['Use your own words.', 'Connect the example to a specific phrase on page ' + page + '.'],
+      teach: prompt + offered(predict) + ' Say what the sentence means in your own words and give an example.',
+      criteria: ['The missing word is “' + answer + '”: ' + text,
+        'Gives a concrete example or a restatement in the learner’s own words.'],
     }
   }
 
@@ -404,12 +433,20 @@ const DiscoverySource = (() => {
         if (code?.trim()) steps.push(step('L' + (ref.start + n), short(code, 220)))
       }
       if (steps.length < 2) steps.unshift(step('File', file))
-      stops.push({ item, file, test, steps, ref: { p: item.p, i } })
+      const readmeGap = /\.(md|mdx|rst|txt)$/i.test(file) && item.focus.includes('____')
+      stops.push({ item, file, test, steps, readmeGap, ref: { p: item.p, i } })
     }
     if (!stops.length) return null
-    const chosen = stops.find(s => s.item.branch) || stops[0]
+    // A gap in a readme shows no code around it. Use one only when there is nothing else.
+    const code = stops.filter(s => !s.readmeGap)
+    const pool = code.length ? code : stops
+    const chosen = pool.find(s => s.item.branch) || pool[0]
     const { item, file, test, steps, ref } = chosen
-    const other = stops.find(s => s.test.question !== test.question && !steps.some(line => line.detail.includes(s.item.solution)))
+    const other = pool.find(s => s.file === file && s.test.question !== test.question &&
+      !steps.some(line => line.detail.includes(s.item.solution)))
+    const graded = other || chosen
+    const line = graded.item.focus.split('\n').at(-1)
+    const where = graded.file + ' · L' + book.refs[graded.item.p].line
     const visual = { kind: 'trace', steps }
     if (item.branch) {
       const alternate = steps.map(s => s.detail)
@@ -424,10 +461,13 @@ const DiscoverySource = (() => {
       visual,
       explain: short(file, 72) + ' · ' + test.why,
       apply: other?.test || null,
-      teach: item.branch ? 'Give one input that enters this branch and one that skips it.' : 'Describe what the highlighted line does in context.',
-      criteria: item.branch
-        ? ['Evaluate the condition for both inputs.', 'Identify which line the second input skips.']
-        : ['Point to the exact line in ' + short(file, 72) + '.', 'Distinguish the source text from any guess about runtime behavior.'],
+      teach: where + ' · “' + short(line, 220) + '”. ' + (graded.item.branch
+        ? 'Give one input that enters this branch and one that skips it.'
+        : 'Describe what this line does here.'),
+      criteria: ['The answer is “' + graded.test.options[graded.test.answer] + '”. ' + graded.test.why,
+        graded.item.branch
+          ? 'Gives an input for each side of the condition and says which line is skipped.'
+          : 'Separates what the source says from any guess about what happens when it runs.'],
     }
   }
 
@@ -455,6 +495,8 @@ const DiscoverySource = (() => {
     }
   }
 
+  // Between two sentences that fit a lab, prefer the one with more of its vocabulary.
+  const technical = /\b(?:GPU|memory|VRAM|HBM|bytes?|weights?|parameters?|precision|quantiz\w+|bandwidth|batch\w*|throughput|latency|tokens?|inference|overhead|utilization|compute)\b/gi
   const termsOf = value => new Set(value.toLowerCase().match(/[\p{L}\d-]{4,}/gu) || [])
   function overlap(tags, sentence) {
     let score = 0
@@ -462,7 +504,17 @@ const DiscoverySource = (() => {
     return score
   }
 
-  const noise = /[|�]|https?:|\b(?:chapter|section|copyright|ISBN|preface|my|I|mine|acknowledgments|dedication)\b/i
+  // Words that tie two sentences to no particular subject.
+  const common = new Set(('about after also another because been before being between both could does down each even ' +
+    'every first from have here however into just like made make many might more most much must only other over ' +
+    'same should some such than that their them then there these they this those through under used uses using ' +
+    'very well were what when where which while will with without would your').split(' '))
+
+  const noise = /[|�]|https?:|\S@\S+\.\w|\bthis book\b|\b(?:chapter|section|copyright|ISBN|preface|permissions?|my|I|mine|acknowledgments|dedication)\b/i
+  const caption = /^(?:Figure|Table|Listing)\b/
+  // A sentence cut at "e.g." or inside brackets is only part of one.
+  const whole = text => !/\b(?:e\.g|i\.e|vs|etc)\.$/.test(text) &&
+    text.split('(').length === text.split(')').length && text.split('“').length === text.split('”').length
 
   // An imported edition never changes in place. Rank examples once, independent
   // of opening order, so an introduction cannot steal a later chapter's lab.
@@ -478,7 +530,8 @@ const DiscoverySource = (() => {
         if (text.length > 260 || !/^[A-Z0-9].{22,}[.!]$/.test(text) || noise.test(text)) continue
         for (const example of models) {
           if (!example.matches(text)) continue
-          const score = Number(example.topic.test(name)) * 10 + overlap(topic, termsOf(text))
+          const score = Number(example.topic.test(name)) * 10 + overlap(topic, termsOf(text)) +
+            new Set(text.toLowerCase().match(technical)).size
           if (!best.has(example) || score > best.get(example).score) {
             const visual = example.compare?.test(text) ? example.duel : example.lesson.visual
             best.set(example, { score, chapter, ref, text, lesson: example.lesson, visual })
@@ -498,19 +551,33 @@ const DiscoverySource = (() => {
     return chosen
   }
 
-  function pdf({ book, tests }, chapter, start, end) {
+  function pdf({ book, tests }, chapter, start, end, useBank) {
     const topic = termsOf(book.chapters[chapter].name)
-    const bank = (tests?.[chapter] || []).filter(row =>
-      row.length === 6 && new Set(row.slice(3)).size === 3 && row[1].length <= 300 && row[2].length <= 320
+    // A test row that answers itself, or asks about the front matter, tests nothing.
+    const ideasOf = value => [...termsOf(value)].filter(word => !common.has(word))
+    const numbered = /\b(?:listing|figure|table) \d/i
+    const circular = row => {
+      const asked = termsOf(row[1]), answer = ideasOf(row[3])
+      return answer.length > 0 && answer.every(word => asked.has(word))
+    }
+    const bank = (useBank && tests?.[chapter] || []).filter(row =>
+      row.length === 6 && new Set(row.slice(3)).size === 3 && row[1].length <= 300 && row[2].length <= 320 &&
+      (row[1].includes('____') || !noise.test(row[1]) && !numbered.test(row[1]) && !circular(row))
     ).map(row => ({ row, tags: termsOf(row.slice(1, 4).join(' ')), score: -1 }))
     const links = []
     const plain = []
+    let heading
+    // How many sentences use each word. A word found all over a chapter links nothing.
+    const uses = new Map()
+    let read = 0
     const vocabulary = new Set()
     let measurement, rate
     for (const source of sentences(book, start, end)) {
       const { ref, text } = source
       if (text.length > 260 || text.endsWith('?')) continue
       const words = termsOf(text)
+      read++
+      for (const word of words) uses.set(word, (uses.get(word) || 0) + 1)
       // Several unrelated topics may share a page. Match the question to its
       // closest passage instead of attaching it to the first sentence there.
       for (const test of bank) {
@@ -527,10 +594,17 @@ const DiscoverySource = (() => {
       const pair = text.match(change)
       if (pair && !qualified.test(text))
         measurement ??= { ...comparison(text, pair), ref }
-      if (text.length < 24) continue
-      if (plain.length < 4) plain.push(source)
+      if (text.length < 24 || caption.test(text) || !whole(text)) continue
+      // A gap is only a fair question in a sentence: not a heading, a bullet or a lead-in.
+      // A line with no full stop is kept in reserve, for a page with nothing else.
+      if (/^[A-Z0-9“"].*[^:;,]$/.test(text) && !/^\d+\.\d/.test(text) && text.split(/\s+/).length >= 5) {
+        if (!/[.!]["”]?$/.test(text)) heading ??= source
+        else if (plain.length < 4) plain.push(source)
+      }
       const parts = relation(text)
       if (!parts || !/^[A-Z0-9]/.test(text) || /\b(?:this|these|it|they|that|he|she)\b/i.test(parts.cue.split(' ')[0])) continue
+      if (!whole(parts.cue) || !whole(parts.target) || leaning.test(parts.target) || parts.target.split(' ').length < 2 ||
+          (parts.type !== 'action' && parts.cue.split(' ').length < 3)) continue
       // Prefer a self-contained mechanism tied to the chapter, especially a
       // change that can be predicted, over an isolated anecdote or heading.
       const score = overlap(topic, words) * 3 + (parts.type === 'contrast' ? 0 : 2)
@@ -551,34 +625,57 @@ const DiscoverySource = (() => {
 
     const candidates = []
     const blanks = []
-    for (const { row, source } of bank) {
-      if (!source) continue
-      if (row[1].includes('____')) blanks.push({ ...source, text: row[2], make: () => recall(row[2], row[0], row) })
-      else candidates.push({ ...source, text: row[1], make: () => fromTest(row, source.text) })
+    // A passage that shares a word or less with the question is no clue to it.
+    const supported = bank.some(test => test.score >= 2)
+    for (const { row, source, score } of bank) {
+      if (!source || supported && score < 2 && !row[1].includes('____')) continue
+      if (row[1].includes('____')) blanks.push({ ...source, passage: source.text, text: row[2], make: () => recall(row[2], row[0], row) })
+      else candidates.push({ ...source, passage: source.text, text: row[1], make: () => fromTest(row, score < 2 ? '' : source.text) })
     }
-    for (const link of links) candidates.push({ ...link, make: () => connection(link, links) })
+    for (const link of links) candidates.push({ ...link, link: true, make: used => connection(link, links, used) })
     candidates.push(...blanks)
+    if (!plain.length && !candidates.length && heading) plain.push(heading)
     for (const s of plain) candidates.push({ ...s, make: () => recall(s.text, s.ref.p, null, vocabulary) })
-    let first
-    for (const { ref, text, make } of candidates) {
-      if (first?.text === text) continue
-      const activity = make()
+    let first, opening
+    for (const candidate of candidates) {
+      const activity = candidate.make()
       if (!activity) continue
-      if (!first) first = { activity: { ...activity, ref, apply: null }, text }
-      else if (activity.predict.question !== first.activity.predict.question && !first.text.includes(activity.predict.why)) {
-        first.activity.apply = { ...activity.predict, why: 'Page ' + ref.p + ' · ' + activity.predict.why }
-        break
-      }
+      first = { ...activity, ref: candidate.ref, apply: null }
+      opening = candidate
+      break
     }
-    return first?.activity || null
+    if (!first) return null
+    // The second case has to come from what was just explored, or recalling it
+    // tomorrow recalls nothing. The same page or two shared ideas is best, one
+    // shared idea will do, and otherwise there is no second case.
+    const ideas = candidate => [...termsOf(candidate.passage || candidate.text)]
+      .filter(word => !common.has(word) && uses.get(word) <= Math.max(3, read / 10))
+    const studied = new Set(ideas(opening))
+    const shared = candidate => candidate.ref.p === opening.ref.p ? 2 : overlap(ideas(candidate), studied)
+    const related = candidates.filter(c => c !== opening && c.text !== opening.text && shared(c))
+      .sort((a, b) => Math.min(2, shared(b)) - Math.min(2, shared(a)))
+    for (const candidate of related) {
+      const activity = candidate.make(first.predict.options)
+      // A sentence the first step has already shown is no test of anything.
+      if (!activity || activity.predict.question === first.predict.question ||
+          (opening.passage || opening.text).includes(activity.predict.why) ||
+          candidate.link && activity.predict.options.includes(first.predict.options[first.predict.answer])) continue
+      first.apply = { ...activity.predict, why: 'Page ' + candidate.ref.p + ' · ' + activity.predict.why }
+      // The Explain step comes after the second question, so it is graded as that one.
+      Object.assign(first, { teach: activity.teach, criteria: activity.criteria })
+      break
+    }
+    return first
   }
 
-  function build(data, chapter) {
+  // The rows of `data.tests` are also the chapter test. A caller that has not seen
+  // the test taken passes { bank: false } to leave its questions and answers unasked.
+  function build(data, chapter, { bank = true } = {}) {
     const { chapters, items } = data.book
     if (!chapters[chapter]) return null
     const start = chapters[chapter].at
     const end = chapters[chapter + 1]?.at ?? items.length
-    const activity = data.book.code ? repository(data, start, end) : pdf(data, chapter, start, end)
+    const activity = data.book.code ? repository(data, start, end) : pdf(data, chapter, start, end, bank)
     if (!activity) return null
     const name = short(chapters[chapter].name, 74)
     const answer = activity.predict.options[activity.predict.answer]
