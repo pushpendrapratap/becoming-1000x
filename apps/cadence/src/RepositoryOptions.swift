@@ -155,8 +155,11 @@ extension ReaderWindow {
     /// Look at a repository, ask how to study it, then import it. `source` is a folder or a GitHub URL.
     func offerRepository(_ source: String) {
         guard !Provider.needsSetup else { return setUp { $0.offerRepository(source) } }
+        // reader/library.js opens its panel for a line that starts with "Reading repository". It has Cancel.
+        let showLook = "importing('Reading repository branches…',true)"
         // One look at a time: a second would end in a second sheet.
-        guard inspector == nil, mayImport(source) else { return }
+        guard inspector == nil else { return js(showLook) }
+        guard mayImport(source) else { return }
         let process = Locations.pythonProcess("import_repo.py", [source, "--inspect"])
         let output = Pipe()
         process.standardOutput = output
@@ -166,21 +169,23 @@ extension ReaderWindow {
             return
         }
         inspector = process
+        // GitHub can take 20 seconds to answer. A folder is quick.
         let isOnline = source.hasPrefix("https://")
-        // GitHub takes a moment to answer. The form with the address would cover the notice.
-        if isOnline { js("closePanel();toast('Looking at the repository…')") }
+        if isOnline { js(showLook) }
         Task {
             var answer = ""
             for await line in output.lines { answer = line }
+            let isWatched = await showsImport()
             guard inspector === process else { return }
             inspector = nil
-            if isOnline { js("toast('')") }
             if let inspection = try? JSONDecoder().decode(
                 RepositoryOptions.Inspection.self, from: Data(answer.utf8))
             {
+                if isWatched { js("closePanel()") }
                 askHowToStudy(source, inspection)
             } else {
-                showImportFailure(answer)
+                // Whoever has just chosen a folder is waiting for what comes of it.
+                failImport(of: source, Self.reason(in: answer), isWatched: isWatched || !isOnline)
             }
         }
     }
@@ -211,18 +216,9 @@ extension ReaderWindow {
         app.tellEditions("updateTutor(\(encoded(Provider.tutorLabel)))")
     }
 
-    /// Show an edition that was just imported and have its page start the walkthrough, if one was
-    /// asked for. The page may be in another window, which `select` then brought forward. It is
-    /// nowhere if the person chose to stay with unsaved progress, and then nothing starts.
-    func openImported(_ edition: String, walk: RepositoryOptions.Walkthrough?) {
-        select(edition)
-        guard let walk, let reader = app.reader(showing: edition) else { return }
-        reader.queuedWalk = walk
-        if !reader.view.isLoading { reader.startQueuedWalk() }
-    }
-
-    /// Runs now, or from `webView(_:didFinish:)` once the new edition has loaded. `select` drops a
-    /// walkthrough that is still waiting, so it can never start for another edition.
+    /// Runs from `webView(_:didFinish:)` once the new edition has loaded, or at once in a window that
+    /// shows it already. `select` drops a walkthrough that is still waiting, so it can never start for
+    /// another edition.
     func startQueuedWalk() {
         guard let walk = queuedWalk else { return }
         queuedWalk = nil

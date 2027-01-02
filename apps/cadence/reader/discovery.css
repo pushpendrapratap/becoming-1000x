@@ -7,8 +7,8 @@
   display: flex;
   gap: 10px;
   width: 100%;
-  background: var(--mint);
-  color: var(--forest);
+  background: var(--tint-over);
+  color: var(--ink);
   margin: 16px 0 4px;
   border-radius: 14px;
   padding: 11px 15px;
@@ -30,10 +30,11 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  color: var(--paper);
+  --focus: var(--focus-dark);
+  color: var(--on-dark);
   padding: clamp(18px, 4cqw, 36px);
   border-radius: 18px;
-  background: radial-gradient(ellipse at 78% 110%, #257662, transparent 70%), var(--forest);
+  background: radial-gradient(ellipse at 78% 110%, color-mix(in srgb, var(--mint) 24%, var(--forest)), transparent 70%), var(--forest);
 }
 .dc-hero::before, .dc-hero::after {
   content: '';
@@ -44,33 +45,33 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
   width: 39%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: repeating-radial-gradient(circle, transparent 0 11px, #bfead04d 12px 13px);
+  background: repeating-radial-gradient(circle, transparent 0 11px, color-mix(in srgb, var(--mint) 30%, transparent) 12px 13px);
   mask-image: linear-gradient(90deg, transparent, black);
 }
 .dc-hero::after {
   top: 25%;
   right: -9%;
-  background: repeating-radial-gradient(circle, transparent 0 13px, #ffc68888 14px 15px);
+  background: repeating-radial-gradient(circle, transparent 0 13px, color-mix(in srgb, var(--gold) 53%, transparent) 14px 15px);
 }
 .sa-jump {
   width: 6em;
   font: inherit;
   padding: 4px 8px;
-  border: 1px solid var(--light);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--paper);
+  background: var(--card);
   color: var(--ink);
 }
 .dc-chapter {
   margin: 14px 2px 2px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 1.6px;
   text-transform: uppercase;
   color: var(--muted);
 }
 .dc-hero small, .dc-bar small {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 1.6px;
   text-transform: uppercase;
@@ -78,7 +79,7 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
 .dc-hero small { color: var(--mint); }
 .dc-hero p { max-width: 70%; margin: 0; }
 #panel .dc-hero h2 { font: 400 clamp(29px, 6cqw, 48px)/1.05 Georgia, serif; margin: 8px 0; max-width: 85%; }
-.dc-go { padding: 11px 22px; border-radius: 30px; margin-top: 18px; background: var(--gold); color: var(--forest); }
+.dc-go { padding: 11px 22px; border-radius: 30px; margin-top: 18px; background: var(--gold); color: #000000d9; }
 .dc-days, .dc-foot, .dc-bar, .dc-links, .dc-lanes {
   display: flex;
   align-items: center;
@@ -88,7 +89,7 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
 }
 .dc-days { margin: 20px 4px 12px; font-size: 15px; }
 .dc-days b { color: var(--accent); margin-right: 6px; }
-.dc-details, .dc-foot { font-size: 14px; color: #46635b; line-height: 1.45; }
+.dc-details, .dc-foot { font-size: 14px; color: var(--muted); line-height: 1.45; }
 .dc-details { margin: 6px 4px; }
 .dc-details summary { cursor: pointer; color: var(--accent); font-weight: 550; }
 .dc-list { margin-top: 16px; }
@@ -96,42 +97,41 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
   display: grid;
   grid-template-columns: 30px minmax(0,1fr) auto;
   text-align: left;
-  border-top: 1px solid var(--light);
+  border-top: 1px solid var(--line);
   gap: 12px;
   width: 100%;
   padding: 12px 5px;
 }
-.dc-row:hover, #discovery .answer:hover { background: #edf5eb; }
+.dc-row:hover, #discovery .answer:hover { background: var(--tint); }
 .dc-row b, #discovery .answer b {
   border-radius: 50%;
-  background: #e2eee5;
+  background: var(--tint-over);
   display: grid;
   place-items: center;
   width: 30px;
   height: 30px;
   flex: none;
-  color: var(--forest);
+  color: var(--ink);
   font-size: 13px;
 }
 .dc-row small { color: var(--accent); font-size: 13px; }
-.dc-progress { background: #dfe8de; border-radius: 4px; overflow: hidden; }
+.dc-progress { background: var(--well); border-radius: 4px; overflow: hidden; }
 .dc-progress i { display: block; height: 4px; background: var(--accent); }
 .dc-bar { margin: 10px 0 14px; color: var(--muted); }
 .dc-link { color: var(--accent); font-size: 14px; padding: 6px 0; }
 .dc-links { justify-content: start; margin-top: 8px; }
 .dc-foot { margin-top: 18px; }
-.dc-lanes { background: var(--forest); color: var(--mint); border-radius: 16px; padding: 22px; font-variant-numeric: tabular-nums; }
+.dc-lanes { --focus: var(--focus-dark); background: var(--forest); color: var(--mint); border-radius: 16px; padding: 22px; font-variant-numeric: tabular-nums; }
 .dc-lanes span + span { color: var(--gold); }
 .dc-lanes b { font-size: 24px; margin: 0 6px; }
 #panel .dc-beat h2 { font: 400 clamp(22px, 4.2cqw, 32px)/1.23 Georgia, serif; margin: 20px 0; letter-spacing: -.4px; }
 #discovery .answer { font-size: 16px; gap: 14px; padding: 12px; }
 #discovery button:disabled { opacity: .48; }
-#discovery button:focus-visible { outline: 3px solid #c08523; outline-offset: 2px; }
 #panel .dc-why { margin: 12px 4px 8px; line-height: 1.4; }
 @container (max-width: 475px) {
   .dc-hero p { max-width: 100%; }
   .dc-hero::before, .dc-hero::after { opacity: .25; }
-  .dc-bar small { letter-spacing: .5px; font-size: 10px; }
+  .dc-bar small { letter-spacing: .5px; font-size: 11px; }
   .dc-row { gap: 7px; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -157,19 +157,19 @@ dialog:has(#discovery) { width: min(834px, 96vw); }
   border-radius: 14px;
   font-size: 14px;
   line-height: 1.4;
-  background: #e8f2ea;
-  color: var(--forest);
+  background: var(--tint);
+  color: var(--ink);
 }
-.dc-labs > div + div { background: #f8ecd9; }
+.dc-labs > div + div { background: var(--warm); }
 .dc-labs button { margin-top: auto; font-size: 14px; }
 .dc-details dt { font-weight: 650; margin-top: 8px; }
 .dc-details dd { margin: 0; }
 .dv-stage .dv-counter { color: var(--dv-gold); }
-.sa-row { border-top: 1px solid var(--light); padding: 8px 0; }
+.sa-row { border-top: 1px solid var(--line); padding: 8px 0; }
 .sa-row ol { padding-left: 32px; }
 .sa-row li { padding: 4px; }
-.sa-warn { color: #8b4b1f; }
-.sa-pair { padding: 12px; background: #edf5eb; border-radius: 12px; margin-top: 10px; }
+.sa-warn { color: var(--warm-ink); }
+.sa-pair { padding: 12px; background: var(--tint); border-radius: 12px; margin-top: 10px; }
 #panel .sa-pair p { margin: 6px 0; line-height: 1.45; }
 @container (max-width: 475px) {
   .dc-labs { grid-template-columns: minmax(0, 1fr); }

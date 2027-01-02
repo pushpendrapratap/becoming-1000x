@@ -10,8 +10,8 @@ list, most urgent first, and replaces the list before it. An entry is a passage 
 "<lesson id>:<step>" for one step of an animated lesson, counting the steps of all its scenes
 from 0. For each entry the worker prints it back once the file exists. It prints
 "failed <entry>" when only that entry cannot be spoken, and "error" when the voice itself does
-not work. It exits when stdin closes, or after 10 minutes with nothing to do, because the loaded
-voice holds several hundred megabytes. The app starts a new one when it needs one.
+not work. It exits when stdin closes, or with --m4a after 10 minutes with nothing to do, because
+the loaded voice holds several hundred megabytes. The app starts a new one when it needs one.
 
 A recording is <id>.m4a (AAC, about seven times smaller than WAV), or <id>.wav if it could not
 be encoded or was made before. Either one is used as long as it is whole. Without --m4a every new
@@ -57,7 +57,7 @@ def is_whole(file):
                 with wave.open(stream) as wav:
                     size = wav.getnframes() * wav.getnchannels() * wav.getsampwidth()
                     return size >= MINIMUM_BYTES and len(wav.readframes(wav.getnframes())) == size
-            except (wave.Error, EOFError):
+            except (wave.Error, EOFError, RuntimeError):  # the last one for a damaged length
                 return False
         # An m4a file is a row of boxes, each starting with its length. A file that was cut off
         # ends inside one, or lacks the box that describes the sound (moov) or holds it (mdat).
@@ -200,7 +200,9 @@ def serve(items, audio_folder, lessons, m4a):
     while True:
         if not wanted or not requests.empty():
             try:
-                wanted = requests.get(timeout=IDLE_SECONDS)
+                # An app from before --m4a does not expect its worker to leave, and would be
+                # stopped by macOS when it writes to one that has.
+                wanted = requests.get(timeout=IDLE_SECONDS if m4a else None)
             except queue.Empty:
                 return
             if wanted is None:
@@ -234,11 +236,25 @@ def recordings(edition, items):
     return items + data["tracks"]
 
 
+def find_figures(edition):
+    """Have the place of each figure on its page found, for a book imported before that was done."""
+    if (edition / "source.pdf").exists() and not (edition / "regions.js").exists():
+        script = Path(__file__).with_name("pdf_figures.py")
+        # Takes seconds, in its own process so that the voice does not wait. Its output must not
+        # mix with what this worker tells the app.
+        subprocess.Popen(
+            ["/usr/bin/nice", "-n", "10", sys.executable, str(script), str(edition)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+        )
+
+
 def main():
     arguments = [a for a in sys.argv[1:] if a not in ("--warm", "--m4a")]
     edition = Path(arguments[0]) if arguments else paths.EVALS
     m4a = "--m4a" in sys.argv
     book = read_script(edition / "book.js")
+    find_figures(edition)
     if "--warm" in sys.argv:
         warm(book, edition / "audio", m4a)
     else:

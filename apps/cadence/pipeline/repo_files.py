@@ -5,7 +5,8 @@ repository. A branch of a checkout is read from Git's own storage, so the files 
 branch that is checked out stay as they are. Files that Git ignores are never read. Nothing in
 a repository is ever run, and that includes programs named in its Git settings. The filters
 below keep out bulk and obvious secrets, but they cannot recognize every secret, so treat an
-edition as being as private as its source.
+edition as being as private as its source. Files that Git tracks are trusted a little more: a
+source folder may well be called build, and a source file secrets_manager.py.
 
 Also lists the branches to choose from, and reads the latest commits.
 """
@@ -28,14 +29,35 @@ import paths
 
 SKIPPED_FOLDERS = set("""
     .git .hg .svn .venv venv node_modules __pycache__ .cache target .next dist build vendor
-    .idea .ssh .aws .gnupg .codex Pods DerivedData .gradle .tox
+    .idea .ssh .aws .gnupg .kube .codex Pods DerivedData .gradle .tox
     """.split())
-# Credentials, and generated files that nobody reads.
+# Build output by name, and in tracked files often real source.
+TRACKED_SOURCE_FOLDERS = {"build", "target"}
+# Keys and credentials, and generated files that nobody reads.
 SKIPPED_NAMES = re.compile(
-    r"(^\.env|^\.netrc|^\.npmrc|^\.pypirc|^id_(rsa|ed25519)|secret|credential|\.pem$|\.key$"
-    r"|\.p12$|\.lock$|lock\.json$|\.min\.(css|js)$|\.map$)",
+    r"(^\.env|^\.netrc|^_netrc$|^\.npmrc|^\.pypirc|^\.pgpass|^\.htpasswd|^\.git-credentials"
+    r"|^id_(rsa|dsa|ecdsa|ed25519)|^kubeconfig$|service.?account.*\.json$"
+    r"|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|tfvars)$|\.tfvars\.json$|\.tfstate(\.backup)?$"
+    r"|\.lock$|(^|[-.])(package-)?lock\.json$|\.min\.(css|js)$|\.map$)",
     re.I,
 )
+# A name with one of these words is left out, unless it is tracked source code.
+SECRET_WORDS = re.compile(r"secret|credential", re.I)
+# Even as tracked source, a file or folder with one of these names is where keys are written down.
+SECRET_STEMS = set("""
+    secret secrets credential credentials client_secret client_secrets local_secrets
+    """.split())
+SOURCE_SUFFIXES = tuple("""
+    .py .pyi .js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .go .rs .c .h .cc .cpp .cxx .hpp
+    .hh .cu .cuh .hip .m .mm .metal .java .kt .kts .scala .cs .swift .rb .php .sh .bash .zsh .sql
+    .lua .ex .exs .zig .dart .r .jl .proto
+    """.split())
+# A key with its material, not a mention of one: encrypted keys have header lines before it.
+PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:\\r|\\n|\s)+"
+    r"(?:[\w-]+:[^\n\\]*(?:\\r|\\n|\s)+)*[A-Za-z0-9+/=]{24}"
+)
+LISTED_SKIPS = 200
 # Only for the estimate before an import, which opens no file. The import looks inside instead.
 NOT_TEXT = re.compile(
     r"\.(png|jpe?g|gif|webp|ico|icns|pdf|zip|gz|jar|woff2?|ttf|otf|mp[34]|wav|m4a|mov|onnx|bin"
@@ -44,7 +66,10 @@ NOT_TEXT = re.compile(
 )
 MAX_FILE = 2 * 1024**2
 MAX_ARCHIVE = 256 * 1024**2
-GITHUB_URL = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/?", re.ASCII)
+# The address as the browser shows it: a page inside the repository names the repository too.
+GITHUB_URL = re.compile(
+    r"https://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/([^?#]*))?(?:[?#].*)?", re.ASCII
+)
 # What Git forbids in a branch name. Some of it, like ~ and @{, would select another commit.
 BAD_BRANCH = re.compile(
     r"^[-/.]|\.\.|//|/\.|@\{|[\s\x00-\x1f\x7f-\x9f\ud800-\udfff~^:?*\[\\]|\.lock(/|$)|[/.]$"
@@ -54,9 +79,52 @@ PATIENCE = 20  # seconds to wait for GitHub's branches, and for the history of a
 MAX_COMMITS = 400
 MAX_COMMIT_FILES = 60
 MAX_SUBJECT, MAX_BODY = 200, 400  # characters
-# "Signed-off-by: Name <address>" and similar lines, and addresses anywhere else.
-PEOPLE = re.compile(r"^[\w-]+(-by:|:.*<\S+@).*$", re.I | re.M)
+# "Signed-off-by: Name <address>" and similar lines, and addresses anywhere else. Git indents or
+# quotes these lines in the message of a squashed merge.
+PEOPLE = re.compile(r"^(?:[ \t>*]|- )*[\w-]+(-by:|:.*<\S+@).*$", re.I | re.M)
 ADDRESS = re.compile(r"<?[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}>?", re.I)
+
+
+class Skipped(Counter):
+    """How many files were left out for each reason, and the first of them by name."""
+
+    def __init__(self):
+        super().__init__()
+        self.files = []
+
+    def add(self, name, why):
+        self[why] += 1
+        if len(self.files) < LISTED_SKIPS:
+            self.files.append([name, why])
+
+
+def decode_source(name, data):
+    """(text, note) of a file. text is None, and note says why, when it cannot be read as text."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return data.decode("utf-16"), ""
+        except UnicodeDecodeError:
+            return None, "non-UTF-8"
+    if b"\0" in data:
+        return None, "binary or empty"
+    try:
+        return data.decode("utf-8-sig"), ""
+    except UnicodeDecodeError:
+        # Older C and Java code is often Latin-1. The code itself is ASCII, so it reads fine, and
+        # only a few letters in comments may be wrong.
+        if name.lower().endswith(SOURCE_SUFFIXES):
+            return data.decode("cp1252", errors="replace"), "read as Latin-1"
+        return None, "non-UTF-8"
+
+
+def holds_private_key(name, text):
+    """Source code is left alone, because the tests of real projects hold throwaway keys."""
+    return not name.lower().endswith(SOURCE_SUFFIXES) and bool(PRIVATE_KEY.search(text))
+
+
+def _as_address(location):
+    """github.com/owner/repo, as people type it, is a web address too."""
+    return "https://" + location if re.match(r"(www\.)?github\.com/", location) else location
 
 
 def open_repository(location, skipped, branch=""):
@@ -67,6 +135,7 @@ def open_repository(location, skipped, branch=""):
     """
     if BAD_BRANCH.search(branch):
         raise ValueError(f"{branch!r} is not a branch name.")
+    location = _as_address(location)
     if location.startswith("https://"):
         return _download_from_github(location, branch, skipped)
     folder = _find_folder(location)
@@ -81,18 +150,32 @@ def survey_repository(location):
     The sizes are those of the suggested branch, or of the files on disk when there is none.
     They are None for GitHub, which does not tell.
     """
+    location = _as_address(location)
     if location.startswith("https://"):
-        return *_list_github_branches(location), None
+        branches, suggested = _list_github_branches(location)
+        # The address of a page of a branch names it. Branch names may contain slashes.
+        page = _parse_github_url(location)[2]
+        kind, _, rest = page.partition("/")
+        if kind in ("tree", "blob"):
+            rest = urllib.parse.unquote(rest).rstrip("/") + "/"
+            shown = max((b for b in branches if rest.startswith(b + "/")), key=len, default="")
+            if shown:
+                suggested = shown
+                branches = sorted(branches, key=lambda name: name != shown)
+        return branches, suggested, None
     folder = _find_folder(location)
     in_checkout = _find_checkout(folder)
     has_branches = in_checkout and _owns_its_history(in_checkout)
     branches, suggested = _list_branches(folder) if has_branches else ([], "")
     if suggested:
         with _explained(folder):
-            files = _list_branch_files(folder, _find_commit(folder, suggested), Counter())
+            files = _list_branch_files(folder, _find_commit(folder, suggested), Skipped())
     else:
-        names = _list_git_files(folder)[0] if in_checkout else _list_all_files(folder)
-        files = _pick_files(folder, names, Counter())
+        if in_checkout:
+            names, _, tracked = _list_git_files(folder)
+        else:
+            names, tracked = _list_all_files(folder), False
+        files = _pick_files(folder, names, Skipped(), tracked)
     return branches, suggested, [size for name, size, *_ in files if not NOT_TEXT.search(name)]
 
 
@@ -103,7 +186,7 @@ def read_history(location, branch=""):
     too, because the commits they bring in are listed. Empty when there is no history or Git
     cannot read it, since an edition is useful without.
     """
-    if location.startswith("https://"):
+    if _as_address(location).startswith("https://"):
         return []
     try:
         folder = _find_folder(location)
@@ -131,7 +214,7 @@ def read_history(location, branch=""):
                 date=date,
                 subject=_shorten(subject, MAX_SUBJECT),
                 body=_shorten(body, MAX_BODY),
-                files=[name for name in files if is_allowed(name)][:MAX_COMMIT_FILES],
+                files=[name for name in files if is_allowed(name, tracked=True)][:MAX_COMMIT_FILES],
             )
         )
     return history
@@ -143,12 +226,23 @@ def _shorten(message, limit):
     return ADDRESS.sub("…", PEOPLE.sub("", message[: 10 * limit])).strip()[:limit]
 
 
-def is_allowed(name):
+def is_allowed(name, tracked=False):
     """Whether a path relative to the repository passes the filters above."""
-    return not any(
-        part in SKIPPED_FOLDERS or part in ("", ".", "..") or SKIPPED_NAMES.search(part)
-        for part in name.split("/")
-    ) and not any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in name)
+    if any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in name):
+        return False
+    parts = name.split("/")
+    source = tracked and parts[-1].lower().endswith(SOURCE_SUFFIXES)
+    for depth, part in enumerate(parts):
+        is_folder = depth < len(parts) - 1
+        if part in ("", ".", "..") or SKIPPED_NAMES.search(part):
+            return False
+        if part in SKIPPED_FOLDERS and not (tracked and is_folder and part in TRACKED_SOURCE_FOLDERS):
+            return False
+        if SECRET_WORDS.search(part):
+            stem = (part if is_folder else Path(part).stem).lower().lstrip(".")
+            if not source or stem in SECRET_STEMS:
+                return False
+    return True
 
 
 # ---- Local folders
@@ -190,7 +284,7 @@ def _open_folder(folder, skipped):
     checkout = _find_checkout(folder)
     if not checkout:
         return folder.name, "", _read_files(folder, _list_all_files(folder), skipped)
-    names, revision = _list_git_files(folder)
+    names, revision, tracked = _list_git_files(folder)
     if not names:
         raise ValueError(
             "Git ignores every file in this folder, or it is empty. To import ignored files,"
@@ -200,7 +294,7 @@ def _open_folder(folder, skipped):
         # The revision is part of the edition key. Commits elsewhere in the checkout should not
         # make a new edition of a folder that stayed the same.
         revision = ""
-    return folder.name, revision, _read_files(folder, names, skipped)
+    return folder.name, revision, _read_files(folder, names, skipped, tracked)
 
 
 def _git_call(folder, *arguments, **environment):
@@ -232,7 +326,8 @@ def _reason(error):
 
 
 def _list_git_files(folder):
-    """Tracked files in folder, or all that are not ignored when none is tracked yet.
+    """(names, revision, whether they are tracked). Tracked files in folder, or all that are not
+    ignored when none is tracked yet.
 
     folder can be a whole checkout or any folder inside one. When Git cannot answer, for example
     because someone else owns the checkout, this fails: other ways to list the files would
@@ -241,6 +336,7 @@ def _list_git_files(folder):
     revision = ""
     with _explained(folder):
         names = _git(folder, "ls-files", "-z", "--cached")
+        tracked = bool(names)
         if names:
             try:
                 revision = _git(folder, "rev-parse", "--short", "HEAD").decode().strip()
@@ -248,7 +344,7 @@ def _list_git_files(folder):
                 pass  # Newly staged project with no commits yet.
         else:
             names = _git(folder, "ls-files", "-z", "--others", "--exclude-standard")
-    return sorted({os.fsdecode(name) for name in names.split(b"\0") if name}), revision
+    return sorted({os.fsdecode(name) for name in names.split(b"\0") if name}), revision, tracked
 
 
 def _list_all_files(folder):
@@ -267,36 +363,36 @@ def _list_all_files(folder):
     return sorted(names)
 
 
-def _pick_files(folder, names, skipped):
+def _pick_files(folder, names, skipped, tracked=False):
     """The files on disk that pass the filters, as (path, size)."""
     for name in names:
         path = folder / name
         in_library = path == paths.LIBRARY or paths.LIBRARY in path.parents
-        if not is_allowed(name) or in_library:
-            skipped["excluded"] += 1
+        if not is_allowed(name, tracked) or in_library:
+            skipped.add(name, "excluded")
             continue
         try:
             # resolve() differs when any part of the path is a link, which could lead outside.
             if path.resolve() != path or not path.is_file():
-                skipped["link or missing"] += 1
+                skipped.add(name, "link or missing")
                 continue
             size = path.stat().st_size
         except (OSError, RuntimeError):
-            skipped["unreadable"] += 1
+            skipped.add(name, "unreadable")
             continue
         if size > MAX_FILE:
-            skipped["large"] += 1
+            skipped.add(name, "large")
         else:
             yield name, size
 
 
-def _read_files(folder, names, skipped):
-    for name, _ in _pick_files(folder, names, skipped):
+def _read_files(folder, names, skipped, tracked=False):
+    for name, _ in _pick_files(folder, names, skipped, tracked):
         try:
             with (folder / name).open("rb") as file:
                 data = file.read(MAX_FILE + 1)
         except OSError:
-            skipped["unreadable"] += 1
+            skipped.add(name, "unreadable")
         else:
             yield name, data
 
@@ -378,14 +474,14 @@ def _list_branch_files(folder, commit, skipped):
         details, _, name = entry.partition(b"\t")
         mode, _, object_id, size = details.split()
         name = os.fsdecode(name)
-        if not is_allowed(name):
-            skipped["excluded"] += 1
+        if not is_allowed(name, tracked=True):
+            skipped.add(name, "excluded")
         elif mode in (b"120000", b"160000"):  # a symbolic link, a submodule
-            skipped["link or missing"] += 1
+            skipped.add(name, "link or missing")
         elif not size.isdigit():  # a partial clone does not have this file
-            skipped["unreadable"] += 1
+            skipped.add(name, "unreadable")
         elif int(size) > MAX_FILE:
-            skipped["large"] += 1
+            skipped.add(name, "large")
         else:
             files.append((name, int(size), object_id))
     return sorted(files)
@@ -414,10 +510,11 @@ def _read_branch(folder, files):
 
 
 def _parse_github_url(url):
-    match = GITHUB_URL.fullmatch(url.strip().removesuffix(".git"))
-    if not match or any(part in (".", "..") for part in match.groups()):
+    """(owner, repository, the rest of the path)."""
+    match = GITHUB_URL.fullmatch(url.strip())
+    if not match or any(part in (".", "..") for part in match.groups()[:2]):
         raise ValueError("Use a public repository URL like https://github.com/owner/repo")
-    return match.groups()
+    return match[1], match[2], match[3] or ""
 
 
 def _list_github_branches(url):
@@ -425,7 +522,7 @@ def _list_github_branches(url):
 
     Runs in the root folder, because inside a repository Git would follow its settings.
     """
-    owner, repository = _parse_github_url(url)
+    owner, repository, _ = _parse_github_url(url)
     address = f"https://github.com/{owner}/{repository}"
     try:
         listing = _git(
@@ -450,7 +547,7 @@ def _list_github_branches(url):
 
 
 def _download_from_github(url, branch, skipped):
-    owner, repository = _parse_github_url(url)
+    owner, repository, _ = _parse_github_url(url)
     print("Downloading public GitHub snapshot…", flush=True)
     version = "refs/heads/" + urllib.parse.quote(branch) if branch else "HEAD"
     snapshot = f"https://codeload.github.com/{owner}/{repository}/zip/{version}"
@@ -475,9 +572,9 @@ def _read_archive(archive, skipped):
             name = info.filename.partition("/")[2]  # drop the "repo-commit/" folder
             if info.is_dir():
                 continue
-            if not is_allowed(name) or stat.S_ISLNK(info.external_attr >> 16):
-                skipped["excluded"] += 1
+            if not is_allowed(name, tracked=True) or stat.S_ISLNK(info.external_attr >> 16):
+                skipped.add(name, "excluded")
             elif info.file_size > MAX_FILE:
-                skipped["large"] += 1
+                skipped.add(name, "large")
             else:
                 yield name, archive.read(info)

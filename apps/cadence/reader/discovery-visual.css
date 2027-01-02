@@ -2,6 +2,7 @@
 .dv-stage {
   container-type: inline-size;
   color-scheme: dark;
+  --focus: var(--focus-dark);
   --dv-ink: #103c36;
   --dv-mint: #bfead0;
   --dv-gold: #ffc688;
@@ -27,7 +28,7 @@
   gap: 10px;
 }
 .dv-stage .dv-caption {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 1.3px;
   text-transform: uppercase;
@@ -84,7 +85,7 @@
   opacity: 1;
 }
 .dv-stage .dv-board :is(input, button):focus-visible {
-  outline: 3px solid #fff;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 .dv-stage .dv-board .dv-action:first-of-type {
