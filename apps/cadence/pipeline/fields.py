@@ -826,8 +826,8 @@ def _stretches(text):
     count = min(STRETCHES, max(1, round(len(text) / STRETCH)))
     if count < STRETCHES:
         return [text[len(text) * n // count : len(text) * (n + 1) // count] for n in range(count)]
-    room = len(text) - STRETCH
-    return [text[room * n // (count - 1) :][:STRETCH] for n in range(count)]
+    starts = [(len(text) - STRETCH) * n // (count - 1) for n in range(count)]
+    return [text[start : start + STRETCH] for start in starts]
 
 
 def _signals_in(text, known):

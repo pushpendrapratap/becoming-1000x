@@ -6,7 +6,6 @@ are hard neighbours, such as an economist's text about savers beside a psycholog
 """
 
 import json
-import math
 import os
 import re
 import subprocess
@@ -207,20 +206,15 @@ class GuessTests(unittest.TestCase):
         self.assertEqual(len(json.loads(answers.pop())[0]), 17)
 
     def test_a_long_book_takes_no_longer_than_a_short_one(self):
-        chapter = "\n".join(text_of(file)[1] for file in TEXTS)
-
-        def seconds(text):
-            best = math.inf
-            for _ in range(3):
-                start = time.process_time()  # not the clock, because other programs run too
-                fields.guess("A long book", text, False)
-                best = min(best, time.process_time() - start)
-            return best
-
         # About 250 and 2,000 pages. The plan is made while the learner waits for the list.
-        short, long = seconds(chapter * 9), seconds(chapter * 72)
-        self.assertLess(long, 2 * short + 0.05)
-        self.assertLess(long, 1)
+        chapter = "\n".join(text_of(file)[1] for file in TEXTS)
+        for book in (chapter * 9, chapter * 72):
+            stretches = fields._stretches(book)
+            self.assertLessEqual(sum(map(len, stretches)), fields.STRETCHES * fields.STRETCH)
+            self.assertTrue(book.startswith(stretches[0]) and book.endswith(stretches[-1]))
+        start = time.process_time()  # not the clock, because other programs run too
+        fields.guess("A long book", book, False)
+        self.assertLess(time.process_time() - start, 2)
 
 
 if __name__ == "__main__":

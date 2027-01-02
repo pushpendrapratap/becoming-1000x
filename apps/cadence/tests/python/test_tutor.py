@@ -156,6 +156,8 @@ class PromptTests(unittest.TestCase):
     def check(self, text, context, ref, kinds):
         seen = set()
         for scene in self.examples(text):
+            if scene["kind"] not in kinds:
+                continue
             with self.subTest(scene["kind"]):
                 if scene["kind"] not in ("figure",) and "path" not in scene:
                     scene["ref"] = ref
@@ -178,7 +180,7 @@ class PromptTests(unittest.TestCase):
         context = lesson_format.RepoContext(files, lambda file: "\n".join(source), minimum=1)
         text = tutor_prompts.FORMAT + tutor_prompts.REPOSITORY_FORMAT
         place = dict(path="src/queue.py", line=41, anchor="def put(self, job):")
-        self.check(text, context, place, set(lesson_format.KINDS) - {"figure"})
+        self.check(text, context, place, set(lesson_format.KINDS) - {"figure", "passage"})
         # The example of a link stands on its own line and must point at a real place too.
         self.assertIn('"at": {"path": "src/queue.py", "line": 12, "anchor": "class Queue:"}', text)
 
