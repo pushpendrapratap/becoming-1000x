@@ -2269,19 +2269,30 @@ const Scenes = (() => {
     frame.append(head, pane, notes)
     view.stage.append(frame)
     view.interactive = true
-    view.fit.push(() => shrinkToFit(notes, 0.7))
+    view.fit.push(() => {
+      frame.style.top = ''
+      // A note that is not there yet waits a little to the right, and that would count as too wide.
+      notes.classList.add('sc-measured')
+      shrinkToFit(notes, 0.7, wide ? 0.8 : 1.12)
+      notes.classList.remove('sc-measured')
+    })
     // The largest letters with which all of the code is in view and no line is broken. Before they get
     // small, a long line may rather go on below. If nothing fits, the code scrolls.
     view.fit.push(() => {
       const use = (size) => pane.style.setProperty('--sc-code-size', size + 'px')
-      let inView = 0
-      for (let size = 24; size >= 16; size--) {
+      let inView = 0,
+        size = 36
+      for (; size >= 16; size -= size > 24 ? 2 : 1) {
         use(size)
         if (block.offsetHeight > pane.clientHeight) continue
         inView ||= size
-        if (size > 18 && rows.every((row) => row.offsetHeight < size * 2)) return
+        if (size > 18 && rows.every((row) => row.offsetHeight < size * 2)) break
       }
-      use(Math.min(inView || 18, 21))
+      if (size < 16) use(Math.min(inView || 18, 21))
+      // A few lines stand in the middle, with their notes beside them.
+      const used = Math.max(pane.offsetHeight, notes.scrollHeight),
+        free = wide ? 0 : frame.clientHeight - pane.offsetTop - used
+      if (free > 0) frame.style.top = frame.offsetTop + free / 2 + 'px'
     })
     // Keep the lines of the current step in view. Without a current mark, show the first one.
     view.after = (now, instant) => {
