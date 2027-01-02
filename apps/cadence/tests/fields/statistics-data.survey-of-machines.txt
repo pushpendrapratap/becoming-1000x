@@ -1,0 +1,9 @@
+What the Sensors Say
+
+Two hundred pumps run in a waterworks, and each reports its temperature every hour. The manager wants to know how long a pump lasts. She has data for three years, and in that time 31 pumps failed. The other 169 are still running.
+
+The average life of the 31 is 14 months. It would be wrong to report that number. It leaves out every pump that has not failed yet, and those are exactly the ones that last long. Such observations are called censored: we know that the lifetime is longer than what we have seen, but not how much longer. An estimator that takes them into account gives a median of about seven years, with a wide interval, because few pumps are that old.
+
+The engineers have a second question. Pumps that run hot seem to fail sooner. A regression with temperature as the predictor shows a slope that is clearly different from zero. But the hot pumps are also the oldest, and most stand in the same building. Age and building are confounders. When we include them in the model, the coefficient of temperature shrinks to a third and its confidence interval covers zero. Look at the residuals as well. A scatter plot shows one cluster far from the line, all from one supplier.
+
+What would settle the matter is an experiment: cool half of the pumps, chosen at random, and compare. Until then the honest summary is an association in this sample, not a cause.

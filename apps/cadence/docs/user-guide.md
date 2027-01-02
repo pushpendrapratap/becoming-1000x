@@ -27,7 +27,7 @@ For code, a sheet asks two things. **Branch** is `main` or `master` unless you p
 
 After an import, **Check this book** appears if Cadence had trouble reading the PDF. The warning describes the original extraction and identifies any affected pages with added spoken descriptions. Opening it leaves your saved progress alone. New imports show the scanned page while reading recognized text. Other pages may still contain errors. Use **Check coverage** for a closer look.
 
-Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable. Your Mac does not go to sleep by itself while it imports or while lessons are written. Only its display may go off.
+Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. Cadence checks every question and replaces one that points at a page or a figure, only asks for a fact, or gives its answer away. **Use text recall for remaining tests** finishes sooner. The questions are then made from sentences of the book that explain something. Where a chapter has too few of those, you fill in a missing word. The same questions are used if Apple Intelligence is unavailable or declines. Your Mac does not go to sleep by itself while it imports or while lessons are written. Only its display may go off.
 
 The first time a PDF opens, Cadence offers to prepare its [animated lessons](#animated-lessons). Choose a tutor if needed. Review the counts for chapter lessons and deep dives, then press **Create** once for the book. **Read without lessons** keeps the import local. Reopening the same PDF skips this prompt.
 
@@ -123,13 +123,13 @@ Lessons are written by your own Claude or ChatGPT account, so they are off until
 
 1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. This uses your plan, or is billed separately if you signed in with an API key. Cadence itself needs no key. If you are not signed in yet, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
-3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
+3. Press **Watch** or **Continue**. The dark button in the list is the lesson to watch now. The line below the picture has a piece for every scene: point at it to read its title, click it to go there. **?** marks a question, a slider marks a lab. **Scene 3 of 12** opens the scenes as a menu, where **Near your audio** marks the one closest to the passage you are listening to.
 
 If Cadence says a lesson was updated while loading, select it again in **Lessons**. This opens the saved replacement without asking the tutor to write it again. If a saved lesson file is damaged, Cadence keeps it under a name ending in `.damaged` and offers to create the lesson again.
 
-**Prepare an existing book.** In **Lessons**, choose **Chapters + deep dives** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Up to four lessons are written at a time, six on a Mac with 16 GB or more. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches. When your plan’s limit is reached or your sign-in has expired, Cadence starts no further requests and says which it was.
+**Prepare an existing book.** In **Lessons**, choose **Create everything** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Up to four lessons are written at a time, six on a Mac with 16 GB or more. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches. When your plan’s limit is reached or your sign-in has expired, Cadence starts no further requests and says which it was.
 
-**Jump to a topic.** Above a long chapter’s animation, pick a deep dive by title or page range. **This scene** marks the part linked to the scene’s source. Switch between parts or select **Overview** to resume the chapter. Scroll sideways for more topics. During listening, a saved deep dive appears beside the chapter button.
+**Jump to a topic.** Click the name of the lesson at the top to see the chapter and its deep dives with their pages. **This scene** marks the part linked to the scene’s source. Select **Overview** to resume the chapter. During listening, a saved deep dive appears beside the chapter button.
 
 **Go deeper** shows the full list for that chapter. You can create its missing parts together. Short chapters already fit in one lesson, so **Go deeper** offers an editable question about the scene. Press **Ask** to send it.
 
@@ -137,18 +137,34 @@ If Cadence says a lesson was updated while loading, select it again in **Lessons
 
 | Key | Action |
 |---|---|
-| Space | Play, pause or continue |
-| ← → | Previous or next step |
-| ↑ ↓ | Previous or next scene |
-| 1 2 3 | Answer a question |
+| Space | Play and pause, or go on |
+| ← → | The sentence before and after |
+| ↑ ↓ | The scene before and after |
+| 1 2 3 | Choose an answer |
+| M | Voice on or off |
+| C | Text below the picture on or off |
+| T | The whole text, with a search |
+| F | Cinema: only the picture and its text |
 | D | Read the exact details aloud (walkthroughs) |
-| Esc | Close |
+| Return | At the end, start what comes next |
+| ? | These keys |
+| Esc | Leave the cinema, then the lesson |
 
 At a question the lesson waits for your answer. At a lab it waits so that you can move the sliders.
 
-**Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care.
+**Read instead of watching.** **Transcript** shows the whole text beside the picture. Click a sentence to go there, or search for a word. With the voice off, Space or a click on the sentence below the picture shows the next one.
 
-**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**.
+**Cinema** leaves only the picture, its sentence and a thin line. Move the mouse or press a key to bring the controls back.
+
+**The end of a lesson** lists what you should now be able to explain. **See it again** plays a scene and returns to the end. The large button is the next step. A finished lesson asks its questions again when you watch it once more. Your first answers are kept.
+
+**How a book is taught.** **Lessons** says, for example, *Taught as Computer systems*. Cadence guesses this on your Mac from the words of the book, and teaches in a general way when it is not sure. For a repository, your choice only says what the code is about. **Change** picks another way for lessons written from then on. **Write it again…** in the ⋯ menu of a saved lesson writes it anew. The old one stays until the new one is ready. Then your place and your answers in it are gone. What you said about it in your own words stays.
+
+**Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** in the ⋯ menu beside it takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care. If numbers or code in a scene are not in the book, a line beside the button says so.
+
+Lessons on a book with program code show its listings. Cadence looks up every line in the book. A PDF does not keep indentation, so the tutor restores it. Check the page before you copy code.
+
+**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**. Cadence also looks for the words of your question in the other chapters.
 
 Lessons do not count as listening. Your coverage and tests work as before, so you can watch a lesson first and then listen, or the other way round.
 
@@ -211,7 +227,7 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. A question or lab about a book also sends up to 24 passages from its other chapters, and a deep dive sends the title, summary, opening and scene titles of the chapter's overview. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
 
 Whole-book creation includes unfinished chapter animations and deep dives. Choosing chapters alone skips the deep dives. Both skip the automatically generated opening cue. Long chapters may need several requests to gather excerpts and then build the animation.
 

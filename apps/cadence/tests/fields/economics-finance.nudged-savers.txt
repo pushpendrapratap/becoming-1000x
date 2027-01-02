@@ -1,0 +1,7 @@
+Saving for Later
+
+A firm adds 50 to the pension of each employee for every 100 that they put aside themselves. Half of the staff do not sign up, although they would get a third of the money for free. Then the firm changes one line in the contract: from now on everybody takes part unless they say no. Within a year nine out of ten are in.
+
+The standard model of household saving has trouble with this. In that model people weigh consumption today against consumption in old age, discount the future at a constant rate and choose the best plan. A form that takes ten minutes should not matter when thousands are at stake. Either the cost of deciding is much higher than it looks, or people value the present in a special way. Economists call the second idea present bias, and it can be written into the utility function with a single extra parameter.
+
+Why should anyone outside the firm care? If millions save more, the supply of funds on the capital market rises, and the interest rate may fall. Wages may adjust too. An employer who pays more into pensions has an incentive to raise salaries more slowly. So the extra saving of the workers is partly paid by themselves. And those who were enrolled at a low default rate often stay there, so some of them save less than before. Before we call the policy a success we have to count the whole budget: the subsidy, the taxes that are not paid, and what the households would have done without it.

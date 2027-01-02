@@ -41,9 +41,9 @@
     // Write the map and watch it.
     const audio = []
     const original = lessonAudio
-    window.lessonAudio = lessonAudio = (lesson, step) => {
+    window.lessonAudio = lessonAudio = (lesson, step, kind) => {
       audio.push(lesson + ':' + step)
-      original(lesson, step)
+      original(lesson, step, kind)
     }
     createLessons(['c0p1'])
     assert(L.job && $('panel').innerText.includes('Cancel'), 'progress is shown')

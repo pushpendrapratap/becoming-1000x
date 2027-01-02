@@ -1,0 +1,7 @@
+The Bridge That Hummed
+
+A footbridge opened on a Sunday in June, and within minutes two thousand people were swaying on it. Nobody had marched in step. The engineers had calculated every beam, and no stress came anywhere near the strength of the steel. What had gone wrong?
+
+Hang a weight on a spring and push it gently in its own rhythm. Each push adds a little energy, and the swing grows until friction takes away as much per cycle as you put in. A structure has such rhythms as well. This bridge had one at about one cycle per second sideways, close to the rate at which a walking person shifts their weight from the left foot to the right. Walkers push a tiny force to the side. When the floor began to move, they widened their steps to keep their balance, and so fell into time with it. The amplitude grew to seven centimetres.
+
+You might want to make the bridge stiffer. That raises the natural frequency, since it goes with the square root of stiffness over mass, but it also costs weight, which lowers it again. The engineers added dampers instead. These are pistons that turn motion into heat, and after that the oscillation died out within a few cycles. Estimate the order of magnitude yourself: a mass of a hundred tonnes at that frequency needs a stiffness of about four million newtons per metre. Check what the model leaves out. It treats the whole span as one mass, and it cannot tell you how many walkers it takes before the swaying begins.

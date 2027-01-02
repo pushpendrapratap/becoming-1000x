@@ -29,21 +29,22 @@ const walkOutdated = () =>
 
 // ---- In the list of lessons
 
-/** The walkthrough's place at the top of the list. lesson.js calls this for a repository. */
-function walkShelf() {
+/** The walkthrough's place at the top of the list. lesson.js calls this for a repository, with the
+    lesson to watch now. */
+function walkShelf(next) {
   const chapters = walkChapters(),
     canStart = bridge && lessonTutor() && !L.job
   if (!chapters.length)
     return (
       '<div class="ls-start"><div class="label">Walkthrough · the whole project</div><div class="ls-row"><div><b>See how it all works</b><small>The big picture, how requests travel, then every part. Easy to follow, with the exact details one key away.</small></div>' +
-      (canStart ? btn('Create walkthrough', 'walkForm()', 'solid') : '') +
+      (canStart ? btn('Create walkthrough', 'walkForm()', next ? 'ghost' : 'solid') : '') +
       '</div></div>'
     )
   const group = (kind) =>
     chapters
       .filter((chapter) => chapter.kind === kind)
       .map((chapter) =>
-        lessonRow(chapter.id, chapter.title, L.job ? 'Not written yet' : 'Not explained yet'),
+        lessonRow(chapter.id, chapter.title, { sub: L.job ? 'Not written yet' : 'Not explained yet', next }),
       )
       .join('')
   const missing = chapters.filter((chapter) => !lessonReady(chapter.id)).length,
@@ -66,7 +67,7 @@ function walkShelf() {
           btn(
             'Try ' + (missing ? 'the missing ' : '') + walkCount(missing || outdated, 'chapter') + ' again',
             'walkAgain()',
-            'solid',
+            next ? 'ghost' : 'solid',
           )
         : walk().depth === 'essentials'
           ? btn('Go deeper', 'walkForm()')
@@ -191,17 +192,22 @@ function walkAgain() {
 
 // ---- Exact details below a scene
 
-/** Show the exact version of a scene when it is wanted. lesson.js calls this for every scene. */
+/** Show the exact version of a scene when it is wanted. lesson.js calls this for every scene, and with
+    null at the end. The button and the open box stay where they are for a scene without one, so that
+    the picture keeps its size. */
 function walkExact(scene) {
   const button = $('lsMore'),
     box = $('lsExact')
-  button.hidden = !scene?.precise
+  button.hidden = !L.play.lesson.scenes.some((entry) => entry.precise)
+  button.disabled = !scene?.precise
   button.setAttribute('aria-expanded', String(!!L.exact))
-  box.hidden = !scene?.precise || !L.exact
+  box.hidden = !scene || button.hidden || !L.exact
   if (box.hidden) return
+  box.scrollTop = 0
+  if (!scene.precise) return (box.innerHTML = '<div class="summary">There are no exact details for this scene.</div>')
   box.innerHTML =
     '<div><b>Exactly</b> ' +
-    esc(scene.precise) +
+    esc(scene.precise).replace(/`([^`]+)`/g, '<code>$1</code>') +
     (scene.dropped
       ? ' <span class="ls-warn">' +
         walkCount(scene.dropped, 'quoted line') +
@@ -228,15 +234,14 @@ function walkRead() {
   P.playing = false
   lessonHush() // also ends P.exact
   if (!stop) {
-    L.exact = true
-    walkExact(P.lesson.scenes[P.scene])
+    if (!L.exact) walkToggle() // an open box stays as it is, with the focus on the button in it
     P.exact = P.speaking = true
     send('speaking') // pauses the other windows
     sayText(precise, () => (P.exact = P.speaking = false))
   }
   lessonControls()
 }
-/** The other places a scene rests on, beside the one lesson.js shows. */
+/** The other places a scene rests on, beside the one lesson.js shows: a button for each. */
 function walkProofs(scene) {
   return (scene.also || [])
     .filter((place) => files[place.file])
@@ -247,10 +252,9 @@ function walkProofs(scene) {
         ',line:' +
         Number(place.line) +
         '})">' +
-        esc(fileName(place.file) + ' · L' + place.line) +
+        esc(files[place.file].path + ' · L' + place.line) +
         ' ✓</button>',
     )
-    .join('')
 }
 
 // ---- The card of a part

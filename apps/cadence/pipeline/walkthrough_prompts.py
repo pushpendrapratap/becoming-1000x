@@ -7,9 +7,13 @@
 SYSTEM stands before all three. As in tutor_prompts.py, everything that comes from the
 repository stands between the lines <source> and </source>, and lesson_format.py checks and
 completes the answer. When a kind of scene changes there, change SCENES here too.
+
+field is what fields.guess returns, or None. Only what the code is about is taken from it,
+because these chapters are about programming in any case, and RULES says how to teach that.
 """
 
-from tutor_prompts import CODE_DISCOVERY, SOURCE_END, SOURCE_START
+import fields
+from tutor_prompts import CODE_DISCOVERY, SOURCE_END, SOURCE_START, domain_of
 from walkthrough import count
 
 SYSTEM = (
@@ -109,7 +113,7 @@ It has no steps and needs no "precise".
   {"kind": "quiz", "title": "...", "question": "...", "options": ["...", "...", "..."], "answer": 1, "why": "...", "refs": [...]}"""
 
 
-def survey(title, files, parts, source, is_whole, history):
+def survey(title, files, parts, source, is_whole, history, field=None):
     """parts is the largest number of parts with source that suits this many files."""
     fewest = {4: 2, 6: 3, 8: 4}.get(parts, 6)
     given = (
@@ -165,10 +169,10 @@ One wrong option holds the belief a newcomer is most likely to have."""
 
 For this survey, place "discovery" INSIDE "purpose". Its "scene" is always 0, the opening
 scene Cadence will build from purpose. Use its first source reference for the decisive line."""
-    return _prompt(task, RULES, activity, material=material)
+    return _prompt(task, RULES, fields.domain(domain_of(field)), activity, material=material)
 
 
-def part(title, name, turn, turns, system, source, uses, unseen, history):
+def part(title, name, turn, turns, system, source, uses, unseen, history, field=None):
     """turn and turns say which of the part's questions this is. unseen are paths that did not fit.
     uses are the lines of other files that use this part.
     """
@@ -215,10 +219,11 @@ them is unknown to you: say so in "precise"."""
     if unseen:
         material += "\n\nFILES OF THIS PART THAT DID NOT FIT AND WERE NOT SHOWN TO YOU\n" + unseen
     material += f"\n\nHISTORY THAT MENTIONS THIS PART (newest first)\n{history or '(none)'}"
-    return _prompt(task, RULES, SCENES, CODE_DISCOVERY, material=material)
+    about = fields.domain(domain_of(field))
+    return _prompt(task, RULES, about, SCENES, CODE_DISCOVERY, material=material)
 
 
-def journey(title, name, say, system, established, source, history):
+def journey(title, name, say, system, established, source, history, field=None):
     task = f"""\
 You are writing one chapter of a narrated, animated walkthrough of the repository "{title}".
 The learner has seen the map of the system below. This chapter follows one thing the system
@@ -240,8 +245,10 @@ on the way reaches them. Put one to three "quiz" scenes directly after the idea 
         f"WHAT THE CHAPTERS ABOUT THESE PARTS ALREADY ESTABLISHED\n{established}\n\n"
         f"THE FILES THEY QUOTED\n\n{source}\n\nHISTORY (newest first)\n{history or '(none)'}"
     )
-    return _prompt(task, RULES, SCENES, CODE_DISCOVERY, material=material)
+    about = fields.domain(domain_of(field))
+    return _prompt(task, RULES, about, SCENES, CODE_DISCOVERY, material=material)
 
 
 def _prompt(*sections, material):
+    sections = [section for section in sections if section]  # often nothing is said of the field
     return "\n\n".join([*sections, f"{SOURCE_START}\n{material}\n{SOURCE_END}"]) + "\n"

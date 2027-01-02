@@ -1,0 +1,9 @@
+Why a Lemon Lights a Lamp
+
+Push a strip of zinc and a strip of copper into a lemon, connect them with a wire, and a small lamp glows. No electricity was stored in the lemon. So where does it come from?
+
+Look at the surface of the zinc. Zinc atoms leave the metal and go into the juice as ions with two positive charges. Each of them leaves two electrons behind in the strip. This is an oxidation. The electrons cannot swim through the juice, so they take the way through the wire and the lamp to the copper. There hydrogen ions from the acid pick them up and form hydrogen gas. This is a reduction. You can see the small bubbles on the copper after a few minutes.
+
+Students often write that copper ions take part, since copper is one of the two metals. But the juice contains almost no dissolved copper. The copper only offers its surface. Replace it by a rod of graphite and the lamp still glows.
+
+Write the two half-reactions one above the other, with the electrons on opposite sides, and add them. The electrons cancel: Zn and two H+ give one zinc ion and one molecule of H2. How many grams of zinc are used up? A current of a thousandth of an ampere for an hour moves about 37 millionths of a mole of electrons, and that is a little over a milligram of metal. The acid is not the fuel. When the zinc is gone the reaction ends, however sour the lemon still is.
