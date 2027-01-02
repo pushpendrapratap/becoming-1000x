@@ -9,7 +9,9 @@ has to decide. What is let through here has room on the page. Only an argument w
 parts hang on each other in a long row, and have long texts, can lose the end of a few there.
 """
 
+import math
 import re
+from calendar import month_abbr, month_name
 from difflib import SequenceMatcher
 
 import stated
@@ -30,10 +32,12 @@ WHEN = """\
 
 FORMAT = """\
 timeline: one to ten "events" on a true scale. "at" is a number in "unit": year, day, ms, million
-years or another. A year before our era is negative, such as -44. "until" makes an event last. Up to
-four "lanes" separate what runs at the same time; then each event names its "lane". The "links" lead
-from a cause to its later effect, and steps show them as "from>to". A label has up to 32 characters,
-a "note" up to 60. Take every date from the source. Show one or two events per step.
+years or another. A year before our era is negative, such as -44. With "year", a month is written
+"1815-04" and a day "1815-04-10". "until" makes an event last. Up to four "lanes" separate what runs
+at the same time; then each event names its "lane". The "links" lead from a cause to its later effect,
+and steps show them as "from>to". A label has up to 32 characters, a "note" up to 60. The date stands
+beside the label, so no label repeats it. Take every date from the source. Show one or two events per
+step.
   {"kind": "timeline", "unit": "year", "from": 1790, "to": 1990,
    "events": [{"k": "jenner", "at": 1796, "label": "First vaccination", "note": "with matter from a cowpox sore"},
     {"k": "campaign", "at": 1967, "until": 1977, "label": "Worldwide campaign"}],
@@ -112,22 +116,70 @@ def _key_finder(things, root=None):
 # ---- timeline
 
 
-def _moment(value):
-    """A point in time as a number. Understands 1796, "44 BCE", "c. 1450", "14 ms" and "1969-07-20"."""
+BEFORE_OUR_ERA = r"\bb\.?\s?c\b|\bbce\b"
+MONTH = re.compile(r"\b(?:" + "|".join(f"{name[:3]}(?:{name[3:]})?" for name in month_name[1:]) + r"|sept)\b", re.I)
+
+
+def _moment(value, in_years=False):
+    """A point in time as a number. Understands 1796, "44 BCE", "c. 1450" and "14 ms".
+
+    On a scale of years a month or a day is a part of its year: April 1815 is 1815.2917, the middle of the
+    month. monthOf and dayOf in scenes-ideas.js turn that back into words.
+    """
     number = finite_number(value)
     if number is not None or not isinstance(value, str):
         return number
     text = re.sub(r"(?<=\d),(?=\d{3})", "", value.replace("−", "-"))
+    if in_years and (date := _date(text)) is not None:
+        return date
     found = re.search(r"(?<!\d)-?\d{1,15}(?:\.\d+)?", text)
-    if not found or re.search(r"centur|millenn|decade", text, re.I):
+    if not found or re.search(r"centur|millenn|decade|\d:\d", text, re.I):  # 14:05 is no number
         return None
     number = tidy_number(float(found.group()))
-    return -abs(number) if re.search(r"\bb\.?\s?c\b|\bbce\b|\bago\b", text, re.I) else number
+    return -abs(number) if re.search(BEFORE_OUR_ERA + r"|\bago\b", text, re.I) else number
+
+
+def _date(text):
+    """The moment of "1815-04", "1815-04-10", "April 1815" or "15 March 44 BCE" on a scale of years, or None."""
+    digits = re.fullmatch(r"\s*(-?\d{3,4})-(\d\d?)(?:-(\d\d?))?\s*", text)
+    if digits:
+        year, month, day = (int(part or 0) for part in digits.groups())
+    else:
+        named = MONTH.search(text)
+        year = re.search(rf"\d+(?=\s*(?:{BEFORE_OUR_ERA}))|\d{{3,}}", text, re.I)
+        if not named or not year:
+            return None
+        month = list(month_abbr).index(named[0][:3].capitalize())
+        rest = re.search(r"\d+", text[: year.start()] + " " + text[year.end() :])
+        year, day = int(year[0]), int(rest[0]) if rest else 0
+        if re.search(BEFORE_OUR_ERA, text, re.I):
+            year = -year
+    if not 1 <= month <= 12 or day > 31:
+        return None  # "1914-18" is a war, and not a month
+    return round(year + (month - 1 + ((day - 0.4) / 31 if day else 0.5)) / 12, 4)
+
+
+def _month_and_day(moment):
+    """The month from 1 to 12 and the day of a moment that _date made. A day of 0 is not known, and a month neither."""
+    month, part = divmod(moment % 1 * 12, 1)
+    if not moment % 1:
+        return 0, 0
+    return int(month) + 1, 0 if abs(part - 0.5) < 0.0015 else round(part * 31 + 0.4)
+
+
+def _written(moment, in_years):
+    """A moment in the words of a note to the tutor."""
+    if not in_years:
+        return str(moment)
+    year, (month, day) = math.floor(moment), _month_and_day(moment)
+    date = [str(day)] * bool(day) + [month_abbr[month]] * bool(month) + [str(abs(year))] + ["BCE"] * (year < 0)
+    return " ".join(date)
 
 
 def _timeline(raw, scene, context, notes):
     """Moments and stretches of time on one true scale, and what led to what."""
     scene["unit"] = unit = clean_text(raw.get("unit"), UNIT) or "year"
+    in_years = bool(re.fullmatch(r"years?", unit, re.I))
     listed = [lane if isinstance(lane, dict) else dict(label=lane) for lane in _entries(raw.get("lanes"))]
     lanes = [clean_text(lane.get("label"), 200) for lane in listed]
     by_key = {clean_key(lane.get("k")): i for i, lane in enumerate(listed) if clean_key(lane.get("k"))}
@@ -154,12 +206,12 @@ def _timeline(raw, scene, context, notes):
         if not isinstance(entry, dict):
             return None
         label = _text(entry.get("label"), EVENT, notes, "The label")
-        at = _moment(entry.get("at", entry.get("from")))
+        at = _moment(entry.get("at", entry.get("from")), in_years)
         if label and at is None:
             notes.add(f"The event “{label}” has no time. Give “at” as a number in the unit “{unit}”.")
         if not label or at is None:
             return None
-        until = _moment(entry.get("until", entry.get("to")))
+        until = _moment(entry.get("until", entry.get("to")), in_years)
         start, end = sorted([at, at if until is None else until])
         made = dict(k=clean_key(entry.get("k")), at=start, label=label, lane=lane_of(entry, label))
         if end > start:
@@ -171,12 +223,12 @@ def _timeline(raw, scene, context, notes):
 
     events = scene["events"] = elements(raw.get("events"), notes, "events", 1, 10, event)
     _keep_lanes(scene, lanes, notes)
-    _set_scale(raw, scene, notes)
-    years = [made["at"] for made in events] if re.fullmatch(r"years?", unit, re.I) else []
-    if 0 in years and min(years) < 0:
+    _set_scale(raw, scene, in_years, notes)
+    moments = [made["at"] for made in events]
+    if in_years and 0 in moments and min(moments) < 0:
         notes.add("There was no year 0. Write 1 BCE as -1 and 1 CE as 1.")
     if context.kind == "book":
-        not_in_the_source("dates" if years else "times", _untold(events, bool(years), context), scene, notes)
+        not_in_the_source("dates" if in_years else "times", _untold(events, in_years, context), scene, notes)
     links = _links(raw.get("links"), events, notes)
     if links:
         scene["links"] = links
@@ -203,16 +255,27 @@ def _untold(events, in_years, context):
     text = context.source_text()
     known = stated.Numbers(text)
     lengths, years, centuries = known, [], False
+    english = len(re.findall(r"\bthe\b", text, re.I)) > len(text) / 500  # only then are the names of months known
     if in_years:
         lengths = {number for number in known if number % 1 == 0}
         years = [number for number in lengths if number > 99]
         centuries = bool(re.search("centur", text, re.I))
+        if re.search(r"\b(a|next|following|previous) year\b", text, re.I):
+            lengths.add(1)
         for word, size in (("decade", 10), ("centur", 100)):
             if re.search(word, text, re.I):
                 lengths |= {size} | {number * size for number in lengths if number < 30}
 
+    def size_of(moment):
+        return abs(math.floor(moment) if in_years else moment)
+
     def told(moment):
-        size = abs(moment)
+        month, day = _month_and_day(moment) if in_years else (0, 0)
+        if month and english and not re.search(rf"\b({month_name[month]}|{month_abbr[month]})\b", text, re.I):
+            return False
+        if day and day not in known:
+            return False
+        size = size_of(moment)
         # Small numbers are often counted and not printed: the days of a week, the years of a plan.
         if size in known or size in range(13):
             return True
@@ -221,11 +284,13 @@ def _untold(events, in_years, context):
 
     moments = list(dict.fromkeys(at for made in events for at in (made["at"], made.get("until", made["at"]))))
     left = [moment for moment in moments if not told(moment)]
-    starts = [abs(moment) for moment in moments if moment not in left] + years
-    while more := [moment for moment in left if any(abs(abs(moment) - start) in lengths for start in starts)]:
+    starts = [size_of(moment) for moment in moments if moment not in left] + years
+    whole = [moment for moment in left if not in_years or moment % 1 == 0]  # a month does not follow from a length
+    while more := [moment for moment in whole if any(abs(abs(moment) - start) in lengths for start in starts)]:
         starts += map(abs, more)
+        whole = [moment for moment in whole if moment not in more]
         left = [moment for moment in left if moment not in more]
-    return [f"{-moment} BCE" if in_years and moment < 0 else str(moment) for moment in left]
+    return [_written(moment, in_years) for moment in left]
 
 
 def _keep_lanes(scene, lanes, notes):
@@ -242,11 +307,11 @@ def _keep_lanes(scene, lanes, notes):
         made["lane"] = used.index(made["lane"])
 
 
-def _set_scale(raw, scene, notes):
+def _set_scale(raw, scene, in_years, notes):
     """From where to where the scale goes. It always covers every event."""
     first = min(made["at"] for made in scene["events"])
     last = max(made.get("until", made["at"]) for made in scene["events"])
-    asked = [_moment(raw.get("from")), _moment(raw.get("to"))]
+    asked = [_moment(raw.get(end), in_years) for end in ("from", "to")]
     low, high = sorted([first if asked[0] is None else asked[0], last if asked[1] is None else asked[1]])
     beyond = [
         made
@@ -256,7 +321,8 @@ def _set_scale(raw, scene, notes):
     if beyond and None not in asked:
         far = beyond[0]
         notes.add(
-            f"“{far['label']}” at {far['at']} lies far outside the scale from {low} to {high}."
+            f"“{far['label']}” at {_written(far['at'], in_years)} lies far outside the scale"
+            f" from {_written(low, in_years)} to {_written(high, in_years)}."
             " Check the number or widen the scale."
         )
     if last - first > 0 and high - low > 8 * (last - first):

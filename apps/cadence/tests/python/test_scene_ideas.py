@@ -9,7 +9,7 @@ import support
 import scene_ideas
 import tutor_prompts
 from lesson_format import KINDS, BookContext, RepoContext, check
-from scene_ideas import _moment, _standing
+from scene_ideas import _moment, _month_and_day, _standing
 
 LESSONS = support.APP / "tests/lessons"
 
@@ -221,6 +221,32 @@ class TimelineTests(Case):
         }
         for written, number in forms.items():
             self.assertEqual(_moment(written), number, written)
+        self.assertIsNone(_moment("14:05"))
+
+    def test_months_and_days_are_parts_of_a_year(self):
+        april, tenth = 1815 + 3.5 / 12, 1815 + (3 + 9.6 / 31) / 12
+        forms = {
+            "1815-04": april, "1815-4": april, "April 1815": april, "Apr. 1815": april, "in april 1815": april,
+            "1815-04-10": tenth, "10 April 1815": tenth, "April 10, 1815": tenth, "January 1815": 1815 + 0.5 / 12,
+            "15 March 44 BCE": -44 + (2 + 14.6 / 31) / 12, "-044-03": -44 + 2.5 / 12, "Sept 480 B.C.": -480 + 8.5 / 12,
+            # No month: years of a war, a year that runs over two, a name.
+            "1914-18": 1914, "2024-25": 2024, "1815": 1815, 1815: 1815, "1815-04-77": 1815, "Marathon, 490 BCE": -490,
+        }
+        for written, number in forms.items():
+            self.assertAlmostEqual(_moment(written, in_years=True), number, 4, written)
+        scene = self.kept(
+            self.line(dict(at="1816-06"), dict(at="1815-04", until="1815-07-20"), **{"from": "1815-01", "to": 1817})
+        )
+        first, second = scene["events"]
+        self.assertEqual((first["at"], second["at"], second["until"]), (1816.4583, 1815.2917, 1815.5527))
+        self.assertEqual((scene["from"], scene["to"]), (1815.0417, 1817))
+        # The page turns the number back into the same date.
+        for year in ("1815", "-044"):
+            for month in range(1, 13):
+                for day in range(32):
+                    moment = _moment(f"{year}-{month:02}" + (f"-{day:02}" if day else ""), in_years=True)
+                    self.assertEqual(_month_and_day(moment), (month, day))
+        self.assertEqual(_month_and_day(1815), (0, 0))
 
     def test_events(self):
         scene = self.kept(
@@ -281,6 +307,11 @@ class TimelineTests(Case):
         self.assertEqual(untold("In the 18th century towns grew.", 1763)[1][:5], "1763.")
         stone = "Around 1750 BC a ruler had it carved. It was found in 1901."
         self.assertEqual(untold(stone, -1750, -1595, 1901)[1][:9], "1595 BCE.")
+        # A month has to be named, too, and a year that follows from a length says nothing about the month.
+        snow = "In June 1816 the snow fell, a year after the mountain had burst. The cold lasted until Oct. 7."
+        self.assertIsNone(untold(snow, "1816-06", "1816-10-07", 1815))
+        self.assertEqual(untold(snow, "1816-06", "1816-08", "1815-10", "1816-10-09")[1][:33], "Aug 1816, Oct 1815, 9 Oct 1816. S")
+        self.assertIsNone(untold("Im Juni 1816 fiel Schnee, und im Mai 1817 blieb er aus.", "1816-06", "1817-05"))
         # Other units: the book may use another one, and small numbers are counted.
         trace = "It took 0.2 seconds, and 40 ms of them passed in the cache."
         self.assertIsNone(untold(trace, 0, 40, 160, 200, unit="ms"))

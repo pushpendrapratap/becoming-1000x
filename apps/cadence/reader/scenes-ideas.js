@@ -197,6 +197,23 @@
     return { lanes, events, links: keyed(links), from: low, to: to > low ? to : low + 1, unit: text(scene?.unit) }
   }
 
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  // On a scale of years a date is a part of its year (_date in scene_ideas.py). A month without a day is at
+  // its middle. A computer stores 2/12 as a little less than that, so a trace is added before it is cut off.
+  const monthsInto = (value) => (value - Math.floor(value)) * 12 + 1e-6
+  /** The month of a moment, from 0 to 11, or -1 for a whole year. */
+  const monthOf = (value) => (Number.isInteger(value) ? -1 : Math.floor(monthsInto(value)) % 12)
+  /** Its day, or 0 where only the month is known. */
+  const dayOf = (value) => {
+    const part = monthsInto(value) % 1
+    return Math.abs(part - 0.5) < 0.0015 ? 0 : Math.round(part * 31 + 0.4)
+  }
+  /** Days between two dates. A month has its true length here. */
+  const daysBetween = (a, b) => {
+    const [first, last] = [a, b].map((value) => new Date(0).setUTCFullYear(Math.floor(value), monthOf(value), dayOf(value)))
+    return Math.round(Math.abs(last - first) / 864e5)
+  }
+
   /**
    * How moments and lengths are written. A year before our era is a negative number. `moment` and `stretch`
    * give [before, number, after], because a large number may have a small word beside it: "Day" 14, 44 "BCE".
@@ -209,14 +226,19 @@
       calendar = /^years?$/i.test(unit) && !(from >= 0 && from <= 1 && to <= 120),
       deep = /^(thousand|million|billion)s? years?$/i.test(unit),
       // "Day 14", but "14 ms".
-      named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs|mya)$/i.test(unit)
+      named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs|mya)$/i.test(unit),
+      dates = calendar ? events.flatMap((event) => [event.at, event.end]).filter((value) => monthOf(value) >= 0) : [],
+      monthly = dates.length > 0,
+      daily = dates.some(dayOf)
     const write = (n) => plain(n, Number.isInteger(n) ? 0 : digits)
 
     function moment(value) {
       if (calendar) {
         // There is no year 0. The year after 1 BCE is 1 CE.
-        const year = Math.trunc(value) || 1
-        return ['', String(Math.abs(year)), year < 0 ? 'BCE' : from < 0 || to < 1000 ? 'CE' : '']
+        const year = Math.floor(value) || 1,
+          month = MONTHS[monthOf(value)] ?? '',
+          day = month && daily && dayOf(value)
+        return [(day ? day + ' ' : '') + month, String(Math.abs(year)), year < 0 ? 'BCE' : from < 0 || to < 1000 ? 'CE' : '']
       }
       if (deep) return value ? ['', write(Math.abs(value)), unit + (value < 0 ? ' ago' : ' from now')] : ['', 'Now', '']
       if (named) return [unit[0].toUpperCase() + unit.slice(1).replace(/s$/i, ''), write(value), '']
@@ -227,24 +249,51 @@
         last = moment(b)
       if (first.join() === last.join()) return last
       const own = first[2] && first[2] !== last[2] ? ' ' + first[2] : ''
+      if (monthly && (first[0] || last[0])) {
+        const inOne = first[0] && last[0] && Math.floor(a) === Math.floor(b), // "Jun – Oct 1816", "28 Jun – 4 Aug 1914"
+          start = inOne ? first[0] : [first[0], first[1] + own].filter(Boolean).join(' ')
+        return ['', start + ' – ' + [last[0], last[1]].filter(Boolean).join(' '), last[2]]
+      }
       return [last[0], first[1] + own + ' – ' + last[1], last[2]]
     }
-    /** How long it is from a to b, in words, or nothing when both are in the same year. */
+    /** How long it is from a to b, in words, or nothing when both have the same date. */
     function length(a, b) {
       let n = Math.abs(b - a)
-      if (calendar) n = Math.abs(Math.trunc(b) - Math.trunc(a)) - (Math.min(a, b) < 0 && Math.max(a, b) > 0 ? 1 : 0)
+      if (calendar) {
+        const inMonths = monthOf(a) >= 0 && monthOf(b) >= 0,
+          days = inMonths && dayOf(a) && dayOf(b) ? daysBetween(a, b) : 0,
+          months = inMonths ? Math.round(n * 12) : 0
+        if (days && days < 60) return days + (days === 1 ? ' day' : ' days')
+        if (months && months < 24) return months + (months === 1 ? ' month' : ' months')
+        n = months ? Math.round(n) : Math.abs(Math.floor(b) - Math.floor(a))
+        if (Math.min(a, b) < 0 && Math.max(a, b) > 0) n--
+      }
       if (!n) return ''
       const word = deep || !/^\p{L}{3,}/u.test(unit) ? unit : n === 1 ? unit.replace(/s$/i, '') : plural(unit)
       return write(Number(n.toFixed(digits))) + ' ' + word
     }
+    /**
+     * Where numbers may stand on the line. A year has its number where it begins. Between the years of a
+     * short time there are months, if an event has one.
+     */
+    function marks(wanted) {
+      if (!calendar) return axis(from, to, wanted).ticks
+      const step = monthly && [1, 2, 3, 6].find((step) => ((to - from) * 12) / step <= wanted)
+      if (!step) return axis(from, to, Math.min(wanted, Math.max(1, to - from))).ticks.filter(Number.isInteger)
+      const first = Math.ceil((from * 12) / step - 1e-6)
+      return Array.from({ length: Math.floor((to * 12) / step + 1e-6) - first + 1 }, (_, i) => ((first + i) * step) / 12)
+    }
     return {
-      digits: calendar ? 0 : digits,
+      digits: monthly ? 4 : calendar ? 0 : digits,
+      marks,
       moment,
       stretch,
       length,
       /** The same in a few letters, for a flag. What all of them have in common stands at the axis. */
       short: (a, b) => (deep ? stretch(a, b).slice(0, 2) : stretch(a, b)).filter(Boolean).join(' '),
-      tick: (value) => (calendar ? moment(value).filter(Boolean).join(' ') : write(deep ? Math.abs(value) : value)),
+      // A month stands without its year, unless no year is near.
+      tick: (value, alone) =>
+        !calendar ? write(deep ? Math.abs(value) : value) : (!alone && moment(value)[0]) || moment(value).filter(Boolean).join(' '), // prettier-ignore
       // The name of the scale stands beside its last number, or beside the first when it counts back from now.
       name: calendar ? '' : deep ? unit + ' ago' : named ? plural(unit) : unit,
       back: deep,
@@ -306,18 +355,19 @@
     const { from, to } = parts,
       size = 24 * most([from, to].map((v) => ems(clock.tick(v)))) + 46,
       wanted = limit(Math.floor((x(to) - x(from)) / size), 1, 8),
-      inside = axis(from, to, wanted).ticks.filter((v) => v >= from && v <= to),
+      inside = clock.marks(wanted).filter((v) => v >= from && v <= to),
       values = inside.length > 1 ? inside : [from, to],
-      named = clock.back ? 0 : values.length - 1
+      named = clock.back ? 0 : values.length - 1,
+      whole = values.map(Number.isInteger)
     const ticks = values.map((value, i) => {
-      const bare = clock.tick(value),
+      const bare = clock.tick(value, !i && !whole.includes(true)),
         label = i === named && clock.name ? bare + ' ' + clock.name : bare,
         w = ems(label) * 24
       // The number stands under its mark, and the name of the scale follows it without moving it.
       return { x: x(value), left: limit(x(value) - (ems(bare) * 24) / 2, 12, W - 12 - w), w, label }
     })
     const kept = []
-    for (const tick of [ticks[named], ...ticks]) {
+    for (const tick of [ticks[named], ...ticks.filter((_, i) => whole[i]), ...ticks]) {
       const free = kept.every((other) => tick.left + tick.w + 14 < other.left || other.left + other.w + 14 < tick.left)
       if (free) kept.push(tick)
     }

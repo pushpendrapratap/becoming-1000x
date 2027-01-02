@@ -108,6 +108,17 @@ function look(element) {
     ['year', [[1967, 1977]], '1967 – 1977, for 10 years'],
     ['year', [[1914, 1915]], '1914 – 1915, for 1 year'],
     ['year', [[0, 12]], 'Year 0 – 12, for 12 years'], // of a plan, and not of our era
+    // A month is a part of its year. These are the numbers of 1815-04, 1816-06, 1816-10 and -044-03.
+    ['year', [[1815.2917]], 'Apr 1815'],
+    ['year', [[1815.2917, 1816.4583]], 'Apr 1815 – Jun 1816, for 14 months'],
+    ['year', [[1816.4583, 1816.7917]], 'Jun – Oct 1816, for 4 months'],
+    ['year', [[1914.4907, 1914.5927]], '28 Jun – 4 Aug 1914, for 37 days'], // 1914-06-28 and 1914-08-04
+    ['year', [[1914.4907, 1914.625]], '28 Jun – Aug 1914, for 2 months'],
+    ['year', [[1914.4585]], '16 Jun 1914'], // in the middle of a month, and still a day
+    ['year', [[1815.9987, 1816.0016]], '31 Dec 1815 – 1 Jan 1816, for 1 day'],
+    ['year', [[1815.2917, 1818.0417]], 'Apr 1815 – Jan 1818, for 3 years'],
+    ['year', [[1815.2917, 1817]], 'Apr 1815 – 1817, for 2 years'],
+    ['year', [[-43.7917]], 'Mar 44 BCE'],
     ['million years', [[-66]], '66 million years ago'],
     ['million years', [[-540, -485]], '540 – 485 million years ago, for 55 million years'],
     ['day', [[3, 14]], 'Day 3 – 14, for 11 days'],
@@ -117,6 +128,19 @@ function look(element) {
     [undefined, [[1900]], '1900'],
   ])
     assert.equal(told(unit, ...events), words)
+}
+{
+  /** The numbers under the line. There is none where the pole of a flag goes through. */
+  const numbers = (from, to, ...moments) =>
+    Scenes.timelineLayout({ unit: 'year', from, to, events: moments.map((at, i) => ({ k: 'e' + i, at, label: 'E' })), steps: [{}] })
+      .ticks.marks.map(({ label }) => label || '·')
+      .join(' ')
+  assert.equal(numbers(1815, 1817, 1815, 1816), '1815 · 1817', 'a year has its number once, where it begins')
+  assert.equal(numbers(1815, 1817, 1815.2917, 1816), '1815 Apr Jul Oct · Apr Jul Oct 1817')
+  assert.equal(numbers(1914.4583, 1914.875, 1914.4583, 1914.625), 'Jul 1914 Aug Sep Oct Nov', 'one of them names the year')
+  assert.equal(numbers(1790, 1990, 1796, 1980.2), '1800 1850 1900 1950')
+  assert.equal(numbers(1914.4907, 1914.5927, 1914.55), 'Jul 1914 Aug')
+  assert.equal(numbers(1914.5016, 1914.5204, 1914.51), '1 Jul 1914 8 Jul', 'within one month the ends are named')
 }
 console.log('PASS dates and lengths of time read the way people write them')
 
