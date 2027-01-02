@@ -1052,8 +1052,9 @@
         const room = (w - 38) / size
         return wrap(saidBy(part, room, most), room, leadOf(part))
       }
-      /** How high a part is at this width. */
+      /** How high a part is at this width. Where its name would touch the edge of the card, it cannot stand. */
       function highOf(part, w) {
+        if (style.head && w < (1.26 + ems(ROLES[part.role].word) * 1.06) * size + 38) return Infinity
         return Math.max(1, linesOf(part, w).length) * line + style.head + style.rim + (weighed.has(part.k) ? 34 : 0)
       }
       /** How much narrower a part is than its column, because strikes run up on its right. */

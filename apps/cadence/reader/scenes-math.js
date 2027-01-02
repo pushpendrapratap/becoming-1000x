@@ -823,11 +823,14 @@
             const heights = rows.map((row) => (row.h * size) / MOST),
               stands = stack(heights, size, reasons)
             if (!stands) continue
-            if (!best || size > best.size + 1) best = { size, width, small, ...stands }
+            // Wider reasons are worth it for larger letters, and where narrow ones would run into each other.
+            if (!best || size > best.size + 1 || (size > best.size - 1 && stands.apart > best.apart))
+              best = { size, width, small, ...stands }
             break
           }
         }
-        if (best?.size >= enough) return best
+        // Reasons that nearly touch look like one text, so there the next smaller letters are tried as well.
+        if (best?.size >= enough && (best.apart > 8 || small < 28)) return best
       }
       if (best) return best
       // Nothing fits, which the checker would not have let pass. Then it is as small as it has to be.
@@ -843,9 +846,11 @@
       for (const gap of [Math.min(size * 1.15, most), most]) {
         if (gap < size * 0.28) return null
         let at = (H - sum(heights) - gap * (heights.length - 1)) / 2
-        const middles = heights.map((h) => (at += h + gap) - gap - h / 2),
-          spots = spotsOf(reasons, middles)
-        if (spots) return { middles, spots }
+        const middles = heights.map((h) => (at += h + gap) - gap - h / 2)
+        for (const apart of [20, 8]) {
+          const spots = spotsOf(reasons, middles, apart)
+          if (spots) return { middles, spots, apart }
+        }
       }
       return null
     }
@@ -853,23 +858,26 @@
     // as well, two reasons would run together, and then each stands beside its own line.
     const between = !rows.some((row) => row.starts && row.why),
       reasonAt = (i, middles) => (between ? (middles[i - 1] + middles[i]) / 2 : middles[i])
-    /** The middles of the reasons. Long ones push each other along their arrows, but not past the ends. */
-    function spotsOf(reasons, middles) {
+    /**
+     * The middles of the reasons, which are at least `apart` from each other. Long ones push each other along
+     * their arrows, but not past the ends.
+     */
+    function spotsOf(reasons, middles, apart) {
       const spots = middles.map((_, i) => (reasons[i] ? reasonAt(i, middles) : 0)),
         told = [...spots.keys()].filter((i) => reasons[i])
       let edge = PAD / 2
       for (const i of told) {
         spots[i] = Math.max(spots[i], edge + reasons[i] / 2)
-        edge = spots[i] + reasons[i] / 2 + 8
+        edge = spots[i] + reasons[i] / 2 + apart
       }
       edge = H - PAD / 2
       for (const i of told.reverse()) {
         spots[i] = Math.min(spots[i], edge - reasons[i] / 2)
-        edge = spots[i] - reasons[i] / 2 - 8
+        edge = spots[i] - reasons[i] / 2 - apart
       }
       const isNear = (i) =>
         Math.abs(spots[i] - reasonAt(i, middles)) <= (between ? (middles[i] - middles[i - 1]) / 2 - 9 : 12)
-      return edge >= PAD / 2 - 8 && told.every(isNear) ? spots : null
+      return edge >= PAD / 2 - apart && told.every(isNear) ? spots : null
     }
 
     function arrange() {

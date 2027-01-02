@@ -337,11 +337,11 @@ function shapes(count) {
   return [...found.values()].filter((tree) => tree.every((of, i) => depth(tree, i + 1) <= 4 && (!of || tree.filter((other) => other === of).length <= 3))) // prettier-ignore
 }
 /** An argument of this shape in which every text is as long as it may be. Each part is struck once at most. */
-function argument(tree) {
+function argument(tree, most = Infinity) {
   const UNDER = { claim: ['reason', 'reason', 'objection', 'assumption', 'evidence'], reason: ['evidence', 'objection', 'assumption'], evidence: ['objection', 'evidence'], assumption: ['objection', 'evidence'], objection: ['reply', 'evidence'], reply: ['evidence', 'objection'] } // prettier-ignore
   const strikes = (role) => role === 'objection' || role === 'reply',
     roles = [],
-    limit = { 5: 80, 6: 60, 7: 50 }[tree.length] || 110
+    limit = Math.min(most, { 5: 80, 6: 60, 7: 50 }[tree.length] || 110)
   tree.forEach((of, i) => {
     const struck = of && tree.slice(0, i).some((other, n) => other === of && strikes(roles[n]))
     roles.push(oneOf(UNDER[of ? roles[of - 1] : 'claim'].filter((role) => !struck || !strikes(role))) || 'evidence')
@@ -364,6 +364,8 @@ function checkArgument(scene) {
     assert.ok(near(boxes.get(part.k), points[0]), 'a link begins at its part')
     assert.ok(points.every(([x, y]) => x > 24 && x < W - 24 && y > 20 && y < H - 40), what)
     if (!['objection', 'reply'].includes(part.role)) assert.ok(near(boxes.get(part.of), points.at(-1)), 'and ends at what it holds up')
+    // Measured in the page: in letters of 32, “Objection” with its icon is 172 wide, and the card has 16 on each side.
+    if (style.head && part.role === 'objection') assert.ok(boxes.get(part.k).w >= (172 / 32) * style.size + 32, `${what}: its name has room`) // prettier-ignore
     points.slice(1).forEach(([x, y], i) => {
       const [a, b] = points[i],
         line = { x: Math.min(a, x), y: Math.min(b, y), w: Math.abs(x - a), h: Math.abs(y - b) }
@@ -408,6 +410,8 @@ function checkArgument(scene) {
     }
   }
   for (const scene of samples.scenes.filter(({ kind }) => kind === 'argument')) assert.ok(checkArgument(scene))
+  // A few words come in larger letters, and then the name above them needs more room than they do.
+  for (let parts = 1; parts <= 5; parts++) for (const tree of shapes(parts)) assert.ok(checkArgument(argument(tree, 40)))
   console.log(`PASS ${count} shapes of arguments have room, ${count - short.length} of them for the longest texts, and no link runs through a part`)
 }
 
