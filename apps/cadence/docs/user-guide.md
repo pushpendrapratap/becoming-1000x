@@ -123,13 +123,13 @@ Lessons are written by your own Claude or ChatGPT account, so they are off until
 
 1. Open **Cadence → Tutor Settings** and pick **Claude** or **ChatGPT**. Cadence uses the helper that comes with the Claude or ChatGPT desktop app and its sign-in. This uses your plan, or is billed separately if you signed in with an API key. Cadence itself needs no key. If you are not signed in yet, press **Sign in via Terminal**. **Model** can stay on **Default** (see [Which model](#which-model)).
 2. In a book, press **Create** beside a chapter in **Lessons**, or use the button below the passage. Both make one animation for the entire chapter, wherever you are in the audio.
-3. Press **Watch** or **Continue**. The scene menu lets you jump by title. **Near your audio** marks the scene with the closest source passage in the chapter you're listening to.
+3. Press **Watch** or **Continue**. The dark button in the list is the lesson to watch now. The line below the picture has a piece for every scene: point at it to read its title, click it to go there. **?** marks a question, a slider marks a lab. **Scene 3 of 12** opens the scenes as a menu, where **Near your audio** marks the one closest to the passage you are listening to.
 
 If Cadence says a lesson was updated while loading, select it again in **Lessons**. This opens the saved replacement without asking the tutor to write it again. If a saved lesson file is damaged, Cadence keeps it under a name ending in `.damaged` and offers to create the lesson again.
 
-**Prepare an existing book.** In **Lessons**, choose **Chapters + deep dives** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Up to four lessons are written at a time, six on a Mac with 16 GB or more. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches. When your plan’s limit is reached or your sign-in has expired, Cadence starts no further requests and says which it was.
+**Prepare an existing book.** In **Lessons**, choose **Create everything** or create just the missing chapters or deep dives. If the overviews are ready, choose **Create remaining deep dives**. Confirm the count and tutor. **Keep studying** leaves the job running. Cancel whenever you like. Up to four lessons are written at a time, six on a Mac with 16 GB or more. Each finished lesson is saved and skipped next time. For more than 400 lessons, keep the book open for successive batches. When your plan’s limit is reached or your sign-in has expired, Cadence starts no further requests and says which it was.
 
-**Jump to a topic.** Above a long chapter’s animation, pick a deep dive by title or page range. **This scene** marks the part linked to the scene’s source. Switch between parts or select **Overview** to resume the chapter. Scroll sideways for more topics. During listening, a saved deep dive appears beside the chapter button.
+**Jump to a topic.** Click the name of the lesson at the top to see the chapter and its deep dives with their pages. **This scene** marks the part linked to the scene’s source. Select **Overview** to resume the chapter. During listening, a saved deep dive appears beside the chapter button.
 
 **Go deeper** shows the full list for that chapter. You can create its missing parts together. Short chapters already fit in one lesson, so **Go deeper** offers an editable question about the scene. Press **Ask** to send it.
 
@@ -137,16 +137,30 @@ If Cadence says a lesson was updated while loading, select it again in **Lessons
 
 | Key | Action |
 |---|---|
-| Space | Play, pause or continue |
-| ← → | Previous or next step |
-| ↑ ↓ | Previous or next scene |
-| 1 2 3 | Answer a question |
+| Space | Play and pause, or go on |
+| ← → | The sentence before and after |
+| ↑ ↓ | The scene before and after |
+| 1 2 3 | Choose an answer |
+| M | Voice on or off |
+| C | Text below the picture on or off |
+| T | The whole text, with a search |
+| F | Cinema: only the picture and its text |
 | D | Read the exact details aloud (walkthroughs) |
-| Esc | Close |
+| Return | At the end, start what comes next |
+| ? | These keys |
+| Esc | Leave the cinema, then the lesson |
 
 At a question the lesson waits for your answer. At a lab it waits so that you can move the sliders.
 
-**Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care.
+**Read instead of watching.** **Transcript** shows the whole text beside the picture. Click a sentence to go there, or search for a word. With the voice off, Space or a click on the sentence below the picture shows the next one.
+
+**Cinema** leaves only the picture, its sentence and a thin line. Move the mouse or press a key to bring the controls back.
+
+**The end of a lesson** lists what you should now be able to explain. **See it again** plays a scene and returns to the end. The large button is the next step. A finished lesson asks its questions again when you watch it once more. Your first answers are kept.
+
+**How a book is taught.** **Lessons** says, for example, *Taught as Computer systems*. **Change** picks another way for lessons written from then on. **Write it again…** in the ⋯ menu of a saved lesson writes it anew. The old one stays until the new one is ready. Then your place and your answers in it are gone. What you said about it in your own words stays.
+
+**Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** in the ⋯ menu beside it takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care. If numbers or code in a scene are not in the book, a line beside the button says so.
 
 **Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**.
 
