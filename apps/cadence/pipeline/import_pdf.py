@@ -47,14 +47,22 @@ from pdf_questions import write_questions
 from rewrite_tests import _sources
 from voice import audio_id
 
+# What can follow such a name, as in "References and Further Reading". With anything else it is a
+# chapter, such as "Index Funds", and to leave out a chapter is worse than to read an index.
+AND_THE_LIKE = (
+    r"(\s+(of|and|&)(\s+key)?\s+(terms|names|subjects|authors|people|places|symbols|index|references"
+    r"|bibliography|notes|resources|(further\s+|recommended\s+)?reading))*\W*$"
+)
 FRONT_AND_BACK_MATTER = re.compile(
-    r"cover|copyright|.*contents$|preface|foreword|index|bibliography|references|about the|colophon",
+    r"cover|copyright|.*contents$|preface|foreword|about the"
+    r"|(index|bibliography|references|colophon)" + AND_THE_LIKE,
     re.I,
 )
 # Back matter is not read, from its bookmark up to the next chapter or appendix.
 BACK_MATTER = re.compile(
-    r"(index|bibliography|references|about the (authors?|cover)|colophon|works cited|glossary"
-    r"|(recommended|further) reading|acknowledge?ments?|\w+ glossary)\b|notes$",
+    r"about the (authors?|cover)\b|acknowledge?ments?\b|notes$"
+    r"|(index|bibliography|references|colophon|works cited|(\w+ )?glossary"
+    r"|(recommended|further) reading)" + AND_THE_LIKE,
     re.I,
 )
 APPENDIX = re.compile(r"^appendix(\s+(?:[A-Z]|\d{1,2})\b[.:]?)?\s*", re.I)
