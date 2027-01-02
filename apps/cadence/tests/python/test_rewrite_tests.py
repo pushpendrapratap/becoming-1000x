@@ -66,18 +66,21 @@ class RewriteTests(unittest.TestCase):
             items=items,
             generated=[True, True, False],
         )
-        banks = QuestionBanks()
-        mixed = [CLUSTER, ABOUT_A_FIGURE, DRONES, MITES]
-        for questions in (map(question, mixed), map(question, mixed), old_missing_words()):
-            banks.add_test(
-                list(questions), "Teach these three points in your own words.", "Explain your answer."
-            )
-        banks.write(self.folder)
+        self.store([CLUSTER, ABOUT_A_FIGURE, DRONES, MITES])
         write_script(self.folder / "book.js", "book", self.book)
         meta = dict(title="Bees", pages=7, generated=self.book["generated"])
         (self.folder / "meta.json").write_text(json.dumps(meta))
         for name in ("index.html", "pages.js"):
             (self.folder / name).write_text("")
+
+    def store(self, items):
+        """Write the question files: these for both chapters, and a final test of missing words."""
+        banks = QuestionBanks()
+        for questions in (map(question, items), map(question, items), old_missing_words()):
+            banks.add_test(
+                list(questions), "Teach these three points in your own words.", "Explain your answer."
+            )
+        banks.write(self.folder)
 
     def save_progress(self, **parts):
         (self.folder / "progress.json").write_text(json.dumps(parts))
@@ -117,6 +120,15 @@ class RewriteTests(unittest.TestCase):
         self.assertEqual(self.files()["progress.json"], before["progress.json"])
         self.assertEqual(read_script(self.folder / "book.js"), self.book)
         self.assertEqual(self.files().keys(), before.keys())
+
+    def test_the_second_of_two_questions_that_read_the_same_is_replaced(self):
+        self.save_progress(tests={"2": [True]})
+        self.store([CLUSTER, QUEEN, {**DRONES, "question": QUEEN["question"].upper()}, MITES])
+        self.assertEqual(self.rewrite(), [1, 3])
+        prompts = [q.prompt for q in self.stored(1)]
+        expected = [item["question"] for item in (CLUSTER, QUEEN, MITES)]
+        self.assertEqual([*prompts[:2], prompts[3]], expected)
+        self.assertNotEqual(prompts[2].lower(), QUEEN["question"].lower())
 
     def test_text_recall_gets_another_chance_with_the_model(self):
         self.save_progress(tests={"1": [True], "2": [True]})

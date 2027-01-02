@@ -20,7 +20,7 @@ import pdf_questions
 from edition import Question
 from import_pdf import write_tests
 from pdf_questions import write_questions
-from question_rules import NUMBER, flaw
+from question_rules import NUMBER, flaw, same_wording
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
 MARSH = "Salt marshes store more carbon than most forests when the tide leaves fresh mud behind."
@@ -200,6 +200,24 @@ class TextTests(unittest.TestCase):
             self.assertNotRegex(q.prompt, r"\w____|____\w")
 
 
+class WordingTests(unittest.TestCase):
+    """When two questions read the same, only the page could tell which one is meant."""
+
+    def test_numbers_and_small_changes_make_no_difference(self):
+        asked = "What happens if 50 transfers share one write?"
+        for other in (
+            "What happens if 50 transfers share one write?",
+            "What happens if 2,000 transfers share one write?",
+            "what happens, if transfers share one write",
+        ):
+            self.assertTrue(same_wording(asked, other), other)
+        for other in (
+            "What happens if 50 transfers share no write?",
+            "Why do 50 transfers share one write?",
+        ):
+            self.assertFalse(same_wording(asked, other), other)
+
+
 class RuleTests(unittest.TestCase):
     """What makes a question unfit for a test."""
 
@@ -224,6 +242,12 @@ class RuleTests(unittest.TestCase):
             dict(prompt="The old queen leaves the hive first. Why?"),
             dict(prompt="What is a scout?", answer="A bee that looks for a tree"),
             dict(prompt="A keeper finds the old queen outside. It is May. What should they expect?"),
+            dict(prompt="The old queen leaves the hive first. What follows from that?"),
+            dict(prompt="If the old queen is still in the hive in May, what happens then?"),
+            dict(prompt="What happens to a hive that loses its old queen?"),
+            dict(prompt="Why do bees know that the old queen has to leave?"),
+            dict(prompt="Why is the scent of an old queen weaker than that of a new one?"),
+            dict(prompt="How do an old and a new queen differ, and why do the two never share a hive?"),
             dict(answer="The new queens are still in their cells for some days"),
             dict(wrong="The new queens are no longer in their cells"),
         ):
@@ -246,6 +270,17 @@ class RuleTests(unittest.TestCase):
             ("has several right answers", dict(prompt="What is one reason for a queen to leave?")),
             ("does not say what it is about", dict(prompt="Why does it leave the hive first?")),
             ("does not say what it is about", dict(prompt="What is the purpose of the system?")),
+            # Questions that the small model really wrote, or variants of them.
+            ("does not say what it is about", dict(prompt="What happens in that case?")),
+            ("does not say what it is about", dict(prompt="What happens if that is the case?")),
+            ("does not say what it is about", dict(prompt="What happens then?")),
+            ("does not say what it is about", dict(prompt="Why is that so important here?")),
+            ("does not say what it is about", dict(prompt="What happens when that queen leaves?")),
+            ("does not say what it is about", dict(prompt="What happens when it leaves the hive?")),
+            ("does not say what it is about", dict(prompt="How do the two differ from each other?")),
+            ("does not say what it is about", dict(prompt="Why does the other one leave the hive?")),
+            ("does not say what it is about", dict(prompt="What happens if the first one leaves?")),
+            ("does not say what it is about", dict(prompt="Why is there a difference between both?")),
             ("two answers say the same", dict(wrong="The new queen is still in its cell")),
             (
                 "the answer is much the longest",
@@ -391,6 +426,18 @@ cat reply-$number
         self.replies([CLUSTER, CLUSTER, DRONES, MITES], [QUEEN] * 4)
         questions, _, _ = self.ask()
         self.assertEqual(len({q.prompt for q in questions}), 4)
+
+    def test_two_questions_of_a_test_are_not_worded_the_same(self):
+        def hive_with(frames, answer, wrong):
+            prompt = f"What happens to a hive with {frames} frames in winter?"
+            return written(prompt, answer, wrong, "The old queen is pushed out")
+
+        ten = hive_with(10, "The swarm moves into a tree", "All the drones come back")
+        twenty = hive_with(20, "The stores last until spring", "The larvae grow much faster")
+        self.replies([CLUSTER, ten, twenty, MITES], [DRONES] * 4)
+        questions, _, _ = self.ask()
+        expected = [item["question"] for item in (CLUSTER, ten, DRONES, MITES)]
+        self.assertEqual([q.prompt for q in questions], expected)
 
     def test_a_text_that_is_declined_costs_one_round(self):
         self.replies([None] * 4, [CLUSTER, QUEEN, DRONES, MITES])

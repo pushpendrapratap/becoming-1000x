@@ -34,6 +34,7 @@ from question_rules import (
     flaw,
     ideas,
     repeats,
+    same_wording,
 )
 from text_questions import TextQuestions
 
@@ -270,9 +271,13 @@ def _next_passages(questions, waiting):
 
 
 def _is_good(question, passage, others):
-    known = [ideas(f"{other.prompt} {other.answer}") for other in others if other]
+    """Whether a question can join the others of its test, which has None for those to come."""
+    others = [other for other in others if other]
+    known = [ideas(f"{other.prompt} {other.answer}") for other in others]
     return not (
-        flaw(question, passage.around) or repeats(f"{question.prompt} {question.answer}", known)
+        flaw(question, passage.around)
+        or any(same_wording(question.prompt, other.prompt) for other in others)
+        or repeats(f"{question.prompt} {question.answer}", known)
     )
 
 

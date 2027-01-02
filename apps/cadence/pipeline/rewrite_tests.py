@@ -31,7 +31,7 @@ from edition import (
 )
 from pdf_paragraphs import NEW_ITEM, SENTENCE_END
 from pdf_questions import write_questions
-from question_rules import flaw
+from question_rules import flaw, same_wording
 
 # The importer puts the same words around the questions of a test.
 TEACH_BACK, EXPLAIN = "Teach these three points in your own words.", "Explain your answer."
@@ -60,9 +60,12 @@ def rewrite_tests(folder, use_ai=True):
 
     kept = [None]  # for each test the good questions, and None for the others
     for number, source in enumerate(sources, 1):
-        questions = _questions(stored[number])
         text = " ".join(text for _, text in source)
-        kept.append([q if q and (number in begun or _is_good(q, text)) else None for q in questions])
+        good = []
+        for question in _questions(stored[number]):
+            stays = question and (number in begun or _is_good(question, text, good))
+            good.append(question if stays else None)
+        kept.append(good)
     asked = [q.reason for questions in kept[1:] for q in questions if q]
 
     rewritten = []
@@ -162,8 +165,12 @@ def _questions(test):
     return questions if _banks([questions])[1] == test else [None] * 4
 
 
-def _is_good(question, text):
-    return "____" not in question.prompt and not flaw(question, text)
+def _is_good(question, text, others):
+    return (
+        "____" not in question.prompt
+        and not flaw(question, text)
+        and not any(other and same_wording(question.prompt, other.prompt) for other in others)
+    )
 
 
 def _hides_a_fair_word(question, test):

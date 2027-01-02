@@ -62,6 +62,12 @@ def repeats(text, known):
     return any(len(words & other) > 0.6 * min(len(words), len(other)) for other in known)
 
 
+def same_wording(one, other):
+    """Whether two questions read the same, apart from numbers, which nobody could tell apart."""
+    first, second = (re.findall(r"[^\W\d_]+", text.lower()) for text in (one, other))
+    return first == second
+
+
 # ---- What ties a sentence to the page it stands on
 
 ON_THE_PAGE = re.compile(
@@ -133,10 +139,34 @@ NUMBER = re.compile(
 )
 
 
+# Words for something that was named before. "That" is one of them in "in that case", but not in
+# "a hive that loses its queen", and "the two" not in "the two queens".
+POINTER = re.compile(
+    r"""\b(?:it|its|they|them|their|he|she|him|his|her|then|here)\b
+      |\b(?:is|was|do|does|did|if|when|once|after|before|since|until|in|of|at|from|by|for|with|on|to
+        |about|like|than|without|during|why|how|what)\ that\b(?!\ of\b)
+      |\bthe\ (?:first|second|last|other|same|former|latter)\ ones?\b
+      |\bthe\ (?:two|others|former|latter)\b(?!\ \w+s\b)
+      |\bboth\W*$""",
+    re.I | re.X,
+)
+# Words that questions are asked with, which do not name what one is about.
+ASKING = frozenset(
+    map(
+        stem,
+        """happen happens case follow follows differ difference differences change changes matter
+        occur occurs affect affects cause causes lead leads important""".split(),
+    )
+)
+
+
 def has_loose_pronoun(text):
-    """Whether "it" or "they" comes before anything it could stand for, as in "using it"."""
-    match = re.search(r"\b(?:it|its|they|them|their)\b", text, re.I)
-    return bool(match) and len(ideas(text[: match.start()])) < 2
+    """Whether a word such as "it" comes before anything it could stand for, as in "using it"."""
+    match = POINTER.search(text)
+    if not match:
+        return False
+    before = re.sub(r"\w+ing\b", "", text[: match.start()])  # something done, not a thing
+    return not ideas(before) - ASKING
 
 
 # ---- Judging a question
@@ -225,7 +255,8 @@ def _flaw_of_prompt(prompt, around):
         asked = DEFINITION.fullmatch(ask)
         explained = asked and _defines(around, asked["word"] or asked["name"])
         return None if explained else "asks for a fact"
-    if VAGUE.search(ask) or has_loose_pronoun(ask) or not ideas(ask) - THINGS or len(ask.split()) < 5:
+    named = ideas(ask) - THINGS - ASKING
+    if VAGUE.search(ask) or has_loose_pronoun(ask) or not named or len(ask.split()) < 5:
         return "does not say what it is about"
     return None
 
