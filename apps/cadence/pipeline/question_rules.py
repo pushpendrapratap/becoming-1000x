@@ -146,6 +146,29 @@ def same_statement(one, other):
     return False
 
 
+# Besides opposites, words that make another statement when nothing else differs.
+TELL_APART = frozenset(
+    """one two three four five six seven eight nine ten first second third last same different""".split()
+)
+
+
+def only_swaps_a_word(one, other):
+    """Whether one word is all that differs, and it is neither an opposite nor a number.
+
+    Where the small model writes that, it is mostly another word for the same, such as "crash" for
+    "fail". A question with two right answers teaches something false, so the few good ones are lost.
+    """
+    first, second = _telling(one), _telling(other)
+    words = [word for word in first if stem(word) not in _said(other)]
+    words += [word for word in second if stem(word) not in _said(one)]
+    return (
+        len(first) == len(second) > 2
+        and len(words) == 2
+        and not _turns_round(words)
+        and TELL_APART.isdisjoint(word.lower() for word in words)
+    )
+
+
 def is_about(question, asked, answer):
     """Whether a question is about one half of a sentence, so that the other half answers it."""
     about = ideas(question) - ASKING
@@ -326,13 +349,17 @@ VAGUE = re.compile(
       (?!\ (?:of|for|that|which|to|with|called|from|in)\b)""",
     re.I | re.X,
 )
-# "Evaluation is difficult" gives an opinion, but neither a reason nor a consequence.
+# "Evaluation is difficult" and "It is important to evaluate" give an opinion, but neither a reason
+# nor a consequence. "Evaluation gets harder" does.
 JUDGES = re.compile(
-    r"""\b(?:is|are|was|were|becomes?|gets?|remains?)
+    r"""^it(?:['’]s|\ is|\ (?:might|may|can|could|will|would)\ be)\ (?:\w+\ )?
+      (?:important|best|better|good|worth|wise|necessary|useful|helpful)\b
+      |\b(?:is|are)\ an?\ (?:great|good|better|poor|bad)\ (?:choice|option|idea|fit|solution)$
+      |\b(?:is|are|was|were|becomes?|gets?|remains?)
       \ (?:(?:even|much|very|more|less|far|too|quite|really|also|often|not)\ )*
       (?:significant|important|crucial|essential|critical|necessary|possible|useful|helpful|valuable
-      |powerful|difficult|hard|harder|easy|easier|challenging|tricky|simple|simpler|complex|complicated
-      |nuanced|clear|clearer|good|better|bad|worse|common|popular)$""",
+      |powerful|difficult|hard|easy|challenging|tricky|simple|complex|complicated|nuanced|clear|good
+      |bad|common|popular)$""",
     re.I | re.X,
 )
 # What an answer can be besides a statement or a thing. One of another kind stands out.

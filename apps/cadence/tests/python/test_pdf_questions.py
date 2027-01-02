@@ -21,7 +21,7 @@ from edition import Question
 from import_pdf import write_tests
 from model_questions import STARTS, NoReply, Refused, find_halves
 from pdf_questions import Passage, write_questions
-from question_rules import NUMBER, flaw, is_about, quotes, same_wording, says
+from question_rules import NUMBER, flaw, is_about, only_swaps_a_word, quotes, same_wording, says
 from text_questions import halves
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
@@ -278,6 +278,8 @@ class RuleTests(unittest.TestCase):
             dict(prompt="What happens if the old queen can no longer fly?"),
             dict(prompt="What should you do if you want to keep the old queen?"),
             dict(answer="The cells of the new queens are closed"),
+            dict(answer="It is warmer in the cells of the new queens"),
+            dict(answer="The cells of the new queens get harder"),
             dict(prompt="Why is the scent of an old queen weaker than that of a new one?"),
             dict(prompt="How do an old and a new queen differ, and why do the two never share a hive?"),
             dict(answer="The new queens are still in their cells for some days"),
@@ -325,6 +327,8 @@ class RuleTests(unittest.TestCase):
             ("asks what a wish leads to", dict(prompt="What happens if you’re looking for an old queen?")),
             ("the answer only judges", dict(answer="The cells of new queens are more important")),
             ("the answer only judges", dict(answer="The new queens become significant")),
+            ("the answer only judges", dict(answer="It’s important to find the new queens")),
+            ("the answer only judges", dict(answer="New queens are a good choice")),
             ("two answers say the same", dict(wrong="The new queen is still in its cell")),
             ("two answers say the same", dict(wrong="New queens are in their cells")),
             ("two answers say the same", dict(other="In May the new queens are still in their cells")),
@@ -412,6 +416,8 @@ class HalvesTests(unittest.TestCase):
             # The case goes on after the comma, and what follows from it comes later.
             "If a hive is small, and the winter is cold, the cluster of bees freezes.",
             "When the scouts return, or the rain stops, the swarm leaves the branch.",
+            # That it is important is no answer to what you should do.
+            "When you open a hive in winter, it is important to keep the brood warm.",
             # This may mean that the long winter is no reason.
             "A strong hive does not lose its honey because the winter lasts for months.",
             # What you can do is one way of several, not what happens.
@@ -461,6 +467,24 @@ class HalvesTests(unittest.TestCase):
             ("In May 90 percent of the hives are alive", "In May 60 percent of the hives are alive"),
         ):
             self.assertFalse(quotes(answer, text), answer)
+
+    def test_one_other_word_mostly_means_the_same(self):
+        for one, other, same in (
+            ("The swarm leaves its old hive", "The swarm quits its old hive", True),
+            ("The scouts can find a tree", "The scouts might find a tree", True),
+            # These say something else.
+            ("The colony gets larger in May", "The colony gets smaller in May", False),
+            ("The colony has some honey left", "The colony has no honey left", False),
+            ("The colony needs two days", "The colony needs 9 days", False),
+            ("The colony needs two days", "The colony needs three days", False),
+            ("The scouts leave the hive first", "The scouts leave the hive last", False),
+            ("Both hives share the same queen", "Both hives share a different queen", False),
+            ("The bees store honey in combs", "The bees store honey under leaves", False),
+            # Two things, of which one is asked for.
+            ("The scouts", "The guards", False),
+        ):
+            with self.subTest(one, other=other):
+                self.assertEqual(only_swaps_a_word(one, other), same)
 
     def test_a_statement_is_found_wherever_it_starts(self):
         text = "Smoke helps. If we do not see the queen, we cannot tell whether the hive is healthy."
@@ -619,6 +643,10 @@ class ModelTests(unittest.TestCase):
             {**QUEEN, "answer": "The new queens are no longer in their cells"},
             {**QUEEN, "other": "The new queens are in their cells"},
             {**QUEEN, "wrong": "Scouts inspect every hollow tree"},  # true, as the next sentence says
+            # Another word for the same.
+            {**QUEEN, "other": "The new queens are still inside their cells"},
+            {**QUEEN, "wrong": "The winter stores are almost empty",
+                      "other": "The winter stores are nearly empty"},
             {**QUEEN, "answer": "x" * 400},
             {**QUEEN, "wrong": ""},
         ):  # fmt: skip

@@ -21,6 +21,7 @@ from question_rules import (
     CODE,
     COMMON,
     CONNECTIVE,
+    JUDGES,
     NUMBER,
     ON_THE_PAGE,
     OPPOSITE,
@@ -304,6 +305,7 @@ def halves(sentence):
             or UNNAMED.search(re.sub(r"\bthe same\b", "the", answer, flags=re.I))
             or not (_is_closed(asked) and _is_closed(answer))
             or "because" in answer.lower()
+            or JUDGES.search(answer)
             or (denials(answer) and denials(answer) + len(NO_OPPOSITE.findall(answer)) > 1)
             or not 15 <= len(answer) <= 130
             or len(ideas(asked) - THINGS) < 2

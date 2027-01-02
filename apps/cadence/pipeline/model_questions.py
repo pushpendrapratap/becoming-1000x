@@ -16,11 +16,21 @@ import select
 import subprocess
 import sys
 import time
+from itertools import combinations
 
 import paths
 from edition import Question
 from pdf_pages import clean
-from question_rules import POINTER, ideas, is_about, is_english, quotes, says, stem
+from question_rules import (
+    POINTER,
+    ideas,
+    is_about,
+    is_english,
+    only_swaps_a_word,
+    quotes,
+    says,
+    stem,
+)
 from text_questions import halves, names, with_answer
 
 INSTRUCTIONS = (
@@ -105,6 +115,8 @@ def ask_model(passage, parts, deadline):
         return None
     # What the text says a sentence further is true, and may be right here as well.
     if says(passage.around, wrong) or says(passage.around, other):
+        return None
+    if any(only_swaps_a_word(*two) for two in combinations((answer, wrong, other), 2)):
         return None
     false = wrong
     if parts:
