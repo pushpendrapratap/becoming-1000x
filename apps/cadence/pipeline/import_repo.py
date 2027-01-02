@@ -47,7 +47,7 @@ from repo_files import (
     survey_repository,
 )
 from repo_index import index_file, link_imports, split_into_areas
-from repo_questions import SourceStop, tour_area
+from repo_questions import SourceStop, tour_area, who_declares
 from voice import audio_id
 
 # Part of every edition key. Change it when the lessons change enough that importing an
@@ -218,8 +218,9 @@ def plan_lessons(files, source):
         for name, introduction, anchors in vllm_course.CHAPTERS
         if (stops := _locate_anchors(anchors, numbers, source))
     ]
+    homes = who_declares(files)
     for area, members in split_into_areas(files):
-        stops = tour_area(area, members, files, source)
+        stops = tour_area(area, members, files, source, homes)
         if stops:
             introduction = _introduce_area(area, members, stops[0], files)
             lessons.append(Lesson(area, introduction, stops, authored=False))

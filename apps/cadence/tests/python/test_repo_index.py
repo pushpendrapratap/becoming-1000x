@@ -5,7 +5,7 @@ from pathlib import Path
 
 import support  # noqa: F401  puts pipeline/ on the import path
 from repo_index import index_file, link_imports, split_into_areas
-from repo_questions import _similar_words, missing_word_question, other_file_question, tour_area
+from repo_questions import _similar_words, missing_word_question, other_file_question, tour_area, who_declares
 
 # One small file per language, with what a reader would call its declarations. Lines that only
 # mention a declaration, in a comment or a string, must not count.
@@ -377,7 +377,7 @@ class QuestionTests(unittest.TestCase):
                 "app/db.py": "def open_database():\n    pass\n",
             }
         )
-        stop = other_file_question(0, files, source, range(4))
+        stop = other_file_question(0, files, source, range(4), who_declares(files))
         self.assertEqual((stop.answer, stop.title, stop.line, stop.ask), ("app/work.py", "submit", 10, "file"))
         self.assertEqual({stop.wrong, stop.other}, {"app/log.py", "app/db.py"})
         self.assertEqual(stop.prompt.split("\n")[1], "    return submit(job)")
@@ -394,7 +394,7 @@ class QuestionTests(unittest.TestCase):
                 "app/db.py": "def open_database():\n    pass\n",
             }
         )
-        self.assertIsNone(other_file_question(0, files, source, range(4)))
+        self.assertIsNone(other_file_question(0, files, source, range(4), who_declares(files)))
 
     def question(self, caller, text, other, theirs):
         """The file that other_file_question marks right for the call in text, or None."""
@@ -407,7 +407,7 @@ class QuestionTests(unittest.TestCase):
             }
         )
         files[0]["imports"] = [1]  # what is asked about is the name, not how the link was found
-        stop = other_file_question(0, files, source, range(4))
+        stop = other_file_question(0, files, source, range(4), who_declares(files))
         return stop and stop.answer
 
     def test_a_name_from_elsewhere_is_not_the_one_of_an_imported_file(self):
@@ -478,7 +478,7 @@ class QuestionTests(unittest.TestCase):
             }
         )
         files[0]["imports"] = [1]
-        self.assertIsNone(other_file_question(0, files, source, range(5)))
+        self.assertIsNone(other_file_question(0, files, source, range(5), who_declares(files)))
 
     def test_a_right_answer_is_not_offered_as_a_wrong_one(self):
         for word, line in [("dispatch", "web: node dispatch.js"), ("initialize", "initialize(a)")]:

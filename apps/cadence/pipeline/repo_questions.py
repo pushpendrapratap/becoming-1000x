@@ -8,6 +8,7 @@ There are three kinds of question, all answered by the code itself, without AI:
 """
 
 import ast
+import functools
 import os
 import re
 from pathlib import Path
@@ -65,8 +66,21 @@ class SourceStop(NamedTuple):
     ask: str = ""  # "file" when the answer is the path of another file
 
 
-def tour_area(area, members, files, source):
-    """Four stops in the most central files of an area, or none if it has no usable words."""
+def who_declares(files):
+    """For each name the numbers of the files that declare it."""
+    homes = {}
+    for i, file in enumerate(files):
+        for name, _ in file["symbols"]:
+            homes.setdefault(name, set()).add(i)
+    return homes
+
+
+def tour_area(area, members, files, source, homes=None):
+    """Four stops in the most central files of an area, or none if it has no usable words.
+
+    homes is who_declares(files), for a caller that asks for many areas.
+    """
+    homes = who_declares(files) if homes is None else homes
     ranked = _spread(area, files, sorted(members, key=lambda i: _importance(area, files[i]), reverse=True))
     # Prose and settings make weak questions, and so does generated code. They only fill a gap.
     code = [i for i in ranked if files[i]["symbols"] and not _is_generated(source[i])]
@@ -77,7 +91,7 @@ def tour_area(area, members, files, source):
     # One question follows a call into another file, which is how a codebase is understood. It is
     # looked for first, so that no other question takes its line.
     shown = files[code[0]].get("imports", [None])[0] if code else None  # the introduction names it
-    links = (other_file_question(i, files, source, members, shown) for i in code)
+    links = (other_file_question(i, files, source, members, homes, shown) for i in code)
     link = next(filter(None, links), None)
     if link:
         places.add((link.file, link.line))
@@ -140,12 +154,18 @@ def _is_generated(text):
 # ---- Questions about another file
 
 
-def other_file_question(i, files, source, members, shown=None):
+# The same header is looked at for every file that includes it, and the same imports for every call.
+@functools.lru_cache(maxsize=256)
+def _lines(text):
+    return text.splitlines()
+
+
+def other_file_question(i, files, source, members, homes, shown=None):
     """"This line calls submit. Which file declares it?" for a name from an imported file."""
     file = files[i]
     declared = {}  # name -> the imported files that declare it
     for target in file.get("imports", []):
-        theirs = source[target].splitlines()
+        theirs = _lines(source[target])
         for name, number in files[target]["symbols"]:
             # Only what stands at the left margin can be called from outside by its bare name.
             if len(name) > 3 and not name.startswith("__") and name not in IGNORED_WORDS:
@@ -170,10 +190,8 @@ def other_file_question(i, files, source, members, shown=None):
 
             def alone():
                 """Whether no other file declares the name, and its own does not keep it private."""
-                theirs = source[target].splitlines()
-                return not any(
-                    n == name for k, f in enumerate(files) if k != target for n, _ in f["symbols"]
-                ) and not any(
+                theirs = _lines(source[target])
+                return homes[name] == {target} and not any(
                     PRIVATE.search(theirs[at - 1]) for n, at in files[target]["symbols"] if n == name
                 )
 
@@ -231,6 +249,7 @@ def _means(caller, text, language, before, name, answer, alone):
     return alone()  # headers and Swift name nothing
 
 
+@functools.lru_cache(maxsize=256)
 def _imports_from(caller, text, language, answer):
     """The names that the caller's import statements take from the file answer. A renamed one
     keeps its "as", so that it matches no call."""
