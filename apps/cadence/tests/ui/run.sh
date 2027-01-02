@@ -3,7 +3,7 @@
 # A window appears briefly for each test. Your library and settings are never used.
 #
 #   tests/ui/run.sh                       setup, library, legacy, repository, save, damaged, lesson, chapter,
-#                                         windows, import-options and settings (under a minute)
+#                                         windows, keeps, import-options and settings (under a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -14,7 +14,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(setup library legacy repository save damaged lesson chapter windows import-options settings)
+(( ${#names} )) || names=(setup library legacy repository save damaged lesson chapter windows keeps import-options settings)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test

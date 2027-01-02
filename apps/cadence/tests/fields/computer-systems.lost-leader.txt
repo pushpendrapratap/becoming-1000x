@@ -1,0 +1,7 @@
+Keeping Copies in Step
+
+Three machines keep a copy of the same log. One of them is the leader: clients send their writes to it, it appends each record and forwards it to the two followers. Now pull the plug on the leader. Which of its records are still safe?
+
+The answer depends on when it told the client that the write was done. If it answers as soon as the record is on its own disk, then a crash one millisecond later loses the record, although the client was told otherwise. If it waits until one follower has stored a copy as well, then two of the three nodes hold every acknowledged record, and whichever node takes over can be chosen from those two. The price is one round trip over the network for each write, or for each batch.
+
+A timeout does not help you to find out whether the leader is dead. It may be slow, or the network between you and it may be cut while its other clients still reach it. If the followers elect a new leader too early, there are two, and both accept writes. That is why each election gets a higher number, and why followers refuse messages that carry an older one. The old leader learns that it was replaced when its next append is rejected. A cluster of five tolerates two failures, one of three tolerates one. Reading from a follower is cheap but may return data that is a few records behind.

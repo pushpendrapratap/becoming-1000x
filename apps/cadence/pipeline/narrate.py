@@ -57,7 +57,7 @@ def is_whole(file):
                 with wave.open(stream) as wav:
                     size = wav.getnframes() * wav.getnchannels() * wav.getsampwidth()
                     return size >= MINIMUM_BYTES and len(wav.readframes(wav.getnframes())) == size
-            except (wave.Error, EOFError):
+            except (wave.Error, EOFError, RuntimeError):  # the last one for a damaged length
                 return False
         # An m4a file is a row of boxes, each starting with its length. A file that was cut off
         # ends inside one, or lacks the box that describes the sound (moov) or holds it (mdat).
@@ -139,7 +139,8 @@ def attempt(entry, find, audio_folder, m4a):
         print("error", flush=True)
     except Exception:
         traceback.print_exc()
-        print(f"failed {entry}", flush=True)
+        # An app from before --m4a only knows "error", and would wait for this passage.
+        print(f"failed {entry}" if m4a else "error", flush=True)
 
 
 def warm(book, audio_folder, m4a):

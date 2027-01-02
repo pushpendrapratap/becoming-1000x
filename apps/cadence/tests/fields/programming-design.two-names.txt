@@ -1,0 +1,14 @@
+Two Names, One List
+
+What does this program print?
+
+a = [1, 2]
+b = a
+b.append(3)
+print(a)
+
+Many beginners answer [1, 2]. The assignment looks as if it copied the list, but it only gives the same object a second name. There is one list in memory, and both variables point to it. When the method append changes the object, the change is visible through either name. Step through the program in a debugger and watch the two arrows. They never separate.
+
+If you want a copy, ask for one: b = list(a). The same surprise waits in function calls. A function that receives a list and sorts it in place has changed the caller's data, and nothing in its signature says so. Such a side effect is hard to find because the bug appears far from its cause. A better design returns a new sorted list and leaves the argument alone. Write a unit test that calls the function and then checks that the original list is unchanged.
+
+Default arguments hide the same trap. In Python the default value is created once, when the function is defined, so every call that relies on it shares one object. Refactor the function to take None and create the list inside. The rule is short: share what never changes, copy what does, and make a function say which of the two it expects.

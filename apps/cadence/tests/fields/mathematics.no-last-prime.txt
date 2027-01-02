@@ -1,0 +1,7 @@
+Numbers Without End
+
+Take any list of primes you like, say 2, 3, 5 and 7. Multiply them and add one. The result is 211. None of the four numbers on the list divides 211, because each division leaves a remainder of one. So either 211 is itself prime, or it has a prime factor that was missing from the list. Either way the list was not complete.
+
+Nothing in this argument used the particular numbers 2, 3, 5 and 7. Suppose that somebody hands us a finite list that is claimed to hold every prime. Call the product of its entries N and look at N + 1. Some prime p divides N + 1, since every integer greater than one has a prime divisor. If p stood on the list, it would divide N as well, and therefore also the difference of the two numbers, which is one. No prime divides one. This contradiction proves the theorem: there are infinitely many primes.
+
+Where did we need the condition that the list is finite? Only in forming the product. Notice also what the proof does not say. It does not claim that N + 1 is prime. The smallest counterexample is instructive: 2 · 3 · 5 · 7 · 11 · 13 + 1 equals 30031, and that is 59 times 509. A common mistake is to quote the theorem with the wrong conclusion. In the exercises you will prove the lemma that we used, and then repeat the proof by induction.

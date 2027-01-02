@@ -1,0 +1,9 @@
+How Steep Is a Curve?
+
+The steepness of a straight line is easy: divide the rise by the run. But a parabola is steeper in one place than in another. What could its slope at a single point mean?
+
+Take the curve y = x² and the point with x = 3. Choose a second point a little to the right, at 3 + h, and draw the line through both. Its slope is ((3 + h)² − 9)/h. Expand the square, and the nines cancel. What is left is 6 + h. We may divide by h because h is not zero, and this is the only place where we need that. Now let h shrink. The slopes are 7, 6.1, 6.01, and the lines turn towards one position. We call that limit 6 the derivative at 3, and the line through the point with slope 6 is the tangent.
+
+Nothing was special about 3. Repeat the calculation with x and you get 2x. So the derivative is itself a function, and we can ask for its graph.
+
+Is there always a limit? Look at the absolute value of x at zero. From the right each slope is 1, from the left it is −1, and no single number is approached by both. The function is continuous there, yet it has no derivative. So continuity does not imply differentiability. The converse does hold, and we shall prove it as a theorem in the next section. Before that, find a function for which the quotient grows without bound as h tends to zero.
