@@ -2,7 +2,7 @@
 
 A good question asks for an idea: why something is so, what happens if, how two things differ. So
 the first step is to find the sentences of the chapter that explain something. Apple Intelligence
-writes a question about the best four, with the paragraph around each. question_rules.py judges
+writes a question about the best ones, as model_questions.py tells it to. question_rules.py judges
 every question, and only one that fails is replaced: first by a question about another passage,
 then by one that text_questions.py makes from the words of the book. Those are also used when Apple
 Intelligence is unavailable, declines, or the user chose to skip it.
@@ -10,18 +10,13 @@ Intelligence is unavailable, declines, or the user chose to skip it.
 A test always has four questions, because the reader and the saved scores count on that.
 """
 
-import json
 import re
-import select
-import subprocess
 import sys
 import time
 from collections import Counter
 from typing import NamedTuple
 
-import paths
-from edition import Question
-from pdf_pages import clean
+from model_questions import NoReply, Refused, ask_model, find_halves, skip_requested
 from pdf_paragraphs import split_sentences
 from question_rules import (
     AUTHOR,
@@ -34,16 +29,15 @@ from question_rules import (
     flaw,
     ideas,
     repeats,
+    same_wording,
 )
 from text_questions import TextQuestions
 
 SECONDS_PER_CHAPTER = 80
-MOST_ROUNDS = 2  # of asking the model about a chapter, so that an import takes minutes
+MOST_TRIES = 3  # of asking the model for one question, which takes it three seconds on an M1
 UNFIT = -100  # the worth of a sentence that is too short or too long to ask about
 USUAL_LENGTH = 140  # characters of a sentence that says something in full
-MOST_AROUND = 500  # characters around a sentence. Four of these have to fit the small model
-FIELDS = ("question", "answer", "wrong", "other", "reason", "misconception")
-LONGEST_PART = 300  # characters of a question, an answer or a reason, which the practice page shows
+MOST_AROUND = 500  # characters around a sentence, which the small model can keep in mind
 
 
 class Passage(NamedTuple):
@@ -52,14 +46,6 @@ class Passage(NamedTuple):
     around: str  # the same with the sentences before and after it
     at: int  # its place in the chapter
     worth: float = 0  # how much a question about it can teach. See _worth
-
-
-class NoReply(Exception):
-    """Apple Intelligence wrote nothing. The text completes "Apple Intelligence ..."."""
-
-
-class Refused(NoReply):
-    """The same, but because of the text it was given. It may still write about another."""
 
 
 def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
@@ -83,17 +69,11 @@ def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
             _ask_model(questions, quarters)
         except NoReply as problem:
             print(f"Using the words of the book: Apple Intelligence {problem}.", flush=True)
+            if problem.__cause__:
+                print(problem.__cause__, file=sys.stderr)
     by_ai = questions != list(keep)
     _fill_from_text(questions, quarters, askable, TextQuestions(passages))
     return questions, by_ai
-
-
-def skip_requested():
-    """Whether the user chose text recall in the app, which then writes to our stdin.
-
-    The input is never read, so once this is true it stays true for the rest of the import.
-    """
-    return "--interactive" in sys.argv and bool(select.select([sys.stdin], [], [], 0)[0])
 
 
 def _without(passages, asked):
@@ -211,147 +191,42 @@ def _worth(sentence, themes):
 
 # ---- Apple Intelligence
 
-# What to ask about a sentence, by the words that make it explain something.
-REQUESTS = [
-    (re.compile(pattern, re.I), request)
-    for pattern, request in (
-        (REASON, "Ask why."),
-        (
-            r"\b(?:unlike|whereas|instead of|rather than|contrast|compared)\b",
-            "Ask how two things differ.",
-        ),
-        (r"\b(?:if|when|unless|without|once)\b", "Ask what happens in that case."),
-        (r"", "Ask what this leads to."),
-    )
-]
-
 
 def _ask_model(questions, quarters):
     """Put a question about each quarter in questions, where the model writes a good one.
 
-    It gives the same answer to the same text, so another round is about other passages.
+    It gives the same answer to the same text, so every further try is about another passage.
     """
-    waiting = [list(quarter) for quarter in quarters]
+    waiting = [find_halves(quarter) for quarter in quarters]
     deadline = time.monotonic() + SECONDS_PER_CHAPTER
     refusal = None
-    for _ in range(MOST_ROUNDS):
-        started = time.monotonic()
-        asked = _next_passages(questions, waiting)
-        if not asked:
-            break
-        try:
-            reply = _run_model(_prompt([passage for _, passage in asked]), deadline)
-        except Refused as problem:
-            refusal, reply = problem, {}
-        for number, (quarter, passage) in enumerate(asked, 1):
-            question = _read_item(reply.get(f"item{number}"), passage)
-            if question and not questions[quarter] and _is_good(question, passage, questions):
-                questions[quarter] = question
-        # A round that cannot finish in time would only make the user wait.
-        took = time.monotonic() - started
-        if all(questions) or started + 2 * took > deadline:
-            break
+    for attempt in range(MOST_TRIES):
+        for number, own in enumerate(waiting):
+            if attempt and not own:
+                own = max(waiting, key=len)  # an idea from elsewhere in the chapter
+            if questions[number] or not own:
+                continue
+            passage, parts = own.pop(0)
+            try:
+                question = ask_model(passage, parts, deadline)
+            except Refused as problem:
+                refusal = problem
+                continue
+            if question and _is_good(question, passage, questions):
+                questions[number] = question
     if refusal and not all(questions):
         raise refusal
 
 
-def _next_passages(questions, waiting):
-    """Four passages from the quarters that still need a question, each with its quarter.
-
-    The helper always writes four questions, so a short chapter is asked about the same twice.
-    """
-    needed = [quarter for quarter in range(4) if not questions[quarter]]
-    found = []
-    while len(found) < 4 and any(waiting[quarter] for quarter in needed):
-        for quarter in needed:
-            if waiting[quarter] and len(found) < 4:
-                found.append((quarter, waiting[quarter].pop(0)))
-    return (found * 4)[:4]
-
-
 def _is_good(question, passage, others):
-    known = [ideas(f"{other.prompt} {other.answer}") for other in others if other]
+    """Whether a question can join the others of its test, which has None for those to come."""
+    others = [other for other in others if other]
+    known = [ideas(f"{other.prompt} {other.answer}") for other in others]
     return not (
-        flaw(question, passage.around) or repeats(f"{question.prompt} {question.answer}", known)
+        flaw(question, passage.around)
+        or any(same_wording(question.prompt, other.prompt) for other in others)
+        or repeats(f"{question.prompt} {question.answer}", known)
     )
-
-
-def _prompt(passages):
-    lines = []
-    for number, passage in enumerate(passages, 1):
-        request = next(text for cue, text in REQUESTS if cue.search(passage.sentence))
-        lines.append(f"Excerpt {number}: {passage.around}")
-        lines.append(f"Question {number} is about this idea: {passage.sentence} {request}")
-    return "\n".join(lines)
-
-
-def _read_item(item, passage):
-    """The question in one item of the reply, or None when a part is missing or far too long."""
-    try:
-        texts = [clean(item.get(field, "")) for field in FIELDS]
-    except (AttributeError, TypeError):
-        return None
-    prompt, answer, wrong, other, reason, misconception = texts
-    if not all(1 < len(text) < LONGEST_PART for text in (prompt, answer, wrong, other)):
-        return None
-    if not _explains(reason, ideas(f"{prompt} {answer}"), passage):
-        reason = passage.sentence
-    if ON_THE_PAGE.search(misconception) or not 1 < len(misconception) < LONGEST_PART:
-        misconception = wrong
-    page = passage.page
-    return Question(page, f"Page {page}", prompt, answer, wrong, other, reason, misconception)
-
-
-def _explains(reason, told, passage):
-    """Whether the model's reason says more than "the text says so" or the answer once more."""
-    said = ideas(reason)
-    return (
-        len(reason) < LONGEST_PART
-        and not ON_THE_PAGE.search(reason)
-        and len(said & ideas(passage.around)) >= 2
-        and not said <= told
-    )
-
-
-def _run_model(prompt, deadline):
-    """The reply of the compiled helper. Stops early when the user asks to skip."""
-    try:
-        process = subprocess.Popen(
-            [paths.HELPER],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-    except OSError as error:
-        raise NoReply(f"could not start ({error})") from error
-    with process:
-        try:
-            while not skip_requested():
-                if time.monotonic() > deadline:
-                    raise NoReply("took too long")
-                try:
-                    output, error = process.communicate(prompt, timeout=0.4)
-                except subprocess.TimeoutExpired:
-                    prompt = None  # Already sent. Only wait from now on.
-                    continue
-                if process.returncode == 2:
-                    raise NoReply("is not available at the moment")
-                if process.returncode:
-                    raise Refused(f"declined ({error.strip()[:120]})")
-                return _read_reply(output)
-            raise NoReply("was skipped")
-        finally:
-            if process.poll() is None:
-                process.kill()
-
-
-def _read_reply(output):
-    try:
-        reply = json.loads(output)
-    except ValueError as error:
-        raise Refused("gave a reply that cannot be read") from error
-    return reply if isinstance(reply, dict) else {}
 
 
 # ---- The words of the book
@@ -365,11 +240,15 @@ def _fill_from_text(questions, quarters, passages, writer):
             continue
         asked = [f"{other.prompt} {other.answer} {other.reason}" for other in questions if other]
         here, anywhere = _without(quarter, asked), _without(by_worth, asked)
+        # A text of two or three sentences is asked about each of them in turn.
+        times = Counter(other.reason for other in questions if other)
+        rest = here or sorted(by_worth, key=lambda passage: times[passage.sentence])
         # A question about an idea from elsewhere in the chapter beats a missing word from here.
         questions[number] = (
             writer.about_idea(here)
             or writer.about_idea(anywhere)
             or writer.missing_word(here)
             or writer.missing_word(anywhere)
-            or writer.any_word((here or quarter)[0])
+            or writer.missing_word([*here, *anywhere], from_anywhere=True)
+            or writer.any_word(rest[0])
         )

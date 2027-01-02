@@ -65,12 +65,169 @@ def repeats(text, known):
     return any(len(words & other) > 0.6 * min(len(words), len(other)) for other in known)
 
 
+# What the same statement says the other way round.
+OPPOSITE = {}
+for _words in """increase/reduce increases/reduces increased/reduced increasing/reducing
+    decrease/increase decreases/increases decreased/increased decreasing/increasing
+    raises/lowers rise/fall rises/falls grow/shrink grows/shrinks higher/lower larger/smaller
+    bigger/smaller faster/slower longer/shorter better/worse easier/harder more/less fewer/more
+    before/after always/never improve/worsen improves/worsens stronger/weaker cheaper/costlier""".split():
+    _one, _other = _words.split("/")
+    OPPOSITE.setdefault(_one, _other)
+    OPPOSITE.setdefault(_other, _one)
+NEGATION = re.compile(r"(?:not|no|never|none|nor|neither|cannot|without|unable)$|.+n['’]t$", re.I)
+# Words that can differ between two answers that say the same.
+NO_DIFFERENCE = frozenset("a an the is are was were it its they their he she his her".split())
+
+
+def _telling(text):
+    return [word for word in WORD.findall(text) if word.lower() not in NO_DIFFERENCE]
+
+
+def _said(text):
+    return [stem(word) for word in _telling(text)]
+
+
+def _follow(part, whole):
+    """Look for the words of part in whole, in the same order.
+
+    The order counts, because "the topic, not the file" is the opposite of "the file, not the topic".
+    Returns the words that are not there, what whole has in between, and what it has around them.
+    """
+    words = _telling(whole)
+    # A word such as "we" can come twice. Only from one of them on, the rest follows closely.
+    found = [_follow_from(start, _telling(part), words) for start in range(len(words) or 1)]
+    return min(found, key=lambda parts: (len(parts[0]), len(parts[1])))
+
+
+def _follow_from(start, part, words):
+    stems = [stem(word) for word in words]
+    missing, between = [], []
+    first = at = start
+    for word in part:
+        if stem(word) not in stems[at:]:
+            missing.append(word)
+            continue
+        place = stems.index(stem(word), at)
+        if at > start:
+            between += words[at:place]
+        else:
+            first = place
+        at = place + 1
+    return missing, between, words[:first] + words[at:]
+
+
+def _turns_round(words):
+    """Whether leaving one of these words out, or adding it, makes another statement of it."""
+    return any(NEGATION.match(word) or word.lower() in OPPOSITE or re.search(r"\d", word) for word in words)
+
+
+def quotes(answer, text):
+    """Whether an answer gives a text, perhaps shorter or with a word of its own, as it was meant."""
+    missing, between, _ = _follow(answer, text)
+    changed = missing + between
+    # Whoever needs "different cells" does not hear it from "cells", although that is true as well.
+    lost = any(word.lower() in ("same", "different") for word in changed)
+    return 3 * len(missing) <= len(_telling(answer)) and not lost and not _turns_round(changed)
+
+
+def says(text, answer):
+    """Whether a sentence of a text says an answer word for word, perhaps with more in between."""
+    for sentence in split_sentences(text):
+        missing, between, _ = _follow(answer, sentence)
+        if not missing and not _turns_round(between):
+            return bool(_telling(answer))
+    return False
+
+
+def same_statement(one, other):
+    """Whether two answers say the same, or one of them says the other and more."""
+    for part, whole in ((one, other), (other, one)):
+        missing, between, around = _follow(part, whole)
+        if not missing and not _turns_round(between + around):
+            return bool(_telling(part)) or not around  # an empty answer is a part of every other
+    return False
+
+
+# Besides opposites and a "not", words of which another one makes another statement.
+TELL_APART = frozenset(
+    """one two three four five six seven eight nine ten once twice half first second third last same
+    different""".split()
+)
+
+
+# What only may happen leaves room for something else to happen, so nothing contradicts it. May is a month.
+POSSIBLE = re.compile(r"\b(?:may|might|[Pp]erhaps|[Mm]aybe|[Pp]ossibly)\b")
+
+
+def can_be_denied(text):
+    """Whether a statement has a word with a clear opposite, such as "more", "before", "not" or a number."""
+    return _has_opposite(WORD.findall(text)) and not POSSIBLE.search(text)
+
+
+def contradicts(answer, wrong):
+    """Whether a wrong answer surely is one, because it turns round what the right one says.
+
+    One that only leaves something out does not, because a part of what is right is right as well.
+    """
+    if POSSIBLE.search(f"{answer} {wrong}"):
+        return False
+    left_out, own = _only_in(answer, wrong), _only_in(wrong, answer)
+    if not own and not any(map(NEGATION.match, left_out)):
+        return False
+    return _has_opposite(left_out + own)
+
+
+def nearly_the_same(one, other):
+    """Whether two answers are alike but for a word, as in "speaks Spanish" and "knows Spanish"."""
+    words = _only_in(one, other) + _only_in(other, one)
+    return len(_telling(one)) > 2 >= len(words) > 0 and not _has_opposite(words)
+
+
+def _has_opposite(words):
+    return _turns_round(words) or not TELL_APART.isdisjoint(word.lower() for word in words)
+
+
+def _only_in(one, other):
+    """The words of an answer that the other one does not have."""
+    said = _said(other)
+    return [word for word in _telling(one) if stem(word) not in said]
+
+
+def is_about(question, asked, answer):
+    """Whether a question is about one half of a sentence, so that the other half answers it."""
+    about = ideas(question) - ASKING
+    wanted, given = ideas(asked) - ASKING, ideas(answer)
+    own = wanted - given or wanted
+    # The half starts with what it is about, such as "the old queen". A question without that could
+    # mean any queen.
+    subject = [idea for word in WORD.findall(asked) for idea in ideas(word)][:2]
+    return (
+        not about.isdisjoint(subject)
+        and 2 * len(about & own) >= min(4, len(own))
+        and len(about & (given - wanted)) <= len(about & own)
+        and bool(denials(question)) == bool(denials(asked))
+    )
+
+
+def denials(text):
+    """How often a text says "not" in some form."""
+    return sum(bool(NEGATION.match(word)) for word in WORD.findall(text))
+
+
+def same_wording(one, other):
+    """Whether two questions read the same, apart from numbers, which nobody could tell apart."""
+    first, second = (re.findall(r"[^\W\d_]+", text.lower()) for text in (one, other))
+    return first == second
+
+
 # ---- What ties a sentence to the page it stands on
 
 ON_THE_PAGE = re.compile(
     r"""\b(?:listing|figure|fig|table|chapter|page|excerpt|example|equation)s?\.?\ [A-Z]?\d
       |\b(?:appendix|column|row)\ (?:\d|(?-i:[A-Z])\b)
       |\bsections?\ \d+\.\d
+      |\b(?:option|choice)\ (?:is\ )?\d
       |\b(?:this|the|next|last|previous|following|preceding)
         \ (?:listing|figure|diagram|chapter|excerpt|passage|paragraph|author)s?\b
         (?!\ (?:of|for|that|which|is|are|you|length)\b)
@@ -136,10 +293,45 @@ NUMBER = re.compile(
 )
 
 
+# Words for something that was named before. "That" is one of them in "in that case", but not in
+# "a hive that loses its queen", and "the two" not in "the two queens".
+POINTER = re.compile(
+    r"""\b(?:it|its|they|them|their|he|she|him|his|her|then|here)\b
+      |\b(?:is|was|do|does|did|if|when|once|after|before|since|until|in|of|at|from|by|for|with|on|to
+        |about|like|than|without|during|why|how|what)\ that\b(?!\ of\b)
+      |\bthe\ (?:first|second|last|other|same|former|latter)\ ones?\b
+      |\bthe\ (?:two|others|former|latter)\b(?!\ \w+s\b)
+      |\bboth\W*$""",
+    re.I | re.X,
+)
+# Words that questions are asked with, which do not name what one is about.
+ASKING = frozenset(
+    map(
+        stem,
+        """happen happens case follow follows differ difference differences change changes matter
+        occur occurs affect affects cause causes lead leads important""".split(),
+    )
+)
+
+
+# Something done, which "it" cannot stand for, as in "using it" or "you can only open it".
+DONE = re.compile(
+    r"""\w+ing\b
+      |\b(?:you|we)\ (?:(?:can|could|will|would|should|may|might|must|do|did|not|have\ to|need\ to
+        |want\ to|only|also|just|first|then|always|never)\ )*\w+""",
+    re.I | re.X,
+)
+
+
 def has_loose_pronoun(text):
-    """Whether "it" or "they" comes before anything it could stand for, as in "using it"."""
-    match = re.search(r"\b(?:it|its|they|them|their)\b", text, re.I)
-    return bool(match) and len(ideas(text[: match.start()])) < 2
+    """Whether a word such as "it" comes before anything it could stand for, as in "using it"."""
+    match = POINTER.search(text)
+    return bool(match) and not ideas(DONE.sub("", text[: match.start()])) - ASKING
+
+
+def points_back(text):
+    """Whether a text speaks of something that it does not name, such as "it" or "this case"."""
+    return has_loose_pronoun(text) or bool(VAGUE.search(text))
 
 
 # ---- Judging a question
@@ -149,8 +341,14 @@ YES_OR_NO = re.compile(
     r"(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|had|may|might)\b", re.I
 )
 SEVERAL_ANSWERS = re.compile(
-    r"what\b[^,?]*\b(?:might|may|could|can)\b|what (?:is|are) (?:one|some)\b"
+    r"what\b(?:(?! (?:if|when)\b)[^,?])* (?:might|may|could|can)\b|what (?:is|are) (?:one|some)\b"
     r"|what (?:is|are) an? .+ (?:of|for|to|in|when|if)\b",
+    re.I,
+)
+# Nothing follows from a wish. "What should you do if you want ...?" is a good question.
+WISH = re.compile(
+    r"what happens (?:if|when|once) (?:you|we|users?|the user|people)(?:['’]\w+| are| only| still)*"
+    r" (?:want|wish|hope|prefer|think|wonder|looking for|concerned|worried|interested)\b",
     re.I,
 )
 DEFINITION = re.compile(
@@ -183,6 +381,19 @@ VAGUE = re.compile(
       (?!\ (?:of|for|that|which|to|with|called|from|in)\b)""",
     re.I | re.X,
 )
+# "Evaluation is difficult" and "It is important to evaluate" give an opinion, but neither a reason
+# nor a consequence. "Evaluation gets harder" does.
+JUDGES = re.compile(
+    r"""^it(?:['’]s|\ is|\ (?:might|may|can|could|will|would)\ be)\ (?:\w+\ )?
+      (?:important|best|better|good|worth|wise|necessary|useful|helpful)\b
+      |\b(?:is|are)\ an?\ (?:great|good|better|poor|bad)\ (?:choice|option|idea|fit|solution)$
+      |\b(?:is|are|was|were|becomes?|gets?|remains?)
+      \ (?:(?:even|much|very|more|less|far|too|quite|really|also|often|not)\ )*
+      (?:significant|important|crucial|essential|critical|necessary|possible|useful|helpful|valuable
+      |powerful|difficult|hard|easy|challenging|tricky|simple|complex|complicated|nuanced|clear|good
+      |bad|common|popular)$""",
+    re.I | re.X,
+)
 # What an answer can be besides a statement or a thing. One of another kind stands out.
 KINDS = [
     re.compile(pattern, re.I)
@@ -195,15 +406,14 @@ KINDS = [
     )
 ]
 LONGEST = 1.5, 12  # times and characters longer than the other answers that give the right one away
-# Words that can differ between two answers that say the same.
-NO_DIFFERENCE = frozenset("a an the is are was were it its they their he she his her".split())
 
 
 def flaw(question, around=""):
     """What is wrong with a question, or None. around is the text it was made from."""
     answer, wrong = question.answer, [question.wrong, question.other]
     if around and not is_english(around):
-        return _flaw_of_answers(answer, wrong)
+        asks = re.search(r"[?？؟]\W*$", question.prompt)
+        return _flaw_of_answers(answer, wrong) if asks else "is not a question"
     return (
         _flaw_of_prompt(question.prompt, around)
         or _flaw_of_answers(answer, wrong)
@@ -217,18 +427,23 @@ def _flaw_of_prompt(prompt, around):
         return "points at the page"
     if not ask.endswith("?"):
         return "is not a question"
+    if any(sentence.endswith("?") for sentence in situation):
+        return "asks more than one question"
     if situation:
         return None  # it describes a case to think about
     if FACT.match(ask) or YES_OR_NO.match(ask):
         return "asks for a fact"
     if SEVERAL_ANSWERS.match(ask):
         return "has several right answers"
+    if WISH.match(ask):
+        return "asks what a wish leads to"
     if not IDEA.search(ask):
         # The meaning of a word is worth asking for where the book explains it.
         asked = DEFINITION.fullmatch(ask)
         explained = asked and _defines(around, asked["word"] or asked["name"])
         return None if explained else "asks for a fact"
-    if VAGUE.search(ask) or has_loose_pronoun(ask) or not ideas(ask) - THINGS or len(ask.split()) < 5:
+    named = ideas(ask) - THINGS - ASKING
+    if VAGUE.search(ask) or has_loose_pronoun(ask) or not named or len(ask.split()) < 5:
         return "does not say what it is about"
     return None
 
@@ -243,7 +458,9 @@ def _defines(text, word):
 def _flaw_of_answers(answer, wrong):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
-    if len({_said(text) for text in [answer, *wrong]}) < 3:
+    if JUDGES.search(answer):
+        return "the answer only judges"
+    if any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) == _said(wrong[1]):
         return "two answers say the same"
     times, more = LONGEST
     longest = max(map(len, wrong))
@@ -252,11 +469,6 @@ def _flaw_of_answers(answer, wrong):
     if any(bool(kind.match(answer)) != bool(kind.match(text)) for kind in KINDS for text in wrong):
         return "the answers are of different kinds"
     return None
-
-
-def _said(text):
-    # In order, because "the topic, not the file" is the opposite of "the file, not the topic".
-    return tuple(stem(word) for word in WORD.findall(text) if word.lower() not in NO_DIFFERENCE)
 
 
 def _flaw_of_both(prompt, answer, wrong, around):
