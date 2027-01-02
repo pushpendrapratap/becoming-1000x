@@ -83,20 +83,19 @@ FIELDS = {
         name="Statistics and data",
         line="Predict the spread, watch many cases, then say how sure the conclusion is.",
         goal="say what chance alone would produce and how sure the conclusion is",
-        arc="a question that someone must decide; predict the spread; repeat the sampling many "
-        "times; place the real result among the outcomes; conclude with the uncertainty; say what "
-        "the design allows",
+        arc="a decision; predict the spread; sample again and again; place the real result among "
+        "the outcomes; conclude with its uncertainty and what the design allows",
         pictures={
             "dist": "single cases or repeated samples, with the observed one marked",
-            "plot": "a density or a fitted line while one number moves",
+            "plot": "a density or fitted line while one number moves",
             "grid": "a two-by-two table of counts",
-            "compare": "counts out of a thousand in both groups",
-            "chart": "numbers that stand in the source",
+            "compare": "counts per thousand in both groups",
+            "chart": "numbers from the source",
             "lab": "how the error shrinks with the sample",
         },
         ask="how often chance alone would give the result, or what else could explain it",
         never="read a p-value as the chance that a hypothesis is true, forget the base rate, or "
-        "turn an association into a cause",
+        "turn association into cause",
         check="Give sample size, unit and uncertainty with each result, or say that the source does not.",
         also="give counts out of a round number, sample size and uncertainty, and name another explanation",
         signals="""
@@ -121,23 +120,22 @@ FIELDS = {
     "physics-engineering": Field(
         name="Physics and engineering",
         line="Predict what happens, see the forces or flows, then read the equation off the picture.",
-        goal="find the principle behind a situation and move between words, picture, graph and equation",
-        arc="a situation; predict; watch it run; draw forces, flows or fields; name the principle "
-        "and its assumptions; read the equation off the picture; try a limiting case. For a "
-        "design, add the requirement and its price",
+        goal="name the principle behind a situation and turn words into picture, graph and equation",
+        arc="a situation; predict; watch it; draw forces or flows; the principle and its assumptions; "
+        "the equation, read off the picture; a limiting case. A design also has a requirement and "
+        "a price",
         pictures={
-            "sim": "let it run, then change one value",
+            "sim": "let it run, change one value",
             "plot": "a quantity over time or distance",
-            "scale": "how large it is beside known things",
+            "scale": "its size beside known things",
             "derive": "from the balance to the equation",
-            "diagram": "one body in the middle and what acts on it",
+            "diagram": "one body and what acts on it",
             "lab": "which quantity matters most",
             "figure": "the real apparatus",
         },
-        ask="which way it goes before anything is calculated, or for an estimate to one digit",
-        never="say that motion needs a force, read a graph as the path of a body, or leave out units",
-        check="Compare the units of both sides, a limiting case and the order of magnitude. Say "
-        "where the law stops holding.",
+        ask="which way it goes before anything is calculated, or for an estimate",
+        never="say that motion needs a force, read a graph as a path, or leave out units",
+        check="Check units, a limiting case and the size of the number. Say where the law stops.",
         also="give units with every number, name the assumptions of each law and try a limiting case",
         signals="""
             physics physicist engineer engineering mechanics mechanical velocity speed accelerat*
@@ -254,7 +252,7 @@ FIELDS = {
             "dist": "scores of single cases on both sides of a threshold",
             "track": "tokens arriving one by one",
             "compare": "two systems on the same test",
-            "chart": "results that stand in the source",
+            "chart": "results from the source",
             "diagram": "the whole pipeline, once",
         },
         ask="what went wrong, given two loss curves, or where test data leaked into training",
@@ -405,12 +403,12 @@ FIELDS = {
             "compare": "who gains and who pays, or a balance sheet",
             "timeline": "payments over the years",
             "dist": "how incomes or returns are spread",
-            "chart": "figures that stand in the source",
+            "chart": "figures from the source",
             "lab": "a price, a rate or a term that the learner sets",
         },
-        ask="what happens a year after a shock, or whether the curve moved or we moved along it",
-        never="mix up debt and deficit or nominal and real, present a model or a forecast as an "
-        "observation, or give investment advice",
+        ask="what happens a year after a shock, or whether a curve moved",
+        never="mix up debt and deficit or nominal and real, pass a model off as an observation, or "
+        "give investment advice",
         check="Redo the sums, date the figures, and keep what is apart from what should be.",
         also="say who pays and who gains, what the model assumes and what happens after the first effect",
         signals="""
@@ -511,7 +509,7 @@ FIELDS = {
             "compare": "the conditions side by side",
             "diagram": "the third factor behind both",
             "plot": "the effect over time or dose",
-            "chart": "results that stand in the source",
+            "chart": "results from the source",
         },
         ask="which control is missing, or what else would give the same result",
         never="apply an average to one person, call a single study proof, or diagnose the learner",
@@ -608,7 +606,7 @@ FIELDS = {
     ),
     "practical-skills": Field(
         name="Practical skills and business",
-        line="One move at a time: a weak and a strong example, then your own if-then plan.",
+        line="One move at a time: a weak and a strong example, then an if-then plan of your own.",
         goal="use one move in their own situation and know when it fails",
         arc="a situation they know; predict; a weak and a strong example; the principle; try it; "
         "an if-then plan; where it does not work",
@@ -658,10 +656,13 @@ FIELDS = {
     ),
 }
 
-PAPER = """\
-This is a research paper. Go from its question to a guess at the main result, then to method,
-result, a rival explanation and what it cannot decide. Tie every number to its table or page.
-The abstract is a claim, not the evidence. Say so when you redraw a figure."""
+PAPER = (
+    "This is a research paper. Go from its question to a guess at the main result, then method, "
+    "result, a rival explanation and what it cannot decide. Tie every number to its table or page. "
+    "The abstract is a claim, not the evidence. Say when a figure is redrawn."
+)
+
+MOST_PICTURES = 5  # of a field in one request, whose general part explains every kind anyway
 
 GENERAL = "general"
 PROGRAMMING = "programming-design"
@@ -709,8 +710,8 @@ def domain(k):
 
 
 def _pictures(field):
-    """The kinds of scene that suit a field, without those that this version cannot draw."""
-    kinds = [kind for kind in field.pictures if kind in lesson_format.KINDS]
+    """The kinds of scene that suit a field best, of those that this version can draw."""
+    kinds = [kind for kind in field.pictures if kind in lesson_format.KINDS][:MOST_PICTURES]
     return "; ".join(f"{kind} ({field.pictures[kind]})" for kind in kinds)
 
 
@@ -733,6 +734,9 @@ LEAST = 4.0  # in the whole text, because on a single page two or three can be t
 AHEAD = 1.3  # how many times as many as the next field
 ALSO = 0.5  # the share of the first field's signals that makes another one the second
 TITLE = 1.5  # what a signal in the title adds
+# A signal counts in whole numbers, divided at the end. Python walks a set of words in another order
+# each time it starts, and a sum of fractions would differ with that in its last digits.
+WHOLE = 60  # can be shared by up to six fields
 # Every repository speaks of servers, caches and requests, so these words say less about it.
 SYSTEMS_IN_CODE = 0.5
 
@@ -802,20 +806,20 @@ def _answer(k, sure, second=None, paper=False):
 
 def _scores(title, text, code=False):
     """{key: how many signals of that field a page of the text holds on average}"""
-    totals = dict.fromkeys(FIELDS, 0.0)
+    totals = dict.fromkeys(FIELDS, 0)
     known = {}  # word -> (its signals, the phrases it begins), looked up once per text
     stretches = _stretches(text)
     for stretch in stretches:
         if code:
             stretch = CAMEL_CASE.sub(" ", stretch)
         for signal in _signals_in(stretch, known):
-            for k, weight in SIGNALS[signal].items():
-                totals[k] += weight
-    scores = {k: total / max(1, len(stretches)) for k, total in totals.items()}
+            for k, share in SIGNALS[signal].items():
+                totals[k] += share
+    in_title = dict.fromkeys(FIELDS, 0)
     for signal in _signals_in(title, known):
-        for k, weight in SIGNALS[signal].items():
-            scores[k] += TITLE * weight
-    return scores
+        for k, share in SIGNALS[signal].items():
+            in_title[k] += share
+    return {k: (totals[k] / len(stretches) + TITLE * in_title[k]) / WHOLE for k in FIELDS}
 
 
 def _stretches(text):
@@ -861,13 +865,13 @@ def _look_up(word):
 
 
 def _collect():
-    """({signal: {key: weight}}, {word: phrases that begin with it}) from the table."""
+    """({signal: {key: its share}}, {word: phrases that begin with it}) from the table."""
     fields_of = {}
     for k, field in FIELDS.items():
         words = [" ".join(map(_singular, signal.split("_"))) for signal in field.signals.split()]
         for signal in dict.fromkeys(words):
             fields_of.setdefault(signal, []).append(k)
-    signals = {signal: {k: 1 / len(keys) for k in keys} for signal, keys in fields_of.items()}
+    signals = {signal: {k: WHOLE // len(keys) for k in keys} for signal, keys in fields_of.items()}
     phrases = {}
     for signal in signals:
         words = signal.split()
