@@ -417,34 +417,36 @@ class TutorTests(unittest.TestCase):
             self.make(self.repo, "--walk", "essentials", "--again")
 
     def test_the_field_is_guessed_chosen_and_stored(self):
-        names = dict(tutor.fields.NAMES, **{"computer-systems": ("Computer systems", "How it runs.")})
-        seen = []
-
-        def book_part(book_title, chapter, entry, source, field=None):
-            seen.append(field["k"])
-            return tutor_prompts.book_part(book_title, chapter, entry, source)
-
-        original = tutor_prompts.book_part
         edition = self.chapter_fixture()
-        with patch.object(tutor.fields, "NAMES", names):
-            self.run_tutor("plan", edition)
-            index = self.index(edition)
-            self.assertEqual(index["field"]["k"], "general")
-            self.assertEqual(index["fields"], [[key, *about] for key, about in names.items()])
-            self.assertEqual(self.make(edition, "c0p1")[0], 0)
-            self.assertEqual(self.lesson(edition, "c0p1")["field"], "general")
-            with patch.object(tutor, "taught", wraps=tutor.taught) as taught:
-                self.assertEqual(self.make(edition, "c1p1", "--field", "computer-systems")[0], 0)
-            self.assertEqual(taught.call_args_list[0].args[1]["k"], "computer-systems")
-            self.assertEqual(self.lesson(edition, "c1p1")["field"], "computer-systems")
-            # The index keeps the guess. The learner's choice is the page's to remember.
-            self.assertEqual(self.index(edition)["field"]["k"], "general")
-            status, lines = self.make(edition, "c0p2", "--field", "astrology")
+        self.run_tutor("plan", edition)
+        index = self.index(edition)
+        self.assertEqual(index["field"]["k"], "general")
+        names = [[key, *about] for key, about in tutor.fields.NAMES.items()]
+        self.assertEqual(index["fields"], names)
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        self.assertEqual(self.lesson(edition, "c0p1")["field"], "general")
+        self.assertIn("THE FIELD: General", self.calls()[-1]["prompt"])
+        self.assertEqual(self.make(edition, "c1p1", "--field", "computer-systems")[0], 0)
+        self.assertEqual(self.lesson(edition, "c1p1")["field"], "computer-systems")
+        self.assertIn("THE FIELD: Computer systems", self.calls()[-1]["prompt"])
+        # The index keeps the guess. The learner's choice is the page's to remember.
+        self.assertEqual(self.index(edition)["field"]["k"], "general")
+        status, lines = self.make(edition, "c0p2", "--field", "astrology")
         self.assertEqual(status, 1, lines)
         self.assertTrue(lines[-1].startswith("ERROR That way of teaching is not known."))
-        # A prompt that takes the field is told it, and one that does not is called as before.
-        self.assertEqual(tutor.taught(lambda a, field=None: (a, field), "f", 1), (1, "f"))
-        self.assertEqual(tutor.taught(lambda a: a, "f", 1), 1)
+
+    def test_every_kind_of_request_is_told_the_chosen_field(self):
+        domain = "Where it turns to biology"
+        for edition, options, told in [
+            (self.book, ["--ask=Why?", "--chapter", 1], "THE FIELD: Biology"),
+            (self.repo, ["c0p1"], domain),
+            (self.repo, ["c1p1"], domain),
+            (self.repo, ["--file", 0], domain),
+            (self.repo, ["--ask=Where?"], domain),
+        ]:
+            with self.subTest(options=options):
+                self.assertEqual(self.make(edition, *options, "--field", "biology")[0], 0)
+                self.assertIn(told, self.calls()[-1]["prompt"])
 
     def test_listings_reach_the_request_for_a_long_chapter(self):
         edition = self.chapter_fixture(words=23000)

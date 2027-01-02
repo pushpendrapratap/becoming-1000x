@@ -833,7 +833,7 @@ def _stretches(text):
 def _signals_in(text, known):
     """The different signals in a text. A word and its plural are the same signal."""
     text = OLD_YEAR.sub(" old year ", text.lower())
-    words = [_singular(word) for word in re.findall(r"[a-z]+", text)]
+    words = [singular(word) for word in re.findall(r"[a-z]+", text)]
     found = set()
     for place, word in enumerate(words):
         if word not in known:
@@ -846,7 +846,7 @@ def _signals_in(text, known):
     return found
 
 
-def _singular(word):
+def singular(word):
     """Close enough: what comes out need not be a word, as long as it is the same both times."""
     if len(word) > 4 and word.endswith("ies"):
         return word[:-3] + "y"
@@ -868,7 +868,7 @@ def _collect():
     """({signal: {key: its share}}, {word: phrases that begin with it}) from the table."""
     fields_of = {}
     for k, field in FIELDS.items():
-        words = [" ".join(map(_singular, signal.split("_"))) for signal in field.signals.split()]
+        words = [" ".join(map(singular, signal.split("_"))) for signal in field.signals.split()]
         for signal in dict.fromkeys(words):
             fields_of.setdefault(signal, []).append(k)
     signals = {signal: {k: WHOLE // len(keys) for k in keys} for signal, keys in fields_of.items()}

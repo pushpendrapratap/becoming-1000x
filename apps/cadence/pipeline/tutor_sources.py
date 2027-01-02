@@ -4,7 +4,7 @@ A tutor is an online model that writes animated lessons (tutor.py runs it). It o
 sees what this module hands over:
 
     plan(book)                    the lessons an edition offers, without asking a tutor
-    book_part, book_chapter       text of a book, for a lesson or a question
+    book_part, book_chapter       text of a book with its listings, for a lesson or a question
     repository_map, _chapter,     files of a repository, packed into one text with
     _file, _question              line numbers
     export_snapshot               the whole repository as real files, for a tutor that may
@@ -17,10 +17,12 @@ answer is checked against afterwards.
 import json
 import math
 import re
+from bisect import bisect_right
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
+import fields
 from edition import read_script
 from lesson_format import BookContext, RepoContext
 
@@ -31,6 +33,10 @@ MOST_WORDS = 4500
 
 # A question about a book is answered from the whole chapter, unless that is longer than this.
 QUESTION_WORDS = 25_000
+# It also gets the passages from elsewhere in the book that share the most telling words with the
+# question. A passage has at most 245 characters, so these take a few pages.
+MOST_ELSEWHERE = 12
+ELSEWHERE = "From other parts of the book"
 
 # Everything a tutor is sent about a repository fits in this many characters, about 55,000
 # tokens. That leaves room for the answer with every model the helpers offer.
@@ -45,10 +51,15 @@ MANIFESTS = set("""
     build.sh
     """.split())
 ENTRY_POINTS = set("main __main__ cli app index server appcontroller manage".split())
-# Too common to say what a question is about.
+# Too common to say what a question is about: in any question, in one about code, in one about a book.
 COMMON_WORDS = set("""
     the and for are how does what why where when which who this that with from into about
-    work works file files code function class use used can you does not was were have has
+    work works use used can you not was were have has
+    """.split())
+COMMON_IN_CODE = COMMON_WORDS | set("file files code function class".split())
+COMMON_IN_BOOKS = COMMON_WORDS | set("""
+    explain mean difference between example understand happen would could should tell show say
+    please there than then chapter book author
     """.split())
 
 
@@ -232,14 +243,15 @@ def _short(title, limit):
 
 def book_part(edition, entry):
     """A chapter or deep dive. Never apply the question's near-passage limit here."""
-    source = _book_text(edition, entry["from"], entry["to"], minimum=3)
-    if "edges" in entry:
-        source.context.chapter_edges = entry["edges"]
+    edges = entry.get("edges")
+    source = _book_text(edition, entry["from"], entry["to"], minimum=3, edges=edges)
+    source.context.chapter_edges = edges
     return source
 
 
-def book_chapter(edition, chapter, passage=None):
-    """What a question about a book is answered from: the chapter around the passage."""
+def book_chapter(edition, chapter, passage=None, question=""):
+    """What a question about a book is answered from: the chapter around the passage, and what the
+    rest of the book says about the words of the question."""
     start, end = edition.book["chapters"][chapter]["at"], edition.chapter_end(chapter)
     items = edition.book["items"]
     if sum(item["w"] for item in items[start:end]) > QUESTION_WORDS:
@@ -250,22 +262,67 @@ def book_chapter(edition, chapter, passage=None):
         low = high = here
         words = parts[here][2]
         while True:
-            wider = [n for n in (low - 1, high + 1) if 0 <= n < len(parts)]
-            if not wider or words + parts[wider[0]][2] > QUESTION_WORDS:
+            # The nearer neighbour first. Of two that are equally near, the one that comes after,
+            # because that is where an explanation goes on.
+            wider = [n for n in (high + 1, low - 1) if 0 <= n < len(parts)]
+            wider = sorted(wider, key=lambda n: abs(n - here))
+            fits = next((n for n in wider if words + parts[n][2] <= QUESTION_WORDS), None)
+            if fits is None:
                 break
-            words += parts[wider[0]][2]
-            low, high = min(low, wider[0]), max(high, wider[0])
+            words += parts[fits][2]
+            low, high = min(low, fits), max(high, fits)
         start, end = parts[low][0], parts[high][1]
-    return _book_text(edition, start, end, minimum=1)
+    elsewhere = _elsewhere(edition.book, question, start, end)
+    return _book_text(edition, start, end, minimum=1, elsewhere=elsewhere)
 
 
-def _book_text(edition, start, end, minimum):
+def listing(item, lines):
+    """What a visual stop shows in letters, as the tutor gets it: its code, or the words in a figure.
+
+    The narration leaves it out, and the learner sees the page. It is named by its page and not by
+    its title, because code that runs over a page goes on in the next stop, under another title.
+    """
+    text = lines if isinstance(lines, str) else "\n".join(lines)
+    # The importer asks this about every stop with code on it, whether or not it has a title.
+    is_code = (item.get("focus") or "Trace the steps").startswith("Trace the steps")
+    opening, closing = ("Code", "End of code") if is_code else ("In the figure", "End of figure")
+    return [f"{opening} on page {item['p']}:", text, closing]
+
+
+def figure_list(items, stops):
+    """The lines that end a source and name the figures that a lesson may show."""
+    if not stops:
+        return []
+    figures = [(label, items[number]) for label, number in stops.items()]
+    return ["", "Figures you may show with a figure scene:"] + [
+        f"{label}: page {item['p']}, {item.get('title') or 'page detail'}" for label, item in figures
+    ]
+
+
+def _book_text(edition, start, end, minimum, edges=None, elsewhere=()):
+    """The passages from start to end, and what an answer about them is checked against.
+
+    edges is where the first deep dive of a chapter ends and where its last one begins.
+    elsewhere holds the numbers of passages from other parts of the book.
+    """
     items = edition.book["items"]
-    lines, passages, stops = [], [], {}
+    lines, passages, stops, code = [], [], {}, {}
+    # A lesson must rest on both ends of its chapter. Where an end has nothing that can be quoted,
+    # only a figure can do that, so there every stop is offered, whatever it is called.
+    ends = [(start, edges[0]), (edges[1], end)] if edges else []
+    silent = [
+        range(*stretch)
+        for stretch in [(start, end), *ends]
+        if not any(_is_prose(items[number]) for number in range(*stretch))
+    ]
     section = None
     for number in range(start, end):
         item = items[number]
         if "quiz" in item:
+            continue
+        # Nobody can say what there is to see at a stop without a title and without words.
+        nameless = item.get("title") in (None, "", "Page detail") and not item.get("excerpt")
+        if item.get("focus") and nameless and not any(number in stretch for stretch in silent):
             continue
         if item["sec"] != section:
             section = item["sec"]
@@ -278,14 +335,72 @@ def _book_text(edition, start, end, minimum):
             lines.append(
                 f"[Figure {label} on page {item['p']}: {item.get('title') or 'page detail'}]"
             )
+            if item.get("excerpt"):
+                code[number] = item["excerpt"]
+                lines += listing(item, item["excerpt"])
         else:
             lines.append(item["t"])
             passages.append((number, item["t"], item["p"], section))
-    if stops:
-        lines += ["", "Figures you may show with a figure scene:"]
-        for label, n in stops.items():
-            lines.append(f"{label}: page {items[n]['p']}, {items[n].get('title') or 'page detail'}")
-    return Source("\n".join(lines).strip(), BookContext(passages, stops, minimum))
+    # After the chapter's own passages, because the first of those stands in for a quote that
+    # cannot be found.
+    if elsewhere:
+        lines += ["", f"## {ELSEWHERE}"]
+    place = None
+    for number in elsewhere:
+        item = items[number]
+        before, place = place, f"[Chapter “{_chapter_name(edition.book, number)}”, page {item['p']}]"
+        if place != before or number - 1 not in elsewhere:
+            lines.append(place)
+        lines.append(item["t"])
+        passages.append((number, item["t"], item["p"], ELSEWHERE))
+    lines += figure_list(items, stops)
+    return Source("\n".join(lines).strip(), BookContext(passages, stops, minimum, code))
+
+
+def _is_prose(item):
+    """Whether a passage is text of the book, and not a visual stop or the start of a test."""
+    return "quiz" not in item and not item.get("focus")
+
+
+def _chapter_name(book, number):
+    return book["chapters"][bisect_right(book["chapters"], number, key=lambda c: c["at"]) - 1]["name"]
+
+
+def _elsewhere(book, question, start, end):
+    """The passages outside start to end that say most about the words of a question, in order.
+
+    A word counts for more the fewer passages have it, and again when the section is named after
+    it. The next passage of the section comes along, because that is where an explanation goes on.
+    """
+    asked = _words(question)
+    items = book["items"]
+    found = {
+        number: sorted([*(_words(item["t"]) & asked), *(_words(item["sec"]) & asked)])
+        for number, item in enumerate(items)
+        if asked and _is_prose(item)
+    }
+    common = Counter(word for words in found.values() for word in words)
+    scores = {
+        number: sum(math.log(1 + len(found) / common[word]) for word in words)
+        for number, words in found.items()
+        if words and not start <= number < end
+    }
+    best = sorted(scores, key=lambda number: -scores[number])[:MOST_ELSEWHERE]
+    best = [number for number in best if scores[number] >= scores[best[0]] / 2]
+    after = [
+        number + 1
+        for number in best
+        if number + 1 in found
+        and number + 1 != start
+        and items[number + 1]["sec"] == items[number]["sec"]
+    ]
+    return sorted({*best, *after})
+
+
+def _words(text):
+    """The telling words of a text, each in the singular."""
+    words = re.findall(r"[^\W_]{3,}", text.lower())
+    return {fields.singular(word) for word in words} - COMMON_IN_BOOKS
 
 
 # ---- Repositories
@@ -329,7 +444,7 @@ def repository_file(edition, file):
 def repository_question(edition, question, chapter):
     """For a question: the files whose names or symbols it mentions, then the chapter it was asked in."""
     files = edition.files
-    words = set(re.findall(r"[a-z_]\w{2,}", question.lower())) - COMMON_WORDS
+    words = set(re.findall(r"[a-z_]\w{2,}", question.lower())) - COMMON_IN_CODE
 
     def score(i):
         path = files[i]["path"].lower()

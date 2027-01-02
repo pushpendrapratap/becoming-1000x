@@ -14,7 +14,8 @@ ready.
 
 A lesson that is saved is not asked for again, unless --again says to write it anew. The old
 file then stays until the new one is complete. --field says how the book is taught, which is
-otherwise guessed from its words (fields.py).
+otherwise guessed from its words (fields.py). The overview of a chapter is written before its
+deep dives, which are told what it showed.
 
 This script only controls the steps. tutor_sources.py decides what the tutor is given,
 tutor_prompts.py holds the instructions, and lesson_format.py checks every answer. A
@@ -27,7 +28,6 @@ may read a temporary copy of the snapshot and nothing else. docs/architecture.md
 import argparse
 import datetime
 import hashlib
-import inspect
 import json
 import os
 import re
@@ -59,8 +59,10 @@ LARGE_MEMORY = 16 * 2**30
 MINUTES_WITHOUT_TOOLS = 15
 MINUTES_EXPLORING = 30
 WORDS_A_MINUTE = 150
-# Below this share of a book part's sections the tutor is asked to add what it skipped.
+# Below this share of a book part's sections the tutor is asked to add what it skipped. A lesson
+# has up to 16 scenes, a few of them quizzes, so more sections than MOST_COVERAGE are never asked for.
 SMALLEST_COVERAGE = 0.6
+MOST_COVERAGE = 12
 # A chapter of a walkthrough costs a very long question. It is only asked again when fewer of
 # its scenes than this could be proven. Otherwise the page marks the ones that could not.
 SMALLEST_PROOF = 0.7
@@ -110,6 +112,12 @@ class Request(NamedTuple):
     context: object
     explore: bool  # whether the tutor may open the repository's files itself
     source: dict  # the lesson's "source" field
+    material: str = ""  # the text of a chapter or deep dive, for _settled
+
+    @property
+    def is_dive(self):
+        """Whether this is one of several deep dives into a chapter, which has an overview too."""
+        return self.source.get("part", 0) > 0 and self.source["parts"] > 1
 
 
 # ---- The index
@@ -273,13 +281,6 @@ def _guessed_field(edition):
     return fields.guess(edition.title, text, edition.is_code)
 
 
-def taught(build, field, *arguments, **options):
-    """A prompt from build, told the field if it takes one."""
-    if "field" in inspect.signature(build).parameters:
-        options["field"] = field
-    return build(*arguments, **options)
-
-
 def at_a_time():
     memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
     return AT_A_TIME_LARGE if memory >= LARGE_MEMORY else AT_A_TIME_SMALL
@@ -348,19 +349,19 @@ def _planned(edition, entry, explore, field=None):
     chapter = edition.book["chapters"][entry["ch"]]["name"]
     if not edition.is_code:
         source = tutor_sources.book_part(edition, entry)
-        prompt = taught(
-            tutor_prompts.book_part, field, edition.title, chapter, entry, source.text
+        prompt = tutor_prompts.book_part(edition.title, chapter, entry, source.text, field=field)
+        kept = ("ch", "part", "parts", "from", "to", "pages")
+        about = dict(kind="book", **{name: entry[name] for name in kept})
+        return Request(
+            entry["id"], entry["title"], prompt, source.context, False, about, source.text
         )
-        fields = ("ch", "part", "parts", "from", "to", "pages")
-        about = dict(kind="book", **{name: entry[name] for name in fields})
-        return Request(entry["id"], entry["title"], prompt, source.context, False, about)
     if entry["ch"] == 0:
         source = tutor_sources.repository_map(edition)
-        prompt = taught(tutor_prompts.repository_map, field, edition.title, source.text, explore)
+        prompt = tutor_prompts.repository_map(edition.title, source.text, explore, field=field)
     else:
         source = tutor_sources.repository_chapter(edition, entry["ch"])
-        prompt = taught(
-            tutor_prompts.repository_chapter, field, edition.title, chapter, source.text, explore
+        prompt = tutor_prompts.repository_chapter(
+            edition.title, chapter, source.text, explore, field=field
         )
     about = dict(kind="repo", ch=entry["ch"])
     return Request(entry["id"], entry["title"], prompt, source.context, explore, about)
@@ -371,7 +372,7 @@ def _file(edition, number, field):
         return Failure("That file is not part of this edition.")
     path = edition.files[number]["path"]
     source = tutor_sources.repository_file(edition, number)
-    prompt = taught(tutor_prompts.repository_file, field, edition.title, path, source.text)
+    prompt = tutor_prompts.repository_file(edition.title, path, source.text, field=field)
     # One file fits in the prompt, which is quicker than letting the tutor look around.
     return Request(
         f"f{number}", path, prompt, source.context, False, dict(kind="repo", file=number)
@@ -385,29 +386,23 @@ def _question(edition, index, arguments, explore):
     about = dict(ch=chapter, question=question)
     if edition.is_code:
         source = tutor_sources.repository_question(edition, question, chapter)
-        prompt = taught(
-            tutor_prompts.repository_question,
-            index.teaching,
-            edition.title,
-            question,
-            source.text,
-            explore,
-            lab=arguments.lab,
+        prompt = tutor_prompts.repository_question(
+            edition.title, question, source.text, explore, lab=arguments.lab, field=index.teaching
         )
         about = dict(kind="repo", **about)
     else:
         items, passage = edition.book["items"], arguments.passage
         near = items[passage]["t"] if passage is not None and 0 <= passage < len(items) else ""
-        source = tutor_sources.book_chapter(edition, chapter, passage if near else None)
-        prompt = taught(
-            tutor_prompts.book_question,
-            index.teaching,
+        source = tutor_sources.book_chapter(edition, chapter, passage if near else None, question)
+        prompt = tutor_prompts.book_question(
             edition.title,
             name,
             question,
             near[:600],
             source.text,
             lab=arguments.lab,
+            field=index.teaching,
+            chapters=[chapter["name"] for chapter in edition.book["chapters"]],
         )
         about = dict(kind="book", **about, **(dict(i=passage) if near else {}))
     return Request(index.next_question(), question, prompt, source.context, explore, about)
@@ -721,13 +716,44 @@ def _chapter_evidence(context, tutor, say):
     return material
 
 
+def _settled(request, edition, index, tutor, say):
+    """A request for a chapter or a deep dive, with the prompt that is really sent.
+
+    It can only be finished now. A deep dive is told what the overview of its chapter showed, which
+    this run may just have written, and a chapter that is too long to send has to be read first.
+    """
+    about, context = request.source, request.context
+    items = edition.book["items"]
+    chapter = edition.book["chapters"][about["ch"]]["name"]
+    overview = index.lesson(f"c{about['ch']}p0") if request.is_dive else None
+
+    def prompt(material):
+        return tutor_prompts.book_part(
+            edition.title, chapter, about, material, field=index.teaching, overview=overview
+        )
+
+    sent = prompt(request.material)
+    if len(sent) > tutor_sources.PACKED_CHARACTERS:
+        lines = [_chapter_evidence(context, tutor, say)]
+        for number, text in context.code.items():
+            lines += tutor_sources.listing(items[number], text)
+        # Figure numbers belong to the full chapter, not the extracted passages.
+        lines += tutor_sources.figure_list(items, context.stops)
+        sent = prompt("\n".join(lines))
+        if len(sent) > tutor_sources.PACKED_CHARACTERS:
+            raise Failure("The chapter evidence and figures do not fit. Try a deep dive.")
+    return request._replace(prompt=sent)
+
+
 def write_lesson(request, tutor, index, say):
     """Ask, check, ask once more if needed, and save. Raises Failure when nothing usable came back."""
     tutor_name = TUTORS[tutor.provider]
     say(f"Writing “{request.title}” with {tutor_name}…")
     answer, model = tutor.ask(request.prompt, request.explore)
     say("Checking it against the " + ("source…" if request.context.kind == "repo" else "book…"))
-    lesson, problems = _checked(answer, request.context)
+    # An answer rests on what the question is about, and not on every section of the chapter.
+    whole = "question" not in request.source
+    lesson, problems = _checked(answer, request.context, whole)
     if _worth_correcting(lesson, problems, request.context):
         say("Asking for corrections…")
         try:
@@ -738,7 +764,7 @@ def write_lesson(request, tutor, index, say):
             if not _usable(lesson, request.context):
                 raise
         else:
-            improved, remaining = _checked(second, request.context)
+            improved, remaining = _checked(second, request.context, whole)
             if _score(improved, remaining, request.context) >= _score(
                 lesson, problems, request.context
             ):
@@ -751,6 +777,8 @@ def write_lesson(request, tutor, index, say):
 
 
 def _save(request, lesson, tutor_name, model, index):
+    if "question" in request.source:
+        lesson.pop("covered", None)  # "2 of 12 sections" would say nothing about an answer
     lesson = dict(
         id=request.id,
         # The chapters of a walkthrough are listed before they are written, and keep that title.
@@ -773,8 +801,9 @@ def _save(request, lesson, tutor_name, model, index):
     return lesson
 
 
-def _checked(answer, context):
-    """(lesson, problems) for an answer, with a book's skipped sections among the problems."""
+def _checked(answer, context, whole=True):
+    """(lesson, problems) for an answer. whole says that it should go through its whole source, so
+    that the sections of a book it skipped are among the problems."""
     raw = read_answer(answer)
     if raw is None:
         return None, ["The answer was not one JSON object."]
@@ -784,7 +813,11 @@ def _checked(answer, context):
         if not context.spans_chapter(lesson):
             problems.append("Cite the opening and closing passages in separate scenes. "
                             "For a figure-only end, show one of its figures.")
-        elif not context.chapter_edges and covered < SMALLEST_COVERAGE * sections:
+        elif (
+            whole
+            and not context.chapter_edges
+            and covered < min(SMALLEST_COVERAGE * sections, MOST_COVERAGE)
+        ):
             skipped = "; ".join(lesson_format.uncovered_sections(lesson, context)[:12])
             problems.append(f"No scene rests on these sections of the source: {skipped}.")
     return lesson, problems
@@ -935,9 +968,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
         hidden = "\n".join(edition.files[file]["path"] for file in unseen[:400])
         part = parts[chapter["part"]]["name"]
         uses = walkthrough_sources.uses(edition, groups[turn])
-        prompt = taught(
-            walkthrough_prompts.part,
-            index.teaching,
+        prompt = walkthrough_prompts.part(
             edition.title,
             part,
             turn + 1,
@@ -947,6 +978,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
             uses,
             hidden,
             history,
+            field=index.teaching,
         )
         return prompt, shown
 
@@ -959,9 +991,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
         established, source, shown = walkthrough_sources.journey_source(edition, lessons)
         paths = {edition.files[file]["path"] for file in shown}
         history = walkthrough_sources.commits(edition, paths, walkthrough_sources.PART_COMMITS)
-        prompt = taught(
-            walkthrough_prompts.journey,
-            index.teaching,
+        prompt = walkthrough_prompts.journey(
             edition.title,
             journey["name"],
             journey["say"],
@@ -969,6 +999,7 @@ def write_walkthrough(edition, index, tutor, depth, say):
             established,
             source,
             history,
+            field=index.teaching,
         )
         return prompt, shown
 
@@ -1005,15 +1036,14 @@ def _survey(edition, tutor, depth, field):
             return survey, None
     source, is_whole = walkthrough_sources.survey_source(edition)
     files = len(edition.files)
-    prompt = taught(
-        walkthrough_prompts.survey,
-        field,
+    prompt = walkthrough_prompts.survey(
         edition.title,
         files,
         walkthrough.most_parts(files),
         source,
         is_whole,
         walkthrough_sources.commits(edition),
+        field=field,
     )
     accepted = tutor.ask(prompt, False)
     survey, problems = walkthrough.settle(read_answer(accepted[0]), context, depth)
@@ -1095,6 +1125,10 @@ def make(edition, arguments, stoppable=False):
         return 1
     failures = [request for request in wanted if isinstance(request, Failure)]
     requests = [request for request in wanted if isinstance(request, Request)]
+    # A deep dive waits for the overview of its chapter when this run writes one. The deep dives
+    # stand last in the queue, so whatever one of them waits for has always been started.
+    queue = sorted(requests, key=lambda request: request.is_dive)
+    finished = {request.id: threading.Event() for request in requests}
 
     def work(request):
         try:
@@ -1103,27 +1137,11 @@ def make(edition, arguments, stoppable=False):
                     raise Failure(f"Saved lesson {request.id} could not be read. Check its file.")
                 say(f"READY {request.id}")
                 return None
-            if "part" in request.source and len(request.prompt) > tutor_sources.PACKED_CHARACTERS:
-                evidence = _chapter_evidence(request.context, tutor, say)
-                # Figure numbers belong to the full chapter, not the extracted passages.
-                for label, i in request.context.stops.items():
-                    item = edition.book["items"][i]
-                    evidence += f"\n{label}: page {item['p']}, {item.get('title') or 'page detail'}"
-                for i, lines in request.context.code.items():
-                    lines = lines if isinstance(lines, str) else "\n".join(lines)
-                    evidence += f"\nCode on page {edition.book['items'][i]['p']}:\n{lines}\nEnd of code"
-                chapter = edition.book["chapters"][request.source["ch"]]["name"]
-                prompt = taught(
-                    tutor_prompts.book_part,
-                    index.teaching,
-                    edition.title,
-                    chapter,
-                    request.source,
-                    evidence,
-                )
-                if len(prompt) > tutor_sources.PACKED_CHARACTERS:
-                    raise Failure("The chapter evidence and figures do not fit. Try a deep dive.")
-                request = request._replace(prompt=prompt)
+            overview = finished.get(f"c{request.source['ch']}p0") if request.is_dive else None
+            if overview:
+                overview.wait()
+            if "part" in request.source:
+                request = _settled(request, edition, index, tutor, say)
             write_lesson(request, tutor, index, say)
             say(f"READY {request.id}")
         except Cancelled:
@@ -1132,6 +1150,8 @@ def make(edition, arguments, stoppable=False):
             return failure
         except Exception as error:  # one lesson's trouble must not cost the others
             return Failure(f"A lesson could not be saved: {error}")
+        finally:
+            finished[request.id].set()
         return None
 
     with tempfile.TemporaryDirectory(prefix="cadence-snapshot-") as snapshot:
@@ -1141,7 +1161,8 @@ def make(edition, arguments, stoppable=False):
             tutor.snapshot = snapshot
         try:
             with ThreadPoolExecutor(at_a_time()) as pool:
-                failures += [failure for failure in pool.map(work, requests) if failure]
+                outcomes = {request.id: outcome for request, outcome in zip(queue, pool.map(work, queue))}
+            failures += [outcomes[request.id] for request in requests if outcomes[request.id]]
         except Cancelled:
             return 2
     if tutor.cancelled.is_set():

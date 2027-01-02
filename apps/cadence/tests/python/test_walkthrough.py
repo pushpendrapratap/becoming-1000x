@@ -300,6 +300,11 @@ class WholeRunTests(Fixture):
     def lesson(self, name):
         return lesson_format.from_script((self.repo / f"lessons/{name}.js").read_text())
 
+    def test_every_chapter_is_told_what_the_code_is_about(self):
+        about = "The code is about biology"
+        self.assertEqual(self.walk("essentials", "--field", "biology")[0], 0)
+        self.assertEqual([about in call["prompt"] for call in self.calls()], [True] * 5)
+
     def test_a_whole_walkthrough(self):
         status, printed = self.walk()
         self.assertEqual((status, printed[-1]), (0, "DONE"), printed)
@@ -321,6 +326,8 @@ class WholeRunTests(Fixture):
         self.assertEqual(set(index["ready"]), {"w0", "w1", "w2", "w3", "w4"})
         # The survey, three parts and a journey. Nothing is asked twice for a dropped quote.
         self.assertEqual(len(self.calls()), 5)
+        # These few files do not say what the code is about, so nothing is claimed.
+        self.assertFalse(any("The code is about" in call["prompt"] for call in self.calls()))
         # The question about the worker says who calls it.
         callers = "LINES IN OTHER FILES THAT USE THIS PART\nmain.py:5: return submit(job)"
         self.assertEqual(sum(callers in call["prompt"] for call in self.calls()), 1)
