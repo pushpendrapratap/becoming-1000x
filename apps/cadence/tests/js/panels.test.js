@@ -1,5 +1,5 @@
 // The dialog around everything else: its keys, its name, where the keyboard is, the focus timer, pages and
-// figures.
+// figures, the search and the notes.
 //   node tests/js/panels.test.js EDITION_FOLDER
 const vm = require('node:vm')
 
@@ -165,8 +165,8 @@ async function main() {
     assert.ok(S.marks[S.i])
     press('b')
     assert.ok(!S.marks[S.i])
-    press('R')
-    assert.ok(playing)
+    press('N')
+    assert.ok(dlg.open)
   `,
   )
 
@@ -293,5 +293,143 @@ async function main() {
     `,
     )
   }
+
+  // ---- Search
+
+  if (isCode)
+    await check(
+      'the search of a repository is the one for its files',
+      `
+      Object.assign($('find'), { value: '', focus() {} })
+      $('area').value = -1
+      press('/')
+      assert.equal(title, 'Source index')
+      closePanel()
+      press('f', { metaKey: true })
+      assert.equal(title, 'Source index')
+    `,
+    )
+  else {
+    const TEXT = `
+      Object.assign(A[1], { t: 'A leader takes every write. It doesn’t wait <b>for</b> the others.', sec: 'Leaders', title: undefined })
+      Object.assign(A[3], { t: 'Followers copy what the leader has. C++ (fast) clients too.', sec: 'Copies', title: 'The leader and its copies', focus: 'x' })
+      Object.assign(A[4], { t: 'Every follower waits for a write of its leader.', sec: 'Copies', title: undefined })
+      A[2].t = 'A test about the leader.'
+      pageText[1] = 'A leader takes every write. acks=all'
+      pageText[2] = 'Followers'
+      const look = (text) => {
+        $('sought').value = text
+        showFound()
+        return [...$('found').innerHTML.matchAll(/onclick="([^"]+)"/g)].map((m) => m[1])
+      }
+      search()
+    `
+    await check(
+      'the search finds headings first, then what is read aloud, then the rest of a page',
+      TEXT + `
+      assert.match($('foundCount').textContent, /^Headings, /, 'nothing was asked yet')
+      same(look('l'), [], 'one letter is everywhere')
+      same(look('LEADER'), ['jump(1)', 'jump(3)', 'jump(4)'], 'two headings, a passage, and no question of a test')
+      assert.equal($('foundCount').textContent, '3 places')
+      same(look('acks=all'), ['page(1,search)'])
+      same(look('write  every'), ['jump(1)', 'jump(4)'], 'the words may stand apart')
+      same(look('a write'), ['jump(4)', 'jump(1)'], 'where they stand together comes first')
+      same(look("doesn't"), ['jump(1)'], 'people type a straight apostrophe')
+      same(look('"takes every write" “a leader”'), ['jump(1)'], 'a phrase is typed in quotation marks')
+      same(look('c++ (fast)'), ['jump(3)'], 'signs stand for themselves')
+      for (const nothing of ['""', '\\\\', '[a', 'leader zebra']) same(look(nothing), [])
+      assert.match($('foundCount').textContent, /^Nothing found/)
+
+      look('wait')
+      assert.match($('found').innerHTML, /It doesn’t <mark>wait<\\/mark> &lt;b&gt;for/, 'text of a book is never markup')
+      assert.match($('found').innerHTML, /Chapter 1 · p\\. 1/)
+      for (let n = 0; n < 40; n++) A.push({ t: 'x '.repeat(90) + 'needle ' + 'y '.repeat(90), p: 1, ch: 1, sec: 'End' })
+      assert.equal(look('needle').length, 30)
+      assert.match($('foundCount').textContent, /^40 places/)
+      assert.match($('found').innerHTML, /<small>… (x )+<mark>needle<\\/mark>( y)+ …<\\/small>/, 'only the words around it')
+    `,
+    )
+    await check(
+      'a place that was found is one key away, and so is the next one',
+      TEXT + `
+      closePanel()
+      assert.ok(press('/'))
+      assert.equal(title, 'Search')
+      look('leader')
+      const list = () => parts('button', $('found').innerHTML)
+      const key = (name) => walkFound({ key: name, preventDefault() {} })
+      document.activeElement = null
+      key('ArrowDown')
+      assert.equal(focused.getAttribute('onclick'), 'jump(1)')
+      key('Enter')
+      same([S.i, dlg.open, S.returnTo?.i ?? null], [1, false, null])
+      assert.ok(press('f', { metaKey: true }))
+      assert.match(shown(), /value="leader"/, 'the words are kept')
+      assert.ok(!press('f', { metaKey: true }), 'an open panel keeps what is in it')
+      ;(0, eval)(list()[2].getAttribute('onclick'))
+      same([S.i, S.returnTo.i], [4, 1], 'there is a way back')
+      search()
+      look('acks')
+      click('<span><b>On the page')
+      assert.equal(title, 'Original PDF · 1 of 2')
+      click('‹ Back')
+      assert.equal(title, 'Search')
+    `,
+    )
+  }
+
+  // ---- Notes
+
+  const kept = await new Promise((resolve) =>
+    check(
+      'a note belongs to its passage, is saved as it is written, and goes when it is empty',
+      `
+      const write = (text) => {
+        $('noteText').value = text
+        keepNote()
+      }
+      press('N')
+      assert.match(title, /^Note · /)
+      const before = saves()
+      write('Leaders <decide>')
+      assert.equal(saves(), before, 'not with every letter')
+      timers.findLast(({ ms }) => ms <= 1500).run()
+      assert.equal(JSON.parse(sent.findLast((message) => message.op === 'save').value).notes[S.i], 'Leaders <decide>')
+      const label = () => $('noteBtn')['aria-label']
+      $('noteBtn').setAttribute = function (name, value) { this[name] = value }
+      closePanel()
+      assert.equal(label(), 'Read your note')
+      const first = S.i
+      jump(first + 1)
+      assert.equal(label(), 'Write a note')
+      openNote()
+      assert.doesNotMatch(shown(), /<textarea[^>]*>Leaders/)
+      assert.match(shown(), /Your other notes.*Leaders &lt;decide&gt;/s)
+      write('   ')
+      assert.ok(!(S.i in S.notes), 'an empty note is none')
+      click('<span>Leaders')
+      assert.match(shown(), /<textarea[^>]*>Leaders &lt;decide&gt;<\\/textarea>/)
+      click('Go to this passage')
+      same([S.i, dlg.open], [first, false])
+      openNote()
+      write('')
+      same(S.notes, {})
+    `,
+      // Notes of an older file, and something that is no note.
+      { i: 1, notes: {} },
+    ).then(resolve),
+  )
+  await check(
+    'notes of an older file are shown, and what is no note is left alone',
+    `
+    openNote()
+    assert.match(shown(), /<textarea[^>]*>winter<\\/textarea>/)
+    assert.doesNotMatch(shown(), /Your other notes/)
+    assert.ok(S.notes.marker)
+    help()
+    assert.match(words(), /N Write a note|N &nbsp; Write a note|Trace, predict, explain/)
+  `,
+    { i: 1, notes: { 1: 'winter', marker: true, 9999: 'of a passage that is gone' } },
+  )
 }
 main()

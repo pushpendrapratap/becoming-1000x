@@ -535,12 +535,14 @@ window.Recall = (() => {
   }
 
   // stats() in app.js draws the header after every change. Its button for reviews belongs to Recall, which
-  // also knows the questions of lessons, and the button for the day belongs to Today.
+  // also knows the questions of lessons, the button for the day belongs to Today, and the one for a note to
+  // extras.js.
   const header = stats
   stats = () => {
     header()
     button()
     window.Today?.button?.()
+    drawNoteButton()
   }
   // Editions keep their own index.html, in which this button still opens the review of chapter tests.
   $('due').onclick = () => open()

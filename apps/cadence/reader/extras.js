@@ -1,5 +1,5 @@
-// Everything inside the dialog: page viewer, contents, listening plan, settings, multiple-choice
-// tests, spaced review and the math labs. Spoken answers continue in oral.js.
+// Everything inside the dialog: page viewer, contents, search, notes, listening plan, settings,
+// multiple-choice tests, spaced review and the math labs. Spoken answers continue in oral.js.
 // `wide` is true for the wide dialog, or 'theater' for the lesson player, which fills the window.
 function panel(title, html, wide = false, readOnly = false, lessonView) {
   window.lessonClosed?.(lessonView) // lesson.js: a lesson that this panel replaces must stop speaking
@@ -227,6 +227,132 @@ function preview(i) {
 function nextPreview(n) {
   preview(stopIds[stopIds.indexOf(previewed) + n])
 }
+
+// ---- Search, for books. A repository has one of its own, for files: explore() in codebase.js.
+
+const MOST_FOUND = 30
+let sought = '' // the last search, so that its next result is one key away
+/** Every place with all of these words: {rank, act, title, text, p, ch}, and `lit`, which marks them.
+    Headings and figures come first, then what is read aloud. Last come pages that have the words only in
+    code, in a table or in a picture, which nobody reads aloud. */
+function findPlaces(wanted) {
+  // People type a straight apostrophe, and books are printed with a curved one.
+  const words = wanted.split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/['’]/g, "['’]"))
+  const each = words.map((word) => RegExp(word, 'i')),
+    any = RegExp('(' + words.join('|') + ')', 'i'),
+    together = RegExp(words.join('\\s+'), 'i')
+  const has = (text) => !!text && each.every((word) => word.test(text))
+  const places = [],
+    pages = new Set()
+  let section
+  A.forEach((q, i) => {
+    if (q.quiz) return
+    const begins = q.sec !== section
+    section = q.sec
+    const title = has(q.title) ? q.title : begins && has(q.sec) ? q.sec : ''
+    if (!title && !has(q.t)) return
+    pages.add(q.p)
+    places.push({ rank: title ? 0 : together.test(q.t) ? 1 : 2, act: 'jump(' + i + ')', title: title || q.sec, text: q.t, p: q.p, ch: q.ch })
+  })
+  for (let p = 1; p <= pageCount; p++)
+    if (!pages.has(p) && has(pageText[p]))
+      places.push({ rank: 3, act: 'page(' + p + ',search)', title: 'On the page', text: pageText[p], p, ch: C.findLastIndex((c) => c.page <= p) })
+  const lit = (text) => text.split(any).map((part, k) => (k % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part))).join('')
+  /** The words around the first place where they stand together, or else around the first of them. */
+  const around = (text) => {
+    const at = Math.max(0, text.search(together.test(text) ? together : any)),
+      from = at > 70 ? text.indexOf(' ', at - 60) + 1 : 0,
+      piece = text.slice(from, from + 170)
+    return (from ? '… ' : '') + lit(from + 170 < text.length ? piece.replace(/\s+\S*$/, '') : piece) + (from + 170 < text.length ? ' …' : '')
+  }
+  return { places: places.sort((a, b) => a.rank - b.rank), lit, around }
+}
+function search() {
+  if (book.code) return explore()
+  panel(
+    'Search',
+    '<div onkeydown="walkFound(event)"><input id="sought" type="search" aria-label="Search the book" placeholder="Words from anywhere in the book" value="' +
+      esc(sought) +
+      '" oninput="showFound()"><p class="summary" id="foundCount" role="status"></p><div id="found"></div></div>',
+  )
+  showFound()
+  $('sought').focus?.()
+  $('sought').select?.()
+}
+function showFound() {
+  sought = $('sought').value ?? sought
+  // Words that stand together come first anyway, so quotation marks around a phrase add nothing.
+  const wanted = sought.replace(/["“”]/g, ' ').trim(),
+    enough = wanted.length > 1,
+    { places, lit, around } = enough ? findPlaces(wanted) : { places: [] }
+  $('foundCount').textContent = !enough
+    ? 'Headings, everything that is read aloud, and the code and tables on the pages.'
+    : !places.length
+      ? 'Nothing found. Try one word, or only its beginning.'
+      : places.length > MOST_FOUND
+        ? places.length + ' places. The first ' + MOST_FOUND + ' are here, and one more word narrows it down.'
+        : places.length + (places.length === 1 ? ' place' : ' places')
+  $('found').innerHTML = places
+    .slice(0, MOST_FOUND)
+    .map(({ act, title, text, p, ch }) =>
+      btn('<span><b>' + lit(title) + '</b><small>' + around(text) + '</small></span><span>' + (ch > 0 ? 'Chapter ' + ch + ' · ' : '') + 'p. ' + p + '</span>',
+        act, 'line place'),
+    )
+    .join('')
+}
+/** Return opens the first place. The arrow keys walk through them. */
+function walkFound(e) {
+  const list = Array.from($('found').querySelectorAll('button')),
+    at = list.indexOf(document.activeElement)
+  if (e.key === 'Enter' && at < 0 && !e.isComposing) list[0]?.click()
+  else if (e.key === 'ArrowDown') list[at + 1]?.focus()
+  else if (e.key === 'ArrowUp' && at >= 0) (list[at - 1] ?? $('sought')).focus()
+  else return
+  e.preventDefault()
+}
+
+// ---- Notes: S.notes[<passage>] is what you wrote about it.
+
+let noted = 0 // the passage of the note that is open
+function openNote(i = S.i) {
+  noted = i
+  const others = Object.keys(S.notes).filter((k) => A[k] && Number(k) !== i) // older files may hold other things
+  panel(
+    'Note · ' + sourceLabel(A[i].p),
+    '<p class="noteAbout">' + esc(A[i].title || A[i].t) + '</p>' +
+      '<textarea id="noteText" aria-label="Your note" placeholder="What do you want to remember about this? Your own words work best." oninput="keepNote()">' +
+      esc(S.notes[i]) + '</textarea>' +
+      '<div class="actions">' +
+      (i === S.i ? '<span class="summary">Saved as you write</span>' : btn('Go to this passage', 'jump(' + i + ')')) +
+      btn('Done', 'closePanel()', 'solid') + '</div>' +
+      (others.length
+        ? '<h3>Your other notes</h3>' + others.map((k) => line(String(S.notes[k]).slice(0, 160), sourceLabel(A[k].p), 'openNote(' + k + ')')).join('')
+        : ''),
+  )
+  const field = $('noteText')
+  field.focus?.()
+  field.setSelectionRange?.(field.value.length, field.value.length) // go on writing at the end
+}
+function keepNote() {
+  const text = $('noteText').value
+  if (text.trim()) S.notes[noted] = text
+  else delete S.notes[noted]
+  saveSoon(1500)
+}
+/** Filled when this passage has a note, like the bookmark beside it. */
+function drawNoteButton() {
+  $('noteBtn').innerHTML = icon('note', 21, !!S.notes[S.i])
+  $('noteBtn').setAttribute('aria-label', S.notes[S.i] ? 'Read your note' : 'Write a note')
+}
+// Editions keep their own index.html, so the buttons for these two are put into it here.
+Object.assign(glyphs, {
+  search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M15.3 15.3 20.5 20.5',
+  note: 'M5 3.5h14V15l-5.5 5.5H5ZM19 15h-5.5v5.5M8.5 8h7M8.5 12h4',
+})
+$('save').insertAdjacentHTML('beforebegin', '<button id="noteBtn" onclick="openNote()" title="Note  N"></button>')
+if (!book.code)
+  $('pdf').insertAdjacentHTML('afterend',
+    '<button id="searchBtn" onclick="search()" aria-label="Search the book" title="Search  /">' + icon('search', 17) + '</button>')
 /** A long sitting reads better in hours: "3 h 10 min". Short ones stay in minutes, as everywhere else. */
 function sittingTime(seconds) {
   const minutes = Math.ceil(seconds / 60)
@@ -396,7 +522,7 @@ function help() {
   if (book.code) return codeHelp()
   panel(
     'Cadence',
-    '<h2>Eyes up on cue</h2><p>When you hear a page number, the book will wait. Inspect the visual and press Space. For multi-page examples, scroll inside the image.</p><h3>Keyboard</h3><p>Space &nbsp; Play, pause or continue<br>← / → &nbsp; Previous or next passage, page or visual<br>R &nbsp; Replay this passage or cue<br>B &nbsp; Save or remove a bookmark<br>P &nbsp; Show the PDF page<br>Esc &nbsp; Close a panel</p><h3>Remembering</h3><p>Today shows your next step and what you have seen, tried, explained and remembered. Recall asks your questions again shortly before you would forget them.</p><h3>What counts</h3><p class="summary">Use PDF to inspect all ' +
+    '<h2>Eyes up on cue</h2><p>When you hear a page number, the book will wait. Inspect the visual and press Space. For multi-page examples, scroll inside the image.</p><h3>Keyboard</h3><p>Space &nbsp; Play, pause or continue<br>← / → &nbsp; Previous or next passage, page or visual<br>R &nbsp; Replay this passage or cue<br>B &nbsp; Save or remove a bookmark<br>N &nbsp; Write a note about this passage<br>P &nbsp; Show the PDF page<br>/ &nbsp; Search the book<br>Esc &nbsp; Close a panel</p><h3>Remembering</h3><p>Today shows your next step and what you have seen, tried, explained and remembered. Recall asks your questions again shortly before you would forget them.</p><h3>What counts</h3><p class="summary">Use PDF to inspect all ' +
       pageCount +
       ' pages. Visual pauses highlight material to inspect. Only finished audio and confirmed stops count toward coverage. Tests and notes save on this Mac. Coached or deferred answers return tomorrow. The examiner checks your explanation and a new case. Use Record answer or type, then check the transcript before submitting.</p><div class="actions">' +
       btn('Visual library', 'looks()') +
@@ -694,6 +820,10 @@ function completeChapter() {
 document.addEventListener('keydown', (e) => {
   if (e.key === ' ' && e.target.closest?.('button,a,summary')) return // it presses them, as everywhere else
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key // Caps Lock changes no shortcut
+  if (e.metaKey && !e.altKey && !e.ctrlKey && key === 'f' && !dlg.open) {
+    e.preventDefault()
+    return search()
+  }
   if (e.altKey || e.metaKey || e.ctrlKey || e.target.matches('input:not([type=range]),textarea,select'))
     return
   if (dlg.open) {
@@ -713,6 +843,8 @@ document.addEventListener('keydown', (e) => {
     r: restart,
     p: () => page(),
     b: mark,
+    n: () => openNote(),
+    '/': search,
     '?': help,
   }[key]
   if (fn) {
@@ -848,3 +980,4 @@ function calculate() {
 }
 
 draw()
+drawNoteButton()
