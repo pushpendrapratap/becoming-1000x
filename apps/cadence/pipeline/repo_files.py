@@ -44,18 +44,21 @@ SKIPPED_NAMES = re.compile(
 # A name with one of these words is left out, unless it is tracked source code.
 SECRET_WORDS = re.compile(r"secret|credential", re.I)
 # Even as tracked source, a file or folder with one of these names is where keys are written down.
-SECRET_STEMS = set("""
-    secret secrets credential credentials client_secret client_secrets local_secrets
-    """.split())
+# The name counts up to its first dot, as in secrets.production.js, and so does one that ends like
+# prod_secrets.py or aws-credentials.sh.
+SECRET_STEMS = set("secret secrets credential credentials".split())
+SECRET_ENDINGS = tuple(mark + stem for mark in "_-" for stem in SECRET_STEMS)
 SOURCE_SUFFIXES = tuple("""
     .py .pyi .js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .go .rs .c .h .cc .cpp .cxx .hpp
     .hh .cu .cuh .hip .m .mm .metal .java .kt .kts .scala .cs .swift .rb .php .sh .bash .zsh .sql
     .lua .ex .exs .zig .dart .r .jl .proto
     """.split())
-# A key with its material, not a mention of one: encrypted keys have header lines before it.
+# A key with its material, not a mention of one: encrypted keys have header lines before it. A
+# notebook saves every line as a string of its own, so quotes and a comma can stand between them.
+LINE_END = r'(?:\\r|\\n|\s|",\s*")+'
 PRIVATE_KEY = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:\\r|\\n|\s)+"
-    r"(?:[\w-]+:[^\n\\]*(?:\\r|\\n|\s)+)*[A-Za-z0-9+/=]{24}"
+    rf"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----{LINE_END}"
+    rf"(?:[\w-]+:[^\n\\]*{LINE_END})*[A-Za-z0-9+/=]{{24}}"
 )
 LISTED_SKIPS = 200
 # Only for the estimate before an import, which opens no file. The import looks inside instead.
@@ -95,7 +98,13 @@ class Skipped(Counter):
     def add(self, name, why):
         self[why] += 1
         if len(self.files) < LISTED_SKIPS:
-            self.files.append([name, why])
+            self.files.append([_printable(name), why])
+
+
+def _printable(name):
+    """A name as it can be saved. Bytes that are not UTF-8 arrive as half characters, which
+    Apple's JSON reader refuses, so the app could not open the edition."""
+    return name.encode("utf-8", "replace").decode()
 
 
 def decode_source(name, data):
@@ -139,9 +148,10 @@ def open_repository(location, skipped, branch=""):
     if location.startswith("https://"):
         return _download_from_github(location, branch, skipped)
     folder = _find_folder(location)
-    if branch:
-        return _open_branch(folder, branch, skipped)
-    return _open_folder(folder, skipped)
+    opened = _open_branch(folder, branch, skipped) if branch else _open_folder(folder, skipped)
+    # The title is the only name besides the skipped ones that no filter has checked.
+    title, revision, files = opened
+    return _printable(title), revision, files
 
 
 def survey_repository(location):
@@ -197,7 +207,7 @@ def read_history(location, branch=""):
         log = _git(
             folder, "log", "-z", "--no-show-signature", "--no-ext-diff", "--no-textconv",
             f"--max-count={MAX_COMMITS}", "--no-merges", "--no-renames",
-            "--name-only", "--relative", "--encoding=UTF-8", "--format=%x00%h%x00%as%x00%s%x00%b",
+            "--name-only", "--relative", "--encoding=UTF-8", "--format=%x00%h%x00%as%x00%B",
             _find_commit(folder, branch) if branch else "HEAD", "--", ".", timeout=PATIENCE,
         )  # fmt: skip
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -205,7 +215,8 @@ def read_history(location, branch=""):
     history = []
     fields = iter(log.decode(errors="replace").split("\0")[1:])
     for commit in fields:
-        date, subject, body = next(fields), next(fields), next(fields)
+        date = next(fields)
+        subject, body = _split_message(next(fields))
         # An empty field ends the list of files. A line break comes before the first one.
         files = [name.lstrip("\n") for name in takewhile(bool, fields)]
         history.append(
@@ -218,6 +229,14 @@ def read_history(location, branch=""):
             )
         )
     return history
+
+
+def _split_message(message):
+    """(subject, body). People's lines go before the split, because Git's own subject joins every
+    line down to the first blank one, with a trailer that follows it without one."""
+    message = PEOPLE.sub("", message[: 10 * (MAX_SUBJECT + MAX_BODY)]).strip()
+    subject, *body = re.split(r"\n[ \t\r]*\n", message, maxsplit=1)
+    return " ".join(line.strip() for line in subject.splitlines()), "".join(body)
 
 
 def _shorten(message, limit):
@@ -239,8 +258,8 @@ def is_allowed(name, tracked=False):
         if part in SKIPPED_FOLDERS and not (tracked and is_folder and part in TRACKED_SOURCE_FOLDERS):
             return False
         if SECRET_WORDS.search(part):
-            stem = (part if is_folder else Path(part).stem).lower().lstrip(".")
-            if not source or stem in SECRET_STEMS:
+            stem = part.lower().lstrip(".").partition(".")[0]
+            if not source or stem in SECRET_STEMS or stem.endswith(SECRET_ENDINGS):
                 return False
     return True
 

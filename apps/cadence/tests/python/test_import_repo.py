@@ -20,6 +20,19 @@ import vllm_course
 from edition import read_script
 
 
+def apple_reads(path):
+    """Whether NSJSONSerialization, which the app uses, can read a file. True off a Mac."""
+    if not shutil.which("osascript"):
+        return True
+    script = (
+        'ObjC.import("Foundation"); function run(a) {'
+        " var data = $.NSData.dataWithContentsOfFile(a[0]);"
+        " return !$.NSJSONSerialization.JSONObjectWithDataOptionsError(data, 0, null).isNil() }"
+    )
+    command = ["osascript", "-l", "JavaScript", "-e", script, str(path)]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout == "true\n"
+
+
 class ImportRepoTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -409,6 +422,68 @@ class ImportRepoTests(unittest.TestCase):
         self.git(self.repo, "branch", "-M", "main")
         self.assertEqual(self.install_folder(self.repo, "main")[1], sorted(tracked))
 
+    def test_secret_names_with_a_second_dot_or_a_prefix(self):
+        """A key file stays a key file when its name says which environment it is for."""
+        self.git(self.repo, "init", "-q")
+        hidden = (
+            "config/secrets.production.js config/Secrets.Prod.ts config/credentials.local.py"
+            " config/secrets.dev.sh src/prod_secrets.py src/aws_credentials.py src/app-credential.go"
+            " src/stripe_secret.rb prod-secrets/db.py secrets.d/db.py .secrets.backup.py"
+            " .env.production.local"
+        ).split()
+        kept = "main.py src/secrets_test_helpers.py src/tokenizer.py src/secretary.py".split()
+        for name in [*hidden, *kept]:
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_text("value = 1\n")
+        self.git(self.repo, "add", "-A", "-f")
+        self.assertEqual(self.install_folder(self.repo)[1], sorted(kept))
+
+    def test_a_key_in_a_notebook_stays_out(self):
+        """A notebook saves each line of a cell as a string of its own."""
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj"
+        for name, header in [("plain.ipynb", []), ("locked.ipynb", ["Proc-Type: 4,ENCRYPTED", ""])]:
+            lines = ["-----BEGIN PRIVATE KEY-----", *header, body, "-----END PRIVATE KEY-----"]
+            cell = {"cells": [{"source": [line + "\n" for line in lines]}]}
+            (self.repo / name).write_text(json.dumps(cell, indent=1))
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        self.assertEqual(self.install_folder(self.repo)[1], ["main.py"])
+
+    def test_a_name_that_is_not_utf8(self):
+        """Git can hold any bytes as a name. Apple's JSON reader refuses half a character."""
+        self.git(self.repo, "init", "-q", "-b", "main")
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        self.git(self.repo, "add", ".")
+        blob = self.ask_git(self.repo, "rev-parse", ":main.py")
+        self.git(
+            self.repo, "update-index", "--index-info",
+            input=b"100644 " + blob.encode() + b"\tcaf\xe9.txt\n",
+        )  # fmt: skip
+        self.commit(self.repo)
+        for branch in ("main", ""):
+            key, files = self.install_folder(self.repo, branch)
+            self.assertEqual(files, ["main.py"])
+            edition = self.library / key
+            for saved in edition.rglob("*"):
+                if saved.suffix in (".js", ".json"):
+                    self.assertNotRegex(saved.read_text(), r"\\ud[89a-f]", saved.name)
+            self.assertIn("caf?.txt", (edition / "meta.json").read_text())
+            for saved in ("meta.json", "history.json"):
+                self.assertTrue(apple_reads(edition / saved), saved)
+
+    def test_trailers_right_below_the_subject(self):
+        self.git(self.repo, "init", "-q", "-b", "main")
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        self.git(self.repo, "add", ".")
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+        message = (
+            "Retry jobs\nthat fail\nSigned-off-by: Ann Example <ann@example.com>\n"
+            "\nAt night.\nReviewed-by: Cy Sample"
+        )
+        self.git(self.repo, *identity, "commit", "-q", "--cleanup=verbatim", "-m", message)
+        key, _ = self.install_folder(self.repo, "main")
+        (latest,) = json.loads((self.library / key / "history.json").read_text())
+        self.assertEqual((latest["subject"], latest["body"]), ("Retry jobs that fail", "At night."))
+
     def test_other_encodings(self):
         (self.repo / "old.c").write_bytes("// caf\u00e9\nint main(void) {\n}\n".encode("cp1252"))
         (self.repo / "wide.py").write_bytes("def run():\n    pass\n".encode("utf-16"))
@@ -475,6 +550,45 @@ class ImportRepoTests(unittest.TestCase):
             latest = self.install()
         self.assertIn("drills", read_script(latest / "book.js"), "the readable one is used")
         self.assertIn("Could not read", str(shown.call_args_list))
+
+    def test_file_practice_comes_from_every_earlier_edition(self):
+        """An older edition can be the one opened last, and another project can share the name."""
+
+        def write(folder, *names):
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                (folder / f"{name}.py").write_text(f"def {name}_task(job):\n    return job\n")
+
+        def practise(edition, name, level, when):
+            files = [file["path"] for file in read_script(edition / "pages.js")]
+            at = edition / "progress.json"
+            saved = json.loads(at.read_text()) if at.exists() else {"drills": {}}
+            saved["drills"][str(files.index(f"{name}.py"))] = {"level": level}
+            at.write_text(json.dumps(saved))
+            os.utime(at, (when, when))
+
+        def carried(edition):
+            files = read_script(edition / "pages.js")
+            drills = read_script(edition / "book.js").get("drills", {})
+            return {files[int(n)]["path"]: drill["level"] for n, drill in drills.items()}
+
+        write(self.repo, "a", "b", "c")
+        first = self.install()
+        practise(first, "a", 1, 1000)
+        practise(first, "b", 1, 1000)
+        write(self.repo, "d")
+        second = self.install()
+        practise(second, "b", 2, 2000)
+        practise(second, "c", 2, 2000)
+        os.utime(first / "progress.json", (3000, 3000))  # looked at once more
+        # Another project in a folder of the same name was practised last.
+        other = self.repo.parent / "other" / self.repo.name
+        write(other, "z")
+        stranger = self.library / import_repo.install(str(other), self.library)
+        practise(stranger, "z", 5, 4000)
+        write(self.repo, "e")
+        # The newest record of each file, by when its edition was last saved.
+        self.assertEqual(carried(self.install()), {"a.py": 1, "b.py": 1, "c.py": 2})
 
     def test_names_in_indented_trailers(self):
         message = (
