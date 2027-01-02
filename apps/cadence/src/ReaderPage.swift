@@ -36,6 +36,7 @@ extension ReaderWindow {
         view = web
         pageWasLoaded = false
         window.contentView = view
+        applyZoom()
         view.navigationDelegate = self
         view.loadFileURL(page, allowingReadAccessTo: Locations.reader)
     }

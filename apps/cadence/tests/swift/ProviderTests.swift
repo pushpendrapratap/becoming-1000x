@@ -13,6 +13,7 @@ import JavaScriptCore
         await transcription()
         macVoices()
         shelf()
+        zoom()
         try graders()
         gradesInsideOtherText()
         reasonsOfAFailure()
@@ -882,6 +883,32 @@ import JavaScriptCore
             try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.path)
         }
         print("PASS list of the library")
+    }
+
+    static func zoom() {
+        var all = [Zoom.steps[0]]
+        while Zoom.larger(than: all.last!) != all.last! { all.append(Zoom.larger(than: all.last!)) }
+        precondition(all == Zoom.steps && all.first == 0.8 && all.last == 1.8 && all.contains(1))
+        precondition(all.dropFirst().allSatisfy { Zoom.larger(than: Zoom.smaller(than: $0)) == $0 })
+        precondition(Zoom.smaller(than: 0.8) == 0.8)
+        precondition(Zoom.restored(1.4) == 1.4 && Zoom.restored(0) == 1 && Zoom.restored(50) == 1)
+
+        // A laptop with its menu bar at the top and its Dock at the bottom.
+        let screen = CGRect(x: 0, y: 70, width: 1440, height: 800)
+        precondition(Zoom.leastRoom(at: 1, available: screen.size) == CGSize(width: 900, height: 588))
+        precondition(Zoom.leastRoom(at: 1.25, available: screen.size) == CGSize(width: 1125, height: 735))
+        precondition(Zoom.leastRoom(at: 1.8, available: screen.size) == screen.size)
+        let small = CGRect(x: 100, y: 200, width: 900, height: 620)
+        precondition(Zoom.grow(small, to: CGSize(width: 800, height: 500), on: screen) == small)
+        let grown = Zoom.grow(small, to: CGSize(width: 1000, height: 700), on: screen)
+        precondition(grown == CGRect(x: 100, y: 120, width: 1000, height: 700))  // the same upper left corner
+        for corner in [CGPoint(x: 540, y: 250), CGPoint(x: 0, y: 70)] {
+            for size in [CGSize(width: 1125, height: 767), screen.size] {
+                let window = Zoom.grow(CGRect(origin: corner, size: small.size), to: size, on: screen)
+                precondition(screen.contains(window) && window.size == size)
+            }
+        }
+        print("PASS zoom")
     }
 
     static func macVoices() {

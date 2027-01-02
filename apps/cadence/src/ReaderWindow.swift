@@ -89,7 +89,6 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         super.init()
         speaker.delegate = self
         window.title = "Cadence"
-        window.minSize = NSSize(width: 900, height: 620)
         // What shows before a page is there. White would be a flash at night.
         window.backgroundColor = .paper
         // This object owns the window. AppKit's default would free it a second time on close.
@@ -104,6 +103,22 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+
+    /// Show the page as large as the View menu says. Every new web view needs this. A larger page also
+    /// needs a larger window.
+    func applyZoom() {
+        view?.pageZoom = app.zoom
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        let room = Zoom.leastRoom(at: app.zoom, available: window.contentRect(forFrameRect: screen).size)
+        window.contentMinSize = room
+        // A window in full screen gets its turn when it leaves it.
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        let least = window.frameRect(forContentRect: NSRect(origin: .zero, size: room)).size
+        let frame = Zoom.grow(window.frame, to: least, on: screen)
+        if frame != window.frame { window.setFrame(frame, display: true) }
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) { applyZoom() }
 
     /// Ask before closing, quitting or switching editions while a save has failed.
     func mayLeaveReader() -> Bool {

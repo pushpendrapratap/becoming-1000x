@@ -11,6 +11,7 @@ import MediaPlayer
 ///   ReaderPage.swift         load an edition into the web view, call its JavaScript
 ///   PageStart.swift          what that page knows before its scripts run, and when it may load
 ///   Bridge.swift             handle messages sent by that JavaScript
+///   Zoom.swift               how large the page is shown
 ///   Library.swift            list, open and import editions
 ///   Shelf.swift              read which editions are on disk
 ///   Banner.swift             say that an import has ended, without interrupting the page
@@ -37,7 +38,7 @@ import MediaPlayer
     }
 }
 
-final class AppController: NSObject, NSApplicationDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Every open window. No two show the same edition: see `select` in Library.swift.
     var readers: [ReaderWindow] = []
     /// The window used last. What arrives from outside the app goes there: links and media keys.
@@ -56,6 +57,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     private(set) var voices: [PageStart.Voice] = []
     /// One search after the other, so that the newest list is the one that stays.
     private let voiceSearch = DispatchQueue(label: "Cadence voices", qos: .userInitiated)
+
+    /// How large every window shows its page.
+    #if UITEST
+        private(set) var zoom = 1.0
+    #else
+        private(set) var zoom = Zoom.restored(UserDefaults.standard.double(forKey: "pageZoom"))
+    #endif
 
     /// A link that started the app, kept until the first window exists.
     var launchMoment: URL?
@@ -101,15 +109,30 @@ final class AppController: NSObject, NSApplicationDelegate {
                     ("Open Repository…", "chooseRepo", "O"),
                     ("Examiner Settings…", "examSettings", ","),
                     ("Tutor Settings…", "tutorSettings", "t"),
+                    ("Hide Cadence", "hide:", "h"),
                     ("Quit Cadence", "terminate:", "q"),
                 ]))
         main.addItem(
             menu(
                 "Edit",
                 [
-                    ("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                    ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
                 ]))
+        let view = menu(
+            "View",
+            [
+                ("Actual Size", "actualSize", "0"), ("Zoom In", "zoomIn", "+"), ("Zoom In", "zoomIn", "="),
+                ("Zoom Out", "zoomOut", "-"), ("Enter Full Screen", "toggleFullScreen:", "f"),
+            ])
+        if let items = view.submenu?.items {
+            // On many keyboards "+" is Shift and "=". People press that key without Shift too.
+            items[2].isHidden = true
+            items[2].allowsKeyEquivalentWhenHidden = true
+            items[4].keyEquivalentModifierMask = [.control, .command]
+        }
+        view.submenu?.insertItem(.separator(), at: 4)
+        main.addItem(view)
         let windows = menu("Window", [("Minimize", "performMiniaturize:", "m"), ("Close", "performClose:", "w")])
         main.addItem(windows)
         // macOS lists the open windows at the end of this menu.
@@ -129,6 +152,29 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// A new window starts on the welcome page, which offers an import and the library.
     @objc func newWindow() { openWindow().loadReader() }
+
+    @objc func zoomIn() { show(at: Zoom.larger(than: zoom)) }
+    @objc func zoomOut() { show(at: Zoom.smaller(than: zoom)) }
+    @objc func actualSize() { show(at: 1) }
+
+    /// The same in every window and after the next start.
+    private func show(at newZoom: Double) {
+        zoom = newZoom
+        #if !UITEST
+            UserDefaults.standard.set(newZoom, forKey: "pageZoom")
+        #endif
+        for reader in readers { reader.applyZoom() }
+    }
+
+    /// Dims what would change nothing. macOS asks this for the menu items that arrive here.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(zoomIn): zoom < Zoom.larger(than: zoom)
+        case #selector(zoomOut): zoom > Zoom.smaller(than: zoom)
+        case #selector(actualSize): zoom != 1
+        default: true
+        }
+    }
 
     /// The window that shows this edition, if there is one.
     func reader(showing edition: String) -> ReaderWindow? {
