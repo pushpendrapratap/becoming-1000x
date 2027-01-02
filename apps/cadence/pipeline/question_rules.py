@@ -149,8 +149,12 @@ def is_about(question, asked, answer):
     about = ideas(question) - ASKING
     wanted, given = ideas(asked) - ASKING, ideas(answer)
     own = wanted - given or wanted
+    # The half starts with what it is about, such as "the old queen". A question without that could
+    # mean any queen.
+    subject = [idea for word in WORD.findall(asked) for idea in ideas(word)][:2]
     return (
-        2 * len(about & own) >= min(4, len(own))
+        not about.isdisjoint(subject)
+        and 2 * len(about & own) >= min(4, len(own))
         and len(about & (given - wanted)) <= len(about & own)
         and bool(denials(question)) == bool(denials(asked))
     )
@@ -284,6 +288,12 @@ SEVERAL_ANSWERS = re.compile(
     r"|what (?:is|are) an? .+ (?:of|for|to|in|when|if)\b",
     re.I,
 )
+# Nothing follows from a wish. "What should you do if you want ...?" is a good question.
+WISH = re.compile(
+    r"what happens (?:if|when|once) (?:you|we|users?|the user|people)(?:['’]\w+| are| only| still)*"
+    r" (?:want|wish|hope|prefer|think|wonder|concerned|worried|interested)\b",
+    re.I,
+)
 DEFINITION = re.compile(
     r"what (?:is|are) (?:an? |the )?(?P<word>\S+(?: \S+){0,3}?)(?: called)?\?"
     r"|what does (?P<name>.+?) (?:mean|stand for|do)\?",
@@ -312,6 +322,15 @@ VAGUE = re.compile(
       |\bthe\ (?:system|tool|process|method|approach|concept|feature|technique|script|procedure
       |program|application|technology|solution|situation|scenario)\b
       (?!\ (?:of|for|that|which|to|with|called|from|in)\b)""",
+    re.I | re.X,
+)
+# "Evaluation is difficult" gives an opinion, but neither a reason nor a consequence.
+JUDGES = re.compile(
+    r"""\b(?:is|are|was|were|becomes?|gets?|remains?)
+      \ (?:(?:even|much|very|more|less|far|too|quite|really|also|often|not)\ )*
+      (?:significant|important|crucial|essential|critical|necessary|possible|useful|helpful|valuable
+      |powerful|difficult|hard|harder|easy|easier|challenging|tricky|simple|simpler|complex|complicated
+      |nuanced|clear|clearer|good|better|bad|worse|common|popular)$""",
     re.I | re.X,
 )
 # What an answer can be besides a statement or a thing. One of another kind stands out.
@@ -355,6 +374,8 @@ def _flaw_of_prompt(prompt, around):
         return "asks for a fact"
     if SEVERAL_ANSWERS.match(ask):
         return "has several right answers"
+    if WISH.match(ask):
+        return "asks what a wish leads to"
     if not IDEA.search(ask):
         # The meaning of a word is worth asking for where the book explains it.
         asked = DEFINITION.fullmatch(ask)
@@ -376,6 +397,8 @@ def _defines(text, word):
 def _flaw_of_answers(answer, wrong):
     if any(ON_THE_PAGE.search(text) for text in [answer, *wrong]):
         return "points at the page"
+    if JUDGES.search(answer):
+        return "the answer only judges"
     if any(same_statement(answer, text) for text in wrong) or _said(wrong[0]) == _said(wrong[1]):
         return "two answers say the same"
     times, more = LONGEST

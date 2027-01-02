@@ -66,13 +66,16 @@ def skip_requested():
     return "--interactive" in sys.argv and bool(select.select([sys.stdin], [], [], 0)[0])
 
 
-# What the reader or a user does, such as "when you open the file". Most such sentences describe a
-# step. Of twelve that were tried, two gave a good question, and of 34 others 21.
+# What the reader or a user does, such as "when you open the file". Most such sentences describe a step.
 STEP = re.compile(r"(?:without )?(?:you|we|users?|the user)\b", re.I)
 
 
 def find_halves(passages):
-    """The passages that the model can be asked about, each with its halves, the surest first.
+    """The passages that the model can be asked about, each with its halves, the most promising first.
+
+    Of the questions that the model wrote about a reason, three in four were good, about a case one
+    in two, and about a step or something that the sentence does not name one in three. Where the
+    reason comes first, as in "It was cold, so they left", it mostly asks why it was cold.
 
     The halves are None in a book that is not in English. Nothing here can take its sentences apart,
     so its questions are only judged by their form.
@@ -80,8 +83,13 @@ def find_halves(passages):
     if not is_english(" ".join(passage.sentence for passage in passages)):
         return [(passage, None) for passage in passages]
     found = [(passage, parts) for passage in passages if (parts := halves(passage.sentence))]
-    # The model sees what "it" is, but often leaves the word as it stands.
-    return sorted(found, key=lambda pair: pair[1].unclear or bool(STEP.match(pair[1].asked)))
+
+    def last(pair):
+        parts = pair[1]
+        place = (2 if parts.answer_first else 0) if parts.kind == "why" else 1
+        return parts.unclear or bool(STEP.match(parts.asked)), place
+
+    return sorted(found, key=last)
 
 
 def ask_model(passage, parts, deadline):
@@ -104,6 +112,8 @@ def ask_model(passage, parts, deadline):
             return None
         if parts.unclear and POINTER.search(prompt):
             return None
+        if len(ideas(parts.answer) - ideas(prompt)) < 2:
+            return None  # the question says it already
         false = with_answer(passage.sentence, parts.answer, _inside(wrong, f"{prompt} {passage.around}"))
     page = passage.page
     return Question(page, f"Page {page}", prompt, answer, wrong, other, passage.sentence, false)

@@ -157,6 +157,22 @@ class TextTests(unittest.TestCase):
             self.assertIn(q.reason, unclear)
             self.assertNotRegex(q.prompt, r"^What happens .+ (its|them|it)\b")
 
+    def test_what_is_no_reason_is_not_given_as_one(self):
+        # "Not because" can deny the whole or only the reason. The form does not tell which.
+        denied = (
+            "A strong hive does not lose its honey because the winter lasts for months.",
+            "The guards do not sting a visitor because the smell of smoke upsets them.",
+            "Hornets never rob a healthy colony because the summer was dry and hot.",
+            "The price of wax is not rising because candles have become fashionable.",
+        )
+        for q in self.ask(*HIVE, (8, " ".join(denied)), avoid=sentences(HIVE)):
+            self.assertIn(q.reason, denied)
+            self.assertNotRegex(q.prompt, r"Why\?$")
+        # A comma makes it clear.
+        clear = [sentence.replace(" because", ", because") for sentence in denied]
+        questions = self.ask(*HIVE, (8, " ".join(clear)), avoid=sentences(HIVE))
+        self.assertTrue(any(q.prompt.endswith("Why?") for q in questions))
+
     def test_sentences_of_other_tests_are_not_asked_about_again(self):
         first = self.ask(*HIVE)
         again = self.ask(*HIVE, avoid=[q.reason for q in first])
@@ -260,6 +276,8 @@ class RuleTests(unittest.TestCase):
             dict(prompt="What happens to a hive that loses its old queen?"),
             dict(prompt="Why do bees know that the old queen has to leave?"),
             dict(prompt="What happens if the old queen can no longer fly?"),
+            dict(prompt="What should you do if you want to keep the old queen?"),
+            dict(answer="The cells of the new queens are closed"),
             dict(prompt="Why is the scent of an old queen weaker than that of a new one?"),
             dict(prompt="How do an old and a new queen differ, and why do the two never share a hive?"),
             dict(answer="The new queens are still in their cells for some days"),
@@ -302,6 +320,10 @@ class RuleTests(unittest.TestCase):
             ("does not say what it is about", dict(prompt="Why does the other one leave the hive?")),
             ("does not say what it is about", dict(prompt="What happens if the first one leaves?")),
             ("does not say what it is about", dict(prompt="Why is there a difference between both?")),
+            ("asks what a wish leads to", dict(prompt="What happens if you want to see the old queen?")),
+            ("asks what a wish leads to", dict(prompt="What happens when we think of an old queen?")),
+            ("the answer only judges", dict(answer="The cells of new queens are more important")),
+            ("the answer only judges", dict(answer="The new queens become significant")),
             ("two answers say the same", dict(wrong="The new queen is still in its cell")),
             ("two answers say the same", dict(wrong="New queens are in their cells")),
             ("two answers say the same", dict(other="In May the new queens are still in their cells")),
@@ -331,6 +353,8 @@ class HalvesTests(unittest.TestCase):
                 "why", "Bees form a cluster in winter", cold),
             "But a single bee freezes, so the bees form a cluster (a tight, round one) in winter.": (
                 "why", "the bees form a cluster in winter", cold),
+            "Bees do not fly in winter, because a single bee freezes.": (
+                "why", "Bees do not fly in winter", cold),
             "A single bee freezes, which means that the bees have to form a cluster.": (
                 "why", "the bees have to form a cluster", cold),
             "If a cluster uses the same honey for a week, the whole colony freezes.": (
@@ -357,18 +381,20 @@ class HalvesTests(unittest.TestCase):
         }.items():
             self.assertEqual(halves(sentence).unclear, unclear, sentence)
 
-    def test_ideas_that_are_named_in_full_are_asked_about_first(self):
-        for sentence, comes_first in {
-            "If a hive loses its queen in winter, all of its bees die before spring.": True,
-            # The model does not always say what "it" is, and a step teaches less than an idea.
-            "A hive can lose all of its honey if a hornet blocks its entrance.": False,
-            "When you open a hive in winter, the whole colony loses its warmth.": False,
-            "Once the user of a hive tool lifts the lid, the guards raise the alarm.": False,
-            "We weigh a hive in autumn because the colony has to live on its honey.": False,
-        }.items():
-            passages = [Passage(1, text, text, 0) for text in (sentence, FOREST)]
+    def test_reasons_are_asked_about_first_and_steps_last(self):
+        case = "If a hive loses its queen in winter, all of its bees die before spring."
+        # Here the model often asks for the first half, although that is the answer.
+        turned = "The roots of old trees hold the loose sand, so the shore survives every storm."
+        for last in (
+            # The model does not always say what "it" is.
+            "A hive can lose all of its honey if a hornet blocks its entrance.",
+            "When you open a hive in winter, the whole colony loses its warmth.",
+            "Once the user of a hive tool lifts the lid, the guards raise the alarm.",
+            "We weigh a hive in autumn because the colony has to live on its honey.",
+        ):
+            passages = [Passage(1, text, text, 0) for text in (last, turned, case, FOREST)]
             order = [passage.sentence for passage, _ in find_halves(passages)]
-            self.assertEqual(order, [sentence, FOREST] if comes_first else [FOREST, sentence])
+            self.assertEqual(order, [FOREST, case, turned, last])
 
     def test_other_sentences_are_left_to_the_words_of_the_book(self):
         for sentence in (
@@ -378,6 +404,8 @@ class HalvesTests(unittest.TestCase):
             "Figure 4.2 shows a cluster because a single bee freezes in winter.",
             "The keeper does not know if the old queen is still alive.",
             "When opening a hive in winter, the whole colony loses warmth.",
+            # This may mean that the long winter is no reason.
+            "A strong hive does not lose its honey because the winter lasts for months.",
             # What you can do is one way of several, not what happens.
             "If a colony is strong in spring, you can divide it into two hives.",
             # These have no clear opposite, so a wrong answer would say the same in other words.
@@ -399,6 +427,7 @@ class HalvesTests(unittest.TestCase):
             "Why are the new queens still in their cells?": False,
             "Why do scouts inspect every tree?": False,
             "Why does the old queen not leave the hive first?": False,
+            "Why is leaving the hive first so common?": False,  # does not say who leaves
         }.items():
             self.assertEqual(is_about(question, asked, answer), fits, question)
         pollen = halves("Without fresh pollen in the combs, the nurse bees stop feeding the larvae.")
@@ -462,6 +491,12 @@ DRONES = written(
     "The drones attack the young larvae",
     "The drones carry mites into the hive",
 )
+COMBS = written(
+    "Why do beekeepers replace old combs?",
+    "The cells shrink with every generation",
+    "The dark wax attracts hungry hornets",
+    "The old honey in them turns sour",
+)
 MITES = written(
     "Why does a treatment work best without brood?",
     "Mites hide in the sealed cells",
@@ -489,7 +524,8 @@ DRY_AIR = written(
 ABOUT_A_FIGURE = written(
     "What is the purpose of figure 4.2?", "To show a smoker", "To show a hive", "To show a queen"
 )
-FIRST, ALL = (CLUSTER, QUEEN, DRONES, MITES), (CLUSTER, QUEEN, DRONES, MITES, NO_HONEY, WATER, DRY_AIR)
+FIRST = (CLUSTER, QUEEN, DRONES, COMBS)
+ALL = (*FIRST, MITES, NO_HONEY, WATER, DRY_AIR)
 
 
 class Model:
@@ -581,17 +617,26 @@ class ModelTests(unittest.TestCase):
             with self.subTest(bad):
                 model = Model(instead={QUEEN["answer"]: bad})
                 questions, by_ai, _ = self.ask(model)
-                self.assert_asks(questions, CLUSTER, WATER, DRONES, MITES)
+                self.assert_asks(questions, CLUSTER, WATER, DRONES, COMBS)
                 self.assertTrue(by_ai)
                 # The same text would give the same bad question again.
                 self.assertEqual(len(set(model.asked())), 5)
+
+    def test_a_question_does_not_say_its_answer(self):
+        told = {
+            **CLUSTER,
+            "question": "Why do bees form a tight cluster to keep warm in winter?",
+            "wrong": "The bees guard the queen against hornets",
+        }
+        questions, _, _ = self.ask(Model(instead={CLUSTER["answer"]: told}))
+        self.assert_asks(questions, NO_HONEY, QUEEN, DRONES, COMBS)
 
     def test_the_book_gives_a_question_where_the_model_writes_none(self):
         model = Model(FIRST, {QUEEN["answer"]: ABOUT_A_FIGURE})
         questions, by_ai, _ = self.ask(model)
         self.assertTrue(by_ai)
         self.assertLessEqual(len(model.requests), 4 * pdf_questions.MOST_TRIES)
-        self.assert_asks([questions[0], *questions[2:]], CLUSTER, DRONES, MITES)
+        self.assert_asks([questions[0], *questions[2:]], CLUSTER, DRONES, COMBS)
         self.assertIn(questions[1].reason, sentences(HIVE))
         self.assertNotIn("figure", questions[1].prompt)
 
@@ -649,7 +694,8 @@ class ModelTests(unittest.TestCase):
 
     def test_the_sentence_of_the_book_is_the_reason(self):
         wrong = {**QUEEN, "wrong": "Scouts bring the queen to a tree"}
-        cluster, queen, _, mites = self.ask(Model(instead={QUEEN["answer"]: wrong}))[0]
+        model = Model(instead={QUEEN["answer"]: wrong, COMBS["answer"]: ABOUT_A_FIGURE})
+        cluster, queen, _, mites = self.ask(model)[0]
         self.assertIn(cluster.reason, sentences(HIVE))
         # The page offers it beside the same sentence with the wrong answer in it.
         self.assertEqual(model_questions._inside("CO2 fills the hive", "The hive"), "CO2 fills the hive")
@@ -664,7 +710,7 @@ class ModelTests(unittest.TestCase):
     def test_a_text_that_is_declined_costs_one_question(self):
         model = Model(instead={CLUSTER["answer"]: Refused("declined (guardrailViolation)")})
         questions, by_ai, printed = self.ask(model)
-        self.assert_asks(questions, NO_HONEY, QUEEN, DRONES, MITES)
+        self.assert_asks(questions, NO_HONEY, QUEEN, DRONES, COMBS)
         self.assertEqual((by_ai, printed), (True, ""))
 
     def test_a_model_that_stops_answering_costs_only_what_is_missing(self):

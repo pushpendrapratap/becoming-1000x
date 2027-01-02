@@ -208,6 +208,8 @@ def _pair(passage):
         comes_second = match.start("cue") > match.start(form)
         if PRONOUN.match(cue) or POINTING.match(cue) or _is_unclear(cue, comes_second):
             return None
+        if form == "reason" and _may_deny(match):
+            return None
         if len(ideas(cue) - THINGS) < 2 or len(ideas(answer) - ideas(cue)) < 2:
             return None
         kind = "reason" if form == "reason" else _kind(answer, form)
@@ -229,6 +231,15 @@ def _is_unclear(half, comes_second):
     return points_back(half) or (comes_second and bool(POINTER.search(half)))
 
 
+def _may_deny(match):
+    """Whether a sentence may say what is no reason, as in "It is not good because it is new".
+
+    With a comma before "because" it gives a reason.
+    """
+    claim_first = match.end("cue") < match.start("reason")
+    return claim_first and match.string[match.end("cue")] != "," and denials(match["cue"]) > 0
+
+
 def _lacks_subject(cue, kind):
     """Whether the half does not say who or what it is about, as in "given more data".
 
@@ -244,6 +255,7 @@ class Halves(NamedTuple):
     kind: str  # "why", "if" or "should"
     asked: str  # what the question is about
     answer: str
+    answer_first: bool  # whether the sentence starts with the answer, as in "It was cold, so they left"
     unclear: bool  # whether asked has a word such as "it" for something that it does not name
 
 
@@ -279,10 +291,10 @@ def halves(sentence):
             kind, answer = "why", "reason"
         elif "follows" in prompt:
             kind, asked, answer = "why", "result", "cue"  # the first half is the reason
-        asked_second = match.start(asked) > match.start(answer)
+        answer_first = match.start(answer) < match.start(asked)
         asked, answer = match[asked].strip(), _capital(match[answer].strip())
         answer = _capital(CONNECTIVE.sub("", answer))
-        first = answer if asked_second else asked  # the one that was cut off in the middle
+        first = answer if answer_first else asked  # the one that was cut off in the middle
         if (
             NOT_AN_END.search(first)
             or UNNAMED.search(re.sub(r"\bthe same\b", "the", answer, flags=re.I))
@@ -296,14 +308,16 @@ def halves(sentence):
             return None
         if kind == "if" and OPTION.match(answer):
             return None
+        if "reason" in match.groupdict() and _may_deny(match):
+            return None
         if kind == "if" and (_kind(answer, "result") == "advice" or SOMETHING_SHOULD.match(answer)):
             kind = "should"
         if kind != "why" and _lacks_subject(asked, "advice" if kind == "should" else kind):
             return None
-        unclear = _is_unclear(asked, asked_second)
+        unclear = _is_unclear(asked, answer_first)
         if match.groupdict().get("word") == "Without":
             asked = f"without {asked}"  # or a question about the opposite would fit
-        return Halves(kind, asked, answer, unclear)
+        return Halves(kind, asked, answer, answer_first, unclear)
     return None
 
 
