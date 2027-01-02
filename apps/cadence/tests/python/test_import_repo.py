@@ -453,6 +453,29 @@ class ImportRepoTests(unittest.TestCase):
         self.install()
         self.assertEqual((old.exists(), running.exists()), (False, True))
 
+    def test_file_practice_moves_to_the_next_edition(self):
+        for name in ("a", "b", "c"):
+            (self.repo / f"{name}.py").write_text(f"def {name}_task(job):\n    return job\n")
+        old = self.install()
+        drill = {"attempts": 2, "level": 1, "due": 20000, "next": 1}
+        progress = json.dumps({"i": 4, "drills": {"1": drill, "2": drill}})
+        (old / "progress.json").write_text(progress)
+        (self.repo / "a0.py").write_text("def first(job):\n    return job\n")  # renumbers the rest
+        (self.repo / "c.py").write_text("def c_task(job):\n    return None\n")
+        new = self.install()
+        paths = [file["path"] for file in read_script(new / "pages.js")]
+        self.assertEqual(read_script(new / "book.js")["drills"], {str(paths.index("b.py")): drill})
+        self.assertEqual((old / "progress.json").read_text(), progress)
+
+        # Another repository starts fresh, and so does one whose history cannot be read.
+        (new / "progress.json").write_text("{damaged")
+        os.utime(old / "progress.json", (0, 0))
+        (self.repo / "c.py").write_text("def c_task(job):\n    return 1\n")
+        with patch("builtins.print") as shown:
+            latest = self.install()
+        self.assertIn("drills", read_script(latest / "book.js"), "the readable one is used")
+        self.assertIn("Could not read", str(shown.call_args_list))
+
     def test_names_in_indented_trailers(self):
         message = (
             "Squash\n\n    Co-authored-by: Bob Sample <bob@example.com>\n"
