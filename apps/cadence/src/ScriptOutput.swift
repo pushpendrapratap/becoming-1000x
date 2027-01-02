@@ -24,4 +24,12 @@ extension Pipe {
             }
         }
     }
+
+    /// A pipe to the input of a script. macOS ends an app that writes to a script which is no longer
+    /// there. With this flag the write is an error instead.
+    static func toScript() -> Pipe {
+        let pipe = Pipe()
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        return pipe
+    }
 }

@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import MediaPlayer
 
@@ -8,13 +9,21 @@ import MediaPlayer
 ///
 ///   ReaderWindow.swift       one window: the state of its edition, opening and closing it
 ///   ReaderPage.swift         load an edition into the web view, call its JavaScript
+///   PageStart.swift          what that page knows before its scripts run, and when it may load
 ///   Bridge.swift             handle messages sent by that JavaScript
+///   Zoom.swift               how large the page is shown
 ///   Library.swift            list, open and import editions
+///   Shelf.swift              read which editions are on disk
+///   Banner.swift             say that an import has ended, without interrupting the page
 ///   Setup.swift              before the first import, ask who writes lessons and who grades
 ///   HelperSignIn.swift       see how Claude or ChatGPT is signed in, and sign in
 ///   RepositoryOptions.swift  ask which branch to import and who explains it
-///   Narration.swift          neural voice worker and Mac system voices
+///   GitHubAddress.swift      complete the address of a repository as people type it
+///   Narration.swift          read aloud with the neural voice or a Mac system voice
+///   NarrationWorker.swift    keep the script of the neural voice running, recognize its files
+///   Voices.swift             which voices of the Mac are offered, and how fast they speak
 ///   OralAssessment.swift     record, transcribe and grade spoken answers
+///   Transcription.swift      turn a recording into text, and keep it until that worked
 ///   SharedMoments.swift      links that other apps use to return to a passage
 ///   Tutor.swift              have a Claude or ChatGPT account write animated lessons
 ///   TutorMessages.swift      check the lesson messages of the page and the scripts
@@ -30,7 +39,7 @@ import MediaPlayer
     }
 }
 
-final class AppController: NSObject, NSApplicationDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Every open window. No two show the same edition: see `select` in Library.swift.
     var readers: [ReaderWindow] = []
     /// The window used last. What arrives from outside the app goes there: links and media keys.
@@ -45,6 +54,18 @@ final class AppController: NSObject, NSApplicationDelegate {
     var tutorModel = ""
     var tutorCancelled = false
 
+    /// The voices of this Mac that a page can offer. Empty for a moment after the start.
+    private(set) var voices: [PageStart.Voice] = []
+    /// One search after the other, so that the newest list is the one that stays.
+    private let voiceSearch = DispatchQueue(label: "Cadence voices", qos: .userInitiated)
+
+    /// How large every window shows its page.
+    #if UITEST
+        private(set) var zoom = 1.0
+    #else
+        private(set) var zoom = Zoom.restored(UserDefaults.standard.double(forKey: "pageZoom"))
+    #endif
+
     /// A link that started the app, kept until the first window exists.
     var launchMoment: URL?
 
@@ -54,6 +75,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // can make of them, they would hide each other.
         NSWindow.allowsAutomaticWindowTabbing = false
         connectMediaKeys()
+        findVoices()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(findVoices),
+            name: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil)
         let first = openWindow()
         first.queuedMoment = launchMoment
         launchMoment = nil
@@ -85,15 +110,30 @@ final class AppController: NSObject, NSApplicationDelegate {
                     ("Open Repository…", "chooseRepo", "O"),
                     ("Examiner Settings…", "examSettings", ","),
                     ("Tutor Settings…", "tutorSettings", "t"),
+                    ("Hide Cadence", "hide:", "h"),
                     ("Quit Cadence", "terminate:", "q"),
                 ]))
         main.addItem(
             menu(
                 "Edit",
                 [
-                    ("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                    ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
                 ]))
+        let view = menu(
+            "View",
+            [
+                ("Actual Size", "actualSize", "0"), ("Zoom In", "zoomIn", "+"), ("Zoom In", "zoomIn", "="),
+                ("Zoom Out", "zoomOut", "-"), ("Enter Full Screen", "toggleFullScreen:", "f"),
+            ])
+        if let items = view.submenu?.items {
+            // On many keyboards "+" is Shift and "=". People press that key without Shift too.
+            items[2].isHidden = true
+            items[2].allowsKeyEquivalentWhenHidden = true
+            items[4].keyEquivalentModifierMask = [.control, .command]
+        }
+        view.submenu?.insertItem(.separator(), at: 4)
+        main.addItem(view)
         let windows = menu("Window", [("Minimize", "performMiniaturize:", "m"), ("Close", "performClose:", "w")])
         main.addItem(windows)
         // macOS lists the open windows at the end of this menu.
@@ -114,6 +154,29 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// A new window starts on the welcome page, which offers an import and the library.
     @objc func newWindow() { openWindow().loadReader() }
 
+    @objc func zoomIn() { show(at: Zoom.larger(than: zoom)) }
+    @objc func zoomOut() { show(at: Zoom.smaller(than: zoom)) }
+    @objc func actualSize() { show(at: 1) }
+
+    /// The same in every window and after the next start.
+    private func show(at newZoom: Double) {
+        zoom = newZoom
+        #if !UITEST
+            UserDefaults.standard.set(newZoom, forKey: "pageZoom")
+        #endif
+        for reader in readers { reader.applyZoom() }
+    }
+
+    /// Dims what would change nothing. macOS asks this for the menu items that arrive here.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(zoomIn): zoom < Zoom.larger(than: zoom)
+        case #selector(zoomOut): zoom > Zoom.smaller(than: zoom)
+        case #selector(actualSize): zoom != 1
+        default: true
+        }
+    }
+
     /// The window that shows this edition, if there is one.
     func reader(showing edition: String) -> ReaderWindow? {
         edition.isEmpty ? nil : readers.first { $0.key == edition }
@@ -128,6 +191,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     func quietAll(except speaker: ReaderWindow) {
         for reader in readers where reader !== speaker && !reader.key.isEmpty {
             reader.js("quietForOtherWindow()")
+        }
+    }
+
+    /// At the start, and when a voice was added or removed in System Settings. Every window would stand
+    /// still meanwhile if this ran on the main thread.
+    @objc private func findVoices() {
+        voiceSearch.async { [weak self] in
+            let found = MacVoice.offered()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.voices = found
+                for reader in self.readers { reader.offerVoices() }
+            }
         }
     }
 
@@ -166,8 +242,21 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Quitting
 
+    /// The job that writes lessons ends with the app. A walkthrough can take half an hour, so ask.
+    private func mayStopWriting() -> Bool {
+        guard tutorJob?.isRunning == true else { return true }
+        let question = NSAlert()
+        question.messageText = "Lessons are still being written"
+        question.informativeText =
+            "Quitting ends that. Finished lessons are kept. What is being written now is lost, but still counts as your usage."
+        question.addButton(withTitle: "Keep Writing")
+        question.addButton(withTitle: "Quit")
+        return question.runModal() == .alertSecondButtonReturn
+    }
+
     /// Every window with a failed save asks before the app quits. The first "Stay" ends the asking.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard mayStopWriting() else { return .terminateCancel }
         let asking = readers.filter(\.unsaved)
         for (position, reader) in asking.enumerated() where !reader.mayLeaveReader() {
             // The app stays open, so the windows that agreed to discard still have changes to lose.

@@ -57,7 +57,7 @@ def is_whole(file):
                 with wave.open(stream) as wav:
                     size = wav.getnframes() * wav.getnchannels() * wav.getsampwidth()
                     return size >= MINIMUM_BYTES and len(wav.readframes(wav.getnframes())) == size
-            except (wave.Error, EOFError):
+            except (wave.Error, EOFError, RuntimeError):  # the last one for a damaged length
                 return False
         # An m4a file is a row of boxes, each starting with its length. A file that was cut off
         # ends inside one, or lacks the box that describes the sound (moov) or holds it (mdat).

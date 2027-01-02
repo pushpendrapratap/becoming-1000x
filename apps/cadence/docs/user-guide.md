@@ -21,13 +21,13 @@ The voice that reads books aloud is not part of this. It always runs on this Mac
 - **Your code:** drop a project folder, or press ⇧⌘O. Cadence copies the readable files and never changes or runs the project. In a Git checkout, or a folder inside one, it leaves out the files that Git ignores.
 - **Public GitHub repository:** open **Library → GitHub URL**. The address works with or without `https://`.
 
-The first window shows the same three ways in, your library, and how far a running import has come. Inside a book you can close the panel of a running import or open something else. The import goes on, and ⌘O shows it again.
+The first window shows the same three ways in, your library, and how far a running import has come. Inside a book you can close the panel of a running import or open something else. The import goes on, and ⌘O shows it again. When it has ended, a line below the title bar offers to open the new edition. What you are doing is not interrupted.
 
 For code, a sheet asks two things. **Branch** is `main` or `master` unless you pick another, and **Files on disk now** includes changes you have not committed, but not a new file that was never added to Git. Your working copy and the branch you are on stay as they are. **Explained by** is who writes a [walkthrough](#a-walkthrough-of-the-whole-project). With **Nobody**, nothing is sent and you get the tour that Cadence makes on this Mac.
 
 After an import, **Check this book** appears if Cadence had trouble reading the PDF. The warning describes the original extraction and identifies any affected pages with added spoken descriptions. Opening it leaves your saved progress alone. New imports show the scanned page while reading recognized text. Other pages may still contain errors. Use **Check coverage** for a closer look.
 
-Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable.
+Importing a PDF takes a few minutes because Apple Intelligence writes questions for each chapter. **Use text recall for remaining tests** finishes sooner with fill-in-the-word questions. The same questions are used if Apple Intelligence is unavailable. Your Mac does not go to sleep by itself while it imports or while lessons are written. Only its display may go off.
 
 The first time a PDF opens, Cadence offers to prepare its [animated lessons](#animated-lessons). Choose a tutor if needed. Review the counts for chapter lessons and deep dives, then press **Create** once for the book. **Read without lessons** keeps the import local. Reopening the same PDF skips this prompt.
 
@@ -38,7 +38,7 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 - A new window offers an import and your library. Import, test and take notes in each window as usual. Imports can run in several windows at once.
 - A book or repository is open in one window at a time. If you choose one that is already open, Cadence brings that window to the front. The library marks these **In another window**.
 - One window speaks at a time. Starting the voice in one window pauses the others. Media keys and headphone buttons control the window that is playing, else the one you used last. An open lesson takes them first: play, pause, previous and next step.
-- The **Window** menu lists the open windows. Closing a window stops its voice and its import. Lessons that are being written continue, and they are there when you open that book again.
+- The **Window** menu lists the open windows. Closing a window stops its voice and its import. Lessons that are being written continue while another window is open, and they are there when you open that book again. Closing the last window quits Cadence. It asks first if lessons are still being written.
 - Cadence reopens the book you looked at last, in one window.
 
 ## Listen
@@ -52,6 +52,8 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 | P | Show the page or the source file |
 | ⇧⌘S | Share this passage with Chief of Staff or Memory |
 | Esc | Close a panel |
+| ⌘+ ⌘− | Make everything larger or smaller, in every window. ⌘0 goes back to the actual size |
+| ⌃⌘F | Full screen |
 
 When Cadence names a page, it stops and waits, and shows the figure, listing or table large. **Zoom** and **Full page** show more of the page. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
 
@@ -199,8 +201,8 @@ Every box, arrow and highlighted line links to the place in the source it descri
 
 Open **Cadence → Examiner Settings** (⌘,).
 
-- **Apple** (default) grades on this Mac.
-- **ChatGPT, Claude, Gemini, Grok** are online. Pick **After Apple declines** or **Every answer**. Claude and Gemini use an installed command-line helper or an API key. ChatGPT uses the Codex helper inside its desktop app. Grok needs a key.
+- **Apple** (default) grades on this Mac. If Apple Intelligence is off, or macOS is still preparing it, Cadence says what to do.
+- **ChatGPT, Claude, Gemini, Grok** are online. Pick **After Apple declines** or **Every answer**. Only the second works while Apple Intelligence is off, because then nothing is declined. Claude and Gemini use an installed command-line helper or an API key. ChatGPT uses the Codex helper inside its desktop app. Grok needs a key.
 - **Model** lists what the provider offers (see [Which model](#which-model)). With an API key, enter the key first and then choose a model.
 
 Online grading sends the question, the criteria and your answer. For a PDF these can include short passages of the book, and for a repository they can include code. Audio, the PDF file and your history are never sent.
@@ -237,6 +239,8 @@ Your place, notes and answers for each book are in `progress.json`. If that file
 ## If a book is incomplete
 
 If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Your progress is in a file of its own and stays as it is.
+
+If that file is `meta.json`, the library lists the book as **Unreadable edition** and does not open it. Get the file back from a backup, or import the same PDF again. That keeps your progress, lessons and recordings.
 
 ## Privacy
 
