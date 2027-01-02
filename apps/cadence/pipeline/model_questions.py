@@ -16,17 +16,19 @@ import select
 import subprocess
 import sys
 import time
-from itertools import combinations
 
 import paths
 from edition import Question
 from pdf_pages import clean
 from question_rules import (
     POINTER,
+    WORD,
+    can_be_denied,
+    contradicts,
     ideas,
     is_about,
     is_english,
-    only_swaps_a_word,
+    nearly_the_same,
     quotes,
     says,
     stem,
@@ -83,21 +85,28 @@ STEP = re.compile(r"(?:without )?(?:you|we|users?|the user)\b", re.I)
 def find_halves(passages):
     """The passages that the model can be asked about, each with its halves, the most promising first.
 
-    Of the questions that the model wrote about a reason, three in four were good, about a case one
-    in two, and about a step or something that the sentence does not name one in three. Where the
-    reason comes first, as in "It was cold, so they left", it mostly asks why it was cold.
+    Only those whose answer has a word with a clear opposite, such as "more" or "not", because a wrong
+    answer that contradicts the right one is surely false. Nearly half of the other questions were
+    unusable: a wrong answer was true as well, or said the same in other words. Where the reason comes
+    first, as in "It was cold, so they left", the model mostly asks why it was cold. Steps, and
+    sentences that do not name everything, come last, because they rarely gave a good question.
 
     The halves are None in a book that is not in English. Nothing here can take its sentences apart,
     so its questions are only judged by their form.
     """
     if not is_english(" ".join(passage.sentence for passage in passages)):
         return [(passage, None) for passage in passages]
-    found = [(passage, parts) for passage in passages if (parts := halves(passage.sentence))]
+    found = [
+        (passage, parts)
+        for passage in passages
+        if (parts := halves(passage.sentence))
+        and can_be_denied(WORD.findall(parts.answer))
+        and not (parts.kind == "why" and parts.answer_first)
+    ]
 
     def last(pair):
         parts = pair[1]
-        place = (2 if parts.answer_first else 0) if parts.kind == "why" else 1
-        return parts.unclear or bool(STEP.match(parts.asked)), place
+        return parts.unclear or bool(STEP.match(parts.asked)), parts.kind != "why"
 
     return sorted(found, key=last)
 
@@ -116,10 +125,10 @@ def ask_model(passage, parts, deadline):
     # What the text says a sentence further is true, and may be right here as well.
     if says(passage.around, wrong) or says(passage.around, other):
         return None
-    if any(only_swaps_a_word(*two) for two in combinations((answer, wrong, other), 2)):
-        return None
     false = wrong
     if parts:
+        if nearly_the_same(wrong, other) or not all(contradicts(answer, text) for text in (wrong, other)):
+            return None
         if not (is_about(prompt, parts.asked, parts.answer) and quotes(answer, parts.answer)):
             return None
         if parts.unclear and POINTER.search(prompt):

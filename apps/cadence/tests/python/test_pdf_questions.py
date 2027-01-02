@@ -21,7 +21,16 @@ from edition import Question
 from import_pdf import write_tests
 from model_questions import STARTS, NoReply, Refused, find_halves
 from pdf_questions import Passage, write_questions
-from question_rules import NUMBER, flaw, is_about, only_swaps_a_word, quotes, same_wording, says
+from question_rules import (
+    NUMBER,
+    contradicts,
+    flaw,
+    is_about,
+    nearly_the_same,
+    quotes,
+    same_wording,
+    says,
+)
 from text_questions import halves
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
@@ -34,18 +43,18 @@ HIVE = [
         1,
         "A colony keeps its brood equally warm all year. In winter the bees form a tight cluster"
         " because a single bee cannot keep itself warm. When the cluster runs out of honey, the"
-        " whole colony freezes within a few days.",
+        " whole colony freezes within three days.",
     ),
     (
         2,
         "Foragers carry water into the hive on hot afternoons. If the air inside becomes too dry,"
         " the young larvae shrink in their cells. Nurse bees spread the water in thin films so that"
-        " the moisture evaporates quickly.",
+        " the moisture evaporates faster.",
     ),
     (
         3,
         "A strong colony divides in late spring. The old queen leaves the hive first because the new"
-        " queens are still sealed in their cells. Scouts inspect every hollow tree before the swarm"
+        " queens in the sealed cells cannot fly yet. Scouts inspect every hollow tree before the swarm"
         " moves.",
     ),
     (
@@ -130,7 +139,7 @@ class TextTests(unittest.TestCase):
         self.assertEqual(len(set(offered)), 12)
         text = " ".join(sentences(HIVE)).lower()
         turned = [other for other in offered if other.lower() not in text]
-        self.assertEqual(turned, ["The young larvae grow in their cells"])
+        self.assertEqual(turned, ["The moisture evaporates slower", "The young larvae grow in their cells"])
 
     def test_no_question_needs_the_page(self):
         for q in self.ask(*HIVE):
@@ -390,20 +399,34 @@ class HalvesTests(unittest.TestCase):
         }.items():
             self.assertEqual(halves(sentence).unclear, unclear, sentence)
 
+    def find(self, *texts):
+        """The sentences that the model is asked about, in this order."""
+        return [passage.sentence for passage, _ in find_halves([Passage(1, t, t, 0) for t in texts])]
+
+    def test_the_model_is_asked_where_a_wrong_answer_can_contradict_the_right_one(self):
+        asked = (
+            "Beekeepers replace old combs because the cells get smaller with every generation.",
+            "Smoke calms the guards because the scent of the alarm does not reach them.",
+            "If a colony loses its queen in winter, it dies within 90 days.",
+            "If a colony loses its queen in spring, the workers raise three new queens.",
+        )
+        self.assertEqual(sorted(self.find(*asked)), sorted(asked))
+        # To "the roots hold the sand" it wrote "the roots keep the sand" as a wrong answer.
+        self.assertEqual(self.find(FOREST), [])
+        # Here it mostly asks for the first half, although that is the answer.
+        self.assertEqual(self.find("The bees are never cold, so they stay in their cluster all winter."), [])
+
     def test_reasons_are_asked_about_first_and_steps_last(self):
         case = "If a hive loses its queen in winter, all of its bees die before spring."
-        # Here the model often asks for the first half, although that is the answer.
-        turned = "The roots of old trees hold the loose sand, so the shore survives every storm."
+        reason = "Bees form a tight cluster in winter because a single bee cannot keep itself warm."
         for last in (
             # The model does not always say what "it" is.
-            "A hive can lose all of its honey if a hornet blocks its entrance.",
-            "When you open a hive in winter, the whole colony loses its warmth.",
-            "Once the user of a hive tool lifts the lid, the guards raise the alarm.",
-            "We weigh a hive in autumn because the colony has to live on its honey.",
+            "A hive can lose half of its honey if a hornet blocks its entrance.",
+            "When you open a hive in winter, the whole colony gets no warmth for hours.",
+            "Once the user of a hive tool lifts the lid, the guards do not stay calm.",
+            "We weigh a hive in autumn because the colony finds no flowers in winter.",
         ):
-            passages = [Passage(1, text, text, 0) for text in (last, turned, case, FOREST)]
-            order = [passage.sentence for passage, _ in find_halves(passages)]
-            self.assertEqual(order, [FOREST, case, turned, last])
+            self.assertEqual(self.find(last, case, reason), [reason, case, last])
 
     def test_other_sentences_are_left_to_the_words_of_the_book(self):
         for sentence in (
@@ -468,10 +491,26 @@ class HalvesTests(unittest.TestCase):
         ):
             self.assertFalse(quotes(answer, text), answer)
 
+    def test_a_wrong_answer_contradicts_the_right_one(self):
+        for right, wrong, does in (
+            ("The colony gets larger in May", "The colony gets smaller in May", True),
+            ("The colony gets larger in May", "The workers leave the hive", True),
+            ("The scouts cannot find a tree", "The scouts can find a tree", True),
+            ("The colony needs 9 days", "The colony needs 20 days", True),
+            ("The colony needs two days", "The colony needs three days", True),
+            ("Both hives share the same queen", "Both hives share a different queen", True),
+            # Another word for the same, and two things of which both can be true.
+            ("The swarm leaves its old hive", "The swarm quits its old hive", False),
+            ("The scouts cannot find a tree", "The scouts cannot find any honey", False),
+        ):
+            with self.subTest(right, wrong=wrong):
+                self.assertEqual(contradicts(right, wrong), does)
+
     def test_one_other_word_mostly_means_the_same(self):
         for one, other, same in (
             ("The swarm leaves its old hive", "The swarm quits its old hive", True),
             ("The scouts can find a tree", "The scouts might find a tree", True),
+            ("The guards watch the entrance", "The guards watch the entrance carefully", True),
             # These say something else.
             ("The colony gets larger in May", "The colony gets smaller in May", False),
             ("The colony has some honey left", "The colony has no honey left", False),
@@ -484,7 +523,7 @@ class HalvesTests(unittest.TestCase):
             ("The scouts", "The guards", False),
         ):
             with self.subTest(one, other=other):
-                self.assertEqual(only_swaps_a_word(one, other), same)
+                self.assertEqual(nearly_the_same(one, other), same)
 
     def test_a_statement_is_found_wherever_it_starts(self):
         text = "Smoke helps. If we do not see the queen, we cannot tell whether the hive is healthy."
@@ -513,7 +552,7 @@ CLUSTER = written(
 )
 QUEEN = written(
     "Why does the old queen leave the hive first?",
-    "The new queens are still in their cells",
+    "The new queens cannot fly yet",
     "The winter stores are almost empty",
     "The workers no longer bring her food",
 )
@@ -537,13 +576,13 @@ MITES = written(
 )
 NO_HONEY = written(
     "What happens if a cluster of bees runs out of honey in winter?",
-    "The whole colony freezes within days",
+    "The whole colony freezes within three days",
     "The whole colony moves to a warmer tree",
     "The bees form a smaller, tighter cluster",
 )
 WATER = written(
     "Why do nurse bees spread water in thin films?",
-    "The moisture then evaporates quickly",
+    "The moisture then evaporates faster",
     "The larvae drink it more easily",
     "The combs are washed by it",
 )
@@ -636,15 +675,16 @@ class ModelTests(unittest.TestCase):
             ABOUT_A_FIGURE,
             CLUSTER,  # the same question twice
             # Turned round, and an answer that the sentence does not give.
-            written("Why are the new queens still in their cells?", "The old queen leaves the hive first",
+            written("Why can the new queens not fly yet?", "The old queen leaves the hive first",
                     "The workers feed them too late", "The swarm has found no tree"),
             {**QUEEN, "question": "Why do the scouts inspect every hollow tree?"},
             {**QUEEN, "answer": "The scouts have found a tree"},
-            {**QUEEN, "answer": "The new queens are no longer in their cells"},
-            {**QUEEN, "other": "The new queens are in their cells"},
+            {**QUEEN, "answer": "The new queens can fly"},
+            {**QUEEN, "other": "The new queens cannot fly"},
             {**QUEEN, "wrong": "Scouts inspect every hollow tree"},  # true, as the next sentence says
-            # Another word for the same.
-            {**QUEEN, "other": "The new queens are still inside their cells"},
+            # Another word for the same, and a reason that can be true as well.
+            {**QUEEN, "other": "The new queens cannot move yet"},
+            {**QUEEN, "wrong": "The new queens cannot find enough honey"},
             {**QUEEN, "wrong": "The winter stores are almost empty",
                       "other": "The winter stores are nearly empty"},
             {**QUEEN, "answer": "x" * 400},
@@ -687,10 +727,10 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(len(prompts & {item["question"] for item in ALL}), 4)
 
     def test_the_model_has_to_name_what_the_sentence_calls_it(self):
-        text = "A strong colony can lose every scout of the year if a hornet blocks its entrance."
+        text = "A strong colony can lose half of its scouts within a day if a hornet blocks its entrance."
         named = written(
             "What happens if a hornet blocks the entrance of a strong colony?",
-            "The colony can lose every scout of the year",
+            "The colony can lose half of its scouts within a day",
             "The colony can gain new scouts from the nest of the hornet",
             "The guards open a second entrance on the other side",
         )
@@ -704,8 +744,8 @@ class ModelTests(unittest.TestCase):
             self.assertEqual(question in [q.prompt for q in questions], fits)
 
     def test_two_questions_of_a_test_are_not_worded_the_same(self):
-        ten = "The swarm leaves the branch and flies to a hollow oak"
-        twenty = "The dance on the comb stops and every bee warms its wings"
+        ten = "The swarm leaves the branch before noon and flies to a hollow oak"
+        twenty = "The dance on the comb stops after two minutes"
         wrong = "The guards close the entrance with wax", "The nurses carry the larvae outside"
         model = Model(
             (
@@ -730,8 +770,8 @@ class ModelTests(unittest.TestCase):
 
     def test_the_sentence_of_the_book_is_the_reason(self):
         wrong = {**QUEEN, "wrong": "Scouts bring the queen to a tree"}
-        model = Model(instead={QUEEN["answer"]: wrong, COMBS["answer"]: ABOUT_A_FIGURE})
-        cluster, queen, _, mites = self.ask(model)[0]
+        cluster, queen, *_ = self.ask(Model(instead={QUEEN["answer"]: wrong}))[0]
+        no_honey, *_ = self.ask(Model(instead={CLUSTER["answer"]: ABOUT_A_FIGURE}))[0]
         self.assertIn(cluster.reason, sentences(HIVE))
         # The page offers it beside the same sentence with the wrong answer in it.
         self.assertEqual(model_questions._inside("CO2 fills the hive", "The hive"), "CO2 fills the hive")
@@ -739,7 +779,7 @@ class ModelTests(unittest.TestCase):
         for question, expected in (
             (cluster, "In winter the bees form a tight cluster because the queen needs to be guarded."),
             (queen, "The old queen leaves the hive first because scouts bring the queen to a tree."),
-            (mites, "Larvae eat the whole treatment, so a treatment works best in a colony without brood."),
+            (no_honey, "When the cluster runs out of honey, the whole colony moves to a warmer tree."),
         ):
             self.assertEqual(question.misconception, expected)
 

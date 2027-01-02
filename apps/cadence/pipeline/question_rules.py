@@ -149,27 +149,35 @@ def same_statement(one, other):
     return False
 
 
-# Besides opposites, words that make another statement when nothing else differs.
+# Besides opposites and a "not", words of which another one makes another statement.
 TELL_APART = frozenset(
-    """one two three four five six seven eight nine ten first second third last same different""".split()
+    """one two three four five six seven eight nine ten once twice half first second third last same
+    different""".split()
 )
 
 
-def only_swaps_a_word(one, other):
-    """Whether one word is all that differs, and it is neither an opposite nor a number.
+def can_be_denied(words):
+    """Whether one of these words has a clear opposite, such as "more", "before", "not" or a number."""
+    return _turns_round(words) or not TELL_APART.isdisjoint(word.lower() for word in words)
 
-    Where the small model writes that, it is mostly another word for the same, such as "crash" for
-    "fail". A question with two right answers teaches something false, so the few good ones are lost.
-    """
-    first, second = _telling(one), _telling(other)
-    words = [word for word in first if stem(word) not in _said(other)]
-    words += [word for word in second if stem(word) not in _said(one)]
-    return (
-        len(first) == len(second) > 2
-        and len(words) == 2
-        and not _turns_round(words)
-        and TELL_APART.isdisjoint(word.lower() for word in words)
-    )
+
+def _differing(one, other):
+    """The words that only one of two answers has."""
+    first, second = _said(one), _said(other)
+    return [word for word in _telling(one) if stem(word) not in second] + [
+        word for word in _telling(other) if stem(word) not in first
+    ]
+
+
+def contradicts(one, other):
+    """Whether two answers differ in a word with a clear opposite, so that not both can be right."""
+    return can_be_denied(_differing(one, other))
+
+
+def nearly_the_same(one, other):
+    """Whether two answers are alike but for a word, as in "speaks Spanish" and "knows Spanish"."""
+    words = _differing(one, other)
+    return len(_telling(one)) > 2 >= len(words) > 0 and not can_be_denied(words)
 
 
 def is_about(question, asked, answer):
