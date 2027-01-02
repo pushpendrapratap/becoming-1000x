@@ -1,4 +1,4 @@
-"""Create the narration of an edition, one WAV file per passage, in its audio/ folder.
+"""Create the narration of an edition, one file per passage, in its audio/ folder.
 
     narrate.py EDITION            worker used by the app; reads requests from stdin
     narrate.py EDITION --warm     create the first passages and all chapter openings now
@@ -7,40 +7,136 @@
 The worker stays running because loading the voice takes seconds. Each input line is a JSON
 list, most urgent first, and replaces the list before it. An entry is a passage number, or
 "<lesson id>:<step>" for one step of an animated lesson, counting the steps of all its scenes
-from 0. For each entry the worker prints it back once the file exists, or "error". It exits
-when stdin closes.
+from 0. For each entry the worker prints it back once the file exists. It prints
+"failed <entry>" when only that entry cannot be spoken, and "error" when the voice itself does
+not work. It exits when stdin closes, or after 10 minutes with nothing to do, because the loaded
+voice holds several hundred megabytes. The app starts a new one when it needs one.
+
+A recording is <id>.m4a (AAC, about seven times smaller than WAV), or <id>.wav if it could not
+be encoded or was made before. Either one is used as long as it is whole.
 """
 
 import json
+import os
 import queue
 import re
 import signal
+import struct
+import subprocess
 import sys
 import threading
 import traceback
+import wave
 from pathlib import Path
 
 import lesson_format
 import paths
 from edition import read_script
-from voice import audio_id, synthesize, write_wav
+from voice import SAMPLE_RATE, VoiceUnavailable, speakable, synthesize, write_wav
 
 MINIMUM_BYTES = 4000  # less than a tenth of a second means the voice failed
+SILENCE = bytes(SAMPLE_RATE * 3 // 10 * 2)  # 0.3 seconds, for a passage with nothing to say
+IDLE_SECONDS = 600
+BIT_RATE = 48000
+
+
+def is_whole(file):
+    """True if the recording exists and is complete: not empty and not cut off.
+
+    A file that may not be read raises, so that it is never mistaken for a missing one.
+    """
+    try:
+        stream = open(file, "rb")
+    except FileNotFoundError:
+        return False
+    with stream:
+        if file.suffix == ".wav":
+            try:
+                with wave.open(stream) as wav:
+                    size = wav.getnframes() * wav.getnchannels() * wav.getsampwidth()
+                    return size >= MINIMUM_BYTES and len(wav.readframes(wav.getnframes())) == size
+            except (wave.Error, EOFError):
+                return False
+        # An m4a file is a row of boxes, each starting with its length. A file that was cut off
+        # ends inside one, or lacks the box that describes the sound (moov) or holds it (mdat).
+        end = os.fstat(stream.fileno()).st_size
+        position, boxes = 0, set()
+        while position < end:
+            stream.seek(position)
+            head = stream.read(16)
+            if len(head) < 8:
+                return False
+            length, kind = struct.unpack(">I4s", head[:8])
+            if length == 1 and len(head) == 16:  # a long box keeps its length after its name
+                length = int.from_bytes(head[8:], "big")
+            if length < 8:
+                return False
+            position += length
+            boxes.add(kind)
+        return position == end and {b"ftyp", b"moov", b"mdat"} <= boxes
+
+
+def encode(wav, m4a):
+    """Compress a WAV file with the encoder that comes with macOS."""
+    command = ["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", str(BIT_RATE), wav, m4a]
+    subprocess.run(command, check=True, capture_output=True, timeout=120)
+
+
+def save(samples, audio_folder, name):
+    """Publish a recording as <name>.m4a, or as <name>.wav if it cannot be encoded.
+
+    The app plays a file as soon as it exists, so each one appears complete.
+    """
+    try:
+        with paths.preparing(audio_folder / (name + ".m4a")) as unfinished:
+            pcm = unfinished.with_suffix(".wav")
+            write_wav(pcm, samples)
+            encode(pcm, unfinished)
+        return
+    except (OSError, subprocess.SubprocessError) as error:
+        reason = getattr(error, "stderr", None) or error
+        print(f"Kept {name} as WAV, because it could not be compressed: {reason}", file=sys.stderr)
+    with paths.preparing(audio_folder / (name + ".wav")) as unfinished:
+        write_wav(unfinished, samples)
 
 
 def create_audio(item, audio_folder):
-    """Write the audio file of one passage unless it exists already."""
-    if not re.fullmatch(r"[a-zA-Z0-9_-]+", item["id"]):
+    """Make the recording of one passage unless a whole one exists already."""
+    name = item["id"]
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError("Invalid audio name.")
-    file = audio_folder / (item["id"] + ".wav")
-    if file.exists():
-        return
-    samples = synthesize(item["t"])
-    if len(samples) < MINIMUM_BYTES:
-        raise ValueError("Silent segment")
-    # The app plays a file as soon as it exists, so it must appear complete.
-    with paths.preparing(file) as unfinished:
-        write_wav(unfinished, samples)
+    files = [audio_folder / (name + suffix) for suffix in (".m4a", ".wav")]
+    whole = [is_whole(file) for file in files]
+    if not any(whole):
+        # Punctuation alone, such as ">–", gives the voice nothing to say and it would fail.
+        if re.search(r"\w", speakable(item["t"])):
+            samples = synthesize(item["t"])
+            if len(samples) < MINIMUM_BYTES:
+                raise ValueError("Silent segment")
+        else:
+            samples = SILENCE
+        try:
+            save(samples, audio_folder, name)
+        except OSError as error:  # a full or locked disk stops every recording, not just this one
+            raise VoiceUnavailable(f"The recording could not be saved: {error}") from error
+        whole = [is_whole(file) for file in files]
+    # A broken file beside a good one would be picked up by name, so it goes.
+    for file, good in zip(files, whole):
+        if not good:
+            file.unlink(missing_ok=True)
+
+
+def attempt(entry, find, audio_folder):
+    """Make one recording and say on stdout how it went. find() returns what to speak."""
+    try:
+        create_audio(find(), audio_folder)
+        print(entry, flush=True)
+    except VoiceUnavailable:
+        traceback.print_exc()
+        print("error", flush=True)
+    except Exception:
+        traceback.print_exc()
+        print(f"failed {entry}", flush=True)
 
 
 def warm(book, audio_folder):
@@ -54,8 +150,7 @@ def warm(book, audio_folder):
     ]
     for i in order:
         if i < len(items):
-            create_audio(items[i], audio_folder)
-            print(i, flush=True)
+            attempt(i, lambda: items[i], audio_folder)
 
 
 def read_requests(requests):
@@ -101,18 +196,16 @@ def serve(items, audio_folder, lessons):
     wanted = []
     while True:
         if not wanted or not requests.empty():
-            wanted = requests.get()
+            try:
+                wanted = requests.get(timeout=IDLE_SECONDS)
+            except queue.Empty:
+                return
             if wanted is None:
                 return
             if not requests.empty() or not wanted:
                 continue
         i = wanted.pop(0)
-        try:
-            create_audio(lessons.find(i) if isinstance(i, str) else items[i], audio_folder)
-            print(i, flush=True)
-        except Exception:
-            traceback.print_exc()
-            print("error", flush=True)
+        attempt(i, lambda: lessons.find(i) if isinstance(i, str) else items[i], audio_folder)
 
 
 def recordings(edition, items):
@@ -130,7 +223,9 @@ def recordings(edition, items):
         if (type(i) is not int or not 0 <= i < len(items) or i in seen
                 or items[i].get("quiz") or items[i]["id"] != track["source"]
                 or items[i]["p"] != track["p"] or not track["t"].strip()
-                or audio_id(track["t"]) != track["id"]):
+                # The id becomes a file name. It is not recomputed from the text, because a
+                # change to the pronunciation rules would then reject notes that are fine.
+                or not re.fullmatch(r"[0-9a-f]{18}", track["id"])):
             raise ValueError("Invalid listening track or changed source passage.")
         seen.add(i)
     return items + data["tracks"]
