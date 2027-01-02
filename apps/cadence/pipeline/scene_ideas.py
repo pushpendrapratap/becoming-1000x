@@ -45,12 +45,12 @@ date from the source. Show one or two events per step.
    "steps": [{"say": "…", "show": ["jenner"]}, {"say": "…", "show": ["campaign"]},
     {"say": "…", "show": ["jenner>campaign"]}]}
 
-argument: a "claim" and one to seven "parts". "of" names the part or claim that a part belongs to. A
-reason, evidence or an assumption holds it up. An objection or a reply weakens it. Only with
-"strikes": true does it refute: what is struck holds nothing up, and a claim left bare
-sinks. Strike only if the source treats the point as refuted. "by" names who argues. A text
-has up to 110 characters, with five parts 80, six 60, seven 50. "weigh" judges one: it "holds", is
-"weak" or "open".
+argument: a "claim" and one to seven "parts". "of" names what a part belongs to, such as the claim.
+A reason, evidence or an assumption holds it up. An objection or a reply weakens it. Only with
+"strikes": true does it refute: what is struck holds nothing up, and a claim with nothing under it
+sinks. Strike only if the source treats the point as refuted. "by" names who argues. A text has up
+to 110 characters, with five parts 80, six 60, seven 50. "weigh" judges: it "holds", is "weak"
+or "open".
   {"kind": "argument", "claim": {"k": "close", "text": "The town should close Mill Street to cars."},
    "parts": [{"k": "safe", "role": "reason", "of": "close", "text": "Children cross it on their way to school."},
     {"k": "vans", "role": "objection", "of": "safe", "text": "Cars would only move to the next street."},
