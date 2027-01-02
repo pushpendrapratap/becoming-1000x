@@ -205,8 +205,9 @@ async function main() {
   `,
   )
 
-  if (!isCode)
-    return check(
+  // Only an imported book has pictures of whole pages. The stops of the Evals edition are excerpts already.
+  if (!isCode && loadEdition(folder).run('!!book.title'))
+    await check(
       'a visual stop shows its figure alone as soon as its place on the page is known',
       `
       let script
@@ -227,6 +228,8 @@ async function main() {
       assert.doesNotMatch($('stage').innerHTML, /id="crop0"/)
     `,
     )
+
+  if (!isCode) return
 
   await check(
     'number keys in file practice answer the file, not a chapter question',

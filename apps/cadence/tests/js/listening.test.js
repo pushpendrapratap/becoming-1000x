@@ -119,6 +119,9 @@ async function check(name, code, globals) {
   }
 }
 
+/** For a check with a lesson. An old index.html does not name lesson.js, and only a browser adds it then. */
+const checkLesson = (name, code) => loadEdition(folder).run('typeof L') === 'object' && check(name, code)
+
 async function main() {
   // ---- What is asked for
   await check(
@@ -495,7 +498,7 @@ async function main() {
     assert.equal(voiceNow(), 'heart')
   `,
   )
-  await check(
+  await checkLesson(
     'media keys reach an open lesson first',
     `
     const asked = []
@@ -531,7 +534,7 @@ async function main() {
     assert.equal(S.i, first + 1)
   `,
   )
-  await check(
+  await checkLesson(
     'another window silences exact details that are being read, and D works again afterwards',
     `
     let hushed = 0
