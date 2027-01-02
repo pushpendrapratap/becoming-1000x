@@ -16,9 +16,10 @@ import support
 import build_edition
 import import_pdf
 import paths
-from edition import PDF_EDITION_PARTS, is_complete, read_script
+from edition import PDF_EDITION_PARTS, is_complete, missing_files, read_script, write_script
 
 real_compile_book = import_pdf.compile_book
+real_write_tests = import_pdf.write_tests
 
 
 def write_pdf(path, text):
@@ -27,8 +28,39 @@ def write_pdf(path, text):
     document.save(path)
 
 
+def write_book(path):
+    """Two chapters of two pages. Each page has a listing, which gets a visual stop."""
+    document = pymupdf.open()
+    for number, words in enumerate(
+        ("the river", "the harbour", "the market", "the railway"), 1
+    ):
+        page = document.new_page()
+        if number % 2:
+            page.insert_text((72, 120), f"{number // 2 + 1} About {words}", fontsize=20)
+        for line in range(6):
+            page.insert_text(
+                (72, 200 + 30 * line),
+                f"Every spring {words} brings {line + 3} new people to the town because trade grows.",
+            )
+        page.insert_text((72, 420), f"Listing {number}.1. Counting the people of {words}")
+        for row in range(5):
+            code = f"people[{row}] = people[{row}] + {number}"
+            page.insert_text((72, 440 + 14 * row), code, fontname="cour")
+    document.set_toc([[1, "1 About the river", 1], [1, "2 About the market", 3]])
+    document.save(path)
+
+
 def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def contents(folder):
+    """Every file below a folder with what is in it."""
+    return {
+        str(file.relative_to(folder)): file.read_bytes()
+        for file in folder.rglob("*")
+        if file.is_file()
+    }
 
 
 class TemporaryLibrary(unittest.TestCase):
@@ -45,8 +77,15 @@ class TemporaryLibrary(unittest.TestCase):
         progress = contextlib.redirect_stdout(io.StringIO())
         progress.__enter__()
         self.addCleanup(progress.__exit__, None, None, None)
-        for name, value in dict(LIBRARY=self.library, EVALS=self.evals).items():
-            patched = patch.object(paths, name, value)
+        # No test may ask Apple Intelligence for questions, which takes minutes.
+        rules_only = patch.object(
+            import_pdf, "write_tests", lambda sources, use_ai: real_write_tests(sources, False)
+        )
+        for patched in (
+            patch.object(paths, "LIBRARY", self.library),
+            patch.object(paths, "EVALS", self.evals),
+            rules_only,
+        ):
             patched.start()
             self.addCleanup(patched.stop)
 
@@ -56,7 +95,7 @@ class TemporaryLibrary(unittest.TestCase):
 
 
 class ImportPDFTests(TemporaryLibrary):
-    def install(self, compile_book=lambda pdf, folder: real_compile_book(pdf, folder, False)):
+    def install(self, compile_book=real_compile_book):
         with patch.object(import_pdf, "compile_book", compile_book):
             return import_pdf.install(self.pdf)
 
@@ -88,26 +127,188 @@ class ImportPDFTests(TemporaryLibrary):
         self.assertEqual(list(self.library.iterdir()), [self.library / key])
 
     def test_incomplete_edition_is_completed_and_progress_is_kept(self):
+        write_book(self.pdf)
         key = self.install()
         edition = self.library / key
         (edition / "progress.json").write_text('{"i": 1}')
-        book = (edition / "book.js").read_bytes()
-        for damage in ("meta.json", "unreadable", "no title", "pages.js", "tests.js", "book.js"):
+        before = contents(edition)
+        cut_short = [f"pages/{number}.webp" for number in (2, 3, 4)]
+        for damage in (
+            ["meta.json"], ["unreadable"], ["no title"], ["index.html"], ["pages.js"], ["tests.js"],
+            ["source.pdf"], ["half a PDF"], ["figures/1.png"], ["regions.js"], ["pages/3.webp"],
+            # What a copy in alphabetical order leaves behind when it stops in the middle of pages/.
+            [*cut_short, "pages.js", "regions.js", "repairs.js", "rubrics.js", "source.pdf", "tests.js"],
+        ):  # fmt: skip
             with self.subTest(damage=damage):
-                if damage == "unreadable":
-                    (edition / "meta.json").write_text('{"tit')
-                elif damage == "no title":
-                    (edition / "meta.json").write_text('{"pages": 3}')
-                else:
-                    (edition / damage).unlink()
+                for name in damage:
+                    if name == "unreadable":
+                        (edition / "meta.json").write_text('{"tit')
+                    elif name == "no title":
+                        (edition / "meta.json").write_text('{"pages": 3}')
+                    elif name == "half a PDF":
+                        (edition / "source.pdf").write_bytes(before["source.pdf"][:3000])
+                    else:
+                        (edition / name).unlink()
                 with contextlib.redirect_stdout(io.StringIO()) as output:
-                    self.assertEqual(self.install(), key)
+                    # A whole new import is not needed for it.
+                    self.assertEqual(self.install(compile_book=None), key)
                 self.assertNotIn("NEW PDF", output.getvalue())
                 self.assertTrue(is_complete(edition))
-                self.assertIn('"title"', (edition / "meta.json").read_text())
-                self.assertEqual((edition / "book.js").read_bytes(), book)
-                self.assertEqual((edition / "progress.json").read_text(), '{"i": 1}')
+                self.assertEqual(contents(edition), before)
                 self.assertEqual(list(self.library.iterdir()), [edition])
+
+    def test_kept_book_decides_what_is_made_for_it(self):
+        """An older importer divided the text in other places, and its chapters had other names."""
+        write_book(self.pdf)
+        edition = self.library / self.install()
+        book = read_script(edition / "book.js")
+        for chapter in book["chapters"]:
+            chapter["name"] = "Old " + chapter["name"]
+        first = book["items"].pop(1)  # the title. Every passage after it gets another number.
+        self.assertFalse(first.get("focus"))
+        for chapter in book["chapters"][2:]:
+            chapter["at"] -= 1
+        for item in book["items"]:
+            if not item.get("focus") and not item.get("quiz"):
+                item["t"] = item["t"].replace("the market", "the old market square")
+        write_script(edition / "book.js", "book", book)
+        (edition / "pages.js").write_text('const pageText=["", "a page of the older importer"]')
+        for name in ("tests.js", "regions.js", "meta.json"):
+            (edition / name).unlink()
+        kept = {name: (edition / name).read_bytes() for name in ("book.js", "pages.js")}
+        self.install()
+        for name, data in kept.items():
+            self.assertEqual((edition / name).read_bytes(), data, name)
+        tests = read_script(edition / "tests.js")
+        self.assertEqual(len(tests), len(book["chapters"]) + 1)
+        for name in ("rubrics.js", "repairs.js", "cases.js"):
+            self.assertEqual(len(read_script(edition / name)), len(tests), name)
+        spoken = [item["t"] for item in book["items"] if item["ch"] == 2]
+        for _, prompt, reason, *_ in tests[2][:3]:
+            self.assertTrue(any(reason in text or text in reason for text in spoken), reason)
+        stops = {i for i, item in enumerate(book["items"]) if item.get("focus")}
+        self.assertEqual(set(map(int, read_script(edition / "regions.js"))), stops)
+        self.assertIn('"title": "My book"', (edition / "meta.json").read_text())
+
+    def lose_book(self):
+        """An edition without its book.js, and what its reader has made with it."""
+        edition = self.library / self.install()
+        (edition / "progress.json").write_text('{"i": 1}')
+        (edition / "listening.js").write_text("const listening={}")
+        (edition / "regions.js").write_text("const regions={}")
+        (edition / "lessons").mkdir()
+        (edition / "lessons/one.json").write_text("a lesson")
+        (edition / "audio/passage.wav").write_text("my recording")
+        (edition / "book.js").unlink()
+        return edition
+
+    def test_lost_book_is_made_again_and_what_counted_its_passages_is_set_aside(self):
+        write_book(self.pdf)
+        edition = self.lose_book()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.install()
+        self.assertNotIn("NEW PDF", output.getvalue())
+        self.assertEqual(missing_files(edition, 4), [])
+        self.assertEqual(
+            [(edition / name).exists() for name in ("progress.json", "lessons", "listening.js")],
+            [False, False, False],
+        )
+        aside = {}
+        for name in ("progress.json", "lessons", "listening.js", "regions.js"):
+            stem, dot, ending = name.partition(".")
+            [aside[name]] = edition.glob(f"{stem}-20[0-9][0-9]-[01][0-9]-[0-3][0-9]-*{dot}{ending}")
+        self.assertEqual(aside["progress.json"].read_text(), '{"i": 1}')
+        self.assertEqual(aside["listening.js"].read_text(), "const listening={}")
+        self.assertEqual(aside["regions.js"].read_text(), "const regions={}")
+        self.assertEqual((aside["lessons"] / "one.json").read_text(), "a lesson")
+        self.assertEqual((edition / "audio/passage.wav").read_text(), "my recording")
+        self.assertNotEqual(read_script(edition / "regions.js"), {})
+        # One plain line says it, and the book itself, because the line is gone when the book opens.
+        names = [aside[name].name for name in aside]
+        [line] = [line for line in output.getvalue().splitlines() if "book.js" in line]
+        self.assertTrue(all(name in line for name in names), line)
+        self.assertEqual(read_script(edition / "book.js")["setAside"], names)
+        # The next import has nothing left to do, and nothing to say.
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.install(compile_book=None)
+        self.assertEqual(output.getvalue(), "")
+
+    def test_lost_book_without_saved_work_is_made_again_without_a_word(self):
+        edition = self.library / self.install()
+        for name in ("book.js", "regions.js"):
+            (edition / name).unlink()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.install()
+        self.assertNotIn("book.js", output.getvalue())
+        self.assertNotIn("setAside", read_script(edition / "book.js"))
+        self.assertEqual(missing_files(edition, 1), [])
+
+    def test_damaged_book_is_not_taken_for_a_missing_one(self):
+        edition = self.library / self.install()
+        (edition / "progress.json").write_text('{"i": 1}')
+        (edition / "tests.js").unlink()
+        (edition / "book.js").write_text('const book=JSON.parse("{')
+        before = contents(edition)
+        with self.assertRaisesRegex(ValueError, "book.js.*damaged.*Trash"):
+            self.install()
+        self.assertEqual(contents(edition), before)
+
+    def stop_at(self, fail_at):
+        """Import again and stop at one of the moves, as a killed process does.
+
+        Returns whether that move was reached.
+        """
+        steps = 0
+
+        def count(function):
+            def step(*arguments, **options):
+                nonlocal steps
+                steps += 1
+                if steps >= fail_at:
+                    raise KeyboardInterrupt
+                return function(*arguments, **options)
+
+            return step
+
+        with (
+            patch("os.rename", count(os.rename)),
+            patch("os.replace", count(os.replace)),
+            contextlib.suppress(KeyboardInterrupt),
+        ):
+            self.install()
+        return steps >= fail_at
+
+    def test_repair_that_is_stopped_is_finished_by_the_next_import(self):
+        def lose_questions():
+            edition = self.library / self.install()
+            (edition / "progress.json").write_text('{"i": 1}')
+            for name in ("rubrics.js", "repairs.js", "cases.js"):
+                (edition / name).write_text("const old=1")
+            for name in ("tests.js", "source.pdf", "pages/1.webp", "meta.json"):
+                (edition / name).unlink()
+            return edition
+
+        for damage in (lose_questions, self.lose_book):
+            edition = damage()
+            before, damaged = contents(edition), self.folder / damage.__name__
+            shutil.copytree(edition, damaged)
+            fail_at = 1
+            while self.stop_at(fail_at):
+                with self.subTest(damage=damage.__name__, step=fail_at):
+                    if contents(edition) != before:
+                        self.assertTrue(missing_files(edition, 1))
+                    self.install()
+                    self.assertEqual(missing_files(edition, 1), [])
+                    [progress] = edition.glob("progress*.json")
+                    self.assertEqual(progress.read_text(), '{"i": 1}')
+                    self.assertEqual(
+                        len(read_script(edition / "tests.js")), len(read_script(edition / "cases.js"))
+                    )
+                fail_at += 1
+                shutil.rmtree(edition)
+                shutil.copytree(damaged, edition)
+            self.assertGreater(fail_at, 6)
+            shutil.rmtree(edition)
 
     def test_folders_of_a_killed_import_are_removed_a_day_later(self):
         old, new = self.library / ".building-old", self.library / ".building-new"

@@ -87,14 +87,24 @@ function importing(status, code) {
 
 // What to do when `file` of this edition is missing or damaged.
 function incompleteText(file) {
+  // The importer cannot make the hand-made edition. It would add an ordinary book beside it.
+  const handMade = !!window.location?.pathname.includes('/library/evals/')
+  const repair = handMade
+    ? 'This course can also be repaired: open Terminal in the folder apps/cadence and run the line below with the PDF of the book. It keeps your progress and recordings.</p><p style="overflow-wrap:anywhere"><code>.venv/bin/python3 evals-edition/build_edition.py /path/to/book.pdf</code>'
+    : 'A book can also be repaired: move ' +
+      file +
+      ' to the Trash and import the same PDF again. ' +
+      (file === 'book.js'
+        ? 'Cadence then makes the book again, and it starts at the beginning. Your progress and lessons count the passages of the lost file, so they stay in the folder of the book under new names.'
+        : 'Cadence then adds what is missing.')
   return (
     '<h2>This edition is incomplete</h2><p class="summary">Its file ' +
     file +
-    ' is missing or damaged. Your progress is in a file of its own, and Cadence hasn’t changed it.</p><p style="margin-top:14px">Copy the whole folder of the edition again, or get it back from a backup such as Time Machine. A book can also be repaired: move ' +
-    file +
-    ' to the Trash and import the same PDF again. Cadence then adds what is missing.</p><div class="actions">' +
+    ' is missing or damaged. Your progress is in a file of its own, and Cadence hasn’t changed it.</p><p style="margin-top:14px">Copy the whole folder of the edition again, or get it back from a backup such as Time Machine. ' +
+    repair +
+    '</p><div class="actions">' +
     btn('Show folder', "send('showProgress')") +
-    btn('Import PDF', "send('import')") +
+    (handMade ? '' : btn('Import PDF', "send('import')")) +
     '</div>'
   )
 }
@@ -160,6 +170,22 @@ function showProblems() {
   )
 }
 
+// The importer had to make this book again (start_over in pipeline/edition.py). Its message is gone as soon
+// as the book opens, so the book says it too, until you start listening.
+function showSetAside() {
+  panel(
+    'Check this book',
+    '<h2>This book was made again</h2><p class="summary">Its file book.js was missing. The new one starts at the beginning, because your place, answers and lessons counted the passages of the lost file.</p><p>Nothing was deleted. The folder of this book has the old files under new names:</p><p style="overflow-wrap:anywhere">' +
+      book.setAside.map(esc).join('<br>') +
+      '</p><p class="summary">If you get the old book.js back, for example from Time Machine, replace the new one with it and give these files their old names.</p><div class="actions">' +
+      btn('Continue', book.problems?.length ? 'showProblems()' : 'closePanel()', 'solid') +
+      btn('Show folder', "send('showProgress')") +
+      '</div>',
+    false,
+    true,
+  )
+}
+
 // progress.json is there but damaged or locked. The app saves nothing until one of these is chosen.
 function showUnreadable() {
   panel(
@@ -183,6 +209,7 @@ function progressReset(name) {
 const unread = brokenFile({ 'rubrics.js': () => rubrics, 'repairs.js': () => repairs, 'cases.js': () => caseBank })
 if (window.progressUnreadable) showUnreadable()
 else if (unread) panel('Cadence library', incompleteText(unread), false, true)
+else if (book.setAside && !Object.keys(S.seen).length) showSetAside()
 else if (book.problems?.length && !Object.keys(S.seen).length) showProblems()
 else if (window.newPDF) prepareBook('import')
 

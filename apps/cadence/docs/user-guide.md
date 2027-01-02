@@ -254,9 +254,13 @@ Your place, notes and answers for each book are in `progress.json`. If that file
 
 ## If a book is incomplete
 
-If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Your progress is in a file of its own and stays as it is.
+If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Importing the same PDF again adds everything that is missing, also single page images. Your progress is in a file of its own and stays as it is.
 
-If that file is `meta.json`, the library lists the book as **Unreadable edition** and does not open it. Get the file back from a backup, or import the same PDF again. That keeps your progress, lessons and recordings.
+Only `book.js` is different. Your place, answers and lessons count the passages in that file, so without it Cadence makes the book again and starts at the beginning. Your old progress, lessons and listening notes stay in the same folder with the date in their names, and the book tells you these names when it opens. If you get the old `book.js` back, replace the new one with it and give those files their old names.
+
+The importer does not repair the hand-made Evals edition. Cadence shows the command that does.
+
+If the missing file is `meta.json`, the library lists the book as **Unreadable edition** and does not open it. Get the file back from a backup, or import the same PDF again. That keeps your progress, lessons and recordings.
 
 ## Privacy
 

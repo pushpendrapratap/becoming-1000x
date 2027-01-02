@@ -136,12 +136,35 @@ try {
   const state = run('JSON.parse(JSON.stringify({ ...S, seen: { 0: true } }))')
   loadEdition(copy, state).run(`assert.ok(!$('modal').open)`)
 
+  // ---- A book that was made again, because its book.js was lost (start_over in edition.py)
+  const bookFile = path.join(copy, 'book.js')
+  const withProblems = fs.readFileSync(bookFile, 'utf8')
+  fs.appendFileSync(bookFile, "\nbook.setAside = ['progress-2027-01-02-101530.json', 'lessons-<2>']\n")
+  const again = loadEdition(copy)
+  assert.ok(!again.sent.some((message) => message.op === 'save'))
+  again.run(`
+    assert.ok(dlg.open)
+    assert.match($('panel').innerHTML, /book\\.js was missing.*beginning.*Nothing was deleted/)
+    assert.match($('panel').innerHTML, /progress-2027-01-02-101530\\.json.*lessons-&lt;2&gt;.*showProgress/)
+    assert.doesNotMatch($('panel').innerHTML, /is unreadable/, 'one message at a time')
+    ;(0, eval)($('panel').innerHTML.match(/class="solid" onclick="([^"]+)"/)[1])
+    assert.match($('panel').innerHTML, /Page &lt;3&gt; is unreadable/, 'then what may sound wrong')
+  `)
+  loadEdition(copy, state).run(`assert.ok(!$('modal').open, 'not again once the listener has started')`)
+  fs.appendFileSync(bookFile, 'book.problems = []\n')
+  loadEdition(copy).run(`
+    ;(0, eval)($('panel').innerHTML.match(/class="solid" onclick="([^"]+)"/)[1])
+    assert.ok(!dlg.open)
+  `)
+  fs.writeFileSync(bookFile, withProblems)
+
   // ---- Files that are missing or damaged, for example after a copy to another Mac that stopped half way
   // A page goes on with its next script when one has failed, and DOMContentLoaded comes after all of them.
   const { createContext, runInContext } = vm
-  let ready
+  let ready, address
   vm.createContext = (globals) => {
     ready = () => {}
+    if (address) globals.location = { pathname: address }
     globals.document.addEventListener = (type, listener) => type === 'DOMContentLoaded' && (ready = listener)
     return createContext(globals)
   }
@@ -164,6 +187,25 @@ try {
     assert.ok(!page.sent.some((message) => message.op === 'save'), 'nothing is saved over the progress')
     return page
   }
+  // Only without book.js is there nothing that says which passage the saved progress means.
+  const advice = (name) => {
+    fs.renameSync(path.join(copy, name), path.join(copy, 'away'))
+    fs.writeFileSync(path.join(copy, name), '')
+    const page = loadEdition(copy, state)
+    ready()
+    fs.renameSync(path.join(copy, 'away'), path.join(copy, name))
+    return page.run(`$('panel').innerHTML`)
+  }
+  assert.match(advice('tests.js'), /tests\.js to the Trash and import the same PDF again.*adds what is missing/)
+  assert.doesNotMatch(advice('tests.js'), /beginning/)
+  assert.match(advice('book.js'), /book\.js to the Trash and import the same PDF again.*beginning.*new names/)
+  // The importer would add an ordinary book beside the hand-made one, and leave that broken.
+  address = '/Users/me/apps/cadence/reader/library/evals/index.html'
+  for (const name of ['book.js', 'cases.js']) {
+    assert.match(advice(name), /keeps your progress.*evals-edition\/build_edition\.py/)
+    assert.doesNotMatch(advice(name), /Trash|send\('import'\)/)
+  }
+  address = undefined
   for (const name of ['book.js', 'pages.js', 'tests.js', 'rubrics.js', 'repairs.js', 'cases.js']) {
     const whole = fs.readFileSync(path.join(edition, name), 'utf8')
     const damaged = ['', whole.slice(0, whole.length / 2), whole.replace(/=[^]*/, `= JSON.parse('{"items":[')`)]

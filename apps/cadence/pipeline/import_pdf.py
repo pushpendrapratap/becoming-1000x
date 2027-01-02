@@ -31,8 +31,11 @@ import paths
 from edition import (
     QuestionBanks,
     edition_html,
+    fill_in,
     is_complete,
-    repair,
+    missing_files,
+    read_script,
+    start_over,
     sweep_abandoned,
     write_script,
 )
@@ -41,6 +44,7 @@ from pdf_figures import write_regions
 from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
 from pdf_paragraphs import CAPTION, HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
+from rewrite_tests import _sources
 from voice import audio_id
 
 FRONT_AND_BACK_MATTER = re.compile(
@@ -746,14 +750,17 @@ def compile_book(pdf, folder, use_ai=True):
         raise ValueError("No readable text found, including with local OCR.")
     banks, written_by_ai = write_tests(sources, use_ai)
 
-    summary = dict(title=title, author=author, pages=len(document))
-    origin = dict(
+    book = dict(
+        title=title,
+        author=author,
+        pages=len(document),
+        chapters=narration.chapters,
+        items=narration.items,
         generated=written_by_ai,
         ocr=sum(page.used_ocr for page in pages),
         problems=find_problems(narration.items, pages),
     )
-    book = dict(**summary, chapters=narration.chapters, items=narration.items, **origin)
-    page_text = [""] + [" ".join(block.text for block in page.blocks) for page in pages]
+    page_text = _page_text(pages)
     book["sourceAudit"] = [
         audit(document[number - 1], page, page_text[number], narration.spoken_on(number))
         for number, page in enumerate(pages, 1)
@@ -762,8 +769,50 @@ def compile_book(pdf, folder, use_ai=True):
     write_script(folder / "pages.js", "pageText", page_text)
     write_regions(folder)
     banks.write(folder)
-    (folder / "meta.json").write_text(json.dumps({**summary, **origin}), encoding="utf-8")
+    _write_meta(folder, book)
     (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")
+
+
+def make_missing(missing, edition, pdf, folder, use_ai=True):
+    """Make in folder what an edition of this PDF lacks. Its own book.js says what that must fit.
+
+    The saved progress, lessons and listening notes count the passages of that file, and a new
+    import can divide the text in other places. So the file is read and never made again.
+    """
+    try:
+        book = read_script(edition / "book.js")
+    except (ValueError, IndexError) as error:
+        raise ValueError(
+            "This book cannot be repaired yet, because its file book.js is damaged. Move that file"
+            f" to the Trash and import the same PDF again. It is in the folder {edition}"
+        ) from error
+    shutil.copyfile(pdf, folder / "source.pdf")
+    _write_meta(folder, book)
+    (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")
+    if any(name.startswith(("pages", "figures/")) for name in missing):
+        (folder / "pages").mkdir()
+        (folder / "figures").mkdir()
+        with pymupdf.open(folder / "source.pdf") as document:
+            pages = _read_pages(document, folder, survey(document))
+        write_script(folder / "pages.js", "pageText", _page_text(pages))
+    if "tests.js" in missing:
+        banks, _ = write_tests(_sources(book), use_ai)
+        banks.write(folder)
+    if "regions.js" in missing:
+        shutil.copyfile(edition / "book.js", folder / "book.js")
+        write_regions(folder)
+
+
+def _write_meta(folder, book):
+    """Repeat what describes the book, because the library list should not read all of book.js."""
+    names = ("title", "author", "pages", "generated", "ocr", "problems")
+    meta = {name: book[name] for name in names if name in book}
+    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def _page_text(pages):
+    """The text of every page. Page 1 has the index 1."""
+    return [""] + [" ".join(block.text for block in page.blocks) for page in pages]
 
 
 def _read_pages(document, folder, about):
@@ -813,17 +862,31 @@ def install(pdf):
         if is_complete(paths.EVALS) and hand_made.exists() and key == file_hash(hand_made):
             return "curated"
         destination = paths.LIBRARY / key
-        exists = destination.exists()
-        if not exists or not is_complete(destination):
-            edition = Path(folder) / "edition"
-            edition.mkdir()
+        edition = Path(folder) / "edition"
+        edition.mkdir()
+        if not destination.exists():
             compile_book(copy, edition)
-            if exists:
-                repair(edition, destination)
-            else:
-                edition.rename(destination)
-                # Only this import should offer the whole book. Reopening never repeats the prompt.
-                print("NEW PDF", flush=True)
+            edition.rename(destination)
+            # Only this import should offer the whole book. Reopening never repeats the prompt.
+            print("NEW PDF", flush=True)
+            return key
+        with pymupdf.open(copy, filetype="pdf") as document:
+            missing = missing_files(destination, len(document))
+        stored = destination / "source.pdf"
+        if stored.exists() and stored.stat().st_size != copy.stat().st_size:
+            missing.append("source.pdf")  # A copy to another Mac stopped in the middle of it.
+        if "book.js" in missing:
+            compile_book(copy, edition)
+            aside = start_over(edition, destination)
+            if aside:
+                print(
+                    "The file book.js was missing, so this book was made again and starts at the"
+                    f" beginning. What belongs to the old one is kept as {', '.join(aside)}.",
+                    flush=True,
+                )
+        elif missing:
+            make_missing(missing, destination, copy, edition)
+            fill_in(missing, edition, destination)
     return key
 
 
