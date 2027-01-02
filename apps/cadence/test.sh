@@ -11,10 +11,14 @@ command -v node >/dev/null || { echo "The JavaScript tests need node: https://no
 work=$(mktemp -d "$PWD/build/test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# The checks do not depend on each other, so they run side by side. What one prints is shown only if it fails.
-pids=() names=()
+# The checks do not depend on each other, so they run side by side, one for each processor core. All
+# at once they would only wait for memory. What one prints is shown only if it fails.
+zmodload zsh/parameter
+cores=$(sysctl -n hw.logicalcpu)
+pids=() names=() running=()
 check() {
     local name=$1; shift
+    while running=(${(M)jobstates:#running*}); (( $#running >= cores )); do sleep 0.05; done
     "$@" > "$work/$name.log" 2>&1 &
     pids+=($!) names+=($name)
 }
