@@ -1,1 +1,737 @@
-/* Styles for scenes-ideas.js. Sizes are in stage units, as in scenes.css. */
+/* Styles for scenes-ideas.js. Sizes are in stage units, as in scenes.css.
+
+   These pictures decide by themselves when a thing appears, because it may have to wait for a playhead or for a
+   camera. So they have classes of their own for it: "-on" is there, "-now" belongs to the current step. What
+   belongs to an earlier step gets a dimmer colour and not less opacity, or lines would shine through words.
+
+   Words whose lines scenes-ideas.js has measured keep the size that it gives them, at least 24 units. Only
+   words with room around them grow in a very small window (--sc-least). */
+
+/* ---- timeline */
+.sc-kind-timeline {
+  --sc-quiet: #9fb8ae; /* words of an earlier step, 7 to 1 on the stage */
+}
+.sc-time-axis,
+.sc-time-tick,
+.sc-time-grid,
+.sc-time-pole {
+  fill: none;
+  stroke: #7f9c91;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.sc-time-tick {
+  stroke-width: 2;
+}
+.sc-time-grid {
+  stroke: var(--sc-ink);
+  stroke-width: 1.5;
+  opacity: 0.09;
+}
+.sc-time-end.sc-head {
+  fill: #7f9c91;
+  opacity: 1;
+}
+.sc-time-number {
+  position: absolute;
+  color: var(--sc-soft);
+  font-size: max(var(--sc-least), 24px);
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.sc-time-lane {
+  fill: var(--sc-ink);
+  opacity: 0.055;
+}
+.sc-time-lane-name {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  color: var(--sc-tone, var(--sc-mint));
+  font-weight: 650;
+  white-space: pre;
+}
+/* The time that the step is about, from top to bottom, so that one sees what else ran at that time. */
+.sc-time-wash {
+  fill: var(--sc-gold);
+  opacity: 0.055;
+}
+.sc-time-passed,
+.sc-time-stretch {
+  fill: none;
+  stroke: var(--sc-gold);
+  stroke-width: 6;
+}
+.sc-time-passed {
+  stroke-width: 4;
+  stroke-dasharray: 3 7;
+}
+.sc-time-head {
+  fill: var(--sc-gold);
+  opacity: 0;
+  transition: opacity var(--sc-mark);
+}
+circle.sc-time-head {
+  fill: none;
+  stroke: var(--sc-gold);
+  stroke-width: 4;
+}
+.sc-time-head.sc-time-on {
+  opacity: 1;
+}
+
+.sc-time-event,
+.sc-time-link,
+.sc-time-flag,
+.sc-time-name,
+.sc-time-link-name {
+  --sc-thing: var(--sc-tone, var(--sc-c1));
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--sc-leave) ease,
+    transform var(--sc-leave) ease,
+    visibility 0s var(--sc-leave);
+}
+.sc-time-event.sc-time-on,
+.sc-time-link.sc-time-on,
+.sc-time-flag.sc-time-on,
+.sc-time-name.sc-time-on {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity var(--sc-enter) ease,
+    visibility 0s;
+}
+.sc-time-dot,
+.sc-time-bar {
+  fill: var(--sc-thing);
+  transition: fill var(--sc-mark);
+}
+.sc-time-told .sc-time-event:not(.sc-time-now) :is(.sc-time-dot, .sc-time-bar) {
+  fill: color-mix(in srgb, var(--sc-thing) 62%, var(--sc-bg));
+}
+.sc-time-ring {
+  fill: none;
+  stroke: var(--sc-gold);
+  stroke-width: 3;
+  opacity: 0;
+  transition: opacity var(--sc-mark);
+}
+.sc-time-now .sc-time-ring {
+  opacity: 1;
+}
+.sc-time-pole {
+  stroke: color-mix(in srgb, var(--sc-thing) 55%, var(--sc-bg));
+}
+.sc-time-now .sc-time-pole {
+  stroke: var(--sc-gold);
+}
+.sc-time-flag,
+.sc-time-name {
+  position: absolute;
+  color: var(--sc-ink);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: pre;
+  transform: translateY(8px);
+}
+.sc-time-flag.sc-time-on,
+.sc-time-name.sc-time-on {
+  transform: none;
+  transition:
+    opacity var(--sc-enter) ease,
+    transform var(--sc-enter) var(--sc-ease),
+    color var(--sc-mark),
+    visibility 0s;
+}
+/* A link may have to pass behind a name on its way. The dark rim keeps the letters clear of it. */
+.sc-time-name {
+  text-shadow:
+    0 0 4px var(--sc-bg),
+    0 0 4px var(--sc-bg),
+    0 0 7px var(--sc-bg);
+}
+.sc-time-left {
+  text-align: right;
+}
+.sc-time-date {
+  display: block;
+  color: var(--sc-thing);
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--sc-mark);
+}
+.sc-time-now .sc-time-date {
+  color: var(--sc-gold);
+}
+.sc-time-flat {
+  display: flex;
+  gap: 12px;
+}
+.sc-time-flat .sc-time-date {
+  line-height: 1.2;
+}
+.sc-time-flat.sc-time-left {
+  justify-content: flex-end;
+}
+.sc-time-told .sc-time-flag:not(.sc-time-now),
+.sc-time-told .sc-time-name:not(.sc-time-now) {
+  color: var(--sc-quiet);
+}
+
+.sc-time-way {
+  fill: none;
+  stroke: #7f9c91;
+  stroke-width: 3.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition:
+    stroke-dashoffset var(--sc-leave) ease,
+    stroke var(--sc-mark);
+}
+.sc-time-link .sc-head {
+  fill: #7f9c91;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.sc-time-on .sc-time-way {
+  stroke-dashoffset: 0;
+  transition-duration: 0.5s, var(--sc-mark);
+}
+.sc-time-link.sc-time-on .sc-head {
+  opacity: 1;
+  transition-delay: 0.42s;
+}
+.sc-time-now .sc-time-way {
+  stroke: var(--sc-gold);
+}
+.sc-time-link.sc-time-now .sc-head {
+  fill: var(--sc-gold);
+}
+.sc-time-link-name {
+  position: absolute;
+  padding: 1px 12px 3px;
+  border-radius: 9px;
+  background: var(--sc-bg);
+  color: var(--sc-gold);
+  font-size: max(var(--sc-least), 24px);
+  font-weight: 600;
+  line-height: 30px;
+  white-space: pre;
+  transform: translate(-50%, -50%);
+}
+/* The name of a link is said once. Later the link alone is enough, and its place may be needed. */
+.sc-time-link-name.sc-time-on.sc-time-now {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity var(--sc-enter) ease 0.3s,
+    visibility 0s;
+}
+
+.sc-time-caption {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  top: 492px;
+  height: 104px;
+  transition: opacity var(--sc-mark);
+}
+.sc-time-quiet {
+  opacity: 0;
+}
+.sc-time-when {
+  color: var(--sc-ink);
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 66px;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.sc-time-when small {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.sc-time-when small:first-child:not(:empty) {
+  margin-right: 12px;
+}
+.sc-time-when small:last-child:not(:empty) {
+  margin-left: 10px;
+}
+.sc-time-told .sc-time-when {
+  color: var(--sc-gold);
+}
+.sc-time-since {
+  color: var(--sc-soft);
+  font-size: 28px;
+  line-height: 36px;
+  white-space: pre;
+}
+.sc-time-notes {
+  position: absolute;
+  top: 0;
+  height: 104px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1.22;
+  white-space: pre;
+}
+.sc-time-since,
+.sc-time-notes {
+  transition: opacity var(--sc-enter) ease;
+}
+.sc-time-wait .sc-time-since,
+.sc-time-wait .sc-time-notes {
+  opacity: 0;
+  transition-duration: 0s;
+}
+
+/* ---- argument */
+.sc-kind-argument {
+  --sc-quiet: #9fb8ae;
+}
+.sc-argue-claim,
+.sc-argue-part {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--sc-line);
+  border-radius: 16px;
+  color: var(--sc-ink);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition:
+    opacity var(--sc-leave) ease,
+    visibility 0s var(--sc-leave),
+    transform var(--sc-leave) ease,
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+.sc-argue-claim.sc-argue-on,
+.sc-argue-part.sc-argue-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--sc-enter) var(--sc-ease),
+    visibility 0s,
+    transform 0.35s var(--sc-ease),
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+/* The claim lies on everything else, so it is a slab and not one more card. */
+.sc-argue-claim {
+  --sc-line: var(--sc-mint);
+  display: flex;
+  align-items: center;
+  padding: 0 24px 0 21px;
+  border-radius: 10px;
+  border-width: 3px 3px 8px;
+  background: color-mix(in srgb, var(--sc-mint) 14%, var(--sc-box));
+  font-weight: 650;
+}
+.sc-argue-left {
+  flex: none;
+  width: 186px;
+}
+.sc-argue-claim .sc-argue-head {
+  color: var(--sc-mint);
+  font-size: 28px;
+  line-height: 36px;
+}
+.sc-argue-claim .sc-argue-words {
+  flex: 1;
+}
+.sc-argue-part {
+  --sc-line: color-mix(in srgb, var(--sc-tone) 78%, var(--sc-box));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 16px;
+  background: color-mix(in srgb, var(--sc-tone) 15%, var(--sc-box));
+  font-family: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.sc-argue-part:hover {
+  background: color-mix(in srgb, var(--sc-tone) 26%, var(--sc-box));
+}
+.sc-argue-part:focus-visible {
+  outline: 3px solid var(--sc-ink);
+  outline-offset: 5px;
+}
+.sc-argue-words {
+  position: relative;
+  display: block;
+  white-space: pre;
+}
+.sc-argue-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.26em;
+  color: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 82%, var(--sc-ink));
+  font-weight: 700;
+  white-space: pre;
+}
+/* In small cards the role begins the first line. */
+.sc-argue-run .sc-argue-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  gap: 0.2em;
+  text-indent: 0;
+}
+.sc-argue-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sc-argue-verdict {
+  color: var(--sc-ink);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 34px;
+  white-space: pre;
+  opacity: 0;
+  transition: opacity var(--sc-enter);
+}
+.sc-argue-verdict.sc-argue-on {
+  opacity: 1;
+}
+.sc-argue-tried .sc-argue-verdict {
+  opacity: 0;
+}
+.sc-argue-now {
+  box-shadow: 0 0 0 4px var(--sc-gold), 0 0 34px rgba(255, 198, 136, 0.28);
+}
+/* What was cut off or has lost its support is still there to read, but it carries nothing. */
+.sc-argue-part.sc-argue-cut,
+.sc-argue-part.sc-argue-bare,
+.sc-argue-part.sc-argue-off {
+  --sc-line: color-mix(in srgb, var(--sc-tone) 46%, var(--sc-bg));
+  border-style: dashed;
+  background: var(--sc-bg);
+  color: var(--sc-quiet);
+}
+.sc-argue-part.sc-argue-off {
+  --sc-line: #6f8c81;
+}
+.sc-argue-part.sc-argue-off .sc-argue-head {
+  color: var(--sc-quiet);
+}
+.sc-argue-part.sc-argue-off .sc-argue-words {
+  text-decoration: line-through 2px rgba(159, 184, 174, 0.5);
+}
+/* Without anything under it the claim sags. */
+.sc-argue-claim.sc-argue-bare,
+.sc-argue-claim.sc-argue-cut {
+  border-style: dashed;
+  border-bottom-width: 3px;
+  background: var(--sc-bg);
+}
+.sc-argue-claim.sc-argue-on.sc-argue-bare {
+  transform: translateY(10px);
+}
+.sc-argue-near,
+.sc-argue-far {
+  fill: none;
+  stroke: color-mix(in srgb, var(--sc-tone) 86%, var(--sc-bg));
+  stroke-width: 5;
+  transition:
+    stroke var(--sc-mark),
+    stroke-width var(--sc-mark);
+}
+.sc-argue-strikes > path {
+  stroke-width: 4;
+}
+.sc-argue-link .sc-head {
+  fill: var(--sc-tone);
+}
+.sc-argue-link > :is(.sc-head, .sc-argue-mark) {
+  opacity: 0;
+  transition: opacity var(--sc-leave);
+}
+.sc-argue-link > .sc-argue-on {
+  opacity: 1;
+}
+.sc-argue-mark circle {
+  fill: var(--sc-bg);
+  stroke: var(--sc-tone);
+  stroke-width: 3.5;
+}
+.sc-argue-mark path {
+  fill: none;
+  stroke: var(--sc-ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+/* A link that does nothing any more is a faint trace without an end: behind a cut, or all of it. */
+.sc-argue-cut .sc-argue-far,
+.sc-argue-bare > path,
+.sc-argue-loose > path {
+  stroke: color-mix(in srgb, var(--sc-tone) 34%, var(--sc-bg));
+  stroke-width: 3;
+}
+.sc-argue-link:is(.sc-argue-cut, .sc-argue-bare, .sc-argue-loose) > :is(.sc-head, .sc-argue-mark),
+.sc-argue-link.sc-argue-off > * {
+  opacity: 0;
+}
+.sc-argue-told {
+  position: absolute;
+  top: 574px;
+  right: 48px;
+  left: 48px;
+  margin: 0;
+  color: var(--sc-ink);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 34px;
+}
+.sc-argue-told.sc-argue-hint {
+  color: var(--sc-quiet);
+  font-size: max(var(--sc-least), 24px);
+  font-weight: 400;
+}
+
+/* ---- passage: ink on paper, so it has colours of its own */
+.sc-kind-passage {
+  --sc-paper: #f7f1e3;
+  --sc-print: #2a2118; /* 14 to 1 on the paper */
+  --sc-faded: #6e6353; /* 5 to 1 */
+  --sc-pen: #1d5a4c; /* 7 to 1 */
+}
+.sc-read-sheet {
+  position: absolute;
+  border-radius: 4px 10px 10px 4px;
+  /* The left edge falls into the fold of the book. */
+  background:
+    linear-gradient(90deg, rgba(94, 70, 32, 0.34), rgba(94, 70, 32, 0.1) 2.2%, rgba(94, 70, 32, 0) 6.5%),
+    linear-gradient(180deg, #faf5e9, var(--sc-paper) 40%, #f2ead8);
+  box-shadow: 0 2px 0 #d8ccb2, 0 5px 0 #c3b697, 0 20px 44px rgba(0, 0, 0, 0.42);
+}
+.sc-kind-passage .sc-lines {
+  z-index: 1;
+}
+.sc-read-print {
+  position: absolute;
+  color: var(--sc-print);
+  font: 32px/1.42 Georgia, serif;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.sc-read-print::before {
+  position: absolute;
+  top: -48px;
+  left: -50px;
+  color: #d5c4a0;
+  font-size: 150px;
+  line-height: 1;
+  content: '“';
+}
+.sc-read-paragraph {
+  margin: 0;
+}
+.sc-read-paragraph + .sc-read-paragraph {
+  text-indent: 1.2em;
+}
+.sc-read-by {
+  margin: 0.5em 0 0;
+  color: var(--sc-faded);
+  font-size: max(var(--sc-least), 24px, 0.8em);
+  font-style: italic;
+  text-align: right;
+}
+.sc-read-folio {
+  position: absolute;
+  right: 74px;
+  bottom: 40px;
+  color: var(--sc-faded);
+  font: max(var(--sc-least), 24px) / 1 Georgia, serif;
+}
+.sc-read-piece {
+  border-radius: 4px;
+  transition:
+    color var(--sc-enter),
+    background-color var(--sc-enter);
+}
+.sc-read-dim .sc-read-piece {
+  color: var(--sc-faded);
+}
+.sc-read-dim .sc-read-piece.sc-read-now {
+  background-color: rgba(255, 190, 116, 0.5);
+  color: var(--sc-print);
+}
+.sc-read-stroke,
+.sc-read-leader {
+  fill: none;
+  stroke: #94866f;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke var(--sc-enter);
+}
+.sc-read-leader {
+  stroke-width: 2;
+}
+.sc-read-now > :is(.sc-read-stroke, .sc-read-leader) {
+  stroke: var(--sc-pen);
+}
+.sc-read-now > .sc-read-stroke {
+  stroke-width: 4.5;
+}
+.sc-read-note {
+  position: absolute;
+  box-sizing: border-box;
+  color: var(--sc-faded);
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.26;
+  white-space: pre;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--sc-leave),
+    visibility 0s var(--sc-leave),
+    color var(--sc-enter);
+}
+/* The spine of a note, at which its line ends. */
+.sc-read-note::before {
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  left: -17px;
+  width: 4px;
+  border-radius: 2px;
+  background: #94866f;
+  content: '';
+  transition: background-color var(--sc-enter);
+}
+.sc-read-note.sc-read-on {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--sc-enter),
+    visibility 0s,
+    color var(--sc-enter);
+}
+.sc-read-note.sc-read-now {
+  color: var(--sc-pen);
+}
+.sc-read-note.sc-read-now::before {
+  background: var(--sc-pen);
+}
+
+/* ---- nest: everything that moves is placed by scenes-ideas.js for each moment of the way */
+.sc-nest-frame {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 3px solid color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 72%, var(--sc-bg));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--sc-tone, #1c4f45) 15%, var(--sc-bg));
+  color: var(--sc-ink);
+}
+.sc-nest-now {
+  border-color: var(--sc-gold);
+}
+.sc-nest-world {
+  position: absolute;
+  transform-origin: 0 0;
+  /* A faint grid, which makes the way in visible when little else is there. */
+  background: radial-gradient(circle, rgba(250, 249, 244, 0.13) 1.6px, transparent 2px) 0 0 / 44px 44px;
+}
+.sc-nest-words {
+  position: absolute;
+  color: var(--sc-soft);
+  line-height: 1.3;
+  white-space: pre;
+}
+.sc-nest-centred {
+  text-align: center;
+}
+.sc-nest-other {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 2px solid #6f8c81;
+  border-radius: 12px;
+  background: var(--sc-bg);
+  color: var(--sc-soft);
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre;
+}
+.sc-nest-title,
+.sc-nest-door {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sc-ink);
+  font-family: inherit;
+  white-space: pre;
+  cursor: pointer;
+}
+.sc-nest-title:disabled,
+.sc-nest-door:disabled {
+  color: var(--sc-ink);
+  cursor: default;
+}
+.sc-nest-title {
+  top: 0;
+  left: 0;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: left;
+  transform-origin: 0 0;
+}
+.sc-nest-crumb {
+  color: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 70%, var(--sc-ink));
+}
+.sc-nest-back {
+  position: absolute;
+  right: calc(100% + 0.25em);
+  opacity: 0;
+}
+.sc-nest-crumb .sc-nest-back {
+  opacity: 1;
+}
+.sc-nest-crumb:hover {
+  color: var(--sc-ink);
+  text-decoration: underline;
+}
+.sc-nest-door {
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sc-nest-name {
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+.sc-nest-title:focus-visible,
+.sc-nest-door:focus-visible {
+  outline: 3px solid var(--sc-ink);
+  outline-offset: -4px;
+}
