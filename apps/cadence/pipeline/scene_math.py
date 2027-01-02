@@ -10,6 +10,7 @@ whatever can be understood is put right without a word, and a note means that so
 import math
 import re
 
+import stated
 from scene_tools import (
     LABEL,
     Notes,
@@ -30,11 +31,11 @@ WHEN = """\
 """
 
 FORMAT = """\
-plot: one to three curves on axes. "expr" is a formula in x and the sliders' keys, as in lab. Or give
-measured "points", with "shape": "line", "dots" or "steps". Up to two "vars" are sliders. Up to four
-"marks" are points (x with y, or x with "on", a curve) or lines (x or y alone). Up to two "areas" lie
-under a curve, above zero or "above" another. Names have up to 24 characters. Steps show curves,
-marks and areas, "set" sliders and move a dot with "at". "tangent" shows its slope.
+plot: one to three curves. "expr" is a formula in x and the sliders' keys, as in lab. Or give measured
+"points" from the source, with "shape": "line", "dots" or "steps". Up to two "vars" are sliders. Up to
+four "marks" are points (x with y, or x with "on", a curve) or lines (x or y alone). Up to two "areas"
+lie under a curve, above zero or "above" another. Names: up to 24 characters. Steps show curves, marks
+and areas, "set" sliders and move a dot with "at". "tangent" shows its slope.
   {"kind": "plot", "x": {"label": "seconds", "min": 0, "max": 4}, "y": {"label": "metres fallen"},
    "curves": [{"k": "fall", "label": "falling stone", "expr": "g/2 * x^2"}],
    "vars": [{"k": "g", "label": "gravity", "min": 1, "max": 12, "value": 9.8}],
@@ -72,7 +73,7 @@ MOST_HIGH = 1e15  # no axis could name a larger number, so it counts as no value
 
 def _plot(raw, scene, context, notes):
     # lesson_format.py loads this module, so it can only be asked for its helpers once both are there.
-    from lesson_format import _variable
+    from lesson_format import _not_in_the_book, _variable
 
     variables = {}
     for raw_variable in _entries(raw.get("vars")):
@@ -90,6 +91,12 @@ def _plot(raw, scene, context, notes):
     curves = scene["curves"] = elements(
         raw_curves, notes, "curves", 1, 3, lambda curve, _: _curve(curve, start, scene, notes)
     )
+    # Dots and steps are measured. A line may be worked out, because a wave has to be given as points.
+    measured = [y for curve in curves if "shape" in curve for _, y in curve["points"]]
+    if measured and context.kind == "book":
+        known = stated.Numbers(context.source_text())
+        _not_in_the_book("values", [f"{y:g}" for y in measured if y not in known], scene, notes)
+
     moves = [step.get("set") for step in _entries(raw.get("steps")) if isinstance(step, dict)]
     moved_keys = {str(key).strip() for move in moves if isinstance(move, dict) for key in move}
     sliders = _sliders(variables, curves, raw_curves, moved_keys, notes)
@@ -234,7 +241,9 @@ def _curve(raw, start, scene, notes):
         try:
             evaluate(curve["expr"], {**start, "x": low})
         except ValueError as reason:
-            hint = " For a wave, give “points”." if re.search(r"\b(sin|cos|tan)\b", curve["expr"]) else ""
+            hint = ""
+            if re.search(r"\b(sin|cos|tan)\b", curve["expr"]):
+                hint = " For a wave, give “points” with “shape”: “line”."
             notes.add(f"{called} cannot use “{clean_text(raw['expr'], 80)}”. {reason}{hint}")
             return None
         curve["label"] = curve["label"] or clean_text(f"y = {curve['expr']}", NAME)

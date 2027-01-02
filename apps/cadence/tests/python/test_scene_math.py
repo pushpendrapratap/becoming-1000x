@@ -12,9 +12,10 @@ from unittest import mock
 
 import support
 import scene_math
+from lesson_format import BookContext
 from scene_math import height_at, plain_formula, plain_math, plot_range
 from scene_tools import evaluate
-from test_lesson_format import SENTENCE, checked_scene
+from test_lesson_format import SENTENCE, checked_scene, repo_context
 
 SAMPLES = json.loads((support.APP / "tests/lessons/math.json").read_text())
 
@@ -38,22 +39,32 @@ def derive(*lines, **changes):
     return {**raw, **changes}
 
 
-def checked(raw):
-    """The stored scene, and its problems without the words that each of them begins with."""
-    scene, problems = checked_scene({**raw, "ref": {"quote": SENTENCE}})
+def checked(raw, numbers=()):
+    """The stored scene, and its problems without the words that each of them begins with.
+
+    The scene comes from a book that states these numbers, and the small ones of the tests below.
+    """
+    stated = ", ".join(map(str, [0, 1, 2, 3, *numbers]))
+    book = BookContext([(1, SENTENCE, 1, "Queues"), (2, stated, 1, "Queues")], minimum=1)
+    scene, problems = checked_scene({**raw, "ref": {"quote": SENTENCE}}, book)
     return scene, [problem.split("): ", 1)[-1] for problem in problems]
 
 
+def measured(raw):
+    """The heights of its points, which a book has to state."""
+    return [y for curve in raw.get("curves", []) for _, y in curve.get("points", [])]
+
+
 class Case(unittest.TestCase):
-    def silent(self, raw):
+    def silent(self, raw, numbers=()):
         """The stored form of a scene that must not cause a single problem."""
-        scene, problems = checked(raw)
+        scene, problems = checked(raw, numbers)
         self.assertEqual(problems, [])
         return scene
 
-    def asks(self, raw, *parts):
+    def asks(self, raw, *parts, numbers=()):
         """The stored form of a scene that causes one problem, which says these things."""
-        scene, problems = checked(raw)
+        scene, problems = checked(raw, numbers)
         self.assertEqual(len(problems), 1, problems)
         for part in parts:
             self.assertIn(part, problems[0])
@@ -83,7 +94,7 @@ class SampleTest(Case):
                     del step["id"]
                 if "y" in raw:  # the checker works out how high the picture is
                     raw["y"] = {"label": raw["y"]["label"]}
-                scene = self.silent(raw)
+                scene = self.silent(raw, measured(raw))
                 for made, wanted in zip(scene["steps"], stored["steps"]):
                     made["id"] = wanted["id"]
                 scene.pop("ref")
@@ -243,7 +254,7 @@ class PlotProblemTest(Case):
         good = dict(k="good", label="good", expr="g*x")
         for curve, *parts in (
             (dict(expr="g*x +"), "Curve “bad” cannot use “g*x +”", "not complete"),
-            (dict(expr="sin(x)"), "cannot use “sin(x)”", "For a wave, give “points”."),
+            (dict(expr="sin(x)"), "cannot use “sin(x)”", "For a wave, give “points” with “shape”: “line”."),
             (dict(expr="speed*x"), "speed"),
             (dict(expr="sqrt(-1 - x)"), "no height that can be drawn between x = 0 and 4"),
             (dict(expr="g*x", points=[[0, 1], [1, 2]]), "“expr” and “points”. Make two curves"),
@@ -255,6 +266,27 @@ class PlotProblemTest(Case):
             with self.subTest(curve):
                 curves = [good, dict(k="bad", label="bad", **curve)]
                 self.asks(plot(curves=curves, steps=[dict(say="a", show=["good"])]), *parts)
+
+    def test_measurements_have_to_be_in_the_book(self):
+        """Dots and steps are measured. A line may be worked out, because a wave has to be given as points."""
+        for shape, heights, invented in (
+            ("dots", [200, 50], ""),
+            ("dots", [71, 940], "71, 940"),
+            ("steps", [200, 940], "940"),
+            ("line", [71, 940], ""),
+        ):
+            with self.subTest(shape=shape, heights=heights):
+                points = [[x, y] for x, y in enumerate(heights)]
+                curves = [dict(k="seen", label="seen", points=points, shape=shape)]
+                raw = plot(curves=curves, vars=[], steps=[dict(say="Look.")])
+                scene, problems = checked(raw, [200, 50])
+                told = f"These values are not in the source: {invented}. Show only what it holds."
+                self.assertEqual(problems, [told] if invented else [])
+                # The page warns the learner when this is False.
+                self.assertEqual(scene.get("checked"), False if invented else None)
+                # As with a chart, a repository is not searched for numbers.
+                place = dict(path="app.swift", line=1, anchor="first line of the file")
+                self.assertEqual(checked_scene({**raw, "ref": place}, repo_context())[1], [])
 
     def test_one_mistake_is_told_once(self):
         """What stands on a curve that was lost is lost as well, but the curve is the only reason."""
@@ -325,7 +357,7 @@ class PlotProblemTest(Case):
         raw = copy.deepcopy(SAMPLES["largest"][0])
         for entry in raw["curves"] + raw["marks"] + raw["areas"]:
             entry["label"] = (entry["label"] + " and something more")[:34]
-        self.asks(raw, "names would cover each other")
+        self.asks(raw, "names would cover each other", numbers=measured(raw))
 
     def test_too_many_things(self):
         curves = [dict(k=key, label=key, expr=f"g*x + {n}") for n, key in enumerate("abcd")]
