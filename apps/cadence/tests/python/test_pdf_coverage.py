@@ -24,7 +24,10 @@ class PDFCoverageTests(unittest.TestCase):
         self.assertEqual(matches(lines, "A long-term sea-wall"), [0, 1, 2])
         self.assertEqual(matches(lines, "A long-term sea-walls"), [])
         self.assertEqual(matches(lines, "A long-term deep sea-wall"), [])
-        self.assertEqual(matches(["high-", "risk"], "highrisk"), [])
+        # Reading joins a word broken before a lowercase letter, but not "High-" and "Risk".
+        self.assertEqual(matches(["engi-", "neering"], "engineering"), [0, 1])
+        self.assertEqual(matches(["engi-", "neering"], "engi-neering"), [0, 1])
+        self.assertEqual(matches(["High-", "Risk"], "HighRisk"), [])
         self.assertEqual(matches(["co‐", "operate"], "cooperate"), [0, 1])
         self.assertEqual(matches(["co-", "operate"], "co- operate"), [0, 1])
         self.assertEqual(matches(["x -", "1"], "x -1"), [])

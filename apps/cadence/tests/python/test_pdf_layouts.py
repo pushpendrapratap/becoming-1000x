@@ -4,6 +4,7 @@ When a PDF is read badly, add its layout here as a small drawn page, then fix pd
 Each case stays, so a fix for one kind of PDF cannot break another.
 """
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,9 +14,16 @@ import pymupdf
 
 import support  # noqa: F401
 import pdf_pages
-from import_pdf import Narration, Route, find_problems, write_narration
+from import_pdf import (
+    CAPTION,
+    Narration,
+    Route,
+    find_problems,
+    split_into_passages,
+    write_narration,
+)
 from pdf_pages import Page, TextBlock, read_blocks, read_page, survey
-from pdf_paragraphs import SENTENCE_END
+from pdf_paragraphs import NEW_ITEM, SENTENCE_END, plain_symbols
 
 PARAGRAPH = [
     "Coastal forests protect the shoreline from storms, because their roots",
@@ -238,8 +246,249 @@ class LayoutTests(unittest.TestCase):
         self.assertIn("value high-level plans", texts(page)[0])
 
 
+def book_of(*pages):
+    """A document with these pages. Each is a list of (x, y, text) or a list of lines."""
+    document = pymupdf.open()
+    for lines in pages:
+        page = document.new_page()
+        for number, line in enumerate(lines):
+            x, y, text = line if isinstance(line, tuple) else (60, 130 + 60 * number, line)
+            page.insert_text((x, y), text, fontsize=12)
+    return document
+
+
+class HyphenTests(unittest.TestCase):
+    def joined(self, first, second, *elsewhere):
+        document = book_of([(60, 130, first), (60, 144, second)], list(elsewhere))
+        return read_blocks(document[0], survey(document))[0].text
+
+    def test_broken_word_is_joined(self):
+        text = self.joined("The people who plan the coast are called engi-", "neering teams.")
+        self.assertIn("called engineering teams", text)
+        text = self.joined("It takes years of careful study to learn appli-", "cations.",
+                           "One application and many applications.")
+        self.assertIn("learn applications", text)
+
+    def test_compound_of_the_book_keeps_its_hyphen(self):
+        text = self.joined("Teams that protect the coast learn to value high-", "level plans.",
+                           "A high-level plan comes first.")
+        self.assertIn("value high-level plans", text)
+        text = self.joined("The harbour was made to be friendly and snow-", "friendly too.",
+                           "The snow is friendly.")
+        self.assertIn("and snow-friendly too", text)
+
+    def test_address_and_name_keep_their_hyphen(self):
+        text = self.joined("Read more about it at https://example.org/coast-", "guide today.", "coast")
+        self.assertIn("coast-guide", text)
+        text = self.joined("The old harbour town is known to everyone as New-", "Port today.", "town")
+        self.assertIn("New-Port", text)
+
+    def test_word_broken_across_pages(self):
+        document = book_of(["The people who plan the coast are all engi-"], ["neering teams."])
+        about = survey(document)
+        pages = [Page(read_blocks(page, about), False, False) for page in document]
+        first = pages[0].blocks[0]._replace(is_unfinished=True)
+        pages[0] = Page([first], False, False)
+        narration, _ = write_narration("Coast", pages, Route([(1, "Coast")], None, 3, {}), about)
+        self.assertTrue(narration.items[1]["t"].endswith("are all engineering teams."))
+        self.assertTrue(narration.spoken_on(1).endswith("are all engi"))
+
+
+class MarginTests(unittest.TestCase):
+    def running(self, document):
+        about = survey(document)
+        return [[b.text for b in read_blocks(page, about) if b.is_running] for page in document]
+
+    def test_titles_with_page_numbers(self):
+        for header in ("{n} CHAPTER 3 Roots", "Chapter 5: Techniques {n}", "Page {n} of 10"):
+            with self.subTest(header=header):
+                document = book_of(*(
+                    [(60, 40, header.format(n=n)), (60, 300, "Roots hold the soil.")]
+                    for n in (2, 3, 4, 5)
+                ))
+                self.assertEqual(self.running(document)[1], [header.format(n=3)])
+
+    def test_heading_equal_to_a_numbered_title_is_read(self):
+        pages = [[(60, 40, f"Topics {n}"), (60, 300, "Roots hold the soil.")] for n in (2, 3, 4)]
+        document = book_of(*pages, [(60, 40, "Topics"), (60, 300, "Waves reach the shore.")])
+        self.assertEqual(self.running(document)[3], [])
+
+    def test_section_title_with_the_number_of_its_page(self):
+        pages = [
+            [(60, 40, f"{n // 2}.1 Dunes number {n // 2} {n + 20}"), (60, 300, "Sand moves.")]
+            for n in range(1, 13)
+        ]
+        self.assertEqual(self.running(book_of(*pages))[4], ["2.1 Dunes number 2 25"])
+
+
+class TextLayerTests(unittest.TestCase):
+    def test_space_on_top_of_a_ligature_is_dropped(self):
+        page = pymupdf.open().new_page()
+        page.insert_text((60, 300), "The ", fontsize=12)
+        left = 60 + pymupdf.get_text_length("The ", fontsize=12)
+        page.insert_text((left, 300), "fi", fontsize=12)
+        left += pymupdf.get_text_length("fi", fontsize=12)
+        page.insert_text((left - 1.5, 300), " rst wave", fontsize=12)
+        self.assertEqual(texts(page), ["The first wave"])
+        page = draw(["The wifi rules"])
+        self.assertEqual(texts(page), ["The wifi rules"])
+
+    def test_raised_number_stays_an_exponent(self):
+        page = pymupdf.open().new_page()
+        page.insert_text((60, 300), "The area grows with x", fontsize=12)
+        left = 60 + pymupdf.get_text_length("The area grows with x", fontsize=12)
+        page.insert_text((left, 295), "2", fontsize=7)
+        self.assertEqual(texts(page), ["The area grows with x^2"])
+        self.assertEqual(pdf_pages.clean("10² metres"), "10^2 metres")
+
+    def test_private_use_bullet(self):
+        self.assertEqual(plain_symbols("\uf0a1 Salt marshes\uf020"), "• Salt marshes")
+        self.assertTrue(NEW_ITEM.match("■ Salt marshes"))
+        self.assertTrue(NEW_ITEM.match("– Salt marshes"))
+        self.assertFalse(NEW_ITEM.match("– which hold the soil"))
+
+    def test_link_underlines_are_not_a_diagram(self):
+        page = pymupdf.open().new_page()
+        for number in range(14):
+            y = 100 + 30 * number
+            page.insert_text((60, y), f"{number}. A source on the coast", fontsize=12)
+            page.insert_link({"kind": pymupdf.LINK_URI, "uri": "https://example.org",
+                              "from": pymupdf.Rect(60, y - 10, 200, y + 3)})
+            page.draw_line((60, y + 2), (200, y + 2))
+        page = page.parent.reload_page(page)  # New links are only listed after this.
+        self.assertFalse(pdf_pages._has_visual(page))
+        for number in range(12):
+            page.draw_rect((300, 100 + 20 * number, 340, 110 + 20 * number))
+        self.assertTrue(pdf_pages._has_visual(page))
+
+    def test_displayed_formula(self):
+        page = draw(PARAGRAPH)
+        page.insert_text((200, 400), "L = (y - f(x))", fontsize=12)
+        page.insert_text((60, 460), "The loss = what the model gets wrong.", fontsize=12)
+        page.insert_text((200, 520), "12 + 7 = 19", fontsize=12)
+        self.assertEqual([b.text for b in read_blocks(page) if b.is_formula], ["L = (y - f(x))"])
+
+
+class SentenceTests(unittest.TestCase):
+    def split(self, text):
+        return list(split_into_passages(text))
+
+    def test_abbreviations_and_initials(self):
+        for text in (
+            "Sharma et al. Measured it with Dr. Gray in the U.S. Army.",
+            "N. Narkhede wrote it, e.g. In 2017.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.split(text), [text])
+
+    def test_new_sentences(self):
+        self.assertEqual(
+            self.split("It ended. 2019 was dry. (See below.) Étude over. The answer is B. The end."),
+            ["It ended.", "2019 was dry.", "(See below.)", "Étude over.", "The answer is B.",
+             "The end."],
+        )
+        self.assertEqual(self.split("波が来る。根が守る。"), ["波が来る。", "根が守る。"])
+        self.assertEqual(self.split("See p. 5 of it."), ["See p. 5 of it."])
+
+    def test_long_sentence_is_cut_at_a_comma(self):
+        first = "When the winter storms arrive on the northern coast with their heavy waves, "
+        second = "the roots of the old forest hold the soil of the beach together and the dunes behind"
+        third = " them stay where they are for many more years to come, as the survey of the coast says."
+        parts = self.split(first + second + "," + third)
+        self.assertEqual(parts[0], first + second + ",")
+
+    def test_captions(self):
+        for caption in ("Figure 1: Roots", "Fig. 3. Results", "FIGURE 2.1 Roots", "Figure A.1 Roots",
+                        "Table 2: Depth", "Listing 4 Opening the gate"):
+            with self.subTest(caption=caption):
+                self.assertTrue(CAPTION.match(caption))
+        for sentence in ("Figure 1 shows roots.", "Figure 2.1 shows roots.", "Table 2 lists them."):
+            with self.subTest(sentence=sentence):
+                self.assertFalse(CAPTION.match(sentence))
+
+
+class PageNarrationTests(unittest.TestCase):
+    def narrate(self, *pages):
+        route = Route([(1, "Coast")], None, len(pages) + 1, {})
+        narration, sources = write_narration("Coast", list(pages), route)
+        return narration.items[1:-1], sources
+
+    def test_reference_list_is_not_read(self):
+        first = Page([block("Roots hold the soil."), block("References", size=14),
+                      block("1. Gray, A. (2019). Roots. https://example.org")], False, False)
+        second = Page([block("2. Sand, B. (2020). Dunes."), block("Dunes", size=14),
+                       block("Sand moves.")], False, False)
+        items, sources = self.narrate(first, second)
+        spoken = [item["t"] for item in items]
+        self.assertEqual(spoken, ["Roots hold the soil.", "References", "Dunes", "Sand moves."])
+        self.assertNotIn("Gray", str(sources))
+
+    def test_table_cell_named_references_silences_nothing(self):
+        items, _ = self.narrate(page_of(["References", "Twelve of them.", "Sand moves."]))
+        self.assertEqual(items[-1]["t"], "Sand moves.")
+
+    def test_every_caption_gets_a_stop_with_its_code(self):
+        page = Page([
+            block("Listing 1.1 Opening the gate"), block("gate.open(slowly)", is_code=True),
+            block("The second one closes it."),
+            block("Listing 1.2 Closing the gate"), block("gate.close(slowly)", is_code=True),
+        ], False, False)
+        stops = [item for item in self.narrate(page)[0] if item.get("focus")]
+        self.assertEqual([s["title"] for s in stops],
+                         ["Listing 1.1 Opening the gate", "Listing 1.2 Closing the gate"])
+        self.assertEqual([s["excerpt"] for s in stops], ["gate.open(slowly)", "gate.close(slowly)"])
+
+    def test_labels_of_a_diagram_are_shown_not_read(self):
+        labels = ["process", "Stored in", "RAM", "0 1 2"]
+        page = Page([block("Roots hold the soil."), *map(block, labels),
+                     block("Figure 1.1 Where it is kept.")], True, False)
+        items, _ = self.narrate(page)
+        self.assertEqual([i["t"] for i in items if not i.get("focus")],
+                         ["Roots hold the soil."])
+        self.assertEqual(items[-1]["excerpt"], "\n".join(labels))
+
+    def test_short_lines_without_a_picture_are_read(self):
+        labels = ["salt marshes", "mangroves", "sea grass", "dunes"]
+        self.assertEqual([i["t"] for i in self.narrate(page_of(labels))[0]], labels)
+
+    def test_note_numbers_and_formulas_are_not_spoken(self):
+        page = Page([
+            block("Roots hold the soil when the first waves arrive."), block("5"), block("6."),
+            block("E = mc^2")._replace(is_formula=True),
+        ], False, False)
+        stop, text = self.narrate(page)[0]
+        self.assertEqual((stop["title"], stop["excerpt"]), ("Formula", "E = mc^2"))
+        self.assertEqual(text["t"], "Roots hold the soil when the first waves arrive.")
+
+
 class ScanTests(unittest.TestCase):
     """Text recognition is replaced here. test_import_pdf.py runs the real one."""
+
+    def recognize(self, *results):
+        """read_page with the helper replaced by these outcomes of running it."""
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(pdf_pages.subprocess, "run", side_effect=list(results)),
+        ):
+            (Path(folder) / "pages").mkdir()
+            return read_page(self.scan((0, 0, 612, 1008)), Path(folder), 2)
+
+    def test_slow_recognition_is_tried_again_and_then_reported(self):
+        slow = subprocess.TimeoutExpired("helper", 45)
+        done = subprocess.CompletedProcess([], 0, b"Wetlands prevent floods.\n")
+        self.assertTrue(self.recognize(slow, done).used_ocr)
+        page = self.recognize(slow, slow)
+        self.assertEqual(find_problems([], [page]), ["Text could not be recognized on page 1."])
+        self.assertTrue(self.recognize(subprocess.CompletedProcess([], 1, b"")).ocr_failed)
+
+    def test_missing_helper_says_what_to_do(self):
+        with self.assertRaisesRegex(ValueError, "Run ./build.sh"):
+            self.recognize(FileNotFoundError())
+
+    def test_rows_of_a_scan(self):
+        rows = b"17\nThe shore is protec-\nted by roots.\nii\n"
+        page = self.recognize(subprocess.CompletedProcess([], 0, rows))
+        self.assertEqual(page.blocks[0].text, "The shore is protected by roots.")
 
     def read(self, page, recognized):
         with (
