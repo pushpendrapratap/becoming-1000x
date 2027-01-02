@@ -123,21 +123,26 @@ function lessonNeedPlan() {
     send('lessonPlan')
   }
 }
-const LESSON_NO_PLAN = 'Cadence couldn’t prepare the list of lessons.'
+/** What a failed plan means. A list that is there already stays as it is. */
+const lessonPlanProblem = () =>
+  'Cadence couldn’t ' + (lessonParts().length ? 'bring the list of lessons up to date.' : 'prepare the list of lessons.')
 function lessonPlanFailed() {
   L.planAsked = false
   L.planFailed = true
   L.queuedWalk = null
   if (L.view === 'shelf') return openLessons() // the list says it, and offers to try again
-  if (L.view !== 'prepare') return toast(LESSON_NO_PLAN)
+  if (L.view !== 'prepare') return toast(lessonPlanProblem())
   lessonPanel('failed', 'Animated lessons',
-    '<h2>' + LESSON_NO_PLAN + '</h2><p>Your PDF is available. No lesson text was sent.</p>' +
+    '<h2>' + lessonPlanProblem() + '</h2><p>Your PDF is available. No lesson text was sent.</p>' +
     '<div class="actions">' + btn('Read without lessons', 'closePanel()') +
     btn('Try again', "prepareBook('import')", 'solid') + '</div>')
 }
+/** Ask once more, also for a list that lacks nothing: lessonUnreadable wants a new one of those too. */
 function lessonPlanAgain() {
   L.planFailed = false
-  openLessons() // asks for the plan
+  L.planAsked = true
+  send('lessonPlan')
+  openLessons()
 }
 function lessonRedraw() {
   if (L.view === 'shelf') openLessons()
@@ -425,7 +430,7 @@ function openLessons() {
     body +=
       (book.code ? '<p>A lesson explains a part of this project' : '<p>Each lesson explains one chapter') +
       ' with pictures that build up step by step while a voice explains them. They are written by your own Claude or ChatGPT account.</p><div class="actions"><span class="summary">Nothing is sent until you ask for a lesson.</span>' +
-      btn('Choose your tutor', "send('tutorSettings')", 'solid') +
+      btn('Choose your tutor', "send('tutorSettings')", next ? 'ghost' : 'solid') +
       '</div>'
   else
     body +=
@@ -443,10 +448,9 @@ function openLessons() {
   if (bridge && tutor) {
     body += lessonFieldLine()
     if (!book.code && !L.job) body += lessonBatch(parts, missing, dives, next)
-    if (!lessonParts().length)
-      body += L.planFailed
-        ? '<div class="ls-note ls-warn" role="status">' + LESSON_NO_PLAN + btn('Try again', 'lessonPlanAgain()') + '</div>'
-        : '<p class="summary" role="status">Preparing the list of lessons…</p>'
+    if (L.planFailed)
+      body += '<div class="ls-note ls-warn" role="status">' + lessonPlanProblem() + btn('Try again', 'lessonPlanAgain()') + '</div>'
+    else if (!lessonParts().length) body += '<p class="summary" role="status">Preparing the list of lessons…</p>'
   }
   if (book.code) {
     body += window.walkShelf?.(next) ?? ''

@@ -974,6 +974,31 @@ const cases = {
     `)
   },
 
+  async 'a list that could not be brought up to date says so, and trying again always asks'() {
+    const { run } = await saved()
+    run(`
+      window.canChooseField = true // this list is older than the ways of teaching
+      openLessons()
+      const asked = ops('lessonPlan').length
+      lessonPlanFailed()
+      assert.match(html(), /couldn’t bring the list of lessons up to date/)
+      assert.match(html(), /onclick="watchLesson\\('c1p1'\\)"/, 'what is there can still be watched')
+      lessonPlanAgain()
+      assert.equal(ops('lessonPlan').length, asked + 1)
+      assert.doesNotMatch(html(), /couldn’t/)
+
+      // A lesson that cannot be read asks for a new list as well, and then nothing else is missing in the old one.
+      L.index.field = { k: 'general', name: 'General', sure: true }
+      L.index.fields = [['general', 'General', 'By what it holds.']]
+      L.index.walk = { reach: { essentials: 100, thorough: 100 } }
+      lessonPlanFailed()
+      assert.match(html(), /couldn’t bring the list of lessons up to date/)
+      lessonPlanAgain()
+      assert.equal(ops('lessonPlan').length, asked + 2)
+      assert.doesNotMatch(html(), /couldn’t/)
+    `)
+  },
+
   async 'the practice map stays where it was when a lesson arrives'() {
     const { run } = await saved()
     run(`
@@ -1645,8 +1670,14 @@ const cases = {
       openLessons()
       assert.match($('panel').innerHTML, /class="ghost" onclick="watchLesson\\('c1p1'\\)">✓ Continue · 2 min left</, 'it opens there, not at its start')
       assert.match(lessonOffer()[0], /Continue the animated lesson/)
+      // Without a tutor, watching what is there comes before choosing one.
+      updateTutor('')
+      assert.equal(loud().length, 1)
+      assert.match(loud()[0], /watchLesson/)
       for (const id of ids) S.lessons[id] = { scene: 0, step: 0, done: true, picks: {} }
       openLessons()
+      assert.deepEqual(loud(), ["send('tutorSettings') Choose your tutor"])
+      updateTutor('Claude')
       assert.deepEqual(loud().filter((text) => /watch/i.test(text.split(')')[0])), [], 'nothing presses you on when everything was watched')
     `)
   },
