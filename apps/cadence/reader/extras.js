@@ -163,9 +163,15 @@ function preview(i) {
     true,
   )
 }
+/** A long sitting reads better in hours: "3 h 10 min". Short ones stay in minutes, as everywhere else. */
+function sittingTime(seconds) {
+  const minutes = Math.ceil(seconds / 60)
+  return minutes > 90 ? Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min' : mins(seconds)
+}
 function week(boundary = false) {
   if (book.code) return codePlan(boundary)
   let remaining = 0,
+    unfinished = 0,
     first = -1
   let lines = days
     .slice(0, -1)
@@ -183,6 +189,7 @@ function week(boundary = false) {
           if (first < 0) first = k
           remaining += (A[k].w * 60) / 145 / S.rate + (A[k].focus ? 60 : A[k].quiz ? 300 : 0)
         }
+      if (missed >= 0) unfinished++
       return (
         '<button class="line route" onclick="jump(' +
         (missed < 0 ? v : missed) +
@@ -208,18 +215,24 @@ function week(boundary = false) {
       )
     })
     .join('')
-  let left = Math.max(1, dayCount - Math.max(0, today() - (S.start ?? today())))
+  // Behind the plan, start again from today with one sitting a day. Dividing by the planned days that
+  // are left would put the whole book into the last one, and keep it there for ever.
+  const planned = dayCount - Math.max(0, today() - (S.start ?? today())),
+    late = unfinished > planned,
+    left = Math.max(1, planned, unfinished)
   const complete = bookComplete()
   const summary = complete
     ? 'You finished the plan, all chapter tests and the final review. Select a day to revisit it.'
     : first < 0
       ? 'All passages complete. Open Tests to finish the remaining questions.'
-      : mins(remaining / left) +
-        ' per day over ' +
-        left +
-        ' day' +
-        (left === 1 ? '' : 's') +
-        ' remaining, allowing one minute per visual and five per chapter test. Add time for reviews and the final case. Select a day to go to its first unheard passage.'
+      : (late
+          ? left + (left === 1 ? ' sitting left, about ' : ' sittings left, about ') +
+            sittingTime(remaining / left) + (left === 1 ? ', ' : ' each, ')
+          : sittingTime(remaining / left) + ' per day over ' + left + (left === 1 ? ' day' : ' days') +
+            ' remaining, ') +
+        'allowing one minute per visual and five per chapter test. Add time for reviews and the final case. Select a ' +
+        (late ? 'sitting' : 'day') +
+        ' to go to its first unheard passage.'
   panel(
     'Listening plan',
     '<h2>' +
@@ -315,6 +328,13 @@ function help() {
       '</div>',
   )
 }
+// Days until a question comes back, by the number of times in a row it was answered from memory on its
+// day. Each success waits about twice as long as the last, because a question that returns every week
+// for ever costs time and shows nothing about next year. Recall (recall.js) uses the same steps.
+const REVIEW_DAYS = [1, 3, 7, 16, 35, 90, 180]
+function daysUntilReview(level) {
+  return REVIEW_DAYS[clamp(Math.floor(level) || 0, 0, REVIEW_DAYS.length - 1)]
+}
 let session = null
 // Answers of a test being taken again. The finished attempt in S.tests stays until all of these exist.
 S.retakes ??= {}
@@ -330,11 +350,7 @@ function retake(ch) {
   question()
 }
 function review() {
-  // An answer begun in a first attempt is finished there. A retake may never be resumed, so it must
-  // not hold a review back.
-  let keys = due()
-    .filter((k) => !S.oral[k] || S.oral[k].review || S.retakes[k.split('-')[0]])
-    .slice(0, 8)
+  const keys = due().slice(0, 8)
   if (!keys.length) return toast('You’re caught up')
   session = { keys, index: 0, review: true, correct: 0 }
   question()
@@ -351,6 +367,13 @@ function question() {
   if (session.review && !S.oral[key] && S.cards[key]?.deferred) {
     S.oral[key] = S.cards[key].deferred
     delete S.cards[key].deferred
+  }
+  // A new attempt at the test asks the question itself. A review that was left half finished waits
+  // with its card, as one that was put off does.
+  if (session.retake && S.oral[key]?.review) {
+    const left = S.oral[key]
+    S.cards[key] = { level: 0, due: today(), ...S.cards[key], deferred: { ...left, priorTurns: left.history.length } }
+    delete S.oral[key]
   }
   if (S.oral[key]?.stage === 'passed') return oralDone()
   if (!options.length || S.oral[key]) return startOral()
@@ -392,8 +415,14 @@ function answer(k) {
   if (session.answered || !session.order.includes(k)) return
   session.answered = true
   stopSpeech()
-  if (k !== 0) return startOral(k)
-  const { p, why } = currentQuestion()
+  const { key, p, why } = currentQuestion()
+  if (k !== 0) {
+    // A miss counts as soon as it is made. Closing the follow-up must not hide it from the reviews.
+    // In a review the question stays due until it has been worked through.
+    S.cards[key] = { ...S.cards[key], level: 0, due: today() + (session.review ? 0 : 1) }
+    return startOral(k) // saves
+  }
+  recordResult(true)
   document.querySelectorAll('.answer').forEach((b, j) => {
     b.disabled = true
     b.style.opacity = 1
@@ -407,7 +436,7 @@ function answer(k) {
     '</div><div class="actions">' +
     btn(sourceLabel(p), 'evidence()') +
     btn(icon('sound', 17) + ' Explain', 'sayText(currentQuestion().why)') +
-    btn('Next →', 'grade(true)', 'solid') +
+    btn('Next →', 'nextQuestion()', 'solid') +
     '</div>'
   response.scrollIntoView({ block: 'nearest' })
 }
@@ -421,43 +450,55 @@ function evidence() {
     $('response').scrollIntoView({ block: 'nearest' })
   })
 }
-function grade(ok, detail = {}) {
-  const { key, ch } = currentQuestion(),
+/** Keep the result of the current question: its card, and its place in the test. `begun` is true when
+    a review finishes an attempt that started in a test, which still waits for it. */
+function recordResult(ok, detail = {}, begun = false) {
+  // A right choice is recorded at once, so that closing the panel cannot lose it. Next comes later.
+  if (session.recorded === session.index) return
+  session.recorded = session.index
+  const { key, ch, id } = currentQuestion(),
     independent = ok && !detail.coached,
     card = (S.cards[key] ??= { level: 0, due: today() })
   // Answering again before the due date shows little about memory, so a success then changes nothing.
   // A miss or a coached answer always returns tomorrow.
   if (!independent || card.due <= today()) {
     card.level = independent ? card.level + 1 : 0
-    card.due = today() + (card.level === 0 ? 1 : card.level === 1 ? 3 : 7)
+    card.due = today() + daysUntilReview(card.level)
     if (independent) delete card.deferred
   }
-  if (!session.review) {
-    const answers = session.retake ? S.retakes[ch] : (S.tests[ch] ??= [])
-    answers.push({ ok, ...detail })
-    if (session.retake && answers.length === session.keys.length) {
+  if (!session.review || begun) {
+    const again = session.retake || (session.review && S.retakes[ch]?.length === id)
+    const answers = again ? S.retakes[ch] : (S.tests[ch] ??= [])
+    if (answers.length === id) answers.push({ ok, ...detail })
+    if (again && answers.length === tests[ch].length) {
       S.tests[ch] = answers
       delete S.retakes[ch]
     }
-  } else {
+  }
+  if (session.review) {
     session.correct += Number(ok)
     if (detail.history) card.lastReview = detail.history
   }
-  session.index++
   save()
+}
+function nextQuestion() {
+  session.index++
   if (session.index < session.keys.length) return question()
-  if (session.review)
-    return panel(
-      'Spaced review',
-      '<h2>' +
-        session.correct +
-        ' of ' +
-        session.index +
-        ' resolved</h2><p>Skipped and coached answers return tomorrow. Independent successes move further apart.</p><div class="actions">' +
-        btn(book.code ? 'Return to tour' : 'Return to book', 'closePanel()', 'solid') +
-        '</div>',
-    )
-  result(ch)
+  if (!session.review) return result(session.ch)
+  panel(
+    'Spaced review',
+    '<h2>' +
+      session.correct +
+      ' of ' +
+      session.index +
+      ' resolved</h2><p>Skipped and coached answers return tomorrow. Independent successes move further apart.</p><div class="actions">' +
+      btn(book.code ? 'Return to tour' : 'Return to book', 'closePanel()', 'solid') +
+      '</div>',
+  )
+}
+function grade(ok, detail, begun) {
+  recordResult(ok, detail, begun)
+  nextQuestion()
 }
 function result(ch) {
   const r = S.tests[ch],

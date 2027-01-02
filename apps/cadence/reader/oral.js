@@ -422,7 +422,7 @@ function finishOral() {
     o = activeOral()
   if (o.stage !== 'passed') return
   delete S.oral[key]
-  grade(true, { history: o.history, coached: o.missed, choice: o.choice })
+  grade(true, { history: o.history, coached: o.missed, choice: o.choice }, !o.review)
 }
 function deferOral() {
   const { key } = currentQuestion(),
