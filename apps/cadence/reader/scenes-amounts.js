@@ -467,7 +467,8 @@
       const name = make('div', 'sc-sim-name')
       if (stocks.length > 1) name.append(badge(outlines[i], 26))
       name.append(make('span', '', stock.label))
-      const line = make('div', 'sc-sim-number')
+      // "%" or "kg" stands beside the number, also where a longer unit has a line of its own.
+      const line = make('div', 'sc-sim-number' + ([...stock.unit].length < 3 ? ' sc-sim-short' : ''))
       part.number = make('b')
       line.append(part.number, make('span', '', isMoney(stock.unit) ? '' : stock.unit))
       part.before = make('div', 'sc-sim-before')
