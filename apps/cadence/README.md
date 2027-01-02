@@ -108,7 +108,7 @@ Tests use disposable copies. They never touch your library.
 - `reader/library/<id>/` holds each book's text, images and audio. Your place, notes and scores are in its `progress.json`. Lessons are in its `lessons/` folder. Deleting that folder is safe, but writing the lessons again uses your plan again.
 - Settings are in macOS preferences and API keys are in Keychain, both under `local.becoming1000x.Cadence`. Neither is copied with the folder.
 
-To free space, quit Cadence and run `.venv/bin/python3 pipeline/shrink_audio.py`, which turns older recordings into files about seven times smaller. Or remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
+To free space, quit Cadence, rebuild it with `./build.sh` and run `.venv/bin/python3 pipeline/shrink_audio.py`. It turns older recordings into files about seven times smaller. An app from before that change does not find them and would make each one again. Or remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
 
 To move to another Mac, copy `reader/library/` into the same place there. See [Set up a new Mac](../../docs/new-mac.md).
 

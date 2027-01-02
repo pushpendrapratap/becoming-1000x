@@ -228,16 +228,17 @@ class WorkerTests(unittest.TestCase):
         )
 
     def test_it_names_the_passage_that_failed(self):
-        with tempfile.TemporaryDirectory() as folder, self.start(folder, 60) as worker:
-            worker.stdin.write(json.dumps([1, 0, 2, 9, "c9p9:0"]) + "\n")
-            worker.stdin.flush()
-            self.assertEqual(
-                [worker.stdout.readline().strip() for _ in range(5)],
-                ["failed 1", "0", "error", "failed 9", "failed c9p9:0"],
-            )
-            worker.stdin.close()
-            worker.stderr.read()
-            self.assertEqual(worker.wait(timeout=10), 0)
+        named = ["failed 1", "0", "error", "failed 9", "failed c9p9:0"]
+        # An older app would wait for a passage that it is only told the name of.
+        for flags, told in (["--m4a"], named), ([], ["error", "0", "error", "error", "error"]):
+            with self.subTest(flags), tempfile.TemporaryDirectory() as folder:
+                with self.start(folder, 60, *flags) as worker:
+                    worker.stdin.write(json.dumps([1, 0, 2, 9, "c9p9:0"]) + "\n")
+                    worker.stdin.flush()
+                    self.assertEqual([worker.stdout.readline().strip() for _ in told], told)
+                    worker.stdin.close()
+                    worker.stderr.read()
+                    self.assertEqual(worker.wait(timeout=10), 0)
 
     def test_the_app_says_which_kind_it_can_play(self):
         for flags, name in ((), "p0.wav"), (("--m4a",), "p0.m4a"):

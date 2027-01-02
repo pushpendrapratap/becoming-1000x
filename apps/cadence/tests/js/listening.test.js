@@ -335,6 +335,24 @@ async function main() {
   `,
   )
   await check(
+    'a Mac narrator chosen while Heart is late reads everything, also what Heart has recorded',
+    `
+    ready(first)
+    go()
+    au.end()
+    await pass(42000)
+    assert.equal(last('speak').t, A[first + 1].t, 'a Mac voice stands in')
+    settings()
+    const choose = $('panel').innerHTML.match(/<select[^>]*onchange="(sessionVoice[^"]+)"/)[1]
+    ;(0, eval)(choose.replaceAll('this.value', '"sam"').replaceAll('&quot;', '"'))
+    closePanel()
+    const played = au.starts.length
+    jump(first, true)
+    await pass(1000)
+    same([last('speak').t, last('speak').voice, au.starts.length], [A[first].t, 'sam', played])
+  `,
+  )
+  await check(
     'a voice that does not work is not asked again and again',
     `
     go()
