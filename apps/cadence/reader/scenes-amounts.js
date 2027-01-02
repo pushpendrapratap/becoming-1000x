@@ -9,8 +9,8 @@
 // The first two are plain functions, so tests/js/scenes-amounts.test.js can check them without a page.
 // pipeline/scene_amounts.py checks these scenes before they are saved.
 ;(() => {
-  const { list, text, isKey, limit, round, make, shape, place, axis, plain, decimalsOf } = Scenes.kit
-  const { widthOf, motion, glide, still, animate } = Scenes.kit
+  const { list, text, isKey, limit, round, make, shape, place, axis, plain, compact, decimalsOf } = Scenes.kit
+  const { widthOf, motion, glide, still } = Scenes.kit
   const W = Scenes.width,
     H = Scenes.height,
     EDGE = 48 // nothing but a background comes closer to the edge of the stage
@@ -23,19 +23,8 @@
     return typeof n === 'number' && Number.isFinite(n) ? n : otherwise
   }
 
-  /** A number in few letters: 0.25, 1,240, 125K, 3M, 1.2B. `digits` are the decimals of a small one. */
-  function brief(n, digits = 0) {
-    if (Math.abs(n) < 1e5) return plain(n, digits)
-    // Rounded first, so that 999,999 becomes 1M and not 1,000K.
-    const short = Number(n.toPrecision(3)),
-      [by, letter] = [
-        [1e12, 'T'],
-        [1e9, 'B'],
-        [1e6, 'M'],
-        [1e3, 'K'],
-      ].find(([from]) => Math.abs(short) >= from)
-    return short / by >= 1e6 ? short.toExponential(0).replace('e+', 'e') : String(short / by) + letter
-  }
+  /** An amount that is moving: every digit as long as there is room for them, 36,119, and then 125K. */
+  const brief = (n, digits = 0) => (Math.abs(n) < 1e5 ? plain(n, digits) : compact(n))
 
   /** On how many lines a text will stand. Node has no page to measure it on, so this is a close guess. */
   function linesOf(words, size, width) {
@@ -94,18 +83,33 @@
   }
 
   /**
+   * Words for people who hear the page. They are read out only after something that the learner did,
+   * because while the lesson speaks a second voice would talk over it.
+   */
+  function listener(view) {
+    const spoken = make('div', 'sc-hidden')
+    spoken.setAttribute('role', 'status')
+    view.stage.append(spoken)
+    return (words, aloud) => say(spoken, aloud ? words : '')
+  }
+
+  /**
    * A movement in several parts. paint gets the milliseconds since the start, and on a jump, or without
    * movement, only the end. `progress` turns them into how far one part of it is, from 0 to 1.
+   *
+   * view.finish() goes to the end at once: a learner who takes hold of something does not have to wait.
    */
   function film(view, ms, instant, paint) {
     cancelAnimationFrame(view.frame)
+    view.finish = () => {}
     if (instant || still() || !(ms > 0)) return paint(ms)
+    view.finish = () => film(view, ms, true, paint)
     let start
     const tick = (moment) => {
       start ??= moment
-      const passed = Math.min(ms, moment - start)
-      paint(passed)
-      if (passed < ms) view.frame = requestAnimationFrame(tick)
+      if (moment - start >= ms) return view.finish()
+      view.frame = requestAnimationFrame(tick)
+      paint(moment - start)
     }
     view.frame = requestAnimationFrame(tick)
   }
@@ -257,8 +261,8 @@
       else charts.push({ stocks: [i] })
     })
     const inner = W - 2 * EDGE,
-      // The line for the question also says what went wrong with a run, which sliders can cause.
-      askLines = ask ? Math.min(2, linesOf(ask, 29, inner)) : vars.length ? 1 : 0,
+      // The line for the question also says what went wrong with a run, which a slider can cause.
+      askLines = ask ? Math.min(2, linesOf(ask, 29, inner)) : vars.length || simulate(scene).stopped ? 1 : 0,
       panelTop = askLines ? 26 + askLines * 36 + 24 : EDGE
     const gap = vars.length > 2 ? 56 : 104,
       sliderWidth = vars.length ? Math.min(500, (inner - (vars.length - 1) * gap) / vars.length) : 0,
@@ -377,6 +381,7 @@
       clock = 0,
       ghost = null,
       playing = false,
+      trouble = '', // why the run stopped, if it has
       moved = new Set(), // the sliders that the current step has moved
       shown = -1
 
@@ -445,20 +450,19 @@
           shape(
             'text',
             { x: round(x), y: at.floor + 67, class: 'sc-amount-tick', 'text-anchor': 'middle' },
-            brief(tick, decimalsOf(across.step)),
+            compact(tick, across.step),
           ),
         )
     }
 
-    const question = at.ask && place(make('div', 'sc-ask sc-amount-ask', scene.ask), at.ask)
+    const question = at.ask && place(make('div', 'sc-ask sc-amount-ask', text(scene.ask)), at.ask)
     if (question) view.stage.append(question)
     const clockText = make('span'),
       clockRow = place(make('div', 'sc-sim-clock'), at.clock),
       key = make('span', 'sc-sim-key', 'before')
     clockRow.append(clockText, key)
-    const spoken = make('div', 'sc-hidden')
-    spoken.setAttribute('role', 'status')
-    view.stage.append(clockRow, spoken)
+    view.stage.append(clockRow)
+    const speak = listener(view)
 
     // ---- Controls
 
@@ -469,14 +473,19 @@
     icon.append(sign)
     play.append(icon)
     play.addEventListener('click', () => {
-      if (playing) return rest()
+      if (playing) return rest(true)
+      view.finish()
       if (clock >= time.ticks) clock = 0
       // Without movement the button takes the learner through the run in ten still pictures.
-      if (still()) {
-        clock = Math.min(time.ticks, clock + Math.ceil(time.ticks / 10))
-        return rest()
-      }
-      run(time.ticks, (4000 * (time.ticks - clock)) / time.ticks)
+      const from = clock,
+        goal = still() ? Math.min(time.ticks, clock + Math.ceil(time.ticks / 10)) : time.ticks,
+        ms = (4000 * (goal - from)) / time.ticks
+      film(view, ms, false, (passed) => {
+        clock = from + (goal - from) * progress(passed, 0, ms)
+        playing = passed < ms
+        if (playing) paint()
+        else rest(true)
+      })
     })
     const track = place(make('input', 'sc-sim-track'), at.track)
     track.type = 'range'
@@ -485,25 +494,33 @@
     track.step = 1
     track.setAttribute('aria-label', 'Time')
     track.addEventListener('input', () => {
-      clock = Number(track.value)
-      rest()
+      const wanted = Number(track.value)
+      view.finish()
+      clock = wanted
+      rest(true)
     })
     view.stage.append(play, track)
 
     const sliders = vars.map((v, i) => {
       const made = slider(v.label, v, (value) => {
+        view.finish()
         values = { ...values, [v.k]: limit(value, v.min, v.max) }
-        rest()
+        rest(true)
       })
       // What was there before the hand moved stays as a shadow. Nothing has run yet: show whole runs.
       const remember = () => {
+        view.finish()
         ghost = { values: { ...values }, at: clock || time.ticks }
         clock ||= time.ticks
         rest()
       }
       made.input.addEventListener('pointerdown', remember)
+      // Many presses of a key are one movement of the hand, as long as they follow each other.
+      let pressed = -Infinity
       made.input.addEventListener('keydown', (event) => {
-        if (/^(Arrow|Page|Home|End)/.test(event.key)) remember()
+        if (!/^(Arrow|Page|Home|End)/.test(event.key)) return
+        if (event.timeStamp - pressed > 1500) remember()
+        pressed = event.timeStamp
       })
       place(made.control, at.sliders[i])
       view.stage.append(made.control)
@@ -535,7 +552,7 @@
             shape(
               'text',
               { x: chart.x - 14, y: y + 8, class: 'sc-amount-tick', 'text-anchor': 'end' },
-              brief(tick, decimalsOf(scale.step)),
+              compact(tick, scale.step),
             ),
           )
         }
@@ -573,6 +590,7 @@
         old = ghost && runOf(ghost.values),
         end = Math.min(clock, run.levels[0].length - 1),
         broken = run.stopped && clock >= run.stopped.at
+      trouble = broken ? whyStopped(run.stopped) : ''
       drawScales([...lessonRuns, run, ...(old ? [old] : [])])
       set(now, { d: `M${round(xOf(end))} ${top}V${at.floor + 24}` })
       stocks.forEach((stock, i) => {
@@ -658,8 +676,8 @@
       say(clockText, 'after ' + passed)
       key.classList.toggle('sc-sim-has', !!old)
       if (question) {
-        say(question, broken ? whyStopped(run.stopped) : text(scene.ask))
-        question.classList.toggle('sc-amount-trouble', !!broken)
+        say(question, trouble || text(scene.ask))
+        question.classList.toggle('sc-amount-trouble', !!trouble)
       }
       set(sign, { d: playing ? 'M-9 -11V11M9 -11V11' : 'M-7 -12L13 0L-7 12Z' })
       play.setAttribute('aria-label', playing ? 'Pause' : still() ? 'Next moment' : 'Play')
@@ -676,35 +694,19 @@
 
     // ---- Moving
 
-    /** Stop where the clock stands, and say what there is to see for those who listen. */
-    function rest() {
+    /** Stop where the clock stands, and say what there is to see: aloud if the learner has done this. */
+    function rest(aloud) {
       cancelAnimationFrame(view.frame)
       playing = false
       paint()
-      const words = stocks.map((stock, i) =>
-        [stock.label, parts[i].number.textContent, stock.unit, parts[i].before.textContent]
-          .filter(Boolean)
-          .join(' '),
-      )
-      say(spoken, clockText.textContent + ': ' + words.join(', '))
-      set(svg, { 'aria-label': spoken.textContent })
-    }
-    /** Let the clock run to a tick. Time passes evenly, so this does not use the easing of animate(). */
-    function run(goal, ms) {
-      const from = clock
-      let start
-      const tick = (moment) => {
-        start ??= moment
-        const t = Math.min(1, (moment - start) / ms)
-        clock = from + (goal - from) * t
-        if (t === 1) return rest()
-        paint()
-        view.frame = requestAnimationFrame(tick)
-      }
-      cancelAnimationFrame(view.frame)
-      playing = true
-      paint()
-      view.frame = requestAnimationFrame(tick)
+      const levels = stocks.map((stock, i) =>
+          [stock.label, parts[i].number.textContent, stock.unit, parts[i].before.textContent]
+            .filter(Boolean)
+            .join(' '),
+        ),
+        words = [clockText.textContent + ': ' + levels.join(', '), trouble].filter(Boolean).join('. ')
+      set(svg, { 'aria-label': words })
+      speak(words, aloud)
     }
 
     view.after = (_, instant, step) => {
@@ -713,24 +715,27 @@
         plays = !instant && !still() && steps[step]?.run && (step === shown + 1 || step === shown),
         old = values,
         left = clock,
-        goal = plays ? wanted.from : wanted.at
+        start = plays ? wanted.from : wanted.at
       shown = step
       ghost = wanted.before
       moved = new Set(vars.map((v) => v.k).filter((k) => number(steps[step]?.set?.[k]) !== undefined))
-      playing = false
       // First the sliders move and the clock goes back, then the time runs. Both together take 2.5 seconds.
-      const settled = left === goal && vars.every((v) => old[v.k] === wanted.values[v.k])
-      animate(view, settled ? 0 : plays ? 400 : 600, instant, (t) => {
-        clock = left + (goal - left) * t
-        values =
-          t === 1
-            ? { ...wanted.values }
-            : Object.fromEntries(vars.map((v) => [v.k, old[v.k] + (wanted.values[v.k] - old[v.k]) * t]))
-        if (t < 1) paint()
-        else if (plays) run(wanted.at, 2050)
+      // The time runs evenly, whatever the number of ticks.
+      const settled = left === start && vars.every((v) => old[v.k] === wanted.values[v.k]),
+        lead = settled ? 0 : plays ? 400 : 600,
+        told = plays ? 2050 : 0
+      film(view, lead + told, instant, (passed) => {
+        const moved = glide(progress(passed, 0, lead)),
+          ran = progress(passed, lead, told)
+        clock = moved < 1 ? left + (start - left) * moved : start + (wanted.at - start) * ran
+        values = { ...wanted.values }
+        if (moved < 1) for (const v of vars) values[v.k] = old[v.k] + (wanted.values[v.k] - old[v.k]) * moved
+        playing = passed >= lead && passed < lead + told
+        if (passed < lead + told) paint()
         else rest()
       })
     }
+    view.finish = () => {}
     rest()
   }
 
@@ -920,9 +925,10 @@
     const order = items.map((_, i) => i).sort((a, b) => logs[a] - logs[b]),
       most = Math.min(216, (W - 48 - (items.length - 1) * 12) / Math.max(1, items.length)),
       widths = order.map((i) => {
+        // Measured for the larger letters that a small window gets.
         for (const lines of [1, 2])
           for (let width = 60; width <= most; width += 6)
-            if (linesOf(items[i].label, 25, width - 8) <= lines && (lines > 1 || width < 130)) return width
+            if (linesOf(items[i].label, 28, width - 8) <= lines && (lines > 1 || width < 140)) return width
         return most
       }),
       lefts = sideBySide(
@@ -1023,18 +1029,22 @@
 
     // What is on the screen: in which row each bar stands (null: nowhere), and the value that fills the
     // ruler, as a power of ten.
-    const rows = items.map(() => null)
+    const rows = items.map(() => null),
+      speak = listener(view)
     let span = null,
       pair = [null, null],
       before = null // the span before the last change
+    view.finish = () => {}
 
-    function paint(tops, log, done, travelled) {
-      const unitLength = BARS.full / Math.pow(10, log),
+    /** `done` when nothing moves any more, and `travelled` is how far the gold way has come. */
+    function paint(done, travelled) {
+      const log = span ?? 0,
+        unitLength = BARS.full / Math.pow(10, log),
         xOf = (value) => BARS.left + value * unitLength,
         first = Math.floor(log + Math.log10((W - BARS.left) / BARS.full))
       // Beside a bar that is too thin to see stand words, and no mark of the ruler may cross them.
       const clear = BARS.rows.map((y) => {
-        const i = tops.findIndex((top) => top != null && Math.abs(top - y) < BARS.height)
+        const i = rows.findIndex((top) => top != null && Math.abs(top - y) < BARS.height)
         return i >= 0 && items[i].value * unitLength < 14 ? BARS.left + 310 : 0
       })
       let thin = '',
@@ -1064,7 +1074,7 @@
         say(element, name)
       })
       bars.forEach(({ bar, tag, aside }, i) => {
-        const y = tops[i],
+        const y = rows[i],
           visible = y != null
         bar.classList.toggle('sc-scale-seen', visible)
         tag.classList.toggle('sc-scale-seen', visible)
@@ -1124,20 +1134,21 @@
       })
     }
 
-    /** Move to another pair. `larger` shows both bars in full, or else the second one fills the ruler. */
-    function compare([a, b], larger, instant) {
+    /**
+     * Move to another pair. The second one fills the ruler, unless the learner has picked the two: then
+     * both bars are shown in full.
+     */
+    function compare([a, b], picked, instant) {
       const from = [...rows],
-        start = span
-      const wanted = items.map((_, i) =>
-        i === a ? BARS.rows[0] : i === b ? BARS.rows[a == null ? 0 : 1] : null,
-      )
-      if (b != null)
-        span = Math.log10(larger && a != null ? Math.max(items[a].value, items[b].value) : items[b].value)
+        start = span,
+        [one, other] = [a, b].map((i) => (i == null ? null : items[i].value)),
+        end = b == null ? span : Math.log10(picked ? Math.max(one, other) : other),
+        wanted = items.map((_, i) => (i === a ? BARS.rows[0] : i === b ? BARS.rows[a == null ? 0 : 1] : null))
       pair = [a, b]
       // First the old bar makes room, then the ruler zooms, and then the number says how far that was.
       const glides = wanted.some((y, i) => y != null && from[i] != null && y !== from[i]),
         room = start == null ? 0 : glides ? 420 : 180,
-        far = start == null || span == null ? 0 : Math.abs(span - start),
+        far = start == null ? 0 : Math.abs(end - start),
         zoom = far < 0.001 ? 0 : limit(650 + 200 * far, 800, 1650)
       film(view, room + zoom, instant, (passed) => {
         const moved = glide(progress(passed, 0, room)),
@@ -1145,17 +1156,22 @@
           done = passed >= room + zoom
         wanted.forEach((y, i) => {
           // What leaves does so at once. What arrives waits until there is room for it.
-          rows[i] =
-            y == null ? null : from[i] == null ? (passed >= room ? y : null) : from[i] + (y - from[i]) * moved
+          const arrives = passed >= room ? y : null
+          rows[i] = y == null ? null : from[i] == null ? arrives : from[i] + (y - from[i]) * moved
         })
-        if (b == null) return paint(rows, span ?? 0, done, 0)
-        paint(rows, start == null ? span : start + (span - start) * zoomed, done, zoom ? zoomed : moved)
-        if (!done) return
-        say(ratioText, a == null ? '' : times(items[b].value / items[a].value))
+        span = start == null ? end : start + (end - start) * zoomed
+        paint(done, zoom ? zoomed : moved)
+        if (!done || b == null) return
+        const ratio = a == null ? '' : times(other / one),
+          [first, second] = [a, b].map((i) =>
+            i == null ? '' : items[i].label + ', ' + amount(items[i].value, unit),
+          )
+        say(ratioText, ratio)
         say(note, items[b].text)
         note.style.top = rows[b] + 'px'
+        speak(a == null ? second : `${second}, compared with ${first}: ${ratio}`, picked)
       })
-      if (still() && b != null) leaveTrace(before, pair)
+      if (still()) leaveTrace(before, pair)
       names.forEach(({ button, dot, line }, i) => {
         const chosen = i === a || i === b
         button.setAttribute('aria-pressed', chosen)
@@ -1165,6 +1181,7 @@
 
     /** The learner chooses an item: it is compared with the one that was chosen last. */
     function pick(i) {
+      view.finish()
       before = span
       compare(i === pair[1] ? [i, pair[0] ?? i] : [pair[1], i], true, false)
     }
@@ -1174,11 +1191,8 @@
         last = scaleState(scene, step - 1).pair[1]
       before = last && Math.log10(items[byKey.get(last)].value)
       hint.classList.toggle('sc-scale-seen', on.length > 2)
-      compare(
-        pair.map((k) => (k == null ? null : byKey.get(k))),
-        false,
-        instant,
-      )
+      const places = pair.map((k) => (k == null ? null : byKey.get(k)))
+      compare(places, false, instant)
     }
   }
 
@@ -1457,7 +1471,7 @@
           shape(
             'text',
             { x: round(xOf(n)), y: y + 64, class: 'sc-amount-tick', 'text-anchor': 'middle' },
-            brief(tick, decimalsOf(ticks.step)),
+            compact(tick, ticks.step),
           ),
         )
       }
@@ -1475,11 +1489,12 @@
       track.step = 1
       track.setAttribute('aria-label', 'Move the line')
       track.addEventListener('input', () => {
-        cancelAnimationFrame(view.frame)
-        cut = Number(track.value)
+        const wanted = Number(track.value)
+        view.finish()
+        cut = wanted
         withCut = true
         paint()
-        tell()
+        tell(true)
       })
       view.stage.append(track, place(make('div', 'sc-dist-name', line.label), at.axisName))
       view.interactive = true
@@ -1525,9 +1540,7 @@
       caption.append(badge(0, 24), make('span', '', '= ' + text(scene.each)))
       view.stage.append(caption)
     }
-    const spoken = make('div', 'sc-hidden')
-    spoken.setAttribute('role', 'status')
-    view.stage.append(spoken)
+    const speak = listener(view)
 
     // ---- One picture
 
@@ -1648,8 +1661,8 @@
       for (const path of traces) set(path, { d })
     }
 
-    /** The picture in words, for those who listen. */
-    function tell() {
+    /** The picture in words, for those who listen: aloud if the learner has done this. */
+    function tell(aloud) {
       const words = [dots.length + ' dots' + (text(scene.each) ? ', each ' + text(scene.each) : '')]
       groups.forEach((group, i) => {
         if (state.on.includes(group.k))
@@ -1658,16 +1671,17 @@
           )
       })
       if (withCut && result) words.push(resultNumber.textContent + ' ' + resultText.textContent)
-      say(spoken, words.join('. '))
-      set(svg, { 'aria-label': spoken.textContent })
+      set(svg, { 'aria-label': words.join('. ') })
+      speak(words.join('. '), aloud)
+      // A crowd without an axis has nothing to hold, so scenes.js announces it as one picture.
+      if (view.words) say(view.words, words.join('. '))
     }
 
     view.after = (_, instant, step) => {
       const wanted = distState(scene, step),
         to = at[wanted.arrange],
         // A crowd that was not there yet does not walk in. It appears where it belongs.
-        fresh = shown < 0,
-        moves = !fresh && wanted.arrange !== state.arrange,
+        moves = shown >= 0 && now.some((dot, i) => dot.x !== to.dots[i].x || dot.y !== to.dots[i].y),
         from = now.map(({ x, y }) => ({ x, y })),
         fromSize = size,
         fromHeads = [...headsAt],
@@ -1715,6 +1729,7 @@
       })
       if (still()) leaveTrace(distState(scene, step - 1), wanted)
     }
+    view.finish = () => {}
     paintDots()
     paint()
   }

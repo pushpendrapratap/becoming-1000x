@@ -1,10 +1,15 @@
 /* Styles for scenes-amounts.js. Sizes are in stage units, as in scenes.css. Nothing here is smaller than
-   24, because a small window shows the stage at two thirds of its size.
+   --sc-small, because a small window shows the stage at two thirds of its size, or less.
 
    A thing has its colour in --sc-tone. What it did before, or what is not being talked about, has the same
    colour mixed with the green of the stage, never less opacity, so that it stays easy to read. */
 
 /* ---- What all three kinds share */
+.sc-kind-sim,
+.sc-kind-scale,
+.sc-kind-dist {
+  --sc-small: max(24px, var(--sc-least));
+}
 .sc-badge {
   flex: none;
   overflow: visible;
@@ -12,7 +17,7 @@
 }
 .sc-amount-tick {
   fill: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
   font-variant-numeric: tabular-nums;
 }
 .sc-amount-ask {
@@ -37,7 +42,7 @@
 .sc-amount-control .sc-control-head {
   gap: 16px;
   margin-bottom: 8px;
-  font-size: 26px;
+  font-size: max(26px, var(--sc-small));
   line-height: 30px;
 }
 .sc-amount-control .sc-control-head b {
@@ -120,7 +125,7 @@
 }
 .sc-sim-word {
   fill: var(--sc-ink);
-  font-size: 25px;
+  font-size: max(25px, var(--sc-small));
   font-weight: 650;
 }
 .sc-sim-readout {
@@ -141,7 +146,7 @@
   gap: 10px;
   align-items: baseline;
   color: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
   white-space: nowrap;
 }
 .sc-sim-number b {
@@ -153,7 +158,7 @@
 .sc-sim-before {
   min-height: 32px;
   color: var(--sc-soft);
-  font-size: 26px;
+  font-size: max(26px, var(--sc-small));
   line-height: 32px;
 }
 /* One amount alone has the whole height for itself: its number is what the picture is about. */
@@ -188,7 +193,7 @@
   gap: 10px;
   align-items: center;
   color: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
   font-weight: 400;
   opacity: 0;
   transition: opacity var(--sc-enter);
@@ -269,15 +274,19 @@
 .sc-scale path {
   fill: none;
 }
-/* What is not in the picture now. Everything here arrives and leaves in the same way. */
+/* What is not in the picture now, and out of reach for VoiceOver. Everything here arrives and leaves in
+   the same way. */
 .sc-scale-bar,
 .sc-scale-tag,
 .sc-scale-aside,
 .sc-scale-ratio,
 .sc-scale-note,
 .sc-scale-hint {
+  visibility: hidden;
   opacity: 0;
-  transition: opacity var(--sc-leave);
+  transition:
+    opacity var(--sc-leave),
+    visibility var(--sc-leave);
 }
 .sc-scale-bar.sc-scale-seen,
 .sc-scale-tag.sc-scale-seen,
@@ -285,8 +294,9 @@
 .sc-scale-ratio.sc-scale-seen,
 .sc-scale-note.sc-scale-seen,
 .sc-scale-hint.sc-scale-seen {
+  visibility: visible;
   opacity: 1;
-  transition-duration: var(--sc-enter);
+  transition-duration: var(--sc-enter), 0s;
 }
 .sc-scale-line,
 .sc-scale-axis {
@@ -304,7 +314,7 @@
 }
 .sc-scale-power {
   fill: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
 }
 .sc-scale .sc-scale-bar {
   fill: color-mix(in srgb, var(--sc-tone) 42%, var(--sc-bg));
@@ -313,7 +323,7 @@
 }
 .sc-scale-aside {
   fill: var(--sc-ink);
-  font-size: 25px;
+  font-size: max(25px, var(--sc-small));
 }
 .sc-scale-tag {
   position: absolute;
@@ -349,7 +359,7 @@
 .sc-scale-note {
   position: absolute;
   color: var(--sc-soft);
-  font-size: 26px;
+  font-size: max(26px, var(--sc-small));
   line-height: 42px;
   text-align: right;
   white-space: nowrap;
@@ -357,7 +367,7 @@
 .sc-scale-hint {
   position: absolute;
   color: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
   line-height: 30px;
   text-align: right;
 }
@@ -403,7 +413,7 @@
   background: none;
   color: var(--sc-soft);
   font: inherit;
-  font-size: 25px;
+  font-size: max(25px, var(--sc-small));
   line-height: 27px;
   text-align: center;
   overflow-wrap: anywhere;
@@ -518,7 +528,7 @@
 }
 .sc-dist-flag.sc-dist-idle {
   fill: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
   font-weight: 400;
 }
 .sc-dist-name,
@@ -528,7 +538,7 @@
   gap: 10px;
   align-items: center;
   color: var(--sc-soft);
-  font-size: 25px;
+  font-size: max(25px, var(--sc-small));
   line-height: 34px;
   white-space: nowrap;
 }
@@ -538,13 +548,17 @@
 .sc-dist-head,
 .sc-dist-result {
   position: absolute;
+  visibility: hidden;
   opacity: 0;
-  transition: opacity var(--sc-leave);
+  transition:
+    opacity var(--sc-leave),
+    visibility var(--sc-leave);
 }
 .sc-dist-head.sc-dist-seen,
 .sc-dist-result.sc-dist-seen {
+  visibility: visible;
   opacity: 1;
-  transition-duration: var(--sc-enter);
+  transition-duration: var(--sc-enter), 0s;
 }
 .sc-dist-count {
   display: flex;
@@ -561,14 +575,14 @@
 }
 .sc-dist-many .sc-dist-count {
   gap: 9px;
-  font-size: 24px;
+  font-size: var(--sc-small);
 }
 .sc-dist-many .sc-dist-count b {
   font-size: 50px;
 }
 .sc-dist-counted {
   height: 36px;
-  font-size: 26px;
+  font-size: max(26px, var(--sc-small));
   font-weight: 600;
   line-height: 36px;
   white-space: pre;
@@ -579,7 +593,7 @@
   align-items: center;
   justify-content: flex-end;
   color: var(--sc-soft);
-  font-size: 26px;
+  font-size: max(26px, var(--sc-small));
   line-height: 1.16;
 }
 .sc-dist-result b {
