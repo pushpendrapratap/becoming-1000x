@@ -1,0 +1,9 @@
+The Price of a Flat
+
+In a town with 10,000 flats the rent has settled at 900 a month. At that price about as many people look for a flat as there are flats to let. Now the council decides that nobody may charge more than 700. Who gains?
+
+The tenants who have a flat pay less, and that is the purpose. But at 700 more people want to live alone or move to the town, so demand rises along the same curve. On the other side some owners find that letting is no longer worth the trouble. They sell, or they turn the flat into an office. This happens slowly: in the first month the number of flats hardly changes, after ten years it may. The gap between the two quantities is the shortage, and it shows up as queues, deposits under the table and landlords who stop painting the stairs.
+
+Do not confuse this with a shift. If a factory opens and 2,000 workers arrive, the whole demand curve moves, and the rent rises without any change in the rules. Along the curve the price is the cause. In a shift something else is.
+
+The model says nothing about who deserves a cheap flat. It also assumes many owners who compete. Where one company owns most of the buildings it can hold flats back to push the price up, and then a moderate ceiling may even increase the number on offer. Economists still argue about how large each effect is in real cities.

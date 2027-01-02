@@ -1,0 +1,9 @@
+Which Model Should Answer the Mail?
+
+A support team receives 4,000 messages a day and wants a program to sort them. Three candidates are on the table: a linear classifier on word counts, a small transformer that was fine-tuned on last year's messages, and a large language model that is only given a prompt with five examples.
+
+Accuracy alone does not decide it. Only two percent of the messages are urgent, so a classifier that never says urgent is right in 98 of 100 cases. Look at precision and recall for that class. The linear model finds 60 percent of the urgent messages, the fine-tuned one 85, the large one 88. But the large model takes two seconds and costs a hundred times more per message.
+
+Check how the examples were split before you believe the numbers. If messages of one customer appear both in the training set and in the test set, the model may recognise the customer instead of the problem. This is leakage, and it makes every offline score too good. Split by customer and by date.
+
+Then compare the errors, not only the averages. The fine-tuned model fails on messages in Spanish, because its training data held almost none. Its embeddings for them lie in one corner, far from everything else. More parameters will not repair that, but two hundred labelled examples may. Keep the old classifier as a baseline in production, send a small share of the traffic to the new one, and retrain when the distribution of the messages drifts.

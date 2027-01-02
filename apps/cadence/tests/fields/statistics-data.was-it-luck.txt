@@ -1,0 +1,7 @@
+Was It Luck?
+
+A shop shows its old order page to 1,000 visitors and a new page to another 1,000, chosen at random. Fifty people buy on the old page and 65 on the new one. Is the new page better, or was it luck?
+
+Imagine for a moment that the page makes no difference at all. Then the 115 buyers would have bought anyway, and it was only chance that put 65 of them in one group. We can act this out. Write all 2,000 outcomes on cards, shuffle them, deal two piles of 1,000 and count the buyers in each. After doing this many thousand times we have a histogram of the differences that chance alone produces. Most of them lie between minus 20 and plus 20. A difference of 15 is nothing special: about one shuffle in six gives a gap at least as large, in one direction or the other.
+
+That proportion is the p-value. It is not the probability that the page is useless. It says how often such data would turn up if it were. The confidence interval tells the same story in other words: the true difference could plausibly be anything from slightly negative to about three and a half percentage points. With a larger sample the standard error would shrink, but only with its square root. To halve the uncertainty you need four times as many visitors. Before you run the next test, decide on the sample size, and do not stop on the first day that looks significant.

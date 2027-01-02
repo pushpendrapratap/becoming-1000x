@@ -1,0 +1,9 @@
+Where Do the Milliseconds Go?
+
+A web page takes 900 milliseconds, and users complain. The program itself needs 20. Where is the rest? Follow one request.
+
+The browser resolves the name, opens a connection and negotiates encryption. On a link with a round trip of 80 milliseconds this costs four trips before the first byte of the page is sent. The load balancer then passes the request to one of twelve servers. There it waits in a queue, because all threads are busy. Each thread is blocked on the database, which reads from disk since the index no longer fits into memory. The reply travels back in the same way.
+
+Draw the request as a row of bars against time and the longest bar stands out at once. It is not the one the team had optimized. Keeping connections open saves three round trips. An index with fewer columns fits into the cache, and the query drops from 300 milliseconds to 4. Then the queue disappears by itself, for threads that finish sooner are free sooner. Throughput rises although no machine was added.
+
+Look at the slowest one in a hundred requests, not only at the average. When the page needs answers from thirty services, one slow service is enough to make the user wait, so the tail of each server becomes the normal case of the whole. What happens when a server dies? The balancer notices after three failed probes. Until then a twelfth of the traffic runs into a timeout, and retries add load at the worst moment.

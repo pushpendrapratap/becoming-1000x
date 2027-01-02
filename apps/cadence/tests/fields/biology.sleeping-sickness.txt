@@ -1,0 +1,7 @@
+The Parasite That Changes Its Coat
+
+The organism that causes sleeping sickness is a single cell with a whip-like tail. It lives in the blood of cattle, antelopes and people, and travels from one host to the next inside a tsetse fly. Blood is a dangerous place for an intruder, since immune cells patrol it and antibodies stick to anything foreign. How does the parasite survive there for months?
+
+Its surface is covered with about ten million copies of one protein, packed so tightly that nothing underneath can be reached. Antibodies soon recognise this coat, and the cells that wear it are destroyed. But in every generation a few cells have switched to another gene for the coat. They hold more than a thousand such genes, of which only one is read at a time. The descendants of the cells that switched multiply until the immune system learns the new coat as well. Count the parasites each day and you see waves, one behind the other.
+
+The parasite does not plan this. Cells switch at random, whether or not antibodies are present. Selection does the rest. The fly matters as much as the host: inside its gut the cell drops its coat and changes its metabolism, because there it feeds on other molecules. Species of antelope that have lived with the parasite for a long time carry it without falling ill. Cattle that were brought from elsewhere die. In an ecosystem with many antelopes the parasite therefore never disappears.

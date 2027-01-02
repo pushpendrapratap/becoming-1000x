@@ -1,0 +1,7 @@
+Learning or Memorising
+
+Show a network ten thousand photographs of cats and dogs, each with its label, and adjust its weights a little after every batch so that its guesses get better. After a few passes through the data the loss on these pictures is almost zero. Has it learned what a cat is?
+
+We cannot tell from the training data. A model with millions of parameters can store the answers. So we keep two thousand pictures aside that it never sees during training, and measure the loss on those too. For the first epochs both curves fall together. Then the second one turns and begins to rise, while the first keeps falling. From that point on the network fits the accidents of the photographs it was shown: the sofa that appears in many cat pictures, the leash next to the dogs.
+
+There are several remedies. Stop at the epoch where the validation loss was lowest. Collect more data, or flip and crop the images you have. Use a smaller model. Whatever you choose, do not keep adjusting until the held-out score looks good, because then you have trained on it by hand. That is why a third set, the test set, is opened only once. Report its accuracy next to that of a simple baseline. If nine out of ten pictures show dogs, a program that always answers dog is right ninety percent of the time, and it has learned nothing.
