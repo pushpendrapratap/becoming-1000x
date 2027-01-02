@@ -459,7 +459,7 @@ circle.sc-time-head {
     stroke var(--sc-mark),
     stroke-width var(--sc-mark);
 }
-.sc-argue-strikes > path {
+.sc-argue-against > path {
   stroke-width: 4;
 }
 .sc-argue-link .sc-head {
@@ -482,6 +482,10 @@ circle.sc-time-head {
   stroke: var(--sc-ink);
   stroke-width: 4;
   stroke-linecap: round;
+}
+/* Weakening is not refuting: the sign has the colour of the part that weakens, and no cross. */
+.sc-argue-weakens path {
+  stroke: var(--sc-tone);
 }
 /* A link that does nothing any more is a faint trace without an end: behind a cut, or all of it. */
 .sc-argue-cut .sc-argue-far,

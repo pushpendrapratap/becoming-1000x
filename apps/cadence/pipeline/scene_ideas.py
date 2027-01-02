@@ -45,11 +45,12 @@ step.
    "steps": [{"say": "…", "show": ["jenner"]}, {"say": "…", "show": ["campaign"]},
     {"say": "…", "show": ["jenner>campaign"]}]}
 
-argument: a "claim" and one to seven "parts". "of" names the part, or the claim, that a part belongs
-to. A reason, evidence or an assumption holds that up. An objection strikes it, until a reply "of" the
-objection answers. What is struck holds nothing up, and a claim with nothing under it sinks. "by" says
-who argues so, if the source does. A text has up to 110 characters, with five parts 80, six 60, seven
-50. Steps show the claim and parts. "weigh" judges one: it "holds", is "weak" or "open".
+argument: a "claim" and one to seven "parts". "of" names the part or claim that a part belongs to. A
+reason, evidence or an assumption holds it up. An objection or a reply weakens it. Only with
+"strikes": true does it refute: what is struck holds nothing up, and a claim left bare
+sinks. Strike only if the source treats the point as refuted. "by" names who argues. A text
+has up to 110 characters, with five parts 80, six 60, seven 50. "weigh" judges one: it "holds", is
+"weak" or "open".
   {"kind": "argument", "claim": {"k": "close", "text": "The town should close Mill Street to cars."},
    "parts": [{"k": "safe", "role": "reason", "of": "close", "text": "Children cross it on their way to school."},
     {"k": "vans", "role": "objection", "of": "safe", "text": "Cars would only move to the next street."},
@@ -374,7 +375,7 @@ def _meant(words, value):
 
 
 def _argument(raw, scene, context, notes):
-    """A claim and the parts that hold it up or strike it: a tree that grows from the claim."""
+    """A claim and the parts that hold it up or speak against it: a tree that grows from the claim."""
     claim = raw.get("claim") if isinstance(raw.get("claim"), dict) else dict(text=raw.get("claim"))
     words = short_text(claim.get("text") or claim.get("label"), CLAIM, notes, "The claim")
     if not words:
@@ -396,10 +397,12 @@ def _argument(raw, scene, context, notes):
         by = short_text(entry.get("by"), BY, notes, "The name")
         if by:
             made["by"] = by
+        made["strikes"] = entry.get("strikes")
         return made
 
     parts = scene["parts"] = elements(entries, notes, "parts", 1, 7, part)
     _plant(parts, root, notes)
+    _strikes(parts, notes)
     keys = [root, *(made["k"] for made in parts)]
     named = {clean_key(key) for step in _entries(raw.get("steps")) if isinstance(step, dict)
              for key in _entries(step.get("show"))}
@@ -476,14 +479,27 @@ def _plant(parts, root, notes):
             part["role"] = "reason"
 
 
+def _strikes(parts, notes):
+    """Keep "strikes" only as true, and only where something is attacked. Without it a part only weakens."""
+    for part in parts:
+        written = part.pop("strikes")
+        word = str("" if written is None else written).strip().casefold()
+        if part["role"] not in ("objection", "reply"):
+            continue
+        if word in ("true", "yes", "1"):
+            part["strikes"] = True
+        elif word not in ("", "false", "no", "0"):
+            notes.add(f"The “strikes” of “{part['k']}” must be true or false. Write true only if it is refuted.")
+
+
 def _standing(parts, key, on):
-    """Whether a part does its work: "whole", "cut" by an attack or "bare" of its support.
+    """Whether a part does its work: "whole", "cut" by a strike or "bare" of its support.
 
     The page has the same rule, `standing` in reader/scenes-ideas.js, and the tests compare both.
     """
     under = [made for made in parts if made["of"] == key and made["k"] in on]
     whole = {made["k"]: _standing(parts, made["k"], on) == "whole" for made in under}
-    if any(whole[made["k"]] for made in under if made["role"] in ("objection", "reply")):
+    if any(whole[made["k"]] for made in under if made.get("strikes")):
         return "cut"
     if not all(whole[made["k"]] for made in under if made["role"] == "assumption"):
         return "bare"

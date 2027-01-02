@@ -303,7 +303,7 @@ function checkTimeline(scene) {
 {
   const ROLES = { r: 'reason', s: 'reason', e: 'evidence', f: 'evidence', u: 'assumption', o: 'objection', p: 'objection', a: 'reply', b: 'reply' } // prettier-ignore
   for (const [tree, expected] of samples.standing) {
-    const parts = tree.split(' ').map(([k, of]) => ({ k, role: ROLES[k], of, text: k }))
+    const parts = tree.split(' ').map(([k, of, mark]) => ({ k, role: ROLES[k], of, text: k, strikes: mark === '!' }))
     const scene = { claim: { k: 'c', text: 'c' }, parts, steps: [{ show: parts.map(({ k }) => k) }] }
     assert.equal(Scenes.argumentState(scene, 0).stands.c, expected, tree)
   }
@@ -422,7 +422,7 @@ function checkArgument(scene) {
     is = (words, name) => street.button(words).classes.has('sc-argue-' + name),
     claim = (name) => street.host.querySelector('.sc-argue-claim').classes.has('sc-argue-' + name)
   assert.equal(told(), 'Click a part to see what stands without it.')
-  assert.match(street.button('Deliveries').getAttribute('aria-label'), /^Objection against the reason “Shops sell more.*From The baker.*Answered$/)
+  assert.match(street.button('Deliveries').getAttribute('aria-label'), /^Objection that refutes the reason “Shops sell more.*From The baker.*Answered$/)
   street.button('Vans may').fire('click')
   assert.ok(is('Vans may', 'off') && is('Shops sell', 'cut') && !is('Deliveries', 'cut'), 'without the reply the objection strikes')
   assert.equal(told(), 'The claim still stands on 1 of 2 reasons.')
@@ -438,6 +438,7 @@ function checkArgument(scene) {
   const without = (roles, ...gone) => {
     const parts = roles.split(' ').map((pair, i) => ({ k: pair[0] + i, role: { r: 'reason', u: 'assumption', o: 'objection', a: 'reply', e: 'evidence' }[pair[0]], of: 'c', text: 'Part ' + i }))
     for (const part of parts) if (part.role === 'reply') part.of = parts.find(({ role }) => role === 'objection').k
+    for (const part of parts) if (part.role === 'objection' || part.role === 'reply') part.strikes = true
     const drawn = draw({ kind: 'argument', title: roles, claim: { k: 'c', text: 'It is so.' }, parts, steps: [{ show: parts.map(({ k }) => k) }] }).go(0) // prettier-ignore
     for (const i of gone) drawn.button('Part ' + i).fire('click')
     return drawn.host.querySelector('.sc-argue-told').textContent
@@ -459,6 +460,36 @@ function checkArgument(scene) {
   assert.ok(is('Shops sell', 'cut'))
 }
 console.log('PASS a learner can take parts of an argument away, and sees what still stands')
+
+// ---- argument: what only weakens is not drawn as if it refuted
+{
+  const parts = [
+    { k: 'r', role: 'reason', of: 'c', text: 'Costs differ.' },
+    { k: 'o', role: 'objection', of: 'r', text: 'Some lose their work.' },
+    { k: 'a', role: 'reply', of: 'o', text: 'The sum still grows.' },
+    { k: 'q', role: 'objection', of: 'c', text: 'Habit is left out.' },
+  ]
+  const scene = { kind: 'argument', title: 'Weakened', claim: { k: 'c', text: 'He should bake.' }, parts, steps: [{ show: ['r', 'o', 'q'] }, { show: ['a'], weigh: 'c', as: 'holds' }] } // prettier-ignore
+  assert.deepEqual(Scenes.argumentState(scene, 1).stands, { c: 'whole', r: 'whole', o: 'whole', a: 'whole', q: 'whole' })
+  const drawn = draw(scene).go(1),
+    struck = () => [...drawn.find('.sc-argue-claim'), ...drawn.find('.sc-argue-part'), ...drawn.find('.sc-argue-link')].filter((thing) => thing.classes.has('sc-argue-cut') || thing.classes.has('sc-argue-bare')) // prettier-ignore
+  assert.deepEqual(struck(), [], 'nothing is cut, faded or without support')
+  const marks = () => drawn.find('.sc-argue-mark').map((mark) => [mark.classes.has('sc-argue-weakens'), mark.querySelector('path').getAttribute('d').includes('C')]) // prettier-ignore
+  assert.deepEqual(marks(), [[true, true], [true, true], [true, true]], 'each has the sign “~”, and no cross')
+  assert.equal(drawn.find('.sc-argue-near').length, 0, 'no link is parted')
+  assert.match(drawn.button('Costs differ').getAttribute('aria-label'), /Weakened, but it still stands$/)
+  assert.match(drawn.button('Some lose').getAttribute('aria-label'), /^Objection that weakens the reason “Costs differ\.”/)
+  drawn.button('sum still').fire('click')
+  assert.deepEqual(struck(), [], 'without the reply the objection still only weakens')
+  assert.equal(drawn.host.querySelector('.sc-argue-told').textContent, 'The claim still stands on its only reason.')
+  // A strike has its cross. Where both meet the same link, the cross lies on top.
+  const both = { ...scene, title: 'Both', parts: [...parts, { k: 's', role: 'objection', of: 'r', text: 'It is false.', strikes: true }], steps: [{ show: ['r', 'o', 'a', 'q', 's'] }] } // prettier-ignore
+  const mixed = draw(both).go(0)
+  assert.equal(mixed.button('Costs differ').classes.has('sc-argue-cut'), true)
+  const order = mixed.find('.sc-argue-mark').map((mark) => mark.classes.has('sc-argue-weakens'))
+  assert.equal(order.at(-1), false, order.join())
+}
+console.log('PASS an objection or a reply that only weakens leaves its target whole and has no cross')
 
 // ---- passage: the notes in the margin
 seed = 11

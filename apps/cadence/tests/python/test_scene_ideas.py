@@ -373,6 +373,27 @@ class ArgumentTests(Case):
         claim = dict(k="c", text=claim) if isinstance(claim, str) else claim
         return dict(kind="argument", claim=claim, parts=parts, steps=steps or says([]))
 
+    def test_only_a_strike_refutes(self):
+        def kept(role, strikes, *problems, of="r"):
+            scene = self.argument(("r", "reason", "c"), ("x", role, of))
+            scene["parts"][1]["strikes"] = strikes
+            return self.kept(scene, *problems)["parts"][1].get("strikes")
+
+        for yes in (True, "true", "Yes", 1):
+            self.assertIs(kept("objection", yes), True, yes)
+        for no in (False, "false", "no", 0, None, ""):
+            self.assertIsNone(kept("objection", no), no)
+        self.assertIsNone(kept("objection", "partly", "The “strikes” of “x” must be true or false"))
+        # Only an objection or a reply can strike.
+        self.assertIsNone(kept("evidence", True))
+        # An objection that only weakens leaves what it is of holding.
+        parts = [("r", "reason", "c"), ("o", "objection", "r")]
+        steps = says(dict(show=["r", "o"]) | {"weigh": "c", "as": "holds"})
+        self.kept(self.argument(*parts, steps=steps))
+        scene = self.argument(*parts, steps=steps)
+        scene["parts"][1]["strikes"] = True
+        self.kept(scene, "what strikes it is not answered")
+
     def tree(self, *parts, problem=()):
         made = self.kept(self.argument(*parts), *problem)
         return [(part["k"], part["role"], part["of"]) for part in made["parts"]]
@@ -432,10 +453,16 @@ class ArgumentTests(Case):
         self.assertEqual(weighed(last | {"as": "undecided"}), [("c", "open")])
         self.assertEqual(weighed(last | {"weigh": "x", "as": "holds"}, problem=["weighs “x”"]), [(None, None)])
         self.assertEqual(weighed(last | {"weigh": "r"}, problem=["Its “as” must be"]), [(None, None)])
-        # Nothing holds while an objection to it is not answered.
+        # Nothing holds while a strike against it is not answered.
+        def struck(*steps, problem=()):
+            scene = self.argument(*parts, steps=says(*steps))
+            for part in scene["parts"][1:]:
+                part["strikes"] = True
+            self.kept(scene, *problem)
+
         early = dict(show=["r", "o"]) | {"weigh": "c", "as": "holds"}
-        weighed(early, dict(show=["a"]), problem=["what strikes it is not answered"])
-        weighed(early | {"as": "open"}, dict(show=["a"]) | {"weigh": "c", "as": "holds"})
+        struck(early, dict(show=["a"]), problem=["what strikes it is not answered"])
+        struck(early | {"as": "open"}, dict(show=["a"]) | {"weigh": "c", "as": "holds"})
 
     def test_the_claim_comes_first(self):
         def shows(*steps):
@@ -453,7 +480,7 @@ class ArgumentTests(Case):
         roles |= dict(o="objection", p="objection", a="reply", b="reply")
         cases = json.loads((LESSONS / "ideas.json").read_text())["standing"]
         for tree, expected in cases:
-            parts = [dict(k=pair[0], role=roles[pair[0]], of=pair[1]) for pair in tree.split()]
+            parts = [dict(k=pair[0], role=roles[pair[0]], of=pair[1], strikes=pair[2:] == "!") for pair in tree.split()]
             self.assertEqual(_standing(parts, "c", {part["k"] for part in parts}), expected, tree)
         self.assertEqual({expected for _, expected in cases}, {"whole", "cut", "bare"})
 

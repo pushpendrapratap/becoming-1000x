@@ -869,14 +869,16 @@
 
   // ---- argument: what is claimed, what holds it up and what attacks it
 
-  // What a part does for the one it belongs to. The first three hold it up. The last two strike: an objection
-  // cuts the link between a reason and the claim, and a reply cuts the link of the objection.
+  // What a part does for the one it belongs to. The first three hold it up. The last two speak against it: an
+  // objection to a reason, or a reply to an objection. It weakens what it is of, which goes on holding. Only one
+  // with "strikes": true refutes, and then the link of what it is of is cut. Most objections that a book
+  // discusses are left open, and a cross would say that they were settled.
   const ROLES = {
     reason: { word: 'Reason', tone: 1, icon: 'M4 4h16M12 21V9.5M6.5 15L12 9.5L17.5 15' }, // something that holds up
     evidence: { word: 'Evidence', tone: 3, icon: 'M15.5 15.5L21 21M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0z' }, // a magnifier
     assumption: { word: 'Assumption', tone: 4, icon: 'M7 19a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 9.6A4.8 4.8 0 0 1 17.4 19z' }, // a cloud
-    objection: { word: 'Objection', tone: 2, icon: 'M13.5 2L5 13.5h6L10 22l9-12h-6.5z', strikes: true }, // a flash
-    reply: { word: 'Reply', tone: 5, icon: 'M12 2.5l8 3v6c0 5-3.4 8.4-8 10c-4.6-1.6-8-5-8-10v-6z', strikes: true }, // a shield
+    objection: { word: 'Objection', tone: 2, icon: 'M13.5 2L5 13.5h6L10 22l9-12h-6.5z', against: true }, // a flash
+    reply: { word: 'Reply', tone: 5, icon: 'M12 2.5l8 3v6c0 5-3.4 8.4-8 10c-4.6-1.6-8-5-8-10v-6z', against: true }, // a shield
   }
   const CLAIM_ICON = 'M6 22V3M6 4h13l-3.5 4.5L19 13H6' // a flag
   const VERDICTS = { holds: '✓ holds', weak: '~ weak', open: '? open' }
@@ -887,7 +889,7 @@
     const parts = keyed(scene?.parts)
       .filter((part) => String(part.k) !== claim.k && Object.hasOwn(ROLES, part.role))
       .slice(0, 7)
-      .map(({ k, role, of, text: words, by }) => ({ k: String(k), role, of: String(of), text: text(words), by: text(by) }))
+      .map(({ k, role, of, text: words, by, strikes }) => ({ k: String(k), role, of: String(of), text: text(words), by: text(by), strikes: !!ROLES[role].against && strikes === true }))
     // Everything leads to the claim. A part of something that is not there, or of itself by a detour, belongs
     // to the claim directly.
     const leads = (part, seen = new Set()) => {
@@ -900,15 +902,15 @@
   }
 
   /**
-   * How a part stands when only `on` is there and `off` was taken away. `whole`: it does its work. `cut`: an
-   * objection that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in
+   * How a part stands when only `on` is there and `off` was taken away. `whole`: it does its work. `cut`: a
+   * strike that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in
    * any case, while of the reasons and the evidence one is enough. scene_ideas.py has the same rule.
    */
   function standing(parts, k, on, off = new Set()) {
     if (off.has(k)) return 'off'
     const under = parts.filter((part) => part.of === k && on.has(part.k)),
       whole = (part) => standing(parts, part.k, on, off) === 'whole'
-    if (under.some((part) => ROLES[part.role].strikes && whole(part))) return 'cut'
+    if (under.some((part) => part.strikes && whole(part))) return 'cut'
     const props = under.filter(({ role }) => role === 'reason' || role === 'evidence')
     if (under.some((part) => part.role === 'assumption' && !whole(part))) return 'bare'
     return props.length && !props.some(whole) ? 'bare' : 'whole'
@@ -936,8 +938,9 @@
 
   // The claim lies on top like a slab, and everything that belongs to it stands below. A part has its own
   // parts under it in one or more columns, or in one column beside it. What holds something up is tied to it
-  // from below, along the left side of a pile, or from the side. What strikes runs up on the right and cuts
-  // across above the part that it attacks, where the link of that part is. So the two never meet.
+  // from below, along the left side of a pile, or from the side. What speaks against a part runs up on the right
+  // and across above it, to where the link of that part is. So the two never meet. In the layout, "strikes"
+  // means every such part, whether it refutes or only weakens: both need the same room.
   const SHIFT = 40, // the room beside a pile for the links that run along it
     GUTTER = 62, // between a part and a column beside it
     BETWEEN = 30, // columns under a part
@@ -967,7 +970,7 @@
   function argumentLayout(scene) {
     const { claim, parts } = argumentParts(scene),
       weighed = new Set(list(scene?.steps).map((step) => String(step?.weigh))),
-      strikes = (part) => ROLES[part.role].strikes,
+      strikes = (part) => !!ROLES[part.role].against,
       kids = new Map([claim, ...parts].map(({ k }) => [k, parts.filter((part) => part.of === k)])),
       attacked = (k) => kids.get(k).some(strikes)
     let plan = null
@@ -1333,14 +1336,14 @@
     // The parts, in the order in which the argument reads: each one before what belongs to it.
     const inOrder = (k) => parts.filter((part) => part.of === k).flatMap((part) => [part, ...inOrder(part.k)])
     for (const part of inOrder(claim.k)) {
-      const { word, tone, strikes } = ROLES[part.role],
+      const { word, tone, against } = ROLES[part.role],
         box = plan.boxes.get(part.k),
         link = plan.links.get(part.k),
         card = place(make('button', 'sc-argue-part sc-tone' + tone + (style.head ? '' : ' sc-argue-run')), box),
         head = make('span', 'sc-argue-head'),
         words = block('sc-argue-words', box.lines),
         judged = make('span', 'sc-argue-verdict'),
-        group = shape('g', { class: 'sc-argue-link sc-tone' + tone + (strikes ? ' sc-argue-strikes' : '') })
+        group = shape('g', { class: 'sc-argue-link sc-tone' + tone + (against ? ' sc-argue-against' : '') })
       card.type = 'button'
       card.style.fontSize = style.size + 'px'
       card.style.lineHeight = line + 'px'
@@ -1353,33 +1356,35 @@
       card.addEventListener('click', () => take(part.k))
       view.stage.append(card)
 
-      // A link is drawn in two pieces when something strikes it, so that only what lies behind the cut breaks.
-      const struck = parts.some((other) => other.of === part.k && ROLES[other.role].strikes),
+      // A link is drawn in two pieces when something can cut it, so that only what lies behind the cut breaks.
+      const struck = parts.some((other) => other.of === part.k && other.strikes),
         pieces = (struck ? partedAt(link.cut, link.points) : [link.points]).map(wayOf).map(({ d, length, tip }, i) => {
           const path = shape('path', { class: i || !struck ? 'sc-argue-far' : 'sc-argue-near', d, pathLength: round(length) })
           group.append(path)
           return { path, length, tip }
         })
       const { x, y } = pieces.at(-1).tip
-      const end = strikes ? shape('g', { class: 'sc-argue-mark', transform: 'translate(' + round(x) + ' ' + round(y) + ')' }) : arrowHead(pieces.at(-1).tip)
-      if (strikes) end.append(shape('circle', { r: 15 }), shape('path', { d: 'M-6 -6L6 6M6 -6L-6 6' }))
+      const badge = 'sc-argue-mark' + (part.strikes ? '' : ' sc-argue-weakens'),
+        end = against ? shape('g', { class: badge, transform: 'translate(' + round(x) + ' ' + round(y) + ')' }) : arrowHead(pieces.at(-1).tip)
+      // A cross says "refuted", and a "~" says "weakened", as in the verdict "~ weak".
+      if (against) end.append(shape('circle', { r: 15 }), shape('path', { d: part.strikes ? 'M-6 -6L6 6M6 -6L-6 6' : 'M-8 2C-5 -4 -2 -4 0 0S5 4 8 -2' }))
       group.append(end)
-      lines.append(group)
-      things.set(part.k, { card, judged, group, pieces, end, length: sum(pieces.map((piece) => piece.length)), strikes })
+      things.set(part.k, { card, judged, group, pieces, end, length: sum(pieces.map((piece) => piece.length)), against, strikes: part.strikes })
     }
-    // Marks lie on top of the lines that they cut.
-    for (const { group, strikes } of things.values()) if (strikes) lines.append(group)
+    // Marks lie on top of the lines that they meet. Where a cross and a "~" share a place, the cross is seen.
+    const layer = ({ against, strikes }) => (strikes ? 2 : against ? 1 : 0)
+    for (const { group } of [...things.values()].filter(({ group }) => group).sort((a, b) => layer(a) - layer(b))) lines.append(group)
 
     const told = make('p', 'sc-argue-told')
     told.setAttribute('aria-live', 'polite')
     view.stage.append(told)
 
     /** Draw so much of a link: 0 is nothing and 1 is all of it. */
-    function trace({ pieces, length, strikes, group, end }, share) {
+    function trace({ pieces, length, against, group, end }, share) {
       let left = share * length
       for (const { path, length } of pieces) {
         const drawn = limit(left, 0, length)
-        path.setAttribute('stroke-dasharray', strikes ? dashes(length, drawn) : round(drawn) + ' ' + Math.ceil(length + 9))
+        path.setAttribute('stroke-dasharray', against ? dashes(length, drawn) : round(drawn) + ' ' + Math.ceil(length + 9))
         path.setAttribute('opacity', drawn > 0.5 ? 1 : 0)
         left -= length
       }
@@ -1397,19 +1402,21 @@
           for (const name of ['off', 'cut', 'bare']) element?.classList.toggle('sc-argue-' + name, how === name)
         // A link to something that was taken away leads nowhere.
         thing.group?.classList.toggle('sc-argue-loose', off.has(part?.of))
-        if (part) thing.card.setAttribute('aria-label', heard(part, how))
+        if (part) thing.card.setAttribute('aria-label', heard(part, how, on))
       }
       told.textContent = off.size ? verdictWithout(plan, on, off) : state.on.length > 1 ? 'Click a part to see what stands without it.' : ''
       told.classList.toggle('sc-argue-hint', !off.size)
       // The lesson judged the whole argument, and not what the learner left of it.
       view.stage.classList.toggle('sc-argue-tried', off.size > 0)
     }
-    function heard(part, how) {
+    function heard(part, how, on) {
       const goal = parts.find(({ k }) => k === part.of),
-        { word, strikes } = ROLES[part.role],
+        { word, against } = ROLES[part.role],
         about = goal ? 'the ' + ROLES[goal.role].word.toLowerCase() + ' “' + goal.text + '”' : 'the claim',
-        fate = { off: 'Taken away', cut: strikes ? 'Answered' : 'Cut off by an objection', bare: 'Has lost its support' }[how]
-      return [word + (strikes ? ' against ' : ' for ') + about + ': ' + part.text, part.by && 'From ' + part.by, fate].filter(Boolean).join('. ')
+        weakened = parts.some((other) => other.of === part.k && ROLES[other.role].against && !other.strikes && on.has(other.k) && standing(parts, other.k, on, off) === 'whole'),
+        fate = { off: 'Taken away', cut: against ? 'Answered' : 'Cut off by an objection', bare: 'Has lost its support' }[how] || (weakened && 'Weakened, but it still stands'),
+        does = against ? (part.strikes ? ' that refutes ' : ' that weakens ') : ' for '
+      return [word + does + about + ': ' + part.text, part.by && 'From ' + part.by, fate].filter(Boolean).join('. ')
     }
     function take(k) {
       if (!off.delete(k)) off.add(k)
