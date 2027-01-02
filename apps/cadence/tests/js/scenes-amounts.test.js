@@ -1,0 +1,566 @@
+// Checks the pictures of amounts in reader/scenes-amounts.js on a small stand-in for a page (fake-page.js):
+//   - a run is worked out as pipeline/scene_amounts.py has worked it out before
+//   - a step looks the same whichever way the learner came to it
+//   - the largest scenes that the checker lets through fit on the stage
+//   - a damaged scene shows what it still has
+//   - a learner can take hold of something at any moment, also while it moves
+// Whether it is beautiful has to be judged in a browser, with tests/lessons/demo.html.
+//   node tests/js/scenes-amounts.test.js
+const fs = require('node:fs')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+const { fakePage } = require('./fake-page')
+const page = fakePage()
+const root = path.join(__dirname, '../..')
+globalThis.Scenes = require(path.join(root, 'reader/scenes.js'))
+require(path.join(root, 'reader/scenes-amounts.js'))
+const { width: W, height: H } = Scenes
+
+const problems = []
+console.error = (error) => problems.push(error)
+const read = (name) => JSON.parse(fs.readFileSync(path.join(root, 'tests/lessons', name), 'utf8'))
+const copy = (value) => JSON.parse(JSON.stringify(value))
+
+/** The scene on a fresh stage. Anything that goes wrong in it stops the test. */
+function draw(scene) {
+  const host = document.createElement('div')
+  page.body.replaceChildren(host)
+  const view = Scenes.draw(host, scene, {})
+  const find = (selector) => host.querySelectorAll(selector)
+  const scenePlayer = {
+    ...view,
+    host,
+    find,
+    words: (selector) => find(selector).map((element) => element.textContent),
+    control: (name) => find('input').find((input) => input.getAttribute('aria-label') === name),
+    /** What the page says aloud by itself. */
+    aloud: () => find('.sc-hidden').find((element) => element.getAttribute('role') === 'status').textContent,
+    go(n, instant) {
+      view.apply(n, instant)
+      page.later(4000)
+      assert.equal(page.waiting, 0, `“${scene.title}” comes to rest after step ${n}`)
+      assert.deepEqual(problems.splice(0).map(String), [], `“${scene.title}”, step ${n}`)
+    },
+    /** Move a slider like a hand does: take hold of it, and pull. */
+    pull(name, value) {
+      const input = scenePlayer.control(name)
+      input.fire('pointerdown')
+      input.value = String(value)
+      input.fire('input')
+    },
+  }
+  assert.deepEqual(problems.splice(0).map(String), [], `“${scene.title}” can be drawn`)
+  return scenePlayer
+}
+/**
+ * What the learner sees, one line for each element: its class, its place and its words. An element that
+ * waits for its turn is hidden, whatever it still has from before.
+ */
+function look(element) {
+  const name = element.className.split(' ').sort().join(' '),
+    waits = /sc-scale-(bar|aside|tag|ratio|note|hint)|sc-dist-(head|result|line|flag)/.test(name)
+  if (waits && !name.includes('-seen')) return ['hidden']
+  const attributes = Object.entries(element.attributes).filter(([, value]) => value !== '')
+  return [
+    [element.tagName, name, element.words, element.value, JSON.stringify([attributes, element.style])].join(
+      ' ',
+    ),
+    ...element.children.flatMap(look),
+  ]
+}
+/** Two pictures are the same. Otherwise only the first element that differs is of interest. */
+function same(picture, wanted, where) {
+  const i = picture.findIndex((line, i) => line !== wanted[i])
+  if (i >= 0) assert.fail(`${where}:\n  ${picture[i]}\nand not\n  ${wanted[i]}`)
+  assert.equal(picture.length, wanted.length, where)
+}
+
+// ---- The largest scenes that the checker lets through: the longest names, and as many things as it takes
+
+const steps = (...all) => all.map((step) => ({ say: 'Look.', ...step }))
+const LONG = ['Messages waiting in line', 'Workers that are awake…', 'Money in a bank account'],
+  SLIDER = [
+    'Requests that arrive each minute',
+    'Price that every customer pays…',
+    'Minutes until a worker wakes up',
+  ],
+  ASK =
+    'Before you move it: twice as many requests arrive, and only one more worker wakes up. Which amount changes first, and why?'
+function largestSim(stocks = 3, vars = 3, units = ['messages', 'workers', 'euros'], ask = ASK) {
+  const keys = ['a', 'b', 'c'].slice(0, stocks)
+  return {
+    kind: 'sim',
+    title: `${stocks} stocks, ${vars} sliders, ${units}`,
+    time: { label: 'generations', until: 200, step: 0.5 },
+    stocks: keys.map((k, i) => ({ k, label: LONG[i], start: 12500, change: `${k} * 0.01 - 90`, unit: units[i] })), // prettier-ignore
+    vars: ['u', 'v', 'w']
+      .slice(0, vars)
+      .map((k, i) => ({ k, label: SLIDER[i], min: 0, max: 2000, value: 600, step: 10 })),
+    ask,
+    steps: steps({}, { run: true }, vars ? { set: { u: 1200 }, run: true } : {}, { run: 50 }),
+  }
+}
+const largestScale = {
+  kind: 'scale',
+  title: 'From an atom to a whale',
+  unit: 'm',
+  items: [1e-10, 2e-9, 1e-7, 7.5e-6, 8e-5, 0.005, 1.7, 27].map((value, i) => ({
+    k: 'k' + i,
+    label: ['Hydrogen atom', 'Strand of DNA, thickness', 'Virus', 'Red blood cell'][i % 4],
+    value,
+    text: 'something that is as large as a thing you know',
+  })),
+  steps: steps(...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ show: ['k' + i] }))),
+}
+function largestDist(counts = [130, 110, 100, 60], bins = 20) {
+  return {
+    kind: 'dist',
+    title: counts + ' dots',
+    units: counts.reduce((sum, count) => sum + count),
+    each: 'one of 400 households in the capital',
+    groups: counts.map((count, i) => ({
+      k: 'g' + i,
+      label: [
+        'Works in public service today',
+        'Self-employed household',
+        'Retired',
+        'Lives from investments',
+      ][i],
+      count,
+      // Nearly all of a group in one pile, which is then as high as a pile can be.
+      bins: Array.from({ length: bins }, (_, n) => (n === i ? count - (bins - 1 - (count % 2)) : n ? 1 : 0)).map((n) => Math.max(0, n)), // prettier-ignore
+    })),
+    axis: { label: 'income of a household in a year', min: 0, max: 200, bins },
+    steps: steps(
+      { show: counts.map((_, i) => 'g' + i) },
+      { arrange: 'groups' },
+      { arrange: 'histogram', mark: ['mean', 'median'] },
+      { cut: 100 },
+      { arrange: 'crowd' },
+    ),
+  }
+}
+const samples = read('amounts.json').scenes
+const medical = samples.find((scene) => scene.catch)
+const queue = samples[0]
+
+// ---- Runs. Python tests use the same file, so that the page shows what the checker has seen.
+{
+  const { cases } = read('simulations.json')
+  for (const one of cases) {
+    const { levels, stopped } = Scenes.simulate(one, one.values),
+      last = Math.max(...Object.keys(one.levels).map(Number))
+    assert.deepEqual(stopped, one.stopped, one.name)
+    assert.deepEqual(new Set(levels.map((level) => level.length)), new Set([last + 1]), one.name)
+    for (const [tick, row] of Object.entries(one.levels))
+      row.forEach((wanted, i) => {
+        const off = Math.abs(levels[i][tick] - wanted)
+        assert.ok(off <= 1e-9 * Math.max(1, Math.abs(wanted)), `${one.name}: ${levels[i][tick]} at ${tick}`)
+      })
+  }
+  assert.ok(cases.length > 15)
+  const endless = { ...queue, time: { until: 1000, step: 0.001 } }
+  assert.equal(Scenes.simulate(endless, {}).ticks, 400, 'a scene that nobody has checked is not worked out for minutes') // prettier-ignore
+  console.log(`PASS ${cases.length} runs agree with simulations.json`)
+}
+
+// ---- Sizes in words
+{
+  for (const [value, unit, words] of [
+    [3e-10, 's', '300 ps'],
+    [0.9999e-6, 's', '1 µs'],
+    [90, 's', '1.5 minutes'],
+    [100, 's', '100 s'],
+    [86400, 's', '1 day'],
+    [1.7, 'm', '1.7 m'],
+    [0.05, 'm', '5 cm'],
+    [65536, 'B', '65.5 kB'],
+    [8.1e9, 'people', '8.1 billion people'],
+    [2e6, '$', '$2 million'],
+    [0.5, '%', '0.5%'],
+    [1.6e-35, 'm', '1.6 × 10⁻³⁵ m'],
+    [1e120, 'games', '10¹²⁰ games'],
+    [1500, '', '1,500'],
+  ])
+    assert.equal(Scenes.amount(value, unit), words)
+  for (const [ratio, words] of [
+    [1, 'the same'],
+    [1.02, '× 1.02'],
+    [1000, '× 1,000'],
+    [1 / 333.33, '÷ 333'],
+    [5e8, '× 500 million'],
+  ])
+    assert.equal(Scenes.times(ratio), words)
+  console.log('PASS sizes and ratios read the way people say them')
+}
+
+// ---- Forwards, backwards and by a jump, a step always looks the same
+{
+  const scenes = [...samples, largestSim(), largestScale, largestDist()]
+  for (const calm of [false, true]) {
+    page.calm = calm
+    for (const scene of scenes) {
+      const pictures = scene.steps.map((_, n) => {
+        const jumped = draw(scene)
+        jumped.go(n, true)
+        return look(jumped.host)
+      })
+      const there = (n) => `“${scene.title}” after step ${n}` + (calm ? ', without movement' : '')
+      const played = draw(scene)
+      played.apply(-1, true)
+      for (let n = 0; n < pictures.length; n++) {
+        played.go(n)
+        same(look(played.host), pictures[n], there(n) + ', played')
+      }
+      for (let n = pictures.length - 2; n >= 0; n--) {
+        played.go(n)
+        same(look(played.host), pictures[n], there(n) + ', on the way back')
+      }
+      for (let n = 1; n < pictures.length; n++) {
+        played.apply(n)
+        page.later(150) // and Next is pressed before anything has arrived
+      }
+      played.go(pictures.length - 1)
+      same(look(played.host), pictures.at(-1), there(pictures.length - 1) + ', in a hurry')
+      assert.notDeepEqual(pictures[0], pictures.at(-1))
+    }
+  }
+  page.calm = false
+  console.log(`PASS ${scenes.length} scenes look the same forwards, backwards, by a jump and in a hurry`)
+}
+
+// ---- A step is over in two and a half seconds, whatever the number of ticks, items or dots
+{
+  for (const scene of [...samples, largestSim(), largestScale, largestDist()]) {
+    const drawn = draw(scene)
+    drawn.apply(-1, true)
+    scene.steps.forEach((_, n) => {
+      drawn.apply(n)
+      page.later(2500)
+      assert.equal(page.waiting, 0, `“${scene.title}” has settled after step ${n}`)
+    })
+  }
+  console.log('PASS every step has settled after 2.5 seconds')
+}
+
+// ---- The largest scenes fit on the stage
+/** These boxes lie on the stage, and no two of them touch. */
+function fit(name, boxes) {
+  const list = Object.entries(boxes).filter(([, box]) => box)
+  for (const [one, a] of list) {
+    assert.ok([a.x, a.y, a.w, a.h].every(Number.isFinite) && a.w > 0 && a.h > 0, `${name}: ${one} has a size`)
+    assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= W && a.y + a.h <= H, `${name}: ${one} leaves the stage`)
+    for (const [other, b] of list)
+      if (one < other && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)
+        assert.fail(`${name}: ${one} and ${other} overlap`)
+  }
+}
+{
+  let count = 0
+  for (const stocks of [1, 2, 3])
+    for (const vars of [0, 1, 2, 3])
+      for (const units of [
+        ['', '', ''],
+        ['people', 'people', 'people'],
+        ['messages', 'workers', 'messages'],
+        ['messages', 'workers', 'euros'],
+      ])
+        /* prettier-ignore */
+        for (const ask of ['', 'How bad can it get?', ASK]) {
+          const scene = largestSim(stocks, vars, units, ask),
+            at = Scenes.simLayout(scene),
+            boxes = { ask: at.ask, play: at.play, track: at.track, clock: at.clock }
+          for (const name of ['charts', 'tanks', 'readouts', 'sliders'])
+            at[name].forEach((box, i) => (boxes[name + i] = box))
+          fit(scene.title, boxes)
+          const [chart] = at.charts,
+            pictured = at.tanks.at(-1).x + at.tanks.at(-1).w - chart.x
+          assert.ok(chart.w >= 360 && pictured > W / 2, `${scene.title}: ${chart.w} of ${pictured} for the curves`)
+          // A name, a number and nothing else have to fit beside each other in three low rows.
+          assert.ok(at.readouts.every((box) => box.h > 66), `${scene.title}: ${at.readouts[0].h}`)
+          count++
+        }
+  for (let n = 2; n <= 8; n++)
+    for (const values of [
+      (i) => 10 ** i,
+      (i) => 1 + i / 100,
+      (i) => (i ? 1e9 + i : 1e-9),
+      () => 5,
+      (i) => 10 ** (40 * i - 150),
+    ]) /* prettier-ignore */ {
+      const items = largestScale.items.slice(0, n).map((item, i) => ({ ...item, value: values(i) })),
+        at = Scenes.scaleLayout({ ...largestScale, items })
+      fit(`${n} sizes`, at.names)
+      for (const x of [...at.marks, ...at.powers.map((power) => power.x)]) assert.ok(x >= 48 && x <= W - 48, 'on the ruler') // prettier-ignore
+      const named = at.powers.filter((power) => power.name)
+      assert.ok(named.length >= 2 || at.high - at.low > 30, `${n} sizes: the ruler has names`)
+      assert.ok(named.every((power, i) => !i || power.x - named[i - 1].x >= 90), 'which do not touch')
+      count++
+    }
+  for (const counts of [
+    [1],
+    [20],
+    [400],
+    [4, 196],
+    [199, 1],
+    [133, 133, 134],
+    [1, 1, 398],
+    [130, 110, 100, 60],
+    [397, 1, 1, 1],
+    [5, 5, 5, 5],
+  ])
+    /* prettier-ignore */
+    for (const bins of [4, 20]) {
+      const scene = largestDist(counts, bins),
+        at = Scenes.distLayout(scene),
+        heads = Object.fromEntries(at.heads.map((head, i) => ['head' + i, { ...head, x: head.row }]))
+      fit(scene.title, { ...heads, field: at.field, caption: at.caption, name: at.axisName })
+      // Above its block a group has its mark, its count and its name, and nothing that is as wide as a column.
+      at.heads.forEach((head, i) => (heads['head' + i] = { ...head, x: head.groups, w: head.taken }))
+      fit(scene.title + ' in groups', heads)
+      for (const order of ['crowd', 'groups', 'histogram']) {
+        const { dots, size } = at[order]
+        assert.equal(dots.length, scene.units, `${scene.title}: every dot has its place among the ${order}`)
+        assert.ok(size >= (order === 'histogram' ? 2.4 : 5), `${scene.title}: dots of ${size} in the ${order}`)
+        dots.forEach((a, i) => {
+          assert.ok(a.x - size >= 40 && a.x + size <= W - 40 && a.y - size >= at.field.y - 1 && a.y + size <= 562, `${scene.title}: a dot leaves the ${order}`) // prettier-ignore
+          for (let j = 0; j < i; j++) {
+            const apart = Math.hypot(a.x - dots[j].x, a.y - dots[j].y)
+            assert.ok(apart >= 1.9 * size, `${scene.title}: two dots of the ${order} lie on each other`)
+          }
+        })
+      }
+      count++
+    }
+  console.log(`PASS ${count} layouts, up to the largest, stay on the stage and nothing in them overlaps`)
+}
+
+// ---- A damaged scene shows what it still has
+{
+  // What a file can hold in place of what belongs there.
+  const ODD = [undefined, null, true, -1, 1e308, '', 'x', '12', [], {}, [null], { k: 'constructor', label: 'L', count: 3, value: 2 }] // prettier-ignore
+  const spots = (value, before = []) =>
+    value && typeof value === 'object'
+      ? Object.keys(value).flatMap((key) => [[...before, key], ...spots(value[key], [...before, key])])
+      : []
+  const small = { ...medical, groups: [{ k: 'a', label: 'A', count: 3, bins: [0, 1, 2] }, { k: 'b', label: 'B', count: 9, bins: [5, 4, 0] }], catch: 'a', axis: { label: 'x', min: 0, max: 3, bins: 3 }, steps: steps({ show: ['a', 'b'] }, { arrange: 'histogram', mark: ['mean'], cut: 2 }) } // prettier-ignore
+  let count = 0
+  for (const scene of [queue, { ...largestScale, items: largestScale.items.slice(0, 3) }, small])
+    for (const spot of spots(scene)) {
+      if (['kind', 'title', 'ref', 'say', 'id'].includes(spot.at(-1)) || spot[0] === 'ref') continue
+      for (const odd of ODD) {
+        const damaged = copy(scene)
+        let place = damaged
+        for (const key of spot.slice(0, -1)) place = place[key]
+        place[spot.at(-1)] = odd
+        damaged.title = `${scene.kind} with ${spot.join('.')} = ${JSON.stringify(odd)}`
+        const drawn = draw(damaged)
+        drawn.go(0, true)
+        drawn.apply(1)
+        page.later(100) // and on, while this step still moves
+        for (const n of [2, 3]) drawn.go(n, true)
+        drawn.find('button').forEach((button) => button.fire('click'))
+        page.later(100)
+        drawn.find('input').forEach((input) => {
+          input.fire('pointerdown')
+          input.fire('input')
+        })
+        assert.deepEqual(problems.splice(0).map(String), [], damaged.title)
+        assert.doesNotMatch(drawn.host.textContent, /NaN|undefined|Infinity|\[object/, damaged.title)
+        for (const element of drawn.find('path').concat(drawn.find('text')))
+          assert.doesNotMatch(JSON.stringify(element.attributes), /NaN|undefined|Infinity/, damaged.title)
+        count++
+      }
+    }
+  for (const kind of ['sim', 'scale', 'dist']) draw({ kind, title: 'An empty ' + kind }).go(0)
+  console.log(`PASS ${count} damaged scenes show what they still have`)
+}
+
+// ---- sim: the learner changes a run
+{
+  const sim = draw(queue),
+    number = () => sim.words('.sc-sim-number')[0],
+    before = () => sim.words('.sc-sim-before')[0]
+  sim.go(0)
+  assert.deepEqual([number(), before(), sim.aloud()], ['200', '', ''])
+  sim.apply(1)
+  page.later(1000)
+  const halfway = Number(number())
+  assert.ok(halfway > 300 && halfway < 700, `the run is on its way: ${halfway}`)
+  assert.ok(sim.find('button').some((button) => button.getAttribute('aria-label') === 'Pause'))
+
+  // The hand comes while the run still moves. It is at its end at once, and then follows the hand.
+  sim.pull('Arriving per minute', 110)
+  assert.equal(page.waiting, 0)
+  assert.deepEqual([number(), before()], ['500', 'before: 800'])
+  assert.match(sim.aloud(), /^after 30 minutes: Messages waiting 500 before: 800$/)
+  // All of one pull is one change: the shadow stays what it was when the hand came.
+  sim.control('Arriving per minute').value = '130'
+  sim.control('Arriving per minute').fire('input')
+  assert.deepEqual([number(), before()], ['1,000', 'before: 800'])
+  assert.deepEqual(sim.words('.sc-sim-before'), ['before: 800', 'full after 27 minutes'])
+
+  // So is a row of keys that follow each other. A key after a pause starts another change.
+  const key = (at, value) => {
+    sim.control('Read per minute').fire('keydown', { key: 'ArrowRight', timeStamp: at })
+    sim.control('Read per minute').value = String(value)
+    sim.control('Read per minute').fire('input')
+  }
+  key(10_000, 110)
+  key(10_400, 120)
+  assert.deepEqual([number(), before()], ['500', 'before: 1,000'])
+  key(20_000, 130)
+  assert.deepEqual([number(), before()], ['200', 'before: 500'])
+
+  // Time can be turned back by hand, and Play goes on from there.
+  const time = sim.control('Time'),
+    play = sim.find('.sc-sim-play')[0]
+  sim.go(1)
+  assert.equal(sim.aloud(), '', 'the page is silent again when the lesson goes on')
+  time.value = '20'
+  time.fire('input')
+  assert.deepEqual([number(), sim.words('.sc-sim-clock')[0]], ['400', 'after 10 minutesbefore'])
+  play.fire('click')
+  page.later(500)
+  play.fire('click')
+  const paused = number()
+  assert.equal(page.waiting, 0, 'Pause stops the run')
+  assert.ok(Number(paused) > 400 && Number(paused) < 800, paused)
+  play.fire('click')
+  page.later(100)
+  assert.ok(Number(number()) >= Number(paused), 'and Play goes on from there')
+  page.later(4000)
+  assert.equal(number(), '800')
+  play.fire('click')
+  page.later(100)
+  assert.ok(Number(number()) < 300, 'a run that has ended starts again')
+  sim.go(3)
+  assert.equal(number(), '0')
+  assert.deepEqual(sim.words('.sc-sim-before'), ['before: 1,000', 'empty after 20 minutes'])
+  console.log('PASS a learner can change a run, and sees what it was before')
+}
+
+// ---- sim: a run that cannot go on says so in plain words
+{
+  const broken = (change, start = 1) =>
+    draw({ ...queue, stocks: [{ k: 'x', label: 'Rumour', start, change }], ask: 'How far?', vars: [], steps: steps({ run: true }) }) // prettier-ignore
+  for (const [change, words] of [
+    ['x * 2', '“Rumour” explodes: after 20 minutes it is beyond a trillion. The run stops here.'],
+    ['1 / (3 - t)', 'After 3 minutes the formula for “Rumour” has no value. The run stops here.'],
+    ['x / (x - x)', 'With these settings the formula for “Rumour” has no value.'],
+  ]) {
+    const sim = broken(change)
+    sim.go(-1, true)
+    if (change !== 'x / (x - x)') assert.equal(sim.words('.sc-ask')[0], 'How far?')
+    sim.go(0)
+    assert.equal(sim.words('.sc-ask')[0], words)
+    assert.ok(sim.find('.sc-sim-broken').length, 'and a cross marks the place')
+  }
+  console.log('PASS a run that explodes or has no value says so')
+}
+
+// ---- scale: the learner compares any two
+{
+  const scale = draw(samples[3]),
+    button = (name) => scale.find('button').find((one) => one.textContent === name),
+    chosen = () => scale.find('button').filter((one) => one.getAttribute('aria-pressed') === 'true').map((one) => one.textContent) // prettier-ignore
+  scale.go(4)
+  assert.equal(scale.words('.sc-scale-ratio')[0], '÷ 67')
+  assert.deepEqual([chosen(), scale.aloud()], [['Grain of sand', 'Red blood cell'], ''])
+  button('Blue whale').fire('click')
+  button('Person').fire('click') // before the first movement has ended
+  page.later(3000)
+  assert.deepEqual(chosen(), ['Blue whale', 'Person'])
+  assert.equal(scale.words('.sc-scale-ratio')[0], '÷ 16')
+  assert.equal(scale.aloud(), 'Person, 1.7 m, compared with Blue whale, 27 m: ÷ 16')
+  button('Person').fire('click')
+  page.later(3000)
+  assert.equal(scale.words('.sc-scale-ratio')[0], '× 16', 'the same one again turns the question round')
+  console.log('PASS a learner can compare any two sizes')
+}
+
+// ---- dist: the learner moves the line
+{
+  const dist = draw(medical),
+    line = dist.control('Move the line'),
+    counted = () => dist.words('.sc-dist-counted')
+  dist.go(2)
+  assert.deepEqual(counted(), ['', ''])
+  assert.ok(dist.words('.sc-dist-flag').includes('drag to count'))
+  for (const [cut, found, alarms, answer] of [
+    [0, 4, 196, '2%'],
+    [30, 4, 153, '2.5%'],
+    [60, 4, 12, '25%'],
+    [70, 2, 2, '50%'],
+    [75, 1, 1, '50%'],
+    [100, 0, 0, '–'],
+  ]) {
+    line.value = String(cut / 5)
+    line.fire('input')
+    assert.deepEqual(counted(), [
+      `✓ ${found} found  ✗ ${4 - found} missed`,
+      `✗ ${alarms} false ${alarms === 1 ? 'alarm' : 'alarms'}`,
+    ])
+    const right = found + alarms,
+      words = right ? `of the ${right} right of the line are “Sick”` : 'nothing is right of the line'
+    assert.equal(dist.words('.sc-dist-result')[0], answer + words)
+    assert.ok(dist.aloud().includes(`4 Sick: ✓ ${found} found`), dist.aloud())
+    assert.equal(dist.find('.sc-dist-left').length, 200 - right, 'dots on the left of the line are hollow')
+  }
+
+  // The hand comes while the dots still walk: they are there at once, and the line is where the hand is.
+  dist.go(1)
+  const places = () =>
+    dist
+      .find('path')
+      .map((dot) => dot.getAttribute('transform'))
+      .filter(Boolean)
+  dist.apply(3)
+  page.later(200)
+  const walking = places()
+  line.value = '14'
+  line.fire('input')
+  assert.equal(page.waiting, 0)
+  const arrived = places()
+  assert.notDeepEqual(walking, arrived)
+  assert.equal(counted()[0], '✓ 2 found  ✗ 2 missed')
+  dist.go(3)
+  assert.deepEqual(places(), arrived)
+  assert.equal(counted()[0], '✓ 4 found  ✗ 0 missed', 'and the lesson takes the line back to where it talks about it') // prettier-ignore
+  assert.equal(dist.aloud(), '')
+  console.log('PASS a learner can move the line, and every dot is counted on the right side of it')
+}
+
+// ---- Without movement
+{
+  page.calm = true
+  const sim = draw(queue),
+    [play] = sim.find('.sc-sim-play')
+  sim.apply(1)
+  assert.equal(page.waiting, 0)
+  assert.equal(sim.words('.sc-sim-number')[0], '800', 'the end of a run is there at once')
+  assert.notEqual(sim.find('.sc-sim-trace')[0].getAttribute('d'), '', 'and an arrow says from where it came')
+  assert.equal(play.getAttribute('aria-label'), 'Next moment')
+  const seen = []
+  for (let i = 0; i < 10; i++) {
+    play.fire('click')
+    seen.push(sim.words('.sc-sim-number')[0])
+  }
+  assert.deepEqual(seen, ['260', '320', '380', '440', '500', '560', '620', '680', '740', '800'])
+  for (const scene of [samples[2], medical]) {
+    const drawn = draw(scene)
+    scene.steps.forEach((_, n) => {
+      drawn.apply(n)
+      assert.equal(page.waiting, 0, `“${scene.title}” stands still after step ${n}`)
+    })
+  }
+  page.calm = false
+  console.log('PASS without movement every step is there at once, and a run goes on in still pictures')
+}
+
+// ---- A lesson comes from a model, and it must stay a lesson
+{
+  const source = fs.readFileSync(path.join(root, 'reader/scenes-amounts.js'), 'utf8')
+  assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function|Math\.random/)
+  console.log('PASS text stays text')
+}

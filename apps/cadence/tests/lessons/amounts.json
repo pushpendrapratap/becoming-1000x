@@ -1,1 +1,315 @@
-{"title": "Samples", "summary": "", "scenes": []}
+{
+  "title": "Amounts",
+  "summary": "A system that runs over time, sizes from tiny to huge, and a crowd of single cases.",
+  "scenes": [
+    {
+      "kind": "sim",
+      "title": "A reader that is a little too slow",
+      "ref": {
+        "quote": "A reader that takes 100 messages a minute falls behind when 120 arrive, and it never catches up.",
+        "i": 1,
+        "p": 1,
+        "checked": true
+      },
+      "time": { "label": "minutes", "until": 30, "step": 0.5 },
+      "stocks": [
+        {
+          "k": "waiting",
+          "label": "Messages waiting",
+          "start": 200,
+          "change": "come - read",
+          "min": 0,
+          "max": 1000
+        }
+      ],
+      "vars": [
+        { "k": "come", "label": "Arriving per minute", "min": 0, "max": 200, "value": 120, "step": 10 },
+        { "k": "read", "label": "Read per minute", "min": 0, "max": 200, "value": 100, "step": 10 }
+      ],
+      "ask": "The reader is only a little too slow. How bad can it get?",
+      "steps": [
+        {
+          "say": "Two hundred messages wait in a queue. Every minute 120 more arrive and 100 are read. The reader is only a little too slow. What do you expect after half an hour?",
+          "id": "a00000000000000001"
+        },
+        {
+          "say": "Twenty messages too many, minute after minute, and nothing makes up for them. After half an hour 800 are waiting.",
+          "id": "a00000000000000002",
+          "run": true
+        },
+        {
+          "say": "Now a few more arrive, 150 a minute. Look at the dotted line, which is the run before. The queue grows more than twice as fast, and after sixteen minutes it is full.",
+          "id": "a00000000000000003",
+          "set": { "come": 150 },
+          "run": true
+        },
+        {
+          "say": "Only a reader that is faster than the arrivals helps. At 160 a minute the queue shrinks, by just ten a minute. It takes twenty minutes until nobody waits any more.",
+          "id": "a00000000000000004",
+          "set": { "read": 160 },
+          "run": true
+        }
+      ]
+    },
+    {
+      "kind": "sim",
+      "title": "Half the contacts, half the peak?",
+      "ref": {
+        "quote": "Each ill person infects others until there is hardly anybody left who can still fall ill.",
+        "i": 2,
+        "p": 1,
+        "checked": true
+      },
+      "time": { "label": "days", "until": 120, "step": 0.5 },
+      "stocks": [
+        {
+          "k": "s",
+          "label": "Can catch it",
+          "start": 995,
+          "change": "-meet * s * i / 1000",
+          "min": 0,
+          "unit": "people"
+        },
+        {
+          "k": "i",
+          "label": "Infected",
+          "start": 5,
+          "change": "meet * s * i / 1000 - i / ill",
+          "min": 0,
+          "unit": "people"
+        },
+        { "k": "r", "label": "Recovered", "start": 0, "change": "i / ill", "min": 0, "unit": "people" }
+      ],
+      "vars": [
+        {
+          "k": "meet",
+          "label": "Infected by one person a day",
+          "min": 0.05,
+          "max": 0.6,
+          "value": 0.4,
+          "step": 0.01
+        },
+        { "k": "ill", "label": "Days until well again", "min": 2, "max": 20, "value": 8, "step": 1 }
+      ],
+      "ask": "Everybody meets half as many people. Does that halve the peak?",
+      "steps": [
+        {
+          "say": "A town has a thousand people, and five of them are infected. Each of the five infects 0.4 others a day and is well again after eight days.",
+          "id": "a00000000000000005"
+        },
+        {
+          "say": "It starts so slowly that nobody worries. Then it explodes. After three weeks every third person is ill at the same time, until there is hardly anybody left to infect.",
+          "id": "a00000000000000006",
+          "run": true
+        },
+        {
+          "say": "Now everybody meets half as many people. The peak is not halved. It falls from 334 to 85, and it comes five weeks later.",
+          "id": "a00000000000000007",
+          "set": { "meet": 0.2 },
+          "run": true
+        }
+      ]
+    },
+    {
+      "kind": "scale",
+      "title": "How long a processor waits",
+      "ref": {
+        "quote": "A processor step takes 0.3 nanoseconds, a read from memory 100 and a read from a disk 100,000, while an answer from another continent takes 150 milliseconds.",
+        "i": 3,
+        "p": 1,
+        "checked": true
+      },
+      "unit": "s",
+      "items": [
+        {
+          "k": "cpu",
+          "label": "One processor step",
+          "value": 3e-10,
+          "text": "light moves the width of a hand"
+        },
+        { "k": "ram", "label": "Reading memory", "value": 1e-7, "text": "hundreds of steps without work" },
+        { "k": "disk", "label": "Reading a disk", "value": 0.0001, "text": "a thousand reads from memory" },
+        { "k": "net", "label": "Asking another continent", "value": 0.15, "text": "the blink of an eye" }
+      ],
+      "steps": [
+        {
+          "say": "A processor step takes 0.3 nanoseconds. In that time light itself moves no further than the width of your hand.",
+          "id": "a00000000000000008",
+          "show": ["cpu"]
+        },
+        {
+          "say": "A read from memory takes 100 nanoseconds. That sounds like nothing. But watch the processor step shrink: more than 300 of them fit into the wait.",
+          "id": "a00000000000000009",
+          "show": ["ram"]
+        },
+        {
+          "say": "A read from a disk takes a thousand times as long again.",
+          "id": "a00000000000000010",
+          "show": ["disk"]
+        },
+        {
+          "say": "And an answer from another continent takes 150 milliseconds. For you it is the blink of an eye. For the processor it is half a billion steps.",
+          "id": "a00000000000000011",
+          "show": ["net"]
+        }
+      ]
+    },
+    {
+      "kind": "scale",
+      "title": "From a blood cell to a whale",
+      "ref": {
+        "quote": "In millimetres a red blood cell measures 0.0075, a grain of sand 0.5, an ant 5, a person 1,700 and a blue whale 27,000.",
+        "i": 4,
+        "p": 1,
+        "checked": true
+      },
+      "unit": "m",
+      "items": [
+        { "k": "whale", "label": "Blue whale", "value": 27 },
+        { "k": "person", "label": "Person", "value": 1.7 },
+        { "k": "ant", "label": "Ant", "value": 0.005 },
+        { "k": "sand", "label": "Grain of sand", "value": 0.0005 },
+        { "k": "cell", "label": "Red blood cell", "value": 7.5e-6, "text": "130 of them make a millimetre" }
+      ],
+      "steps": [
+        {
+          "say": "A blue whale is 27 metres long. No animal is larger.",
+          "id": "a00000000000000012",
+          "show": ["whale"]
+        },
+        {
+          "say": "Next to it stands a person. Only 16 times smaller. That is less than you might think.",
+          "id": "a00000000000000013",
+          "show": ["person"]
+        },
+        {
+          "say": "From a person to an ant it is a much larger step: 340 times.",
+          "id": "a00000000000000014",
+          "show": ["ant"]
+        },
+        {
+          "say": "The ant is ten times as long as a grain of sand.",
+          "id": "a00000000000000015",
+          "show": ["sand"]
+        },
+        {
+          "say": "And a red blood cell is 67 times smaller than that grain. Between you and the cells in your blood lies a greater distance than between you and a whale.",
+          "id": "a00000000000000016",
+          "show": ["cell"]
+        }
+      ]
+    },
+    {
+      "kind": "dist",
+      "title": "What a positive test means",
+      "ref": {
+        "quote": "Of 200 people tested 4 are sick. Their test values lie around 72, give or take 8, and those of healthy people around 40, give or take 13.",
+        "i": 5,
+        "p": 1,
+        "checked": true
+      },
+      "each": "one of 200 people tested",
+      "units": 200,
+      "groups": [
+        {
+          "k": "sick",
+          "label": "Sick",
+          "count": 4,
+          "bins": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0]
+        },
+        {
+          "k": "well",
+          "label": "Healthy",
+          "count": 196,
+          "bins": [0, 2, 3, 7, 12, 19, 26, 29, 29, 26, 19, 12, 7, 3, 1, 1, 0, 0, 0, 0]
+        }
+      ],
+      "axis": { "label": "test value", "min": 0, "max": 100, "bins": 20 },
+      "catch": "sick",
+      "steps": [
+        {
+          "say": "Two hundred people are tested. Four of them are sick. Can you find them in the crowd?",
+          "id": "a00000000000000017",
+          "show": ["sick", "well"]
+        },
+        {
+          "say": "Here they are, on their own. Keep in mind how few they are.",
+          "id": "a00000000000000018",
+          "show": ["sick"],
+          "arrange": "groups"
+        },
+        {
+          "say": "The test gives every person a number. Sick people have high numbers, but some healthy people do as well.",
+          "id": "a00000000000000019",
+          "show": [],
+          "arrange": "histogram"
+        },
+        {
+          "say": "Say that everything above 60 counts as positive. The test finds all four sick people. It also calls 12 healthy people sick. Only one in four positive results is right.",
+          "id": "a00000000000000020",
+          "show": [],
+          "cut": 60
+        },
+        {
+          "say": "With the line at 70 there are only two false alarms. But now two of the four sick people go home believing that they are healthy.",
+          "id": "a00000000000000021",
+          "show": [],
+          "cut": 70
+        }
+      ]
+    },
+    {
+      "kind": "dist",
+      "title": "What the average hides",
+      "ref": {
+        "quote": "Half of the 300 requests have an answer within 200 milliseconds, but the slowest of them take several times as long.",
+        "i": 6,
+        "p": 1,
+        "checked": true
+      },
+      "checked": false,
+      "each": "one of 300 requests",
+      "units": 300,
+      "groups": [
+        {
+          "k": "all",
+          "label": "Requests",
+          "count": 300,
+          "bins": [0, 16, 52, 76, 56, 34, 21, 12, 8, 6, 5, 4, 3, 2, 1, 1, 1, 1, 0, 1]
+        }
+      ],
+      "axis": { "label": "milliseconds", "min": 0, "max": 1000, "bins": 20 },
+      "steps": [
+        {
+          "say": "Here are 300 requests to a service. Every dot is somebody who waits for an answer.",
+          "id": "a00000000000000022",
+          "show": ["all"]
+        },
+        {
+          "say": "Sort them by how long they waited, and a hill with a long tail appears.",
+          "id": "a00000000000000023",
+          "show": [],
+          "arrange": "histogram"
+        },
+        {
+          "say": "Half of them have their answer after about 200 milliseconds. That is the median.",
+          "id": "a00000000000000024",
+          "show": [],
+          "mark": ["median"]
+        },
+        {
+          "say": "The average lies further to the right. Nobody is typical there: a few very slow requests pull it away from the hill.",
+          "id": "a00000000000000025",
+          "show": [],
+          "mark": ["mean"]
+        },
+        {
+          "say": "Now look only at those who wait for more than half a second. There are 19, about one in sixteen. No average would have told you about them.",
+          "id": "a00000000000000026",
+          "show": [],
+          "cut": 500
+        }
+      ]
+    }
+  ]
+}

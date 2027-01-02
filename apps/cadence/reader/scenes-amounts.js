@@ -114,6 +114,8 @@
     view.frame = requestAnimationFrame(tick)
   }
   const progress = (passed, from, ms) => (ms > 0 ? limit((passed - from) / ms, 0, 1) : Number(passed >= from))
+  /** Between a and b, and exactly b at the end, so that a played step ends where a jump goes. */
+  const mix = (a, b, part) => a * (1 - part) + b * part
 
   /** A slider with its name and value above it. It looks like the sliders of a lab. */
   function slider(name, { min, max, step }, onInput) {
@@ -155,7 +157,7 @@
           label: text(stock.label) || String(stock.k),
           unit: text(stock.unit),
           change: text(stock.change),
-          start: limit(number(stock.start, 0), min, max),
+          start: number(stock.start) ?? text(stock.start),
           min,
           max,
         }
@@ -179,10 +181,20 @@
     return { time: { label: text(time.label), step, ticks }, stocks, vars }
   }
 
+  /** The value of a formula of the scene, or NaN when it has none there or cannot be read. */
+  function valueOf(expr, names) {
+    try {
+      return Scenes.evaluate(expr, names)
+    } catch {
+      return NaN
+    }
+  }
+
   /**
    * Run a sim once with these slider values. `levels` holds the level of each stock at every tick, from
    * its start. In one tick a stock gains its `change` times the length of the tick, and all stocks look at
-   * the same moment: every change is worked out before any level moves.
+   * the same moment: every change is worked out before any level moves. A start may be a formula as well,
+   * of the sliders, so that the learner can choose how much there is at first.
    *
    * A run that cannot go on stops, and `stopped` says at which tick and why: "novalue" when a formula gives
    * no number there, "explodes" when a level grows out of all bounds. pipeline/scene_amounts.py runs the
@@ -190,21 +202,26 @@
    */
   function simulate(scene, values = {}) {
     const { time, stocks } = system(scene),
-      levels = stocks.map((stock) => [stock.start])
+      levels = [],
+      stop = (at, why, k) => ({ levels, ticks: time.ticks, stopped: { at, why, k } })
+    let lost = null
+    for (const { k, start, min, max } of stocks) {
+      const wanted = typeof start === 'number' ? start : start ? valueOf(start, values) : 0,
+        level = limit(wanted, min, max),
+        why = !Number.isFinite(wanted) ? 'novalue' : Math.abs(level) > TOO_LARGE ? 'explodes' : ''
+      levels.push([why ? 0 : level])
+      if (why) lost ??= stop(0, why, k)
+    }
+    if (lost) return lost
     for (let i = 0; i < time.ticks; i++) {
       const names = { t: i * time.step, ...values },
         next = []
       stocks.forEach((stock, j) => (names[stock.k] = levels[j][i]))
       for (const stock of stocks) {
-        let change = NaN
-        try {
-          change = stock.change ? Scenes.evaluate(stock.change, names) : 0
-        } catch {
-          // A formula that cannot be read has no value either.
-        }
-        const level = limit(names[stock.k] + change * time.step, stock.min, stock.max),
-          why = !Number.isFinite(change) ? 'novalue' : Math.abs(level) > TOO_LARGE ? 'explodes' : ''
-        if (why) return { levels, ticks: time.ticks, stopped: { at: i, why, k: stock.k } }
+        const change = stock.change ? valueOf(stock.change, names) : 0,
+          level = limit(names[stock.k] + change * time.step, stock.min, stock.max)
+        if (!Number.isFinite(change)) return stop(i, 'novalue', stock.k)
+        if (Math.abs(level) > TOO_LARGE) return stop(i, 'explodes', stock.k)
         next.push(level)
       }
       next.forEach((level, j) => levels[j].push(level))
@@ -242,9 +259,11 @@
 
   // ---- sim: where everything stands
 
-  /** "12.5 minutes", "1 minute". The label of the time is in the plural. */
-  const spanOf = (n, digits, label) =>
-    plain(n, Number.isInteger(n) ? 0 : digits) + ' ' + (n === 1 ? label.replace(/([^s])s$/, '$1') : label)
+  /** "12.5 minutes", "1 minute", "1 ms". The label of the time is in the plural. */
+  function spanOf(n, digits, label) {
+    const one = label.replace(/ies$/, 'y').replace(/(\w\w[^\Ws])s$/, '$1')
+    return (plain(n, Number.isInteger(n) ? 0 : digits) + ' ' + (n === 1 ? one : label)).trim()
+  }
 
   /**
    * Stocks with the same unit share one chart and one scale. From left to right each chart has its curves,
@@ -683,8 +702,10 @@
       play.setAttribute('aria-label', playing ? 'Pause' : still() ? 'Next moment' : 'Play')
     }
     function whyStopped({ at, why, k }) {
+      // The curve ends at the last level that there is. The one after it is beyond a trillion.
       const name = stocks.find((stock) => stock.k === k).label,
-        when = spanOf(Number((at * time.step).toPrecision(12)), digitsOfTime, time.label)
+        ticks = why === 'explodes' ? at + 1 : at,
+        when = spanOf(Number((ticks * time.step).toPrecision(12)), digitsOfTime, time.label)
       if (why === 'explodes')
         return `“${name}” explodes: after ${when} it is beyond a trillion. The run stops here.`
       return at
@@ -697,6 +718,7 @@
     /** Stop where the clock stands, and say what there is to see: aloud if the learner has done this. */
     function rest(aloud) {
       cancelAnimationFrame(view.frame)
+      view.finish = () => {} // a run that was stopped by hand stays where it is
       playing = false
       paint()
       const levels = stocks.map((stock, i) =>
@@ -727,9 +749,9 @@
       film(view, lead + told, instant, (passed) => {
         const moved = glide(progress(passed, 0, lead)),
           ran = progress(passed, lead, told)
-        clock = moved < 1 ? left + (start - left) * moved : start + (wanted.at - start) * ran
+        clock = moved < 1 ? mix(left, start, moved) : mix(start, wanted.at, ran)
         values = { ...wanted.values }
-        if (moved < 1) for (const v of vars) values[v.k] = old[v.k] + (wanted.values[v.k] - old[v.k]) * moved
+        if (moved < 1) for (const v of vars) values[v.k] = mix(old[v.k], wanted.values[v.k], moved)
         playing = passed >= lead && passed < lead + told
         if (passed < lead + told) paint()
         else rest()
@@ -781,6 +803,7 @@
     g: [[1e6, 'tonne']],
   }
 
+  const THREE = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 })
   /** Three figures are enough to compare: 1,240, 0.35, 2.5 million. */
   function figures(n) {
     const short = Number(n.toPrecision(3))
@@ -795,7 +818,7 @@
         first = Number((short / Math.pow(10, power)).toPrecision(2))
       return (first === 1 ? '' : first + ' × ') + powerOf(power)
     }
-    return short.toLocaleString('en-US', { maximumSignificantDigits: 3 })
+    return THREE.format(short)
   }
 
   /** A value with its unit, the way people say it: 100 ns, 1.5 hours, 12 km, $3 million. */
@@ -813,8 +836,11 @@
       fitting = PREFIXES.filter(([power]) => power >= low && power <= high),
       // Rounded first, so that 999.9 ns becomes 1 µs.
       [power, prefix] =
-        fitting.findLast(([power]) => Number(value.toPrecision(3)) >= Math.pow(10, power)) || fitting[0]
-    return [figures(value / Math.pow(10, power)), prefix + unit].filter(Boolean).join(' ')
+        fitting.findLast(([power]) => Number(value.toPrecision(3)) >= Math.pow(10, power)) || fitting[0],
+      n = value / Math.pow(10, power),
+      // No prefix reaches as far as the mass of an electron: 9.1 × 10⁻²⁸ g.
+      beyond = n < 1e-3 || n >= 1e15
+    return [figures(beyond ? value : n), beyond ? unit : prefix + unit].filter(Boolean).join(' ')
   }
 
   /** The name of a power of ten on the ruler: 1 ns, 100 ns, 10 km, 10⁶ people. */
@@ -837,14 +863,18 @@
     // Rounded twice, because 250 / 4 may come out as 62.49999999999999.
     const n = Number((ratio < 1 ? 1 / ratio : ratio).toPrecision(12))
     if (n < 1.005) return 'the same'
-    return (ratio < 1 ? '÷ ' : '× ') + figures(Number(n.toPrecision(n < 1000 && n >= 100 ? 3 : 2)))
+    return (
+      (ratio < 1 ? '÷ ' : '× ') + figures(Number(n.toPrecision(n < 1.1 || (n < 1000 && n >= 100) ? 3 : 2)))
+    )
   }
 
   // ---- scale: what happens, and where everything stands
 
+  // Sizes that are further apart than this have no ratio that a computer could hold.
+  const isSize = (value) => value > 1e-150 && value < 1e150
   const itemsOf = (scene) =>
     list(scene?.items)
-      .filter((item) => item && isKey(item.k) && number(item.value, 0) > 0)
+      .filter((item) => item && isKey(item.k) && isSize(number(item.value)))
       .slice(0, 8)
       .map((item) => ({
         k: String(item.k),
@@ -1157,9 +1187,9 @@
         wanted.forEach((y, i) => {
           // What leaves does so at once. What arrives waits until there is room for it.
           const arrives = passed >= room ? y : null
-          rows[i] = y == null ? null : from[i] == null ? arrives : from[i] + (y - from[i]) * moved
+          rows[i] = y == null ? null : from[i] == null ? arrives : mix(from[i], y, moved)
         })
-        span = start == null ? end : start + (end - start) * zoomed
+        span = start == null ? end : mix(start, end, zoomed)
         paint(done, zoom ? zoomed : moved)
         if (!done || b == null) return
         const ratio = a == null ? '' : times(other / one),
@@ -1213,7 +1243,7 @@
       .map((group) => ({
         k: String(group.k),
         label: text(group.label) || String(group.k),
-        count: Math.round(number(group.count)),
+        count: Math.round(Math.min(1e6, number(group.count))),
         bins: list(group.bins).map((n) => Math.max(0, Math.round(number(n, 0)))),
       }))
     if (!groups.length)
@@ -1229,7 +1259,7 @@
       high = number(raw.max),
       longest = Math.max(...groups.map((group) => group.bins.length)),
       line =
-        low !== undefined && high > low && longest > 1
+        low > -1e15 && high > low && high < 1e15 && longest > 1
           ? {
               label: text(raw.label),
               min: low,
@@ -1272,7 +1302,7 @@
       const value = number(step?.cut)
       if (value !== undefined)
         cut = limit(Math.round(((value - line.min) / (line.max - line.min)) * line.bins), 0, line.bins)
-      if (['mean', 'median'].includes(step?.mark) && !marks.includes(step.mark)) marks = [...marks, step.mark]
+      marks = ['mean', 'median'].filter((name) => marks.includes(name) || [step?.mark].flat().includes(name))
     }
     return { arrange, cut, marks, on: [...on], now: [...now] }
   }
@@ -1322,7 +1352,7 @@
         const taken = (many ? 42 : 54) + String(group.count).length * (many ? 30 : 36)
         for (const lines of [1, 2])
           for (let width = 90; width <= column - taken; width += 8)
-            if (linesOf(group.label, many ? 24 : 27, width) <= lines && (lines > 1 || width < 200))
+            if (linesOf(group.label, many ? 25 : 28, width) <= lines && (lines > 1 || width < 200))
               return taken + width
         return column
       }),
@@ -1414,9 +1444,10 @@
       axisAt = { x: left, y: floor, w: width, ceiling, part }
     }
     return {
-      heads: heads.map((_, i) => ({
+      heads: groups.map((_, i) => ({
         y: headTop,
         w: column,
+        taken: heads[i], // by the mark, the count and the name, which is all there is above a block
         h: headHeight + underHead,
         row: EDGE + i * (column + between),
         groups: lefts[i],
@@ -1522,6 +1553,7 @@
       const head = place(make('div', 'sc-dist-head' + view.tone(group.label, i)), { ...at.heads[i], x: 0 }),
         first = make('div', 'sc-dist-count'),
         counted = make('div', 'sc-dist-counted')
+      first.style.width = at.heads[i].taken + 'px'
       first.append(badge(i, 30), make('b', '', String(group.count)), make('span', '', group.label))
       if (groups.length > 3) head.classList.add('sc-dist-many')
       head.append(first, counted)
@@ -1694,7 +1726,8 @@
       shown = step
       svg.classList.toggle('sc-dist-seen', step >= 0)
       view.stage.classList.toggle('sc-dist-piled', piled)
-      for (const name of ['mean', 'median']) flags[name]?.line.classList.toggle('sc-now', said?.mark === name)
+      for (const name of ['mean', 'median'])
+        flags[name]?.line.classList.toggle('sc-now', [said?.mark].flat().includes(name))
       flags.cut?.line.classList.toggle('sc-now', number(said?.cut) !== undefined)
       groups.forEach((group, i) => {
         const on = !group.label || wanted.on.includes(group.k),
@@ -1716,12 +1749,12 @@
         const walked = glide(progress(passed, 0, walk)),
           slid = glide(progress(passed, walk, slide))
         now = from.map((place, i) => ({
-          x: place.x + (to.dots[i].x - place.x) * walked,
-          y: place.y + (to.dots[i].y - place.y) * walked,
+          x: mix(place.x, to.dots[i].x, walked),
+          y: mix(place.y, to.dots[i].y, walked),
         }))
-        size = fromSize + (to.size - fromSize) * walked
-        headsAt = fromHeads.map((x, i) => x + (toHeads[i] - x) * walked)
-        cut = fromCut + (toCut - fromCut) * slid
+        size = mix(fromSize, to.size, walked)
+        headsAt = fromHeads.map((x, i) => mix(x, toHeads[i], walked))
+        cut = mix(fromCut, toCut, slid)
         if (passed >= walk + slide) withCut = wanted.cut != null
         paintDots()
         paint()
