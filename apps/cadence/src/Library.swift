@@ -77,7 +77,7 @@ extension ReaderWindow {
     }
 
     private static let cannotOpen =
-        "That edition can’t be opened. Its file meta.json is missing or damaged. Get it back from a backup, or import the PDF again."
+        "That edition can’t be opened. Its file meta.json is missing or damaged. Get it back from a backup, or import the book or repository again."
 
     /// One window per edition: two pages would overwrite each other's progress.json. If another
     /// window shows `id`, bring it forward and return true.
@@ -273,7 +273,7 @@ extension ReaderWindow {
     struct Imported: Codable {
         let edition: String
         /// A PDF that was not in the library before. Its page offers lessons for the whole book.
-        let isNewPDF: Bool
+        var isNewPDF: Bool
         let walk: RepositoryOptions.Walkthrough?
         /// Offers it while it has to wait.
         weak var banner: Banner?
@@ -314,6 +314,10 @@ extension ReaderWindow {
             // A repository that is in the library already is not read again, so its edition stays as it is.
             return failImport(of: source, Self.cannotOpen, isWatched: isWatched)
         }
+        var new = new
+        // A PDF that was imported again before it was opened is still new to the reader. What to do with a
+        // repository is what was asked last.
+        if takeImported(new.edition)?.isNewPDF == true { new.isNewPDF = true }
         imported = new
         if isWatched { select(new.edition) }
         // Still there if it has to wait, or if the person chose to stay with unsaved progress.

@@ -86,7 +86,8 @@ class Tests:
             for row, criterion in zip(rows, criteria):
                 if len(criterion) == 3:  # an older edition, where a follow-up names no page
                     criterion.append(row[0])
-        self.fixed = _begun(folder) | {n for n, by in enumerate(self.writers, 1) if isinstance(by, str)}
+        by_tutor = {n for n, by in enumerate(self.writers, 1) if isinstance(by, str)}
+        self.fixed = _begun(folder) | by_tutor | _without_text(self.book)
         self.new = {}  # number -> (test, writer)
 
     def publish(self, rules):
@@ -150,12 +151,7 @@ def rewrite_with_tutor(folder, writer, field=None, say=print):
     teaching = dict(k=field) if field in fields.NAMES else tutor.guessed_field(edition)
     names = [chapter["name"] for chapter in tests.book["chapters"]]
     final = len(tests.stored) - 1
-    words = Counter()
-    for item in tests.book["items"]:
-        if not item.get("focus") and not item.get("quiz"):
-            words[item["ch"]] += item["w"]
-    words[final] = FEWEST_WORDS
-    wanted = [n for n in range(1, final + 1) if n not in tests.fixed and words[n] >= FEWEST_WORDS]
+    wanted = [n for n in range(1, final + 1) if n not in tests.fixed]
     failures = []
 
     def write(number):
@@ -214,6 +210,15 @@ def _begun(folder):
     except (ValueError, AttributeError) as error:
         problem = "The saved progress cannot be read, so the tests stay as they are."
         raise ValueError(problem) from error
+
+
+def _without_text(book):
+    """The numbers of the chapters that have nothing to ask about."""
+    words = Counter()
+    for item in book["items"]:
+        if not item.get("focus") and not item.get("quiz"):
+            words[item["ch"]] += item["w"]
+    return {number for number in range(1, len(book["chapters"])) if words[number] < FEWEST_WORDS}
 
 
 def sources_of(book):

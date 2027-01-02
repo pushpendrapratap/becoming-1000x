@@ -100,6 +100,14 @@ class EditionTests(unittest.TestCase):
             )
         banks.write(self.folder)
 
+    def leave_hardly_any_text(self, chapter):
+        """The chapter is only the title of a part of the book, and its pictures."""
+        for item in self.book["items"]:
+            if item["ch"] == chapter and not item.keys() & {"focus", "quiz"}:
+                item.update(t="", w=0)
+        self.book["items"][self.book["chapters"][chapter]["at"]].update(t="Part two.", w=2)
+        write_script(self.folder / "book.js", "book", self.book)
+
     def save_progress(self, **parts):
         (self.folder / "progress.json").write_text(json.dumps(parts))
 
@@ -176,6 +184,12 @@ class RewriteTests(EditionTests):
         # The page says for each test whether Apple Intelligence wrote it.
         self.assertEqual(read_script(self.folder / "book.js")["generated"], [True, True, True])
         self.assertEqual(json.loads((self.folder / "meta.json").read_text())["generated"], [True] * 3)
+
+    def test_a_chapter_with_hardly_any_text_keeps_its_test(self):
+        self.leave_hardly_any_text(2)
+        before = self.stored(2)
+        self.assertEqual(self.rewrite(), [1, 3])
+        self.assertEqual(self.stored(2), before)
 
     def test_a_test_that_was_begun_in_any_way_stays(self):
         before = self.files()
@@ -405,11 +419,7 @@ class TutorTests(EditionTests):
         self.assertEqual(*pages, "a follow-up is about the page of its question")
 
     def test_a_chapter_with_hardly_any_text_is_not_sent(self):
-        text = [item for item in self.book["items"] if item["ch"] == 2 and not item.keys() & {"focus", "quiz"}]
-        for item in text:
-            item.update(t="", w=0)
-        text[0].update(t="Part two.", w=2)
-        write_script(self.folder / "book.js", "book", self.book)
+        self.leave_hardly_any_text(2)
         before = self.rows(2)
         new, failures, asked = self.ask()
         self.assertEqual((new, failures, len(asked)), ([1, 3], [], 2))

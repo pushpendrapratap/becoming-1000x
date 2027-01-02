@@ -12,7 +12,8 @@ from pdf_paragraphs import split_sentences
 
 # Stored with a book as book.questionRules. Its page offers better questions while that is missing or 0.
 RULES = 1
-UNANSWERED = 0  # instead, when Apple Intelligence did not answer about every chapter
+# Instead, when Apple Intelligence did not answer about every chapter during the import, or about none later.
+UNANSWERED = 0
 
 # ---- Words
 
