@@ -36,7 +36,7 @@ import Security
         login.isEnabled = p.helper != nil
         if p == .local {
             note.stringValue =
-                LocalExaminer.obstacle?.advice(or: "choose another examiner")
+                AppleObstacle.now?.advice(or: "choose another examiner")
                 ?? "Only Apple Intelligence will grade answers. Offline cases work without a model."
         } else if useKey {
             note.stringValue =

@@ -118,24 +118,6 @@ enum LocalExaminer {
 }
 
 extension LocalExaminer {
-    /// Nil while Apple Intelligence can grade on this Mac.
-    static var obstacle: AppleObstacle? {
-        guard case .unavailable(let reason) = SystemLanguageModel.default.availability else { return nil }
-        switch reason {
-        case .appleIntelligenceNotEnabled:
-            return AppleObstacle(
-                fact: "Apple Intelligence is off.",
-                remedy: "Turn it on in System Settings › Apple Intelligence & Siri")
-        case .modelNotReady:
-            return AppleObstacle(
-                fact: "macOS is still preparing Apple Intelligence.", remedy: "Try again later")
-        case .deviceNotEligible:
-            return AppleObstacle(fact: "This Mac cannot run Apple Intelligence.", remedy: "")
-        @unknown default:
-            return AppleObstacle(fact: "Apple Intelligence is not available on this Mac.", remedy: "")
-        }
-    }
-
     /// Why Apple Intelligence did not grade an answer.
     enum Failure {
         case declined, blocked, tooLong, busy, unavailable, other
@@ -145,7 +127,9 @@ extension LocalExaminer {
 
         init(_ error: Error) {
             self = Self.classify(error)
-            if self == .other, LocalExaminer.obstacle != nil { self = .unavailable }
+            if self == .other, case .unavailable = SystemLanguageModel.default.availability {
+                self = .unavailable
+            }
         }
 
         private static func classify(_ error: Error) -> Failure {

@@ -153,7 +153,7 @@ extension ReaderWindow: AVAudioRecorderDelegate {
                     await online()
                     return
                 }
-                let obstacle = failure == .unavailable ? LocalExaminer.obstacle : nil
+                let obstacle = failure == .unavailable ? AppleObstacle.now : nil
                 let message = obstacle?.advice(for: provider) ?? failure.message
                 self.oralReply(token, "unscored", message + " Your draft is saved and unscored.")
             }

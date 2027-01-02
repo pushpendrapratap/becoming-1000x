@@ -22,7 +22,7 @@ import AppKit
             "When you ask for a lesson, Cadence sends that part of the book, or files and commit messages of the repository, to \(writer). It counts as your usage of \(writer), whose terms and data policies apply. Your notes, answers, audio and the PDF file are never sent."
     }
     private let grading: AccountQuestion = {
-        let obstacle = LocalExaminer.obstacle
+        let obstacle = AppleObstacle.now
         return AccountQuestion(
             "Who grades an answer that Apple Intelligence declines?",
             choices: ["Nobody else"] + Provider.tutors.map { "Ask " + $0.title }
