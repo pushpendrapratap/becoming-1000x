@@ -40,7 +40,10 @@ const L = {
   job: null,
   view: '', // which panel of this file is open: shelf, progress, ask, tutor, confirm, player, part, coverage
   play: null,
+  // These stay from lesson to lesson until the edition is closed.
   muted: false,
+  cinema: false,
+  transcript: false,
   exact: false, // whether the exact details of a scene are unfolded, see walkthrough.js
   error: '', // why the last writing job stopped, shown in the list until the next one starts
   errorSeen: false, // the reader has been shown it
@@ -52,6 +55,8 @@ const L = {
   queuedWalk: null, // a walkthrough that waits for the plan, which says how much of it fits
   cardKey: '',
   clock: 0,
+  idle: 0, // the timer that hides the controls in the cinema
+  mouse: '', // where the mouse was last
   busy: Promise.resolve(), // messages from the app are handled one after another, see lessonsChanged
 }
 const lessonIdOK = (id) => /^[a-z0-9]{1,24}$/.test(id)
@@ -932,8 +937,10 @@ async function watchLesson(id, { restart = false, paused = false } = {}) {
   lessonPanel('player', 'Lesson · ' + lesson.title, lessonPlayer(P), 'theater') // closes the last one
   L.play = P
   $('lsCount').innerHTML = lessonSceneMenu(P)
+  if (L.cinema) lessonAwake()
   P.playing = !paused && !P.muted
   lessonGo(Math.max(0, at), { instant: true })
+  if (L.transcript) lessonTranscript(true)
   // The dialog gives focus to its close button, where Space would end the lesson.
   $('lsPlay').focus?.()
 }
@@ -945,6 +952,10 @@ Object.assign(glyphs, {
   left: 'M15 6l-6 6 6 6',
   more: 'M3 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   silent: 'M3 9h4l5-4v14l-5-4H3ZM16 9l6 6M22 9l-6 6',
+  captions: 'M3 5h18v14H3ZM7 11h3M14 11h3M7 15h6M17 15h0',
+  plain: 'M3 5h18v14H3ZM5 22L19 2',
+  transcript: 'M4 5h16M4 10h10M4 15h16M4 20h7',
+  cinema: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
 })
 /** A control of the player: an icon, its name where the window has room for it, and a tip with its key. */
 function lessonTool(id, action, glyph, name) {
@@ -969,12 +980,19 @@ function lessonPlayer(P) {
         '<div id="lsParts" class="ls-parts" role="group" aria-label="Chapter and deep dives"></div></div>'
       : '<div class="ls-name" title="' + name + '"><span>' + name + '</span></div>') +
     '<h2 id="lsTitle"></h2></div><div id="lsLinks" class="ls-links"></div></div>' +
+    '<div class="ls-body"><div class="ls-show">' +
     '<div class="ls-picture"><div class="ls-frame"><div id="lsStage" class="ls-stage"></div></div>' +
     '<div id="lsOffer" class="ls-pill" hidden></div>' +
     '<div id="lsPill" class="ls-pill" hidden><span id="lsHint" role="status"></span>' +
     '<button id="lsGo" onclick="lessonOn()"></button></div></div>' +
     '<div class="ls-words">' + lessonRoom(P) + '<div id="lsCaption" class="ls-caption" onclick="lessonTap()"></div></div>' +
-    '<div id="lsExact" class="ls-exact" hidden></div>' +
+    '<div id="lsExact" class="ls-exact" hidden></div></div>' +
+    '<section id="lsText" class="ls-text" aria-label="Transcript" hidden><div class="ls-find">' +
+    '<input id="lsFind" type="search" placeholder="Find in this lesson" aria-label="Find in this lesson" autocomplete="off" spellcheck="false" oninput="lessonFind(this.value)" onkeydown="lessonFindKey(event)">' +
+    '<button onclick="lessonTranscript(false)" aria-label="Close the transcript">×</button></div>' +
+    // Whoever scrolls or drags reads somewhere else. lessonLineNow() takes that back while the sentence is in view.
+    '<div id="lsLines" class="ls-lines" onclick="lessonLineClick(event)" onwheel="L.play.away=true" onmousedown="L.play.away=true" onscroll="lessonLineSeen()"></div>' +
+    '<button id="lsNow" class="ls-now-button" onclick="lessonLineBack()" hidden>Back to the current sentence</button></section></div>' +
     // A click in the line leaves the focus where it is, so that Space and the arrows keep their meaning.
     '<div id="lsBar" class="ls-bar" role="group" aria-label="Scenes" onmousedown="event.preventDefault()">' + lessonSegments(P) + '</div>' +
     '<div class="ls-controls"><div><button onclick="lessonStep(-1)" aria-label="Previous step"' +
@@ -983,13 +1001,33 @@ function lessonPlayer(P) {
     '<button onclick="lessonStep(1)" aria-label="Next step"' + lessonTip('Next step (→)') + '>' +
     icon('next', 18, true) + '</button><div id="lsCount" class="ls-jump"></div><span id="lsTime" class="ls-time"></span></div>' +
     '<div><button id="lsSpeed" onclick="lessonSpeed()"' + lessonTip('Speed. Click for the next one') + '></button>' +
-    lessonTool('lsSound', 'lessonSound()', 'sound', 'Sound') +
+    lessonTool('lsSound', 'lessonSound()', 'sound', 'Voice') +
+    lessonTool('lsCaptions', 'lessonCaptions()', 'captions', 'Captions') +
+    lessonTool('lsTranscript', 'lessonTranscript()', 'transcript', 'Transcript') +
+    lessonTool('lsCinema', 'lessonCinema()', 'cinema', 'Cinema') +
     '<button id="lsMore" onclick="walkToggle()"' + lessonTip('The exact version of this scene. D reads it aloud') + ' hidden>Exact details</button>' +
     (deeper ? '<button onclick="lessonDeeper()"' + lessonTip(P.chapter.dives.length ? 'Lessons about the parts of this chapter' : 'Ask for a closer look at this scene') + '>Go deeper</button>' : '') +
     (bridge ? '<button onclick="askLesson()"' + lessonTip('Ask about this scene') + '>Ask</button>' : '') +
-    '</div></div></div>'
+    '<button popovertarget="lsKeys" aria-label="Keys"' + lessonTip('All keys (?)') + '>?</button></div></div>' +
+    '<div id="lsKeys" class="ls-keys" popover><h3>Keys in a lesson</h3><dl>' +
+    LESSON_KEYS.filter(([key]) => key !== 'D' || window.walkRead).map(([keys, does]) =>
+      '<dt>' + keys.split(' ').map((key) => '<kbd>' + key + '</kbd>').join('') + '</dt><dd>' + does + '</dd>').join('') +
+    '</dl></div></div>'
   )
 }
+/** What the question mark shows. The help of the app (extras.js) has the same list. */
+const LESSON_KEYS = [
+  ['Space', 'Play and pause, or go on'],
+  ['← →', 'The sentence before and after'],
+  ['↑ ↓', 'The scene before and after'],
+  ['1 2 3', 'Choose an answer'],
+  ['M', 'Voice on or off'],
+  ['C', 'Text below the picture on or off'],
+  ['T', 'The whole text, with a search'],
+  ['F', 'Cinema: only the picture and its text'],
+  ['D', 'Read the exact details aloud'],
+  ['Esc', 'Leave the cinema, then the lesson'],
+]
 /** What lesson this is. Its scene has its own title beside it. */
 function lessonName(P) {
   const dive = P.group?.dives.findIndex((part) => part.id === P.id) ?? -1
@@ -1185,6 +1223,7 @@ function lessonGo(n, { instant = false } = {}) {
   if (fresh) lessonHead()
   if (P.playing) lessonNarrate(n)
   lessonControls()
+  lessonLineNow()
 }
 /** The first line, for a new scene: its title and its source. */
 function lessonHead() {
@@ -1550,6 +1589,14 @@ function lessonSound() {
   }
   lessonControls()
 }
+/** Show on a control whether it is on, and what pressing it would do now. */
+function lessonSwitch(id, on, tip, glyph) {
+  const button = $(id)
+  button.setAttribute('aria-pressed', String(on))
+  button.setAttribute('data-tip', tip)
+  if (button.firstChild) button.firstChild.innerHTML = icon(glyph, 18)
+}
+/** Bring everything around the picture up to date. */
 function lessonControls() {
   const P = L.play
   if (!P) return
@@ -1563,11 +1610,15 @@ function lessonControls() {
   $('lsPlay').disabled = P.ended
   $('lsSpeed').textContent = S.rate + '×'
   $('lsSpeed').setAttribute('aria-label', 'Speed, ' + S.rate + ' times')
-  const sound = $('lsSound')
-  sound.setAttribute('aria-pressed', String(!P.muted))
-  sound.setAttribute('data-tip', P.muted ? 'Turn the voice on' : 'Read without the voice')
-  if (sound.firstChild) sound.firstChild.innerHTML = icon(P.muted ? 'silent' : 'sound', 18)
-  $('lsPlayer').classList.toggle('ls-silent', P.muted)
+  const captions = S.captions !== false || P.muted // without the voice, the text is all there is
+  lessonSwitch('lsSound', !P.muted, P.muted ? 'Turn the voice on (M)' : 'Read without the voice (M)', P.muted ? 'silent' : 'sound')
+  lessonSwitch('lsCaptions', captions, captions ? 'Hide the text below the picture (C)' : 'Show the text below the picture (C)', captions ? 'captions' : 'plain')
+  lessonSwitch('lsTranscript', L.transcript, L.transcript ? 'Close the text beside the picture (T)' : 'The whole text beside the picture (T)', 'transcript')
+  lessonSwitch('lsCinema', L.cinema, L.cinema ? 'Leave the cinema (F)' : 'Only the picture and its text (F)', 'cinema')
+  const look = $('lsPlayer').classList
+  look.toggle('ls-silent', P.muted)
+  look.toggle('ls-plain', !captions)
+  look.toggle('ls-cinema', L.cinema)
   // While the voice speaks, a screen reader that read the same sentence would talk over it.
   $('lsCaption').setAttribute('aria-live', speaks ? 'off' : 'polite')
   $('lsTime').textContent = lessonTime(P)
@@ -1591,6 +1642,149 @@ function lessonHint(P) {
   if (asks === 'lab') return ['Move the sliders and see what happens', 'Continue']
   if (P.loading >= 0) return ['Preparing the voice…', '']
   return [P.tell ? 'The sound is off. Space shows the next sentence.' : '', '']
+}
+
+// ---- Cinema, captions and the transcript
+
+function lessonCaptions() {
+  if (L.play.muted) return toast('The text stays while the voice is off.')
+  if (S.captions === false) delete S.captions
+  else S.captions = false
+  save()
+  lessonControls()
+}
+/** Only the picture, its sentence and a thin line. Everything else fades until somebody moves. */
+function lessonCinema(on = !L.cinema) {
+  L.cinema = on
+  lessonControls()
+  lessonAwake()
+}
+/** Somebody is there. Show what the cinema hides, and hide it again after a while without a movement. */
+function lessonAwake() {
+  clearTimeout(L.idle)
+  if (!L.play) return
+  $('lsPlayer').classList.remove('ls-idle')
+  if (!L.cinema) return
+  L.idle = setTimeout(() => {
+    if (L.play && L.cinema && !dlg.querySelector(':popover-open')) $('lsPlayer').classList.add('ls-idle')
+  }, 2500)
+}
+/** WebKit also reports a movement when the picture changes under a mouse that rests. */
+function lessonMouse(e) {
+  const at = e.screenX + ' ' + e.screenY
+  if (at !== L.mouse) lessonAwake()
+  L.mouse = at
+}
+/** Escape leaves the cinema first and the lesson second. An open menu closes before either, by itself. */
+function lessonEscape(e) {
+  if (!L.play || !L.cinema) return
+  e.preventDefault()
+  e.stopImmediatePropagation() // extras.js would close the lesson
+  lessonCinema(false)
+}
+for (const kind of ['keydown', 'mousedown', 'wheel'])
+  document.addEventListener(kind, lessonAwake, { capture: true, passive: true })
+document.addEventListener('mousemove', lessonMouse, true)
+dlg.addEventListener?.('cancel', lessonEscape, true)
+
+/** The whole text beside the picture, to read instead of watching, or to find a place. */
+function lessonTranscript(on = !L.transcript) {
+  const P = L.play
+  L.transcript = on
+  if (!on && document.activeElement?.closest?.('#lsText')) $('lsTranscript').focus()
+  $('lsText').hidden = !on
+  P.find = $('lsFind').value = ''
+  P.away = false
+  $('lsLines').innerHTML = on ? lessonLines(P) : ''
+  lessonControls()
+  lessonLineNow()
+}
+/** The text by scene. With a search word, only the scenes that have it, and the word marked. */
+function lessonLines(P, word = '') {
+  const line = ({ n, say }) => '<span class="ls-line" data-n="' + n + '">' + lessonMarked(say, word) + '</span> '
+  return P.lesson.scenes.map((scene, k) => {
+    const lines = P.flat.flatMap(({ scene, say }, n) => (scene === k ? [{ n, say }] : [])),
+      title = String(scene.title || '')
+    if (!lines.length || ![title, ...lines.map(({ say }) => say)].some((text) => text.toLowerCase().includes(word))) return ''
+    const quiz = scene.kind === 'quiz',
+      answered = lessonPicks(P.mine)[k] != null || (P.scene === k && P.flat[P.n]?.step > 0)
+    return '<section><h3><button onclick="lessonScene(' + k + ')">' + (k + 1) + ' · ' + lessonMarked(title, word) + '</button></h3><p>' +
+      (quiz ? line(lines[0]) : lines.map(line).join('')) + '</p>' +
+      (quiz ? '<ol>' + (scene.options || []).map((option) => '<li>' + esc(option) + '</li>').join('') + '</ol>' +
+        // Folded, so that reading on does not give it away.
+        '<details class="ls-answer"' + (answered || word ? ' open' : '') + '><summary>Show the answer</summary><p>' +
+        lines.slice(1).map(line).join('') + '</p></details>' : '') + '</section>'
+  }).join('')
+}
+/** Text with the search word marked wherever it stands. */
+function lessonMarked(text, word) {
+  const low = text.toLowerCase()
+  if (!word || low.length !== text.length) return esc(text) // a few letters change their length
+  let html = '', from = 0
+  for (let at; (at = low.indexOf(word, from)) >= 0; from = at + word.length)
+    html += esc(text.slice(from, at)) + '<mark>' + esc(text.slice(at, at + word.length)) + '</mark>'
+  return html + esc(text.slice(from))
+}
+/** Mark the sentence on the screen and keep it in view, unless somebody has scrolled away to read. */
+function lessonLineNow() {
+  const P = L.play,
+    box = $('lsLines')
+  if (!P || !L.transcript) return
+  const before = box.querySelector('[aria-current]')
+  if (before && lessonLineInView(before)) P.away = false
+  before?.removeAttribute('aria-current')
+  const line = P.ended ? null : box.querySelector('[data-n="' + P.n + '"]')
+  if (line) {
+    line.closest('details')?.setAttribute('open', '')
+    line.setAttribute('aria-current', 'true')
+    if (!P.away && !P.find)
+      box.scrollTo({ top: line.offsetTop - box.clientHeight / 3, behavior: Scenes.kit.still() ? 'auto' : 'smooth' })
+  }
+  lessonLineSeen()
+}
+function lessonLineInView(line) {
+  const box = $('lsLines'), top = line.offsetTop - box.scrollTop
+  return top + line.offsetHeight > 0 && top < box.clientHeight
+}
+/** Offer the way back while the current sentence is out of sight. */
+function lessonLineSeen() {
+  const line = $('lsLines').querySelector('[aria-current]')
+  $('lsNow').hidden = !line || !L.play?.away || lessonLineInView(line)
+}
+function lessonLineBack() {
+  L.play.away = false
+  if (L.play.find) lessonTranscript(true)
+  else lessonLineNow()
+}
+/** Go to the sentence that was clicked. Selecting text to copy it is not a click. */
+function lessonLineClick(e) {
+  const line = e.target.closest('[data-n]')
+  if (!line || String(getSelection())) return
+  L.play.away = false
+  lessonGo(Number(line.dataset.n))
+}
+function lessonFind(text) {
+  const P = L.play
+  P.find = text.trim().toLowerCase()
+  $('lsLines').innerHTML = lessonLines(P, P.find) || '<p class="summary" role="status">“' + esc(text.trim()) + '” is not in this lesson.</p>'
+  $('lsLines').scrollTop = 0
+  lessonLineNow()
+}
+/** In the search field Enter goes to the next place, and Escape empties the field, then leaves it. */
+function lessonFindKey(e) {
+  const P = L.play
+  if (e.key === 'Enter' && P.find) {
+    const places = P.flat.flatMap(({ say }, n) => (say.toLowerCase().includes(P.find) ? [n] : []))
+    const next = places.find((n) => n > P.n) ?? places[0]
+    if (next != null) {
+      lessonGo(next)
+      $('lsLines').querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
+    }
+  }
+  if (e.key !== 'Escape') return
+  e.preventDefault() // the dialog would close
+  if (e.target.value) lessonFind((e.target.value = ''))
+  else $('lsPlay').focus()
 }
 /** Keys while the player is open. Called first by the key handler in extras.js. True when handled. */
 function lessonKey(e) {
@@ -1634,6 +1828,11 @@ function lessonKey(e) {
       ArrowDown: () => lessonSceneBy(1),
       ']': () => lessonSceneBy(1),
       d: window.walkRead,
+      m: lessonSound,
+      c: lessonCaptions,
+      t: () => lessonTranscript(),
+      f: () => lessonCinema(),
+      '?': () => $('lsKeys').togglePopover(),
       // A letter means the same with Caps Lock on.
     }[e.key.length === 1 ? e.key.toLowerCase() : e.key] ||
     (quiz && /^[123]$/.test(e.key) ? () => lessonPick(e.key - 1, true) : null)
@@ -1720,6 +1919,7 @@ function lessonEnd() {
   $('lsCaption').textContent = ''
   window.walkExact?.(null)
   lessonControls()
+  lessonLineNow()
 }
 /** Another panel takes the dialog, or it closes. panel() and closePanel() in extras.js call this. */
 function lessonClosed(nextView) {

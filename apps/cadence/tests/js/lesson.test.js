@@ -548,6 +548,16 @@ async function saved(ids = ['c1p1'], state) {
         focus() { focused = this },
       }
     })
+    // The classes of an element, which the fake page forgets.
+    var classes = (id) => {
+      const names = new Set()
+      $(id).classList = {
+        add: (name) => names.add(name),
+        remove: (name) => names.delete(name),
+        toggle: (name, on = !names.has(name)) => names[on ? 'add' : 'delete'](name),
+      }
+      return names
+    }
   `)
   return page
 }
@@ -1170,6 +1180,155 @@ const cases = {
       assert.match($('lsHint').textContent, /sound is off.*Space/i)
       key(' ')
       assert.equal($('lsPill').hidden, true, 'said once')
+    `)
+  },
+
+  async 'captions are on unless they were switched off, and stay when nothing is spoken'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1')`)
+    await settle()
+    run(`
+      const look = classes('lsPlayer'), plain = () => look.has('ls-plain')
+      lessonControls()
+      assert.deepEqual([S.captions, plain()], [undefined, false])
+      assert.deepEqual(key('c'), [true, true])
+      assert.deepEqual([S.captions, plain()], [false, true])
+      assert.equal(JSON.parse(ops('save').at(-1).value).captions, false, 'kept for the next lesson')
+      lessonSound()
+      assert.equal(plain(), false, 'without sound and text nothing would be left')
+      key('C')
+      assert.equal(S.captions, false)
+      assert.match($('toast').textContent, /text stays/)
+      lessonSound()
+      assert.equal(plain(), true)
+      key('C')
+      assert.deepEqual(['captions' in S, plain()], [false, false], 'the default needs no entry, also with Caps Lock')
+    `)
+  },
+
+  async 'the cinema hides the rest while nobody moves, and Escape leaves it before the lesson'() {
+    const { run } = await saved(['c1p1', 'c2p1'])
+    run(`watchLesson('c1p1', { paused: true })`)
+    await settle()
+    run(`
+      const look = classes('lsPlayer')
+      const escape = () => {
+        let stopped = 0
+        lessonEscape({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ })
+        return stopped
+      }
+      assert.equal(escape(), 0, 'outside the cinema Escape closes the lesson, as in every panel')
+      assert.deepEqual(key('F'), [true, true])
+      assert.deepEqual([...look], ['ls-cinema'])
+      fire()
+      assert.deepEqual([...look], ['ls-cinema', 'ls-idle'])
+      lessonMouse({ screenX: 5, screenY: 5 })
+      assert.equal(look.has('ls-idle'), false)
+      fire()
+      lessonMouse({ screenX: 5, screenY: 5 })
+      assert.equal(look.has('ls-idle'), true, 'a new picture under a resting mouse is no movement')
+      lessonAwake()
+      assert.equal(look.has('ls-idle'), false)
+      fire()
+      assert.equal(escape(), 2)
+      assert.deepEqual([...look], [], 'and everything is back')
+      fire()
+      assert.equal(look.has('ls-idle'), false)
+      assert.equal(escape(), 0)
+      assert.equal(L.view, 'player')
+      // It stays for the next lesson, and hides nothing in another panel.
+      key('f')
+      watchLesson('c2p1', { paused: true })
+    `)
+    await settle()
+    run(`
+      const next = classes('lsPlayer')
+      lessonControls()
+      assert.ok(next.has('ls-cinema'))
+      openLessons()
+      fire()
+      assert.equal(next.has('ls-idle'), false)
+    `)
+  },
+
+  async 'the transcript has the whole text, keeps answers folded and finds a word'() {
+    const { run } = await saved()
+    run(`
+      const long = JSON.parse(JSON.stringify(lesson))
+      long.scenes[1].steps[1].say = 'A <b>bold</b> queue keeps the Queue short.'
+      lessonData('c1p1', long)
+      watchLesson('c1p1', { paused: true })
+    `)
+    await settle()
+    run(`
+      const P = L.play, lines = () => $('lsLines').innerHTML, quiz = P.lesson.scenes.find((scene) => scene.kind === 'quiz')
+      assert.match(html(), /id="lsText"[^>]* hidden>/)
+      assert.deepEqual(key('t'), [true, true])
+      assert.equal($('lsText').hidden, false)
+      for (const { say } of P.flat) assert.ok(lines().includes(esc(say)), say)
+      for (const scene of P.lesson.scenes) assert.ok(lines().includes(esc(scene.title)), scene.title)
+      for (const option of quiz.options) assert.ok(lines().includes(esc(option)), 'it can be read without the picture')
+      assert.match(lines(), /<details class="ls-answer"><summary>Show the answer<\\/summary>/, 'not answered yet')
+      // A search leaves the scenes that have the word, and marks it. The text of a lesson stays text.
+      lessonFind(' QUEUE keeps ')
+      assert.equal(lines().match(/<section/g).length, 1)
+      assert.ok(lines().includes('A &lt;b&gt;bold&lt;/b&gt; <mark>queue keeps</mark> the Queue short.'))
+      const press = (name, value = '') => {
+        const field = { value }
+        lessonFindKey({ key: name, target: field, preventDefault() {} })
+        return field.value
+      }
+      let shown = 0
+      const find = $('lsLines').querySelector
+      $('lsLines').querySelector = () => ({ scrollIntoView: () => shown++, closest: () => null, setAttribute() {}, removeAttribute() {} })
+      press('Enter')
+      $('lsLines').querySelector = find
+      assert.equal(P.n, P.flat.findIndex((entry) => entry.say.includes('queue keeps')), 'Enter goes there')
+      assert.equal(shown, 1, 'and the list shows the place')
+      lessonFind('no such words')
+      assert.match(lines(), /not in this lesson/)
+      assert.equal(press('Escape', 'no such words'), '', 'Escape empties the field first')
+      assert.equal(lines().match(/<section/g).length, P.lesson.scenes.length)
+      document.activeElement = { closest: (selector) => selector === '#lsText' }
+      $('lsTranscript').focus = function () { focused = this }
+      key('T')
+      assert.equal($('lsText').hidden, true)
+      assert.equal(focused, $('lsTranscript'), 'the focus does not get lost with the panel')
+      document.activeElement = null
+      lessonGo(kindAt('quiz'))
+      lessonPick(1)
+      key('t')
+      assert.match(lines(), /<details class="ls-answer" open>/, 'answered, so it can be read')
+    `)
+  },
+
+  async 'every control has a name and a tip, and the question mark lists the keys'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1', { paused: true })`)
+    await settle()
+    run(`
+      const controls = html().split('class="ls-controls"')[1]
+      for (const button of controls.match(/<button.*?<\\/button>/gs)) {
+        const words = button.replace(/<svg.*?<\\/svg>/gs, '').replace(/<[^>]*>/g, '').trim()
+        assert.ok(/aria-label="[^"]+"/.test(button) || words || /id="ls(Play|Speed)"/.test(button), 'a name: ' + button)
+        // The tip of a switch says what it would do now, so it is set while the lesson runs.
+        assert.ok(/data-tip="[^"]+"/.test(button) || /id="ls(Play|Sound|Captions|Transcript|Cinema)"/.test(button), 'a tip: ' + button)
+      }
+      const tips = {}
+      for (const id of ['lsPlay', 'lsSound', 'lsCaptions', 'lsTranscript', 'lsCinema'])
+        $(id).setAttribute = (name, value) => name === 'data-tip' && (tips[id] = value)
+      lessonControls()
+      assert.deepEqual(Object.values(tips).map((tip) => tip.match(/\\((.*)\\)/)?.[1]), ['Space', 'M', 'C', 'T', 'F'])
+      let listed = 0
+      $('lsKeys').togglePopover = () => listed++
+      assert.deepEqual(key('?'), [true, true])
+      assert.equal(listed, 1)
+      const keys = html().split('id="lsKeys"')[1].split('</dl>')[0]
+      for (const name of ['Space', '←', '→', '↑', '↓', '1', 'M', 'C', 'T', 'F', 'Esc']) assert.ok(keys.includes('<kbd>' + name + '</kbd>'), name)
+      assert.equal(/<kbd>D</.test(keys), !!window.walkRead)
+      const sound = L.play.muted
+      key('m')
+      assert.equal(L.play.muted, !sound)
     `)
   },
 }

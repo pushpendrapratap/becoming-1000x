@@ -410,6 +410,20 @@ button.ls-name {
   color: var(--accent);
 }
 
+/* The picture with its sentence, and beside it the transcript when it is open. */
+.ls-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+.ls-show {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* The picture, and what has to be said now on its lower edge, where it moves nothing. */
 .ls-picture {
   flex: 1;
@@ -485,6 +499,116 @@ button.ls-name {
 }
 .ls-silent .ls-caption {
   cursor: pointer; /* a click goes on */
+}
+.ls-plain .ls-words {
+  display: none; /* the learner wants the picture alone */
+}
+
+/* The transcript reads like a page, so that a lesson can be read instead of watched. */
+.ls-text {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: clamp(260px, 28vw, 400px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+.ls-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.ls-find input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.ls-find button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  font-size: 20px;
+  color: var(--muted);
+}
+.ls-lines {
+  flex: 1;
+  position: relative; /* the place of a sentence is measured from here */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 18px 48px;
+}
+#panel .ls-lines h3 {
+  margin: 16px 0 3px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ls-lines h3 button {
+  display: inline;
+  color: var(--accent);
+  text-align: left;
+  font-weight: 650;
+}
+#panel .ls-lines p,
+.ls-lines ol {
+  margin: 0;
+  font:
+    15.5px/1.62 Georgia,
+    serif;
+}
+.ls-lines ol {
+  padding: 4px 0 4px 22px;
+}
+.ls-line {
+  padding: 3px 0;
+  border-radius: 4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  cursor: pointer;
+}
+.ls-line:hover {
+  background: var(--well);
+}
+.ls-line[aria-current] {
+  background: var(--tint-over);
+}
+.ls-lines mark {
+  border-radius: 3px;
+  background: var(--gold);
+  color: var(--forest);
+}
+.ls-answer summary {
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.ls-now-button {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  translate: -50%;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 17px;
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 3px 14px var(--shade);
 }
 
 /* What a walkthrough adds, see walkthrough.js. */
@@ -651,7 +775,8 @@ button.ls-name {
   padding: 0;
   border-radius: 50%;
 }
-.ls-controls [aria-expanded='true'] {
+.ls-controls [aria-expanded='true'],
+:is(#lsTranscript, #lsCinema)[aria-pressed='true'] {
   background: var(--tint);
   color: var(--accent);
 }
@@ -688,6 +813,127 @@ button.ls-name {
 :is(.ls-controls button, .ls-jump, .ls-back, button.ls-name, .ls-more, .ls-menu button, .ls-exact button):not(:disabled):not(.solid):hover {
   opacity: 1;
   background: var(--well);
+}
+
+/* The keys, over everything else. */
+.ls-keys {
+  margin: auto;
+  max-height: 92vh;
+  overflow: auto;
+  padding: 20px 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 20px 70px var(--shade);
+}
+.ls-keys:popover-open {
+  animation: ls-appear var(--quick);
+}
+#panel .ls-keys h3 {
+  margin: 0 0 12px;
+}
+.ls-keys dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 9px 20px;
+  margin: 0;
+  font-size: 14px;
+}
+.ls-keys dt {
+  display: flex;
+  gap: 5px;
+}
+.ls-keys dd {
+  margin: 0;
+}
+.ls-keys kbd {
+  min-width: 28px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--well);
+  font: 600 12.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  text-align: center;
+}
+
+/* ---- The cinema: a dark room in which only the picture, its sentence and a thin line stay. The names of
+   the colours get dark values here, so that every part above is right without a rule of its own. */
+dialog.theater:has(.ls-cinema) {
+  --paper: color-mix(in srgb, var(--forest) 52%, #000); /* as the edge of the picture, which so has none */
+  --card: var(--toast);
+  --well: var(--glass);
+  --line: var(--glass-line);
+  --tint: var(--glass);
+  --tint-over: var(--glass-line);
+  --tint-line: var(--glass-line);
+  --warm: var(--glass);
+  --warm-line: var(--glass-line);
+  --warm-ink: var(--gold);
+  --ink: var(--on-dark);
+  --muted: var(--on-dark-soft);
+  --accent: var(--mint);
+  --solid: var(--mint);
+  --solid-over: var(--on-dark);
+  --on-solid: var(--forest);
+  --focus: var(--focus-dark);
+}
+.theater #panel:has(.ls-cinema) {
+  padding: 0 0 6px;
+}
+.theater #panel:has(.ls-cinema) > .row:first-child {
+  top: 7px;
+}
+.ls-cinema .ls-head {
+  position: absolute; /* over the empty edge of the picture */
+  z-index: 2;
+  inset: 0 0 auto;
+  padding: 0 56px 0 14px;
+}
+.ls-cinema .ls-body {
+  gap: 0;
+}
+.ls-cinema :is(.ls-frame, .sc-frame) {
+  border-radius: 0;
+}
+.ls-cinema .ls-picture::after {
+  content: ''; /* the lower edge of the picture fades into the room */
+  position: absolute;
+  inset: auto 0 0;
+  height: 32px;
+  background: linear-gradient(transparent, var(--paper));
+  pointer-events: none;
+}
+.ls-cinema .ls-text {
+  margin-top: 46px; /* below the first line, which reaches over it */
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.ls-cinema .ls-find {
+  border: 0;
+}
+.ls-cinema :is(.ls-bar, .ls-controls, .ls-exact) {
+  margin-inline: 14px;
+}
+.ls-head,
+.ls-controls,
+.ls-mark,
+.theater #panel > .row:first-child {
+  transition: opacity 0.35s;
+}
+.ls-idle :is(.ls-head, .ls-controls, .ls-mark),
+.theater #panel:has(.ls-idle) > .row:first-child {
+  opacity: 0;
+}
+.theater .ls-idle,
+.theater .ls-idle * {
+  cursor: none;
+}
+.ls-idle .ls-seg::before,
+.ls-idle .ls-seg > i {
+  top: 10px;
+  height: 3px;
 }
 
 /* A tip names a control and the key that does the same. It also shows for the keyboard focus. */
@@ -845,5 +1091,11 @@ button.ls-name {
   .ls-seg > i,
   .ls-chapter summary span:first-child::before {
     transition: none;
+  }
+  .ls-head,
+  .ls-controls,
+  .ls-mark,
+  .theater #panel > .row:first-child {
+    transition-duration: 0.1s;
   }
 }
