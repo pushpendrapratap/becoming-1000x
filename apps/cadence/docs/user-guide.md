@@ -59,7 +59,7 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 
 When Cadence names a page, it stops and waits, and shows the figure, listing or table large. **Zoom** makes it larger, and **Full page** shows the rest of the page around it. Where Cadence is not sure which part is meant, you see the whole page. Look at it, then press Space. On some pages **Try the math** lets you predict a result before moving the sliders.
 
-Some editions include **listening notes**. You hear the explanation during normal playback. If you jumped directly to a visual stop, choose **Hear explanation** or press **R**. **Read example** opens the extracted source and reads it with a system voice. The original PDF is the best reference for indentation, math symbols and clipped code. On a figure with a spoken description, **P → Read page** reads the description.
+Some editions include **listening notes**. You hear the explanation during normal playback. If you jumped directly to a visual stop, choose **Hear explanation** or press **R**. Code, formulas and the cells of most tables are shown and not read aloud. **Read example** opens the extracted source and reads it with a system voice. The original PDF is the best reference for indentation, math symbols and clipped code. On a figure with a spoken description, **P → Read page** reads the description.
 
 Reopen the book after notes are added. An existing mid-passage recording resumes at its saved time. Replay from the beginning to hear the new version. Bookmarks, scores, shared links and the listening plan keep their original passage numbers. Time estimates still use the original script.
 
@@ -282,9 +282,13 @@ Your place, notes and answers for each book are in `progress.json`. If that file
 
 ## If a book is incomplete
 
-If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Your progress is in a file of its own and stays as it is.
+If a file of an edition is missing or damaged, for example because a copy to another Mac stopped half way, Cadence names the file and says how to get it back. Importing the same PDF again adds everything that is missing, also single page images. Your progress is in a file of its own and stays as it is.
 
-If that file is `meta.json`, the library lists the book as **Unreadable edition** and does not open it. Get the file back from a backup, or import the same PDF again. That keeps your progress, lessons and recordings.
+Only `book.js` is different. Your place, answers and lessons count the passages in that file, so without it Cadence makes the book again and starts at the beginning. Your old progress, lessons and listening notes stay in the same folder with the date in their names, and the book tells you these names when it opens. If you get the old `book.js` back, replace the new one with it and give those files their old names.
+
+The importer does not repair the hand-made Evals edition. Cadence shows the command that does.
+
+If the missing file is `meta.json`, the library lists the book as **Unreadable edition** and does not open it. Get the file back from a backup, or import the same PDF again. That keeps your progress, lessons and recordings.
 
 ## Privacy
 
