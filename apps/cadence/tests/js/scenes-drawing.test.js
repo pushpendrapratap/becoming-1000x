@@ -158,6 +158,34 @@ console.log('PASS an excerpt from deep inside a file starts at the left')
 }
 console.log('PASS a figure shows the part that is being explained')
 
+// ---- A figure of an imported book: only its part of the page, in the proportions of the page
+{
+  const region = [0.1, 0.2, 0.9, 0.6, 0.75]
+  const figure = draw({ kind: 'figure', title: 'f', item: 1, steps: [{ say: 'all' }] }, { images: () => [{ page: 'pages/7.webp', region }] }) // prettier-ignore
+  const picture = figure.host.querySelector('.sc-figure').children[0],
+    part = picture.children[0]
+  assert.equal(picture.getAttribute('viewBox'), '0 0 600 400')
+  assert.equal(part.getAttribute('viewBox'), '75 200 600 400')
+  assert.deepEqual(['href', 'width', 'height'].map((name) => part.children[0].getAttribute(name)), ['pages/7.webp', '750', '1000']) // prettier-ignore
+  part.children[0].onerror()
+  assert.match(figure.host.querySelector('.sc-figure').textContent, /Look at this figure in the book/)
+}
+console.log('PASS a figure of a book is cut out of its page')
+
+// ---- For people who hear the picture: what it shows so far, and nothing of what is still to come
+{
+  const nodes = [{ k: 'p', label: 'Producer', note: 'sends orders' }, { k: 'b', label: 'Broker' }, { k: 'c', label: 'Consumer' }],
+    edges = [{ k: 'send', from: 'p', to: 'b', label: 'append' }, { k: 'read', from: 'b', to: 'c' }]
+  const scene = { kind: 'diagram', title: 'd', layout: 'flow', nodes, edges, steps: [{ say: '1', show: ['send'] }, { say: '2', show: ['read'] }] } // prettier-ignore
+  const view = draw(scene),
+    stage = view.host.querySelector('.sc-stage')
+  const heard = (n) => (view.apply(n), view.host.querySelector('.sc-hidden').textContent)
+  assert.equal(heard(0), 'Producer, sends orders. Broker. Producer to Broker: append')
+  assert.equal(heard(1), 'Producer, sends orders. Broker. Consumer. Producer to Broker: append. Broker to Consumer')
+  assert.equal(stage.getAttribute('aria-describedby'), view.host.querySelector('.sc-hidden').id)
+}
+console.log('PASS a picture can be heard, as far as it has come')
+
 // ---- Less motion: everything is there at once
 {
   page.calm = true

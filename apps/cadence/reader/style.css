@@ -514,6 +514,25 @@ footer {
   width: 100%;
   max-height: none;
 }
+/* Only the part of a page that a stop is about (cutOut in app.js). */
+.gallery > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: zoom-in;
+}
+.gallery.zoom > svg {
+  width: 170%;
+  height: auto;
+  cursor: zoom-out;
+}
+/* White paper in a dark room. */
+@media (prefers-color-scheme: dark) {
+  .gallery img,
+  .gallery > svg {
+    filter: brightness(0.88);
+  }
+}
 .gallery.zoom img {
   max-width: none;
   width: 145%;
@@ -684,11 +703,23 @@ dialog.wide {
   transform: translateX(-50%);
   background: var(--toast);
   color: var(--on-dark);
-  border-radius: 30px;
+  border-radius: 22px;
+  width: max-content;
+  max-width: min(620px, 90vw);
   font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
   box-shadow: 0 3px 10px var(--shade);
   z-index: 10;
   pointer-events: none;
+}
+/* An open dialog covers everything else, so the message moves into it (toast in app.js). */
+dialog #toast {
+  bottom: 24px;
+}
+dialog.theater #toast {
+  top: 24px;
+  bottom: auto;
 }
 #toast:not(:empty) {
   padding: 12px 20px;

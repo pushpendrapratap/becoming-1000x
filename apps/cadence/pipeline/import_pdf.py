@@ -37,8 +37,9 @@ from edition import (
     write_script,
 )
 from pdf_coverage import audit
+from pdf_figures import write_regions
 from pdf_pages import Survey, clean, keeps_hyphen, read_page, save_page_image, survey
-from pdf_paragraphs import HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
+from pdf_paragraphs import CAPTION, HYPHEN, NEW_ITEM, SENTENCE_END, split_sentences
 from pdf_questions import write_questions
 from voice import audio_id
 
@@ -61,12 +62,6 @@ PART_OR_TITLE = re.compile(
     re.I,
 )
 CHAPTER_NUMBER = re.compile(r"^(?:Chapter )?\d+[.:]?\s+", re.I)
-# A caption, not a sentence about a figure such as "Figure 1-2 shows". The number is matched
-# possessively (++ and *+), so that "Figure 2.1 shows" cannot be read as "Figure 2" and ".".
-CAPTION = re.compile(
-    r"^(?i:Figure|Fig\.?|Table|Example|Listing|Algorithm)\s+"
-    r"(?:[A-Z]\.?)?\d++(?:[.-]\d+)*+(?:[.:|]|\s(?![a-z])|$)"
-)
 LIST_NUMBER = re.compile(r"\d+\.")
 NOTE_NUMBER = re.compile(r"\d{1,3}[.)]?")  # a footnote mark or note number stored on its own
 REFERENCES = re.compile(
@@ -765,6 +760,7 @@ def compile_book(pdf, folder, use_ai=True):
     ]
     write_script(folder / "book.js", "book", book)
     write_script(folder / "pages.js", "pageText", page_text)
+    write_regions(folder)
     banks.write(folder)
     (folder / "meta.json").write_text(json.dumps({**summary, **origin}), encoding="utf-8")
     (folder / "index.html").write_text(edition_html(code=False), encoding="utf-8")

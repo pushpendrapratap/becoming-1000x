@@ -1,8 +1,17 @@
 // What saved progress keeps: drafts of a deferred review, a finished test while it is taken again,
-// and review dates that move only when a review is due.
+// review dates that move only when a review is due, and everything when the page cannot use it.
 //   node tests/js/study-progress.test.js EDITION_FOLDER
+const vm = require('node:vm')
 const { loadEdition } = require('./load-edition')
 const folder = process.argv[2]
+
+// An app from before PageStart.swift leaves the page without `savedState` if the file cannot be parsed.
+const NOT_HANDED_OVER = {}
+const createContext = vm.createContext
+vm.createContext = (globals) => {
+  if (globals.savedState === NOT_HANDED_OVER) delete globals.savedState
+  return createContext(globals)
+}
 
 // Each check gets a fresh page. Saved progress goes through JSON, as it does in the app.
 function check(name, code, state) {
@@ -225,4 +234,47 @@ check(
   right()
   same(card(), [1, 3], 'an overdue review advances one level')
 `,
+)
+
+check(
+  'an edition that was made again with fewer passages opens at its last one and keeps the rest',
+  `
+  const saves = sent.filter((message) => message.op === 'save')
+  same([S.i, S.at, S.returnTo], [A.length - 1, 0, undefined])
+  assert.match($('toast').textContent, /shorter than before/)
+  assert.equal(saves.length, 0, 'opening it changes nothing')
+
+  side(1)
+  assert.match($('list').innerHTML, /jump\\(0\\)/)
+  assert.doesNotMatch($('list').innerHTML, /90000/)
+  save()
+  const { marks, cards } = JSON.parse(sent.at(-1).value)
+  same([Object.keys(marks), Object.keys(cards)], [['0', '90000'], ['1-0', '90-0']])
+`,
+  {
+    i: 90000,
+    at: 12,
+    returnTo: { i: 90001, at: 3 },
+    marks: { 0: true, 90000: true },
+    cards: { '1-0': { level: 0, due: 0 }, '90-0': { level: 0, due: 0 } },
+  },
+)
+check(
+  'progress that could not be handed over is not replaced by an empty start',
+  `
+  assert.match($('panel').innerHTML, /progress can’t be read/)
+  closePanel()
+  S.voice = 'system'
+  start()
+  pause()
+  save()
+  assert.ok(!sent.some((message) => message.op === 'save'))
+  assert.equal($('saveWarning').hidden, false)
+  assert.match($('saveWarning').innerHTML, /Choose what to do/)
+
+  progressReset('progress-unreadable.json') // Start over: the app has put the old file aside
+  assert.equal($('saveWarning').hidden, true)
+  assert.equal(JSON.parse(sent.findLast((message) => message.op === 'save').value).i, 0)
+`,
+  NOT_HANDED_OVER,
 )
