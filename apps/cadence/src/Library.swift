@@ -167,7 +167,7 @@ extension ReaderWindow {
         let process = Locations.pythonProcess(code ? "import_repo.py" : "import_pdf.py", [source] + options)
         let output = Pipe()
         process.standardOutput = output
-        process.standardInput = Pipe()
+        process.standardInput = Pipe.toScript()
         importStatus = code ? "Reading repository…" : "Opening PDF…"
         js("importing(\(encoded(importStatus)),\(code))")
         do { try process.run() } catch {

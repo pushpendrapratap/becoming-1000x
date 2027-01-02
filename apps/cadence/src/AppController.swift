@@ -14,7 +14,8 @@ import MediaPlayer
 ///   Setup.swift              before the first import, ask who writes lessons and who grades
 ///   HelperSignIn.swift       see how Claude or ChatGPT is signed in, and sign in
 ///   RepositoryOptions.swift  ask which branch to import and who explains it
-///   Narration.swift          neural voice worker and Mac system voices
+///   Narration.swift          read aloud with the neural voice or a Mac system voice
+///   NarrationWorker.swift    keep the script of the neural voice running, recognize its files
 ///   OralAssessment.swift     record, transcribe and grade spoken answers
 ///   SharedMoments.swift      links that other apps use to return to a passage
 ///   Tutor.swift              have a Claude or ChatGPT account write animated lessons

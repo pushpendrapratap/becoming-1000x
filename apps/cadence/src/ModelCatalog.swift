@@ -35,7 +35,7 @@ enum ModelCatalog {
     static func list(_ provider: Provider, helper: URL, limit: Duration = .seconds(30)) async throws -> ModelList {
         let (arguments, messages) = try question(for: provider)
         let process = Process()
-        let input = Pipe()
+        let input = Pipe.toScript()
         let output = Pipe()
         process.executableURL = helper
         process.arguments = arguments
@@ -51,8 +51,6 @@ enum ModelCatalog {
             if process.isRunning { process.terminate() }
         }
         let writer = input.fileHandleForWriting
-        // Writing to a helper that has already quit must be an error here, not the end of the app.
-        _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
         for message in messages {
             try? writer.write(contentsOf: JSONSerialization.data(withJSONObject: message) + Data([10]))
         }

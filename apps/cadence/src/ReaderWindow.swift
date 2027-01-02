@@ -38,8 +38,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     var queuedWalk: RepositoryOptions.Walkthrough?
 
     // Narration.
-    var narrator: Process?
-    var narratorInput: Pipe?
+    var narrator: NarrationWorker?
     let speaker = AVSpeechSynthesizer()
     var utterance: AVSpeechUtterance?
     var utteranceToken = 0

@@ -8,6 +8,8 @@ import JavaScriptCore
     static func main() async throws {
         pageStart()
         pageVisits()
+        audioFiles()
+        await narration()
         try graders()
         lessonRequests()
         tutorArguments()
@@ -123,6 +125,183 @@ import JavaScriptCore
         precondition(stops(after: [0, 40, 80, 120]) == [false, false, false, false], "now and then")
         precondition(stops(after: [0, 1, 2, 3, 4, 5]) == [false, false, true, false, false, true], "counts anew")
         print("PASS visits to a page")
+    }
+
+    /// A WAV file as narrate.py writes it: 24,000 numbers of 16 bits for each second.
+    static func wav(_ seconds: Double, before extra: Data = Data()) -> Data {
+        func number(_ value: Int, _ bytes: Int) -> Data { Data((0..<bytes).map { UInt8(value >> ($0 * 8) & 255) }) }
+        let sound = Data((0..<Int(seconds * 24000)).flatMap { n in number(Int(8000 * sin(Double(n) / 9)), 2) })
+        let format = Data("fmt ".utf8) + number(16, 4) + number(1, 2) + number(1, 2) + number(24000, 4)
+        let parts =
+            format + number(48000, 4) + number(2, 2) + number(16, 2) + extra + Data("data".utf8)
+            + number(sound.count, 4) + sound
+        return Data("RIFF".utf8) + number(4 + parts.count, 4) + Data("WAVE".utf8) + parts
+    }
+
+    /// The same compressed, by the encoder that narrate.py uses.
+    static func m4a(_ seconds: Double, in folder: URL) -> Data {
+        let (source, result) = (folder.appendingPathComponent("s.wav"), folder.appendingPathComponent("s.m4a"))
+        try! wav(seconds).write(to: source)
+        let encoder = Process()
+        encoder.executableURL = URL(fileURLWithPath: "/usr/bin/afconvert")
+        encoder.arguments = ["-f", "m4af", "-d", "aac", "-b", "48000", source.path, result.path]
+        try! encoder.run()
+        encoder.waitUntilExit()
+        precondition(encoder.terminationStatus == 0)
+        return try! Data(contentsOf: result)
+    }
+
+    /// A recording that was cut off must be made again, not reported as ready.
+    static func audioFiles() {
+        inFolder { folder in
+            let (sound, small) = (wav(1), m4a(1, in: folder))
+            func kind(wav: Data?, m4a: Data?) -> String? {
+                for (data, ending) in [(wav, "wav"), (m4a, "m4a")] {
+                    let file = folder.appendingPathComponent("a." + ending)
+                    try? FileManager.default.removeItem(at: file)
+                    if let data { try! data.write(to: file) }
+                }
+                return AudioFile.kind("a", in: folder)
+            }
+            precondition(kind(wav: nil, m4a: nil) == nil)
+            precondition(kind(wav: sound, m4a: nil) == "wav" && kind(wav: nil, m4a: small) == "m4a")
+            precondition(kind(wav: sound, m4a: small) == "m4a", "the smaller one")
+            for length in [0, 7, 8, 40, 700, small.count / 2, small.count - 1] {
+                precondition(kind(wav: nil, m4a: small.prefix(length)) == nil, "\(length) bytes of an m4a")
+                precondition(kind(wav: sound, m4a: small.prefix(length)) == "wav", "the other one is whole")
+            }
+            for length in [0, 4, 12, 30, 44, 6000, sound.count - 1] {
+                precondition(kind(wav: sound.prefix(length), m4a: nil) == nil, "\(length) bytes of a wav")
+            }
+            precondition(kind(wav: wav(0.05), m4a: nil) == nil, "the voice failed")
+            // Other programs add notes before the sound. They take an even number of bytes.
+            let note = Data("LIST".utf8) + Data([3, 0, 0, 0]) + Data("abc".utf8) + Data([0])
+            precondition(kind(wav: wav(1, before: note), m4a: nil) == "wav")
+            precondition(kind(wav: Data("<html>".utf8) + sound, m4a: Data("<html>".utf8) + small) == nil)
+            try! FileManager.default.createDirectory(at: folder.appendingPathComponent("b.wav"), withIntermediateDirectories: false)
+            precondition(AudioFile.kind("b", in: folder) == nil)
+        }
+        print("PASS audio files")
+    }
+
+    /// The worker that speaks, with scripts that answer like narrate.py. Each has its requests in the
+    /// file "asked" and its starts in "starts". It makes a recording by copying one.
+    @MainActor static func narration() async {
+        typealias News = NarrationWorker.News
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let audio = folder.appendingPathComponent("audio")
+        try! fm.createDirectory(at: audio, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        try! wav(0.2).write(to: folder.appendingPathComponent("good.wav"))
+        try! m4a(0.2, in: folder).write(to: folder.appendingPathComponent("good.m4a"))
+
+        let answer = """
+            for entry in $(echo "$list" | tr -d '[]"' | tr ',' ' '); do
+              case $entry in
+                7) echo "failed $entry" ;;
+                8) cp good.wav audio/name8.wav; echo "$entry" ;;
+                9) echo error ;;
+                *) cp good.m4a "audio/name$entry.m4a"; printf '%s' "$entry"; sleep 0.05; echo ;;
+              esac
+            done
+            """
+        var heard: [News] = []
+        func worker(_ script: String) -> NarrationWorker {
+            heard = []
+            for name in ["asked", "starts"] { fm.createFile(atPath: folder.appendingPathComponent(name).path, contents: nil) }
+            for file in try! fm.contentsOfDirectory(at: audio, includingPropertiesForKeys: nil) { try! fm.removeItem(at: file) }
+            return NarrationWorker(folder: audio) {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/bin/sh")
+                process.currentDirectoryURL = folder
+                process.arguments = ["-c", "echo start >> starts\n" + script]
+                return process
+            } tell: { heard.append($0) }
+        }
+        func lines(_ name: String) -> [String] {
+            String(decoding: try! Data(contentsOf: folder.appendingPathComponent(name)), as: UTF8.self)
+                .split(separator: "\n").map(String.init)
+        }
+        func until(_ ready: () -> Bool) async {
+            for _ in 0..<400 where !ready() { try! await Task.sleep(for: .milliseconds(10)) }
+        }
+        func passages(_ numbers: [Int]) -> [(what: TutorMessages.Spoken, name: String)] {
+            numbers.map { (.passage($0), "name\($0)") }
+        }
+
+        let serve = "while read -r list; do echo \"$list\" >> asked; \(answer)\ndone"
+        var narrator = worker(serve)
+        let step = TutorMessages.Spoken.step(lesson: "c3p1", 4)
+        narrator.ask(for: passages([1, 7, 8]) + [(step, "namec3p1:4")])
+        await until { heard.count == 4 }
+        precondition(
+            heard == [
+                .ready(.passage(1), kind: "m4a"), .unspeakable(.passage(7)), .ready(.passage(8), kind: "wav"),
+                .ready(step, kind: "m4a"),
+            ], "\(heard)")
+        // What is there is told at once. The worker still hears that nothing else is wanted now.
+        narrator.ask(for: passages([8, 1]))
+        precondition(heard.suffix(2) == [.ready(.passage(8), kind: "wav"), .ready(.passage(1), kind: "m4a")])
+        await until { lines("asked").count == 2 }
+        precondition(lines("asked") == [#"[1,7,8,"c3p1:4"]"#, "[]"] && lines("starts").count == 1)
+        // The voice does not work: said once, and the worker is not left trying the others.
+        narrator.ask(for: passages([9, 2]))
+        await until { lines("asked").count == 4 }
+        precondition(lines("asked").suffix(2) == ["[9,2]", "[]"])
+        precondition(heard.filter { $0 == .broken }.count == 1, "\(heard)")
+        narrator.stop()
+
+        // It ended in the moment of the request. That request is made once more.
+        narrator = worker("[ $(wc -l < starts) = 1 ] && read -r list && exit 0\n" + serve)
+        narrator.ask(for: passages([1, 2]))
+        await until { heard.count == 2 }
+        precondition(heard == [.ready(.passage(1), kind: "m4a"), .ready(.passage(2), kind: "m4a")], "\(heard)")
+        precondition(lines("starts").count == 2 && lines("asked") == ["[1,2]"])
+        narrator.stop()
+        // Not for ever.
+        narrator = worker("read -r list; exit 0")
+        narrator.ask(for: passages([1]))
+        await until { !heard.isEmpty }
+        precondition(heard == [.broken] && lines("starts").count == 2)
+
+        // Ended after its quiet minutes, or killed: no reason to give up the voice. A write to it
+        // would end this program, as it once ended the app.
+        for ending in ["exit 0", "kill -9 $$"] {
+            narrator = worker("read -r list; echo \"$list\" >> asked; \(answer)\n\(ending)")
+            narrator.ask(for: passages([1]))
+            await until { heard.count == 1 }
+            try! await Task.sleep(for: .milliseconds(200))
+            narrator.ask(for: passages([1]))
+            narrator.ask(for: [])
+            precondition(heard == [.ready(.passage(1), kind: "m4a"), .ready(.passage(1), kind: "m4a")], "\(heard)")
+            precondition(lines("starts").count == 1, "no voice is loaded for what is there already")
+            narrator.ask(for: passages([2]))
+            await until { heard.count == 3 }
+            precondition(heard.last == .ready(.passage(2), kind: "m4a") && lines("starts").count == 2)
+        }
+        // It no longer listens, but has not ended yet.
+        narrator = worker("exec 0<&-; sleep 0.3; exit 3")
+        narrator.ask(for: passages([1]))
+        try! await Task.sleep(for: .milliseconds(150))
+        narrator.ask(for: passages([2]))
+        await until { !heard.isEmpty }
+        precondition(heard == [.broken], "it ended with an error while somebody waited")
+        // Nothing is heard from one that was stopped.
+        narrator = worker("read -r list; sleep 0.2; cp good.wav audio/name1.wav; echo 1")
+        narrator.ask(for: passages([1]))
+        try! await Task.sleep(for: .milliseconds(50))
+        narrator.stop()
+        try! await Task.sleep(for: .milliseconds(300))
+        precondition(heard.isEmpty)
+        let missing = NarrationWorker(folder: audio) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/nowhere")
+            return process
+        } tell: { heard.append($0) }
+        missing.ask(for: passages([5]))
+        precondition(heard == [.broken])
+        print("PASS narration")
     }
 
     /// Setup must never say "signed in" without having been told so, nor promise that a request uses
@@ -403,15 +582,17 @@ import JavaScriptCore
         precondition(line(String(repeating: "x", count: 900)) == .progress(String(repeating: "x", count: 300)))
 
         let narrated = TutorMessages.narrated
-        precondition(narrated("12") == .passage(12))
-        precondition(narrated("0") == .passage(0))
-        precondition(narrated("c3p1:12") == .step(lesson: "c3p1", 12))
-        precondition(narrated("f120:0") == .step(lesson: "f120", 0))
-        precondition(narrated("q4:3") == .step(lesson: "q4", 3))
-        precondition(narrated("w10:3") == .step(lesson: "w10", 3))
+        precondition(narrated("12") == .ready(.passage(12)))
+        precondition(narrated("0") == .ready(.passage(0)))
+        precondition(narrated("c3p1:12") == .ready(.step(lesson: "c3p1", 12)))
+        precondition(narrated("f120:0") == .ready(.step(lesson: "f120", 0)))
+        precondition(narrated("q4:3") == .ready(.step(lesson: "q4", 3)))
+        precondition(narrated("w10:3") == .ready(.step(lesson: "w10", 3)))
+        precondition(narrated("failed 12") == .unspeakable(.passage(12)))
+        precondition(narrated("failed c3p1:12") == .unspeakable(.step(lesson: "c3p1", 12)))
         precondition(narrated("error") == .failed)
         for bad in ["", "-3", "+3", "1.5", "c3p1", "c3p1:", ":4", "c3p1:x", "c3p1:1:2", "x1:2", "c3p1:-1", "Traceback"] {
-            precondition(narrated(Substring(bad)) == nil, "ignore \(bad)")
+            precondition(narrated(bad) == nil && narrated("failed " + bad) == nil, "ignore \(bad)")
         }
         print("PASS script lines")
     }

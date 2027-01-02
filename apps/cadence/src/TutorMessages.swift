@@ -23,10 +23,18 @@ enum TutorMessages {
         case progress(String)
     }
 
-    /// One line printed by narrate.py.
-    enum Narrated: Equatable {
+    /// What narrate.py makes a recording of: a passage, or one step of a lesson.
+    enum Spoken: Hashable {
         case passage(Int)
         case step(lesson: String, Int)
+    }
+
+    /// One line printed by narrate.py.
+    enum Narrated: Equatable {
+        case ready(Spoken)
+        /// Only this one cannot be spoken.
+        case unspeakable(Spoken)
+        /// The voice itself does not work.
         case failed
     }
 
@@ -145,10 +153,15 @@ enum TutorMessages {
         return (lesson, steps, keys)
     }
 
-    /// What one output line of narrate.py means: a passage number, "<lesson id>:<step>" or "error".
-    static func narrated(_ line: Substring) -> Narrated? {
+    /// What one output line of narrate.py means: an entry, "failed <entry>" or "error".
+    static func narrated(_ line: String) -> Narrated? {
         if line == "error" { return .failed }
-        let text = String(line)
+        if line.hasPrefix("failed ") { return spoken(String(line.dropFirst(7))).map(Narrated.unspeakable) }
+        return spoken(line).map(Narrated.ready)
+    }
+
+    /// An entry: a passage number or "<lesson id>:<step>".
+    private static func spoken(_ text: String) -> Spoken? {
         if matches(text, "[0-9]{1,9}"), let item = Int(text) { return .passage(item) }
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, matches(String(parts[0]), lessonID), matches(String(parts[1]), "[0-9]{1,6}"),
