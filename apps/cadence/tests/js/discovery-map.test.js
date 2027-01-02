@@ -48,8 +48,12 @@ function reader(saved = {}, options = {}) {
     lessonTutor: () => '',
     stopSpeech() {}, send() {}, sayText() {}, toast() {}, page() {},
     examinerPrivacy: () => '',
-    DiscoveryVisual: { mount: () => () => {} },
+    DiscoveryVisual: { mount: (host, visual, change, state, seen) => {
+      context.openLastStep = seen
+      return () => {}
+    } },
     DiscoveryReason: { mount: (host, activity, record, changed) => {
+      record.reason ??= { draft: '' }
       context.explain = first => {
         record.reason = { first, completed: true }
         changed()
@@ -109,4 +113,94 @@ if (require.main === module) {
   const kept = open({ discovery: tested.S.discovery })
   assert.match(kept.title, /^Explore/)
   console.log('PASS practice asks chapter-test questions only once the test is done, and resumes either kind')
+}
+
+if (require.main === module) {
+  const chapters = [sentences[0], sentences[1]]
+  // Every chapter has a heading, rows follow the book and the suggestion is the chapter being read.
+  const page = reader({}, { chapters })
+  page.L.index = { plan: [{ id: 'c1p0', ch: 1, from: 2 }, { id: 'c0p0', ch: 0, from: 0 }],
+    ready: { c1p0: { title: 'Tutor fog', discovery: true, discoveryId: 'b'.repeat(24) },
+      q1: { title: 'My question', discovery: true, discoveryId: 'c'.repeat(24) },
+      c0p0: { title: 'Tutor quay', discovery: true, discoveryId: 'a'.repeat(24) } } }
+  page.S.i = 3
+  const map = page.map().split('dc-list')[1]
+  const order = ['Quay</h3>', 'Tutor quay', 'Fog · You’re here</h3>', 'Tutor fog', 'Your questions</h3>', 'My question'].map(text => map.indexOf(text))
+  assert.deepEqual(order, order.slice().sort((a, b) => a - b), map)
+  assert.ok(order.every(at => at >= 0))
+  assert.match(page.question(), /Tutor fog/)
+  console.log('PASS the map follows the book and starts with the chapter being read')
+
+  // A miss comes back the next day and can be answered again without changing the first answer.
+  const day1 = reader({}, { chapters })
+  const start = p => { p.S.i = 2; p.map(); p.run('Discovery.start()') }
+  start(day1)
+  const record = () => Object.values(day1.S.discovery.records)[0]
+  const exercise = () => day1.run('DiscoverySource.build({book,tests:[]},1,{bank:false})')
+  const right = exercise().predict.answer, second = exercise().apply
+  day1.choose((right + 1) % 3)
+  assert.match(day1.html, /dcReveal/)
+  day1.click('dcNext')
+  assert.match(day1.title, /^New case/)
+  day1.choose((second.answer + 1) % 3)
+  day1.explain(true)
+  assert.deepEqual({ ...record().review }, { day: 101, level: 0 })
+  day1.click('dcNext')
+  day1.day = 101
+  assert.match(day1.map(), /Recall now/)
+  day1.run('Discovery.start()')
+  assert.match(day1.title, /^From memory/)
+  assert.equal(day1.answers().length, 3)
+  day1.choose(second.answer)
+  assert.match(day1.title, /^Review/)
+  assert.match(day1.html, /Your choice fits/)
+  assert.equal(record().applied, false, 'the first answer stays')
+  assert.deepEqual({ ...record().review }, { day: 104, level: 1 })
+  assert.doesNotMatch(day1.html, /dcRetry/)
+  console.log('PASS a missed exercise is asked again the next day')
+
+  // A missed result can be tried again at once. A repeat miss returns tomorrow.
+  const again = reader({ discovery: JSON.parse(JSON.stringify(day1.S.discovery)) }, { chapters })
+  const old = Object.values(again.S.discovery.records)[0]
+  delete old.review
+  again.day = 110
+  again.S.i = 2
+  again.map()
+  const row = again.html.match(/Fog[^\]]*\|Discovery\.start\((\d+)\)/)[1]
+  again.run('Discovery.start(' + row + ')')
+  assert.match(again.title, /^Review/, 'older records are not scheduled')
+  again.click('dcRetry')
+  again.choose((second.answer + 1) % 3)
+  assert.deepEqual({ ...old.review }, { day: 111, level: 0 })
+  console.log('PASS a missed result can be tried again')
+
+  // With no second case, the day after asks the first question again.
+  const single = [sentences[0], ['Porters stack the wet crates beside the harbour crane.']]
+  const later = reader({}, { chapters: single })
+  start(later)
+  later.choose(0)
+  later.click('dcLater')
+  later.day = 101
+  later.run('Discovery.start()')
+  assert.match(later.title, /^From memory/)
+  const asked = Object.values(later.S.discovery.records)[0]
+  const first = asked.prediction
+  later.choose(1)
+  assert.equal(asked.prediction, first)
+  assert.equal(asked.recalled, 1)
+  assert.match(later.title, /^Explain/)
+  console.log('PASS a postponed exercise with one case recalls that case')
+
+  // Explore asks for the reason before showing it, and does not say one passage twice.
+  const think = reader({}, { chapters })
+  start(think)
+  think.choose(0)
+  assert.equal(think.$('dcReveal').hidden, true)
+  assert.match(think.html, /Say why to yourself/)
+  think.openLastStep()
+  assert.equal(think.$('dcReveal').hidden, false)
+  const shown = think.html.slice(think.html.indexOf('dcReveal'))
+  const why = think.run('DiscoverySource.build({book,tests:[]},1,{bank:false}).predict.why')
+  assert.equal(shown.split(why).length, 2, 'the passage appears once')
+  console.log('PASS explore makes the learner say why first')
 }

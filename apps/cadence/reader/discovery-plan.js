@@ -17,7 +17,15 @@ window.DiscoveryPlan = (() => {
     return record.applied && record.reason.first ? 'pass' : 'miss'
   }
 
-  const due = (record, day) => record?.studied < day && record.day == null && !record.reason?.completed
+  // Due for a first recall the day after studying it, or for a review later on.
+  const due = (record, day) =>
+    (record?.studied < day && record.day == null && !record.reason?.completed) || record?.review?.day <= day
+  // A miss returns tomorrow. A pass returns after three days, then every seven,
+  // the same spacing as the chapter-test cards.
+  function schedule(record, passed, day) {
+    const level = passed ? Math.min((record.review?.level || 0) + 1, 2) : 0
+    record.review = { day: day + [1, 3, 7][level], level }
+  }
   function stats(rows, records, day) {
     const s = { total: 0, pass: 0, miss: 0, unscored: 0, unseen: 0, due: 0, delayed: 0 }
     for (const row of rows) {
@@ -32,10 +40,13 @@ window.DiscoveryPlan = (() => {
     return s
   }
 
-  function next(rows, records, day) {
+  // What is owed, then what is half done, then something new: from the chapter
+  // being read onwards, and the earlier chapters after that. Rows are in book order.
+  function next(rows, records, day, chapter = 0) {
+    const fresh = rows.filter((row) => !records[row.key])
     return rows.find((row) => due(records[row.key], day)) ||
       rows.find((row) => records[row.key] && !records[row.key].reason?.completed && !records[row.key].deferred) ||
-      rows.find((row) => !records[row.key])
+      fresh.find((row) => row.ch >= chapter) || fresh[0]
   }
-  return { answer, outcome, stats, next, due }
+  return { answer, outcome, stats, next, due, schedule }
 })()
