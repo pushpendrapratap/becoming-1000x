@@ -411,6 +411,17 @@ class DeriveTest(Case):
         self.asks(derive("(x + 5 = 7", "x = 2"), "Line 1, “(x + 5 = 7”, has a bracket without its partner")
         self.silent(derive("x in [0, 1)", "(a + b)(c + d) = 1"))
 
+    def test_a_line_may_be_given(self):
+        for written in (True, "true", "Yes"):
+            lines = self.silent(derive("x = 1", dict(text="x = 2", given=written)))["lines"]
+            self.assertIs(lines[1]["given"], True)
+        for written in (False, None, "no", "false"):
+            lines = self.silent(derive("x = 1", dict(text="x = 2", given=written)))["lines"]
+            self.assertNotIn("given", lines[1])
+        scene = self.asks(derive("x = 1", dict(text="x = 2", given="a fact")), "Line 2", "neither true nor false")
+        self.assertNotIn("given", scene["lines"][1])
+        self.assertIn('"given": true', scene_math.FORMAT)
+
     def test_long_reasons_and_lines(self):
         scene = self.asks(derive("x = 1", dict(text="x = 2", why="because " * 12)), "Line 2", "95 characters")
         self.assertLessEqual(len(scene["lines"][1]["why"]), 70)
