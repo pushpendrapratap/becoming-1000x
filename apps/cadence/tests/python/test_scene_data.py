@@ -13,8 +13,9 @@ QUOTE = "A picture that changes shows what a sentence can only tell."
 LESSON = json.loads((support.APP / "tests/lessons/data.json").read_text())
 SAMPLES = {scene["title"]: scene for scene in LESSON["scenes"]}
 RETRY = SAMPLES["A failed job gets a second chance"]
-# The file that the sample of a repository was taken from: its code starts at line 41.
-FILE = "\n".join([f"# {number}" for number in range(1, 41)] + RETRY["code"] + ["", "    # the end"])
+# A file with a short function at line 3, and at line 41 the one of the sample from a repository.
+TOTAL = ["def total(prices):", "    result = 0", "    for price in prices:", "        result += price"]
+FILE = "\n".join(["import time", "", *TOTAL] + [f"# {n}" for n in range(7, 41)] + RETRY["code"])
 
 
 def book():
@@ -22,7 +23,7 @@ def book():
 
 
 def repository():
-    files = [dict(path="src/worker.py", size=52, symbols=[])]
+    files = [dict(path="src/worker.py", size=50, symbols=[])]
     return RepoContext(files, lambda file: FILE, minimum=1)
 
 
@@ -122,9 +123,22 @@ class TrackTests(unittest.TestCase):
             with self.subTest(action):
                 done, problems = self.do(track([{"take": "row"}] * 4, [action]))  # by then it is empty
                 self.assertEqual((done[1], problems), (None, [words]))
-        ring = dict(k="row", label="Ring", cells=["a", "b"], size=2)
-        done, problems = self.do(track([{"add": "row", "text": "c"}], rows=[ring]))
-        self.assertEqual(problems, ["A step adds “c” to “Ring”, but all its 2 places are taken."])
+
+    def test_a_row_of_a_fixed_size(self):
+        """An empty place can be filled, written over and swapped, and a row that is full takes nothing."""
+        ring = dict(k="row", label="Ring", cells=["a"], size=3)
+        add = lambda text: {"add": "row", "text": text}  # noqa: E731
+        full = "A step adds “d” to “Ring”, but all its 3 places are taken."
+        for done in (
+            [add("b"), add("c")],
+            [{"swap": "row", "at": [0, 2]}],  # the last place is taken now
+            [{"write": "row", "at": 2, "text": "z"}],
+            [add("b"), {"take": "row"}, {"write": "row", "at": 2, "text": "z"}],
+        ):
+            with self.subTest(done):
+                self.assertEqual(self.do(track(done, [add("d")], rows=[ring])), ([done, None], [full]))
+        emptied = [{"write": "row", "at": 2, "text": "z"}, {"write": "row", "at": 2, "text": ""}, add("b")]
+        self.assertEqual(self.do(track(emptied, rows=[ring])), ([emptied], []))
 
     def test_places_that_do_not_exist(self):
         two, some = "“at” must be two different places", "“at” must be a list of places"
@@ -164,6 +178,10 @@ class TrackTests(unittest.TestCase):
         self.assertEqual(done[1], None)
         self.assertEqual(len(problems), 1)
         self.assertIn("the places go from 41 to 42 by then", problems[0])
+        # Pointers too, and one without a place stands at the first.
+        pointers = [dict(k="p", label="P", at=42), dict(k="q", label="Q")]
+        scene, problems = checked(track(rows=[row], pointers=pointers))
+        self.assertEqual(([one["at"] for one in scene["pointers"]], problems), ([42, 40], []))
 
     def test_pointers_stop_behind_the_last_cell(self):
         pointers = [dict(k="p", label="Reader", row="row", at=9)]
@@ -175,11 +193,15 @@ class TrackTests(unittest.TestCase):
             "A step moves “Reader” at -1 in “Row”, but the places go from 0 to 4 by then.",
         ])  # fmt: skip
 
-    def test_a_pointer_goes_along_when_the_row_closes_up(self):
-        """Mirrors trackDo: after one take the pointer stands at 1, so 3 is the place behind the last cell."""
-        pointers = [dict(k="p", label="Reader", row="row", at=2)]
-        scene, problems = checked(track([{"take": "row"}], [{"move": "p", "to": 3}], pointers=pointers))
-        self.assertEqual((scene["steps"][1]["do"], problems), ([{"move": "p", "to": 3}], []))
+    def test_a_pointer_can_change_the_row(self):
+        rows = [dict(k="x", label="X", cells=["a"]), dict(k="y", label="Y", cells=["b"] * 3, start=5)]
+        pointers = [dict(k="p", label="P", row="x", at=0)]
+        moves = [{"move": "p", "to": 6, "row": "y"}], [{"move": "p", "to": 8}]  # it stays in the new row
+        raw = track(*moves, rows=rows, pointers=pointers)
+        raw["steps"].append(dict(say="All.", show=["x", "y", "p"]))
+        scene, problems = checked(raw)
+        self.assertEqual(([step.get("do") for step in scene["steps"]], problems), ([*moves, None], []))
+        self.assertEqual(scene["steps"][0]["show"], ["y", "p"])  # what a step moves can be seen
 
     def test_small_slips_are_repaired(self):
         other = dict(k="other", label="Other", cells=[])
@@ -219,9 +241,9 @@ class TrackTests(unittest.TestCase):
         ])  # fmt: skip
 
     def test_texts_have_to_fit_into_the_longest_the_row_gets(self):
-        def texts(cells, grow=0):
-            row, more = dict(k="r", label="R", cells=cells), [{"add": "r", "text": "x"}] * grow
-            scene, problems = checked(track(more, rows=[row]))
+        def texts(cells, grow=0, rows=1, **changes):
+            made = [dict(k=f"r{n}", label=f"R{n}", cells=cells) for n in range(rows)]
+            scene, problems = checked(track([{"add": "r0", "text": "x"}] * grow, rows=made, **changes))
             return scene["rows"][0]["cells"], problems
 
         self.assertEqual(texts(["123"] * 16), (["123"] * 16, []))
@@ -229,9 +251,13 @@ class TrackTests(unittest.TestCase):
         self.assertEqual(cut, ["12…"] * 16)
         self.assertEqual(problems, ["“1234” is too long. With 16 places in a row a cell has room for 3 letters."])
         self.assertEqual(texts(["1234"] * 12), (["1234"] * 12, []))
-        # Four more cells make every cell of the row smaller, and a broken line counts as two.
+        # More places make every cell smaller: cells that are added, and a pointer behind the last one.
         self.assertEqual(len(texts(["1234"] * 12, grow=4)[1]), 1)
-        self.assertEqual(texts(["get me", "job 1"] * 4)[1], [])
+        self.assertEqual(len(texts(["123"] * 16, pointers=[dict(k="p", label="P", row="r0", at=16)])[1]), 1)
+        # A text may take two lines, but not with three rows, where the cells are low and the names beside.
+        self.assertEqual(texts(["request 12"] * 8)[1], [])
+        self.assertEqual(len(texts(["request 12"] * 6, rows=3)[1]), 1)
+        self.assertEqual(texts([1 / 3] * 10), (["0.3333"] * 10, []))
 
     def test_everything_is_shown_in_time(self):
         rows = [dict(k=k, label=k, cells=["a"]) for k in ("one", "two", "three")]
@@ -291,6 +317,7 @@ class GridTests(unittest.TestCase):
             ({"mark": [[1, 1], [2, 2]], "as": "good"}, {"mark": [[1, 1], [2, 2]], "as": "good"}),
             ({"mark": [1, 2]}, {"mark": [[1, 2]]}),
             ({"mark": "r1", "as": "old"}, {"mark": [[1, 1], [1, 2], [1, 3]], "as": "old"}),
+            ({"mark": ["c2"]}, {"mark": [[1, 2], [2, 2]]}),
         ):
             with self.subTest(written):
                 scene, problems = checked(grid(dict(do=[written])))
@@ -362,14 +389,13 @@ class GridTests(unittest.TestCase):
 
     def test_the_room_is_the_same_as_on_the_page(self):
         """tests/js/scenes-data.test.js expects the same numbers of gridLayout."""
-        for title, expected in (
-            ("Which word does “it” look at?", (136, 58)),
-            ("Two yellow peas with a green child", (290, 170)),
+        words = SAMPLES["Which word does “it” look at?"]
+        for names, shade, expected in (
+            ([words["rows"], words["columns"], words["corner"]], True, (136, 58)),
+            ([["one", "two", "three"], ["a", "b", "c", "d"], ""], True, (242, 140)),
+            ([["Y", "y"], ["Y", "y"], "mother ↓ father →"], False, (290, 170)),
         ):
-            scene = SAMPLES[title]
-            names = [scene[name] for name in ("rows", "columns", "corner")]
-            room = scene_data._grid_room(*names, scene.get("shade", False))
-            self.assertEqual(tuple(map(round, room)), expected)
+            self.assertEqual(tuple(map(round, scene_data._grid_room(*names, shade))), expected)
 
     def test_what_cannot_be_drawn(self):
         for changes, words in (
@@ -393,14 +419,14 @@ class TraceTests(unittest.TestCase):
         steps = (
             dict(say="One.", line=1, set=dict(total=0)),
             dict(say="Two.", line=3, set=dict(total="4"), ask="What is it now?"),
-            dict(say="Three.", line=4, out=4),
+            dict(say="Three.", line=4, out=0),
         )
         scene, problems = checked(trace(*steps))
         self.assertEqual((scene["vars"], problems), (["total"], []))
         for step, expected in zip(scene["steps"], (
             dict(line=1, set=dict(total="0")),
             dict(line=3, set=dict(total="4"), ask=True),
-            dict(line=4, out="4"),
+            dict(line=4, out="0"),
         ), strict=True):  # fmt: skip
             self.assertEqual(step, dict(say=step["say"], id=step["id"], **expected))
 
@@ -460,15 +486,21 @@ class TraceTests(unittest.TestCase):
 
     def test_a_program_of_a_repository(self):
         place = {"path": "src/worker.py", "from": 41, "to": 50, "anchor": "def run(self, job):", "code": None}
-        run = lambda line, **changes: self.lines(  # noqa: E731
-            dict(line=line, set=dict(attempt=1)), context=repository(), **{**place, **changes}
-        )
+
+        def run(line, name="attempt", **changes):
+            return self.lines(dict(line=line, set={name: 1}), context=repository(), **{**place, **changes})
+
         self.assertEqual(run(42), ([2], []))  # the number in the file
         self.assertEqual(run(2), ([2], []))  # counted from 1
         # The tutor's numbers are two too high, and the anchor shows by how much.
         self.assertEqual(run(44, **{"from": 43, "to": 52}), ([2], []))
         needed = "A step needs “line”, the number of the line that runs, from 41 to 50."
         self.assertEqual(run(51)[1], [needed])
+        # In lines 3 to 6 a 3 can be the first or the third. The third is the one that names the price.
+        top = {"from": 3, "to": 6, "anchor": TOTAL[0]}
+        self.assertEqual((run(3, "price", **top), run(3, "prices", **top)), (([3], []), ([1], [])))
+        scene, problems = checked(trace(dict(line=42, set=dict(attempt=True)), lang="", **place), repository())
+        self.assertEqual(scene["steps"][0]["set"], dict(attempt="True"))  # it is a file of Python
         long = trace(dict(line=42, set=dict(attempt=1)), **{**place, "from": 30, "anchor": "# 30"})
         scene, problems = checked(long, repository())
         self.assertEqual((len(scene["code"]), scene["start"], scene["file"]), (16, 30, 0))
