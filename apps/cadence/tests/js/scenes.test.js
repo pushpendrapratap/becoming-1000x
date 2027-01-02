@@ -634,6 +634,23 @@ console.log('PASS empty and broken scenes do not throw')
   assert.equal(Scenes.tones(null).size, 0)
   const many = { scenes: [0, 1].map(() => ({ nodes: [...'abcdefgh'].map((k) => box(k, 'Part ' + k)) })) }
   assert.deepEqual([...Scenes.tones(many).values()], [1, 2, 3, 4, 5, 6], 'there are six colours, never more')
+
+  // Names about the same thing share its colour, also one that stands in a single scene. In one scene they differ.
+  const named = (...groups) => ({ kind: 'dist', groups: groups.map((label, i) => box('g' + i, label)) })
+  const ill = Scenes.tones({
+    scenes: [
+      named('Healthy', 'Ill'),
+      named('Ill, found', 'Healthy (alarmed)'),
+      named('Healthy', 'Ill', 'Doctors'),
+      named('Ill', 'Ill, missed'),
+    ],
+  })
+  assert.deepEqual(Object.fromEntries(ill), { ill: 1, healthy: 2, 'ill found': 1, 'healthy alarmed': 2 })
+
+  // A seventh thing shares a colour with one that it never meets, for pictures that need a colour.
+  const six = [...'abcdef'].map((k) => 'Part ' + k)
+  const more = Scenes.tones({ scenes: [named(...six), named(...six), named('Early', 'Late'), named('Late', 'Early')] })
+  assert.deepEqual([...more.values()], [1, 2, 3, 4, 5, 6, 7, 8])
 }
 console.log('PASS a thing that a lesson returns to keeps one colour')
 

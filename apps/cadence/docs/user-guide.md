@@ -133,7 +133,7 @@ The line count compares the original script. Added explanations and on-demand ex
 
 ## Animated lessons
 
-A voice explains a picture as it builds up. Use the sliders and try predicting each outcome. Lessons concentrate on selected ideas and can miss important details.
+A voice explains a picture as it builds up. The picture fits what is explained: a program runs line by line, a queue fills and empties, a formula is rewritten step by step, an argument loses the reason that was refuted. Use the sliders and try predicting each outcome. Lessons concentrate on selected ideas and can miss important details.
 
 Lessons are written by your own Claude or ChatGPT account, so they are off until you choose one.
 

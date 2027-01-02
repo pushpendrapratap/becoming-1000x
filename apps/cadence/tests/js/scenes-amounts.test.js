@@ -22,10 +22,10 @@ const read = (name) => JSON.parse(fs.readFileSync(path.join(root, 'tests/lessons
 const copy = (value) => JSON.parse(JSON.stringify(value))
 
 /** The scene on a fresh stage. Anything that goes wrong in it stops the test. */
-function draw(scene) {
+function draw(scene, options = {}) {
   const host = document.createElement('div')
   page.body.replaceChildren(host)
-  const view = Scenes.draw(host, scene, {})
+  const view = Scenes.draw(host, scene, options)
   const find = (selector) => host.querySelectorAll(selector)
   const scenePlayer = {
     ...view,
@@ -637,6 +637,32 @@ function fit(name, boxes) {
   }
   console.log('PASS a learner can move the line, and every dot is counted on the right side of it')
 }
+
+// ---- In every scene of a lesson a thing has one colour and one outline, wherever it stands
+{
+  const steps = [{ id: 'x', say: '…' }],
+    crowd = (...labels) => ({ kind: 'dist', title: 'T', steps, groups: labels.map((label, i) => ({ k: 'g' + i, label, count: 20 })) }),
+    tanks = (...labels) => ({ kind: 'sim', title: 'T', steps, vars: [], time: { to: 5, step: 1 }, stocks: labels.map((label, i) => ({ k: 's' + i, label, start: '5', change: '1' })) }), // prettier-ignore
+    scenes = [crowd('Healthy', 'Ill'), crowd('Ill', 'Healthy'), crowd('Ill, found', 'Healthy, alarmed'), tanks('Healthy', 'Ill')],
+    tones = Scenes.tones({ scenes }),
+    outline = (head) => head.querySelectorAll('.sc-badge')[0].children[0].getAttribute('d'),
+    looks = (scene) => {
+      const heads = draw(scene, { tones }).find(scene.kind === 'sim' ? '.sc-sim-readout' : '.sc-dist-head')
+      return Object.fromEntries(
+        (scene.groups ?? scene.stocks).map(({ label }, i) => [
+          label.split(',')[0],
+          heads[i].className.match(/sc-tone\d/)[0] + ' ' + outline(heads[i]),
+        ]),
+      )
+    }
+  const wanted = looks(scenes[0])
+  assert.notEqual(wanted.Ill, wanted.Healthy)
+  for (const scene of scenes) assert.deepEqual(looks(scene), wanted, scene.kind)
+  // Without a colour of their own they get different ones, and so do two things whose colours go with one outline.
+  const alike = draw(crowd('A', 'B', 'C', 'D'), { tones: new Map([['a', 1], ['b', 5]]) }) // prettier-ignore
+  assert.equal(new Set(alike.find('.sc-dist-head').map(outline)).size, 4)
+}
+console.log('PASS a thing keeps its colour and its outline through a lesson')
 
 // ---- Without movement
 {

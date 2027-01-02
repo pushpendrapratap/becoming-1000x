@@ -2580,25 +2580,56 @@ const Scenes = (() => {
       .replace(/^(the|an?) /, '')
       .replace(/([^su])s$/, '$1')
 
+  /** What a name is about: "Ill, found" and "Ill (missed)" are both about the ill. */
+  const aboutOf = (label) => nameOf(text(label).split(/[,;:(]| [–—-] /)[0]) || nameOf(label)
+
+  /** The things in a scene: {name: what it is about} */
   const namesIn = (scene) =>
-    new Set(
+    new Map(
       NAMED.flatMap((field) => list(scene?.[field]))
-        .map((entry) => nameOf(entry && typeof entry === 'object' ? (entry.label ?? entry.name ?? entry.term) : entry))
-        .filter(Boolean),
+        .map((entry) => (entry && typeof entry === 'object' ? (entry.label ?? entry.name ?? entry.term) : entry))
+        .map((label) => [nameOf(label), aboutOf(label)])
+        .filter(([name]) => name),
     )
 
   /**
    * The things that a lesson keeps coming back to, each with a colour from 1 to 6. A thing then has the
-   * same colour in every scene, and the eye finds it before the label is read. A name that stands in one
-   * scene only gets none, because a colour that never returns tells the learner nothing.
+   * same colour in every scene, and the eye finds it before the label is read. "Ill, found" has the colour
+   * of "Ill", unless both stand in one scene, where they must differ. What stands in one scene only gets
+   * none, because a colour that never returns tells the learner nothing.
+   *
+   * After the six most frequent things no colour is left. The next ones share that of a thing which they
+   * never meet in a scene. They get it as 7 to 12, for the pictures that cannot do without colours.
    */
   function tones(lesson) {
-    const scenes = new Map()
-    for (const scene of list(lesson?.scenes))
-      for (const name of namesIn(scene)) scenes.set(name, (scenes.get(name) || 0) + 1)
-    const often = [...scenes].filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1])
-    return new Map(often.slice(0, 6).map(([name], i) => [name, i + 1]))
+    const names = new Map(), // name -> the numbers of its scenes
+      about = new Map(), // name -> what it is about
+      returns = new Map() // what names are about -> the numbers of its scenes
+    list(lesson?.scenes).forEach((scene, n) => {
+      for (const [name, thing] of namesIn(scene)) {
+        about.set(name, thing)
+        for (const [all, key] of [[names, name], [returns, thing]]) all.set(key, (all.get(key) || new Set()).add(n)) // prettier-ignore
+      }
+    })
+    const given = new Map(),
+      colours = [1, 2, 3, 4, 5, 6],
+      often = [...names.keys()]
+        .filter((name) => returns.get(about.get(name)).size > 1)
+        .sort((a, b) => names.get(b).size - names.get(a).size)
+    for (const name of often) {
+      const others = [...given].filter(([other]) => [...names.get(name)].some((n) => names.get(other).has(n))),
+        met = new Set(others.map(([, colour]) => colourOf(colour))),
+        alike = [...given].filter(([other]) => about.get(other) === about.get(name)),
+        same = alike.find(([, colour]) => !met.has(colourOf(colour)))
+      if (!same && alike.length && names.get(name).size === 1) continue
+      const used = new Set([...given.values()].map(colourOf)),
+        shared = colours.find((n) => !met.has(n)),
+        colour = same?.[1] ?? colours.find((n) => !used.has(n)) ?? (shared && shared + 6)
+      if (colour) given.set(name, colour)
+    }
+    return given
   }
+  const colourOf = (tone) => ((tone - 1) % 6) + 1
 
   // ---- Moving
 
@@ -2698,12 +2729,13 @@ const Scenes = (() => {
       tone(label, i) {
         const given = view.options.tones instanceof Map ? view.options.tones : new Map(),
           own = given.get(nameOf(label))
-        if (own) return ' sc-tone' + own
+        if (own && (own <= 6 || Number.isInteger(i))) return ' sc-tone' + colourOf(own)
         if (!Number.isInteger(i)) return ''
         const key = i + ' ' + nameOf(label)
         if (!others.has(key)) {
-          const elsewhere = new Set(given.values()),
-            here = new Set([...[...namesIn(scene)].map((name) => given.get(name)), ...others.values()]),
+          const elsewhere = new Set([...given.values()].map(colourOf)),
+            named = [...namesIn(scene).keys()].filter((name) => given.has(name)),
+            here = new Set([...named.map((name) => colourOf(given.get(name))), ...others.values()]),
             free = [1, 2, 3, 4, 5, 6].filter((n) => !here.has(n))
           others.set(key, free.find((n) => !elsewhere.has(n)) ?? free[0] ?? (i % 6) + 1)
         }

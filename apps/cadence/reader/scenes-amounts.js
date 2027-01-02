@@ -68,6 +68,19 @@
     return `M${round(x1)} ${round(y1)}L${tip}M${barb(0.5)}L${tip}L${barb(-0.5)}`
   }
 
+  /**
+   * Which of these outlines each thing has: the one that goes with its colour, so that a thing which the
+   * lesson comes back to keeps both. Where two would be the same, the second takes the next one.
+   */
+  function outlinesOf(view, things) {
+    const outlines = []
+    things.forEach(({ label }, i) => {
+      const own = Number(view.tone(label, i).slice(-1)) - 1 // the class ends with the number of the colour
+      outlines.push([0, 1, 2, 3].map((n) => (own + n) % 4).find((n) => !outlines.includes(n)) ?? i)
+    })
+    return outlines
+  }
+
   /** A mark beside a name, as an element of the page. */
   function badge(i, size) {
     const svg = shape('svg', { class: 'sc-badge', viewBox: '-15 -15 30 30', width: size, height: size })
@@ -420,6 +433,7 @@
       now = shape('path', { class: 'sc-sim-now' })
     marks.append(now)
 
+    const outlines = outlinesOf(view, stocks)
     const parts = stocks.map((stock, i) => {
       const tank = at.tanks[i],
         group = shape('g', { class: 'sc-sim-stock' + view.tone(stock.label, i) }),
@@ -451,7 +465,7 @@
         at.readouts[i],
       )
       const name = make('div', 'sc-sim-name')
-      if (stocks.length > 1) name.append(badge(i, 26))
+      if (stocks.length > 1) name.append(badge(outlines[i], 26))
       name.append(make('span', '', stock.label))
       const line = make('div', 'sc-sim-number')
       part.number = make('b')
@@ -640,7 +654,7 @@
           d: chart.stocks.length < 2 && end > 0 ? `${curve.d}V${round(zero)}H${chart.x}Z` : '',
         })
         set(part.head, {
-          d: broken ? CROSS : mark(stocks.length > 1 ? i : 0, 12),
+          d: broken ? CROSS : mark(stocks.length > 1 ? outlines[i] : 0, 12),
           transform: `translate(${curve.x} ${curve.y})`,
           class: 'sc-sim-head' + (broken ? ' sc-sim-broken' : ''),
         })
@@ -1557,6 +1571,7 @@
 
     // ---- The dots, and a head for each group
 
+    const outlines = outlinesOf(view, groups)
     const layers = groups.map((group, i) => {
         const layer = shape('g', { class: 'sc-dist-group' + view.tone(group.label, i) })
         svg.append(layer)
@@ -1578,7 +1593,7 @@
         first = make('div', 'sc-dist-count'),
         counted = make('div', 'sc-dist-counted')
       first.style.width = at.heads[i].taken + 'px'
-      first.append(badge(i, 30), make('b', '', String(group.count)), make('span', '', group.label))
+      first.append(badge(outlines[i], 30), make('b', '', String(group.count)), make('span', '', group.label))
       if (groups.length > 3) head.classList.add('sc-dist-many')
       head.append(first, counted)
       if (group.label) view.stage.append(head)
@@ -1763,7 +1778,7 @@
         heads[i].head.classList.toggle('sc-now', wanted.now.includes(group.k))
       })
       dots.forEach((dot, i) =>
-        set(dot, { d: mark(layers[groupOf[i]].classList.contains('sc-dist-known') ? groupOf[i] : 0, 10) }),
+        set(dot, { d: mark(layers[groupOf[i]].classList.contains('sc-dist-known') ? outlines[groupOf[i]] : 0, 10) }),
       )
       withCut = piled && (withCut || wanted.cut != null)
 
