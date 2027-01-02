@@ -906,10 +906,14 @@ const cases = {
       // Written again while the book was closed: noticed when it is opened.
       watchLesson('c2p1')
       lessonGo(kindAt('quiz'))
+      key('1')
       closePanel()
+      // recall.js keeps what you said about the lesson in your own words beside your place.
+      S.lessons.c2p1.reason = { draft: 'A queue forgets.' }
       lessonData('c2p1', other)
       watchLesson('c2p1')
       assert.equal(L.play.n, 0)
+      assert.deepEqual([S.lessons.c2p1.picks, S.lessons.c2p1.reason], [{}, { draft: 'A queue forgets.' }], 'your own words are not about a scene')
       // A place from before this was kept stays valid.
       closePanel()
       lessonData('c2p1', lesson)
@@ -1786,7 +1790,7 @@ const cases = {
     run(`
       assert.equal(offered(), L.index.plan.map((part) => part.id).filter((id) => L.index.ready[id]).join(), 'only what the plan still offers')
       assert.match(offered(), /c1p1/)
-      S.lessons.c1p1 = { scene: 4, step: 1, done: false, picks: { 8: 1 } } // from before places knew their text
+      S.lessons.c1p1 = { scene: 4, step: 1, done: false, picks: { 8: 1 }, reason: { draft: 'A queue forgets.' } } // from before places knew their text
       lessonRewrite('c1p1')
       assert.equal(L.view, 'confirm')
       const said = $('panel').innerHTML.replace(/<[^>]*>/g, '')
@@ -1820,6 +1824,7 @@ const cases = {
     run(`
       assert.deepEqual([L.view, L.play.lesson.title], ['player', 'A new one'])
       assert.deepEqual([S.lessons.c1p1.scene, Object.keys(S.lessons.c1p1.picks)], [0, []], 'the old place and answers belong to the old lesson')
+      assert.equal(S.lessons.c1p1.reason.draft, 'A queue forgets.', 'what you said about it in your own words stays')
     `)
   },
 

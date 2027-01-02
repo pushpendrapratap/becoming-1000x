@@ -772,12 +772,12 @@ async function lessonArrived(id) {
   }
   // Written again, it has other scenes. Your place and "watched" belong to the old ones, and would
   // keep the new lesson from being offered.
-  if (job?.again && S.lessons[id]) {
-    delete S.lessons[id]
-    save()
-  } else if (S.lessons[id]?.text) {
-    await lessonScript(id)
-    if (lessonForget(id)) save()
+  if (S.lessons[id]) {
+    if (!job?.again && S.lessons[id].text) await lessonScript(id) // to compare it with the old one
+    if (job?.again || lessonChanged(id)) {
+      lessonForget(id)
+      save()
+    }
   }
   if (awaited && job.waiting && L.view === 'progress' && lessonIdOK(id)) {
     if (!job.lab) return watchLesson(id)
@@ -976,8 +976,13 @@ function lessonChanged(id) {
     flat = Scenes.flatten(L.data[id])
   return !!text && flat.length > 0 && text !== lessonText(flat)
 }
-/** Forget your place in a lesson that has changed. True when a place was forgotten. */
-const lessonForget = (id) => lessonChanged(id) && delete S.lessons[id]
+/** Forget your place in a lesson that has other scenes now. What is kept beside the place stays: recall.js
+    has there what you said about the lesson in your own words. */
+function lessonForget(id) {
+  const { scene, step, done, picks, again, text, ...kept } = S.lessons[id]
+  if (Object.keys(kept).length) S.lessons[id] = { scene: 0, step: 0, done: false, picks: {}, ...kept }
+  else delete S.lessons[id]
+}
 /** Your place in a lesson, at the start if there is none yet. */
 function lessonPlace(id) {
   const mine = (S.lessons[id] ??= { scene: 0, step: 0, done: false, picks: {} })
@@ -1005,7 +1010,7 @@ async function watchLesson(id, { restart = false, paused = false, visit = null }
   const flat = Scenes.flatten(lesson)
   if (!flat.length) return lessonUnreadable(id, !lesson && result === 'missing')
   delete L.broken[id]
-  if (!visit) lessonForget(id)
+  if (!visit && lessonChanged(id)) lessonForget(id)
   const picks = visit && !lessonChanged(id) && S.lessons[id]?.picks,
     mine = visit ? { scene: lessonExplains(lesson, clamp(visit.scene, 0, lesson.scenes.length - 1)), step: 0, done: false, picks: { ...picks } } : lessonPlace(id)
   mine.text = lessonText(flat)
