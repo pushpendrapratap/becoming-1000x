@@ -820,7 +820,6 @@ function completeChapter() {
   else advance()
 }
 document.addEventListener('keydown', (e) => {
-  if (e.key === ' ' && e.target.closest?.('button,a,summary')) return // it presses them, as everywhere else
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key // Caps Lock changes no shortcut
   if (e.metaKey && !e.altKey && !e.ctrlKey && key === 'f' && !dlg.open) {
     e.preventDefault()
@@ -838,6 +837,9 @@ document.addEventListener('keydown', (e) => {
     if (choice && !choice.disabled && choice.offsetParent !== null) choice.click()
     return
   }
+  // Space presses what the keyboard has gone to, as everywhere else. A click gives the focus to a summary as
+  // well. Whoever has opened the spoken explanation like this wants to listen, and not to fold it again.
+  if (e.key === ' ' && e.target.closest?.('button,a,summary:focus-visible')) return
   const fn = {
     ' ': toggle,
     ArrowLeft: () => step(-1),

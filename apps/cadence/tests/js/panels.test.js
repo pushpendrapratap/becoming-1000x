@@ -150,12 +150,27 @@ async function main() {
     'Space presses the button with the focus, and plays everywhere else',
     `
     const place = S.i
-    for (const on of ['button', 'summary', 'a']) {
+    for (const on of ['button', 'summary:focus-visible', 'a']) {
       assert.ok(!press(' ', { on }), on + ' never gets its key')
       same([S.i, playing], [place, false])
     }
     assert.ok(press(' '))
     assert.ok(playing)
+    pause()
+    // WebKit gives the focus to a summary that is clicked, without a ring, but never to a button. Whoever
+    // has opened the spoken explanation with the mouse wants to go on, not to fold it again.
+    assert.ok(press(' ', { on: 'summary' }))
+    assert.ok(playing)
+  `,
+  )
+  await check(
+    'an open lesson decides about its keys itself, also on a button',
+    `
+    const asked = []
+    window.lessonKey = (e) => !!asked.push(e.key)
+    dlg.open = true
+    press(' ', { on: 'button' })
+    same(asked, [' '])
   `,
   )
   await check(
