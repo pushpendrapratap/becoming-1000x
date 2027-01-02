@@ -622,18 +622,25 @@
       const tree = mathTree(content),
         leaves = leavesOf(tree)
       for (const leaf of leaves) Object.assign(leaf, { face: faceOf(leaf), from: null, changed: false })
-      // A reason is made of words, but it may speak of x^2.
-      const why = text(entry.why)
-        .trim()
-        .replace(/\^(\d+)/g, (_, power) => [...power].map((digit) => RAISED[digit]).join(''))
-      lines.push({ k: entry.k, text: content, why, leaves, middle: middleOf(tree) })
+      lines.push({ k: entry.k, text: content, why: text(entry.why).trim(), leaves, middle: middleOf(tree) })
     }
+    const seen = new Set(lines.flatMap((line) => line.leaves.map((leaf) => leaf.text)))
     lines.forEach((line, n) => {
+      line.why = reasonIn(line.why, seen)
       line.uses = []
       line.starts = n === 0
       if (n) connect(line, lines.slice(0, n))
     })
     return lines
+  }
+
+  /** A reason is made of words, but a quantity looks the same in it as in the lines: x², v₀ or μ. */
+  function reasonIn(why, seen) {
+    const inDigits = (digits) => (_, number) => [...number].map((digit) => digits[digit]).join('')
+    return why
+      .replace(/\^(\d+)/g, inDigits(RAISED))
+      .replace(/_(\d+)/g, inDigits(LOWERED))
+      .replace(/[A-Za-z]+/g, (name) => (seen.has(own(GREEK, name)) ? GREEK[name] : name))
   }
 
   function connect(line, above) {

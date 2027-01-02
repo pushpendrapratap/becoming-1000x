@@ -220,10 +220,11 @@ console.log('PASS a formula becomes one MathML element, whatever it is, and can 
   const [, moved] = linesOf('x + 5 = 7', 'x = 7 - 5')
   assert.deepEqual(moved.uses, [[0, 2], [0, 1], [0, 2]], 'the plus and the five above turn into something else') // prettier-ignore
   assert.equal(linesOf('x = 1', 'x^2 = 1')[1].why, '')
-  assert.equal(
-    Scenes.derivation({ lines: [{ text: 'x = 1', why: 'because x^2 = 1' }] })[0].why,
-    'because x² = 1',
-  )
+  // A reason is made of words, but a quantity looks the same in it as in the lines.
+  const reasonOf = (formula, why) => Scenes.derivation({ lines: [{ text: formula, why }] })[0].why
+  assert.equal(reasonOf('x = 1', 'because x^2 = 1'), 'because x² = 1')
+  assert.equal(reasonOf('d = v_0^2/(2 mu g)', 'divide by mu g, and v_0 stays'), 'divide by μ g, and v₀ stays')
+  assert.equal(reasonOf('x = 1', 'not one iota is left, nor mu, v_max or snake_case'), 'not one iota is left, nor mu, v_max or snake_case') // prettier-ignore
 }
 {
   const at = (scene, step) => Object.values(Scenes.deriveState(scene, step))
