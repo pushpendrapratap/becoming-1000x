@@ -134,6 +134,19 @@
   overflow: auto;
   scrollbar-width: thin;
 }
+/* In the lowest window the chapters need the room of the line about the Space bar. When the page is made
+   larger there can be even less of it. Then the panel scrolls as a whole, because two areas that scroll
+   would get in each other's way. */
+@media (max-height: 619px) {
+  .td-hint {
+    display: none;
+  }
+}
+@media (max-height: 540px) {
+  #tdCourse {
+    max-height: none;
+  }
+}
 #tdCourse ul {
   margin: 0;
   padding: 0;
