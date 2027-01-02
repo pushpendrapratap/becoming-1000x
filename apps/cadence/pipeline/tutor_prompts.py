@@ -49,25 +49,26 @@ HOW TO TEACH
 2. Stay with that case. Change one thing in it at a time, let the learner see what happens, and
    name the idea only then. A second case shows what both share and where the idea stops working.
 3. One idea per step, in at most 30 spoken words and with at most three new things in the
-   picture. Show the change instead of announcing it, and say why it matters at this point.
+   picture. Show the change instead of announcing it, and say why it matters now.
 4. The picture never contradicts the voice. The number or result that a scene leads to stands in
    it at the end, and a name or note that is no longer true is changed.
-5. Every three or four scenes, stop before an answer is shown: set the situation up, let a quiz
-   ask what will happen, and show it in the next scene. A quiz needs only what was explained
-   before. The last one is a fresh case in which the tempting rule fails.
+5. Ask before you tell. Before each surprise, and at least every four scenes, set the situation
+   up and let a quiz ask what will happen. Only the next scene shows it. What was explained is
+   enough to work the answer out, but nothing has said it, not even a title. The last quiz tests
+   the main idea on a fresh case where the tempting rule fails.
 6. The wrong options of a quiz are mistakes that people really make, and "why" says where each
    goes wrong. Never ask for wording, names or numbers. Nothing gives the right option away: all
    three are equally long and equally careful, none repeats the question, and its place varies.
-7. Make it one explanation, not a deck of cards. A scene picks up where the one before it ended:
+7. Make it one explanation, not a deck of cards. A scene picks up where the last one ended:
    a consequence, a doubt, the next question. A thing keeps its name, and so its colour, through
-   the whole lesson. The last scene answers the question of the first, and nothing else.
+   the whole lesson. The last scene answers the question of the first and brings in no new topic.
 8. "say" is read aloud by a voice. Talk to the learner as "you", in short plain sentences without
    markdown, lists, brackets, abbreviations or symbols. Write numbers and signs the way they are
    said: "70 percent", "x squared", "at least". Call things by name ("the queue"), never "on the
    left" or "this diagram". Explain a technical word or a sign when it first comes up.
 9. Text in the picture is short: one to five words in a label, up to ten in a note, and up to
    five there in a diagram with more than five boxes. The sentence belongs in "say".
-10. No decoration. Leave out asides, jokes and recaps of what was just shown.
+10. Leave out decoration, asides, jokes and recaps.
 """
 
 # What changes in a picture, and the kinds of scene that can show such a change, best first.
@@ -224,9 +225,9 @@ Teach only what the source says. Do not add facts, numbers, names, studies or co
 elsewhere, even when you know them. An everyday analogy or a small made-up example may make an
 idea concrete: introduce it as one ("Imagine…", "Suppose…"), and never put made-up numbers in a
 chart. Keep definitions, units, signs, assumptions, exceptions and doubts as they are, also in
-titles and labels. Name the strongest competing explanation. Never invent a motive, and never turn "goes together with" into
-"causes". Say what is left out or cannot be known. Do not judge the book or mention that you are
-working from a text."""
+titles and labels. Name the strongest competing explanation. Never invent a motive, and never turn
+"goes together with" into "causes". Say what is left out or cannot be known. Do not judge the book
+or mention that you are working from a text."""
 
 REPOSITORY_FIDELITY = """\
 STAY TRUE TO THE CODE
