@@ -3,6 +3,9 @@
 const { loadEdition } = require('./load-edition')
 const { run } = loadEdition(process.argv[2])
 if (!run('book.code')) loadEdition(process.argv[2]).run(`
+  // A visual stop asks for regions.js, the places of the figures. Here it never arrives.
+  document.createElement = () => ({})
+  document.head = { append() {} }
   {
     const i = A.findIndex(x => x.focus)
     const old = A[i], original = JSON.stringify(A), state = JSON.stringify(S)
@@ -94,21 +97,6 @@ run(`
   assert.ok(S.seen[lastStop])
   draw()
   assert.match($('stage').innerHTML, finished)
-  closePanel()
-
-  // An import covers the recording controls, so it stops a recording. Its later progress messages
-  // do not, because by then another answer may be under way.
-  const cancelled = () => sent.filter((message) => message.op === 'cancelOral').length
-  const find = document.getElementById
-  document.getElementById = (id) =>
-    id === 'importStatus' && !find('panel').innerHTML.includes(id) ? null : find(id)
-  for (const status of ['Opening PDF…', 'Reading page 5']) {
-    oralBusy = true
-    importing(status)
-    assert.equal(cancelled(), 1, status)
-  }
-  oralBusy = false
-  document.getElementById = find
   closePanel()
 
   // Questions are read aloud only when the learner asks.

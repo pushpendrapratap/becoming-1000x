@@ -1,18 +1,26 @@
 // Extra screens for repository editions: source stops, file explorer, file practice, vLLM cache lab.
 // Loaded only by repository editions. Source is inert text, rendered with esc().
-S.drills ??= {}
+// A new edition of a repository starts with the practice of the files that did not change.
+S.drills ??= { ...book.drills }
 S.predictions ??= {}
 const number = (n) => n.toLocaleString('en-US')
 const fileName = (i) => files[i].path.split('/').at(-1)
 const sourceRef = (p) => book.refs[p]
 const areas = [...new Set(files.map((f) => f.area))].sort()
-const named = new Map()
-files.forEach((f, i) =>
-  f.symbols.forEach(([name, n]) => {
-    if (!named.has(name)) named.set(name, [])
-    named.get(name).push([i, n])
-  }),
-)
+// Where each name is declared. Built when first needed: a large repository has 100,000 of them, and
+// listening needs none.
+let namedMap
+function named() {
+  if (namedMap) return namedMap
+  namedMap = new Map()
+  files.forEach((f, i) =>
+    f.symbols.forEach(([name, n]) => {
+      if (!namedMap.has(name)) namedMap.set(name, [])
+      namedMap.get(name).push([i, n])
+    }),
+  )
+  return namedMap
+}
 const fileDue = () => Object.keys(S.drills).filter((k) => S.drills[k].due <= today())
 function fileSummary() {
   const due = fileDue().length
@@ -26,25 +34,54 @@ function fileSummary() {
 }
 document.body.classList.add('repository')
 $('pdf').insertAdjacentHTML('beforebegin', '<button onclick="explore()" id="explorer">Files</button>')
-function listing(lines, start, at, mask = false) {
+// The longest line that is shown at once. Generated and minified files have lines of megabytes.
+const LONG_LINE = 2000
+/** A function that colours the lines of a file, in order, as safe HTML. */
+function colouring(path = '') {
+  const name = path.split('/').at(-1).toLowerCase(),
+    suffix = name.includes('.') ? name.split('.').pop() : name
+  const grammar = typeof Scenes !== 'undefined' && Scenes.kit?.grammar
+  if (!grammar || /^(md|mdx|rst|txt|csv|tsv|log|license)$/.test(suffix)) return esc
+  const language = { pyi: 'py', bash: 'sh', zsh: 'sh', ksh: 'sh', cmake: 'make' }[suffix] || suffix
+  const pieces = grammar(language)
+  return (text) =>
+    pieces(text)
+      .map(([look, piece]) => (look ? '<span class="cb-' + look + '">' + esc(piece) + '</span>' : esc(piece)))
+      .join('')
+}
+/** colour comes from colouring(), already past the lines before start. reveal: offer the rest of long lines. */
+function listing(lines, start, at, mask = false, colour = esc, reveal = false) {
   return (
     '<div class="listing">' +
     lines
       .map((s, k) => {
         const focus = start + k === at
+        const long = s.length > LONG_LINE
         return (
           '<div class="' +
           (focus ? 'anchor' : '') +
           '"><i>' +
           (start + k) +
           '</i><code>' +
-          (focus && mask ? '•••  Predict this line' : esc(s) || ' ') +
+          (focus && mask ? '•••  Predict this line' : colour(long ? s.slice(0, LONG_LINE) : s) || ' ') +
+          (long
+            ? reveal
+              ? ' <button class="more" onclick="wholeLine(this, ' +
+                (start + k) +
+                ')">… show all ' +
+                number(s.length) +
+                ' characters</button>'
+              : ' …'
+            : '') +
           '</code></div>'
         )
       })
       .join('') +
     '</div>'
   )
+}
+function wholeLine(button, n) {
+  button.parentElement.textContent = showing.lines[n - 1]
 }
 function drawCode(q, c, tag) {
   const { file, line: ln, start, excerpt } = sourceRef(q.p),
@@ -139,7 +176,7 @@ function drawCode(q, c, tag) {
         (bridge ? btn('Share', 'shareMoment()') : '') +
         (q.lab ? btn('Cache lab', 'cacheLab()', 'solid') : '') +
         '</div>' +
-        listing(shown, start, ln, q.focus && picked == null && (c.authored || q.branch))
+        listing(shown, start, ln, q.focus && picked == null && (c.authored || q.branch), colouring(path))
     }
   }
   $('stage').innerHTML = html
@@ -236,17 +273,28 @@ function codePlan(boundary) {
   )
 }
 function codeHelp() {
+  const skipped = Object.entries(book.skipped || {})
+  const latin = book.skipped?.['read as Latin-1']
+  const left = skipped.filter(([why]) => why !== 'read as Latin-1')
+  // Editions made before the names were kept only have the totals.
+  const names = (book.skippedFiles || []).filter(([, why]) => why !== 'read as Latin-1')
   panel(
     'Codebase Cadence',
-    '<h2>Trace, predict, explain</h2><p>Press Space to listen. At a stop, choose a prediction and compare it with the source. Press Space again for the explanation. Use P to see the whole file, B to save a passage, R to replay and the arrows to step.</p><h3>Beyond the tour</h3><p>Files lets you search paths and symbols, follow names and practice individual files. Name matches suggest possible connections. Verify them in the code. Automatic exercises check literal source recall. The field tests include spoken explanations and offline alternatives.</p><h3>Snapshot</h3><p>' +
+    '<h2>Trace, predict, explain</h2><p>Press Space to listen. At a stop, choose a prediction and compare it with the source. Press Space again for the explanation. Use P to see the whole file, B to save a passage, R to replay and the arrows to step.</p><h3>Beyond the tour</h3><p>Files lets you search paths, symbols and the text inside files, follow names and practice individual files. Name matches suggest possible connections. Verify them in the code. Automatic exercises check literal source recall. The field tests include spoken explanations and offline alternatives.</p><h3>Snapshot</h3><p>' +
       esc(fileSummary()) +
       '. Skipped ' +
-      esc(
-        Object.entries(book.skipped)
-          .map(([why, n]) => number(n) + ' ' + why)
-          .join(', ') || 'none',
-      ) +
-      '.</p><div class="actions">' +
+      esc(left.map(([why, n]) => number(n) + ' ' + why).join(', ') || 'none') +
+      '.' +
+      (latin
+        ? ' ' + number(latin) + ' files were not UTF-8 and were read as Latin-1, so some letters may be wrong.'
+        : '') +
+      '</p>' +
+      (names.length
+        ? '<details><summary>Which files were skipped</summary><ul class="skippedFiles">' +
+          names.map(([path, why]) => '<li>' + esc(path) + ' · ' + esc(why) + '</li>').join('') +
+          '</ul></details>'
+        : '') +
+      '<div class="actions">' +
       btn('Browse files', 'explore()', 'solid') +
       '</div>',
   )
@@ -310,14 +358,18 @@ function explore(text = '', area = -1, from = 0) {
   filterFiles(from)
   $('find').focus()
 }
+// One lowercase line of path and symbols per file, so that typing skips most files at once.
+let haystacks
 function filterFiles(from = 0) {
   query = $('find').value
   scope = +$('area').value
   offset = from
   const term = query.toLowerCase().trim()
+  haystacks ??= files.map((f) => (f.path + '\n' + f.symbols.map(([s]) => s).join('\n')).toLowerCase())
   matches = []
   files.forEach((f, i) => {
     if (scope >= 0 && f.area !== areas[scope]) return
+    if (term && !haystacks[i].includes(term)) return
     if (!term || f.path.toLowerCase().includes(term)) matches.push([i, 1, ''])
     else {
       const sym =
@@ -344,7 +396,7 @@ function filterFiles(from = 0) {
   $('results').innerHTML =
     '<div class="row"><span>' +
     number(matches.length) +
-    ' matches</span><div class="row">' +
+    ' matches in paths and symbols</span><div class="row">' +
     (offset ? btn('Previous', 'filterFiles(offset-30)') : '') +
     (offset + 30 < matches.length ? btn('Next 30', 'filterFiles(offset+30)') : '') +
     '</div></div>' +
@@ -357,34 +409,122 @@ function filterFiles(from = 0) {
           'viewFile(' + i + ',' + n + ',backToIndex)',
         ),
       )
-      .join('')
+      .join('') +
+    (term.length > 2 ? '<div id="inside">' + insideFiles(term) + '</div>' : '')
   dlg.scrollTop = 0
 }
 function backToIndex() {
   explore(query, scope, offset)
 }
-const chunks = new Map()
+
+// ---- Text inside files
+
+const MOST_HITS = 200
+let found = null // the last search inside files, kept so that coming back from a file shows it again
+function insideFiles(term) {
+  if (found?.term !== term || found.scope !== scope)
+    return btn('Search inside files', 'searchInside()', 'ghost')
+  const { hits, searched, total, failed, done } = found
+  return (
+    '<h3>Inside files</h3><p class="summary" role="status">' +
+    (done
+      ? number(hits.length) +
+        (hits.length === MOST_HITS ? ' matches, the most shown. Type more to narrow it.' : ' matches')
+      : 'Searching ' + number(searched) + ' of ' + number(total) + ' files…') +
+    (failed ? ' ' + number(failed) + ' files could not be read.' : '') +
+    '</p>' +
+    hits
+      .map(([i, n, text]) =>
+        btn(
+          '<span>' + esc(files[i].path) + ' · L' + n + '</span><code>' + esc(text) + '</code>',
+          'viewFile(' + i + ',' + n + ',backToIndex)',
+          'line hit',
+        ),
+      )
+      .join('') +
+    (done ? '' : btn('Stop', 'stopSearch()'))
+  )
+}
+function stopSearch() {
+  if (found) found.done = true
+  $('inside').innerHTML = insideFiles(found.term)
+}
+async function searchInside() {
+  const term = $('find').value.toLowerCase().trim(),
+    target = $('inside')
+  const wanted = files.map((_, i) => i).filter((i) => scope < 0 || files[i].area === areas[scope])
+  const search = (found = { term, scope, hits: [], searched: 0, total: wanted.length, failed: 0, done: false })
+  let chunk, rows, shown
+  for (const i of wanted) {
+    // The query or the panel changed, or Stop was pressed.
+    if (search !== found || search.done || target !== $('inside')) break
+    if (files[i].chunk !== chunk) {
+      chunk = files[i].chunk
+      rows = await chunkRows(chunk, false).catch(() => null)
+      if (search !== found || target !== $('inside')) break
+      if (Date.now() - (shown || 0) > 300) {
+        shown = Date.now()
+        target.innerHTML = insideFiles(term)
+      }
+    }
+    search.searched++
+    if (!rows) {
+      search.failed++
+      continue
+    }
+    const text = rows[i - chunk]
+    if (!text.toLowerCase().includes(term)) continue
+    for (const [k, value] of text.split(LINE_BREAK).entries()) {
+      const at = value.toLowerCase().indexOf(term)
+      if (at < 0) continue
+      const left = Math.max(0, at - 60)
+      search.hits.push([i, k + 1, (left ? '…' : '') + value.slice(left, left + 200).trim()])
+      if (search.hits.length >= MOST_HITS) break
+    }
+    if (search.hits.length >= MOST_HITS) break
+  }
+  if (search !== found) return
+  search.done = true
+  if (target === $('inside')) target.innerHTML = insideFiles(term)
+}
+
+const chunks = new Map(), // the few source files read last
+  arriving = new Map()
+const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/
+// Called by each source/<id>.js. A search reads every chunk and must not push out the ones in use.
 function loadSource(id, rows) {
-  chunks.set(id, rows)
-  if (chunks.size > 6) chunks.delete(chunks.keys().next().value)
+  const job = arriving.get(id)
+  if (!job || job.keep) {
+    chunks.set(id, rows)
+    if (chunks.size > 6) chunks.delete(chunks.keys().next().value)
+  }
+  job?.resolve(rows)
+}
+function chunkRows(id, keep) {
+  if (chunks.has(id)) return Promise.resolve(chunks.get(id))
+  let job = arriving.get(id)
+  if (!job) {
+    job = { keep }
+    job.promise = new Promise((resolve, reject) => {
+      job.resolve = resolve
+      const script = document.createElement('script')
+      script.src = 'source/' + id + '.js'
+      const finished = () => {
+        script.remove()
+        arriving.delete(id)
+        reject(Error('Source unavailable')) // does nothing when the rows arrived
+      }
+      script.onload = script.onerror = finished
+      document.head.appendChild(script)
+    })
+    arriving.set(id, job)
+  }
+  job.keep ||= keep
+  return job.promise
 }
 async function sourceLines(i) {
   const id = files[i].chunk
-  if (!chunks.has(id))
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script')
-      script.src = 'source/' + id + '.js'
-      script.onload = () => {
-        script.remove()
-        resolve()
-      }
-      script.onerror = () => {
-        script.remove()
-        reject(Error('Source unavailable'))
-      }
-      document.head.appendChild(script)
-    })
-  return chunks.get(id)[i - id].split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/)
+  return (await chunkRows(id, true))[i - id].split(LINE_BREAK)
 }
 function codeSource(p, back) {
   const ref = sourceRef(p)
@@ -403,7 +543,7 @@ async function viewFile(i, n = 1, back = null) {
       (bridge ? btn('Share', 'shareMoment()') : '') +
       (back ? btn('‹ Back', 'fileBack()') : '') +
       btn('Files', 'explore()') +
-      '<input type="number" aria-label="Line" min="1" max="' +
+      '<input id="lineNumber" type="number" aria-label="Line" min="1" max="' +
       f.size +
       '" value="' +
       showing.n +
@@ -420,7 +560,7 @@ async function viewFile(i, n = 1, back = null) {
       (f.imports || f.users ? btn('Links', 'fileLinks()') : '') +
       (window.lessonFileButton?.(i) ?? '') + // lesson.js: an animated explanation of this file
       btn('Practice file', 'practice(showing.i)', 'solid') +
-      '</div><div id="sourceView">Loading…</div><div id="related" class="tools"></div>',
+      '</div><div id="sourceView" tabindex="-1">Loading…</div><div id="related" class="tools"></div>',
     true,
   )
   const target = $('sourceView')
@@ -433,43 +573,91 @@ async function viewFile(i, n = 1, back = null) {
     target.textContent = 'Could not read this snapshot. Check the source folder in the edition.'
   }
 }
-function fileLinks() {
+const MOST_LISTED = 30
+/** Rows of files, the nearest first: this file's imports, then its area, then the rest. */
+function fileList(title, rows, detail, all) {
+  const { i } = showing,
+    imports = new Set(files[i].imports)
+  const near = ([k]) => (k === i ? 0 : imports.has(k) ? 1 : files[k].area === files[i].area ? 2 : 3)
+  const sorted = [...rows].sort((a, b) => near(a) - near(b))
+  return (
+    (title ? '<h3>' + title + ' · ' + number(rows.length) + '</h3>' : '') +
+    sorted
+      .slice(0, all ? rows.length : MOST_LISTED)
+      .map(([k, n]) => line(files[k].path, detail(k, n), 'viewFile(' + k + ',' + n + ',fileBack)'))
+      .join('') +
+    (!all && rows.length > MOST_LISTED
+      ? btn('Show all ' + number(rows.length), 'showAll()')
+      : '')
+  )
+}
+// Keeps the way back while the list is drawn again with everything in it.
+function listPanel(draw) {
   const { i, n } = showing,
     back = fileBack
   fileBack = () => viewFile(i, n, back)
-  const section = (name, ids = []) =>
-    ids.length
-      ? '<h3>' +
-        name +
-        ' · ' +
-        ids.length +
-        '</h3>' +
-        ids
-          .map((k) => line(files[k].path, number(files[k].size) + ' lines', 'viewFile(' + k + ',1,fileBack)'))
-          .join('')
-      : ''
-  panel(
-    'Literal imports',
-    btn('‹ Back', 'fileBack()') +
-      '<h2>' +
-      esc(fileName(i)) +
-      '</h2><p class="summary">Static path matches in this snapshot. Aliases, optional imports and runtime behavior can differ.</p>' +
-      section('Imports', files[i].imports) +
-      section('Imported by', files[i].users),
-    true,
-  )
+  showing.draw = draw
+  draw(false)
 }
-function goLine(n) {
-  viewFile(showing.i, n, fileBack)
+function showAll() {
+  showing.draw(true)
+}
+function fileLinks() {
+  const { i } = showing
+  listPanel((all) => {
+    const section = (name, ids = []) =>
+      ids.length
+        ? fileList(
+            name,
+            ids.map((k) => [k, 1]),
+            (k) => number(files[k].size) + ' lines',
+            all,
+          )
+        : ''
+    panel(
+      'Links between files',
+      btn('‹ Back', 'fileBack()') +
+        '<h2>' +
+        esc(fileName(i)) +
+        '</h2><p class="summary">Matched from import lines, and in Swift from type names. Aliases, optional imports and runtime behavior can differ.</p>' +
+        section('Imports', files[i].imports) +
+        section('Imported by', files[i].users),
+      true,
+    )
+  })
+}
+function definitions(s) {
+  listPanel((all) => {
+    panel(
+      'Name matches',
+      btn('‹ Back', 'fileBack()') +
+        '<h2>' +
+        esc(s) +
+        '</h2>' +
+        fileList('', named().get(s), (k, n) => 'L' + n, all),
+      true,
+    )
+  })
+}
+/** Moves within the open file without drawing the panel again, so that focus stays where it was. */
+function goLine(n, focus = false) {
+  if (!showing.lines || !$('sourceView')) return viewFile(showing.i, n, fileBack)
+  showing.n = clamp(n || 1, 1, files[showing.i].size)
+  $('lineNumber').value = showing.n
+  renderLines()
+  if (focus) $('sourceView').focus()
 }
 function renderLines() {
   const { i, n, lines } = showing
   const begin = Math.max(1, n - 45),
     end = Math.min(files[i].size, n + 105)
+  const colour = colouring(files[i].path)
+  // A comment or long string may have opened above. Far down a large file, starting fresh is enough.
+  if (begin < 3000) for (const text of lines.slice(0, begin - 1)) colour(text.slice(0, LONG_LINE))
   $('sourceView').innerHTML =
-    (begin > 1 ? btn('↑ Earlier lines', 'goLine(' + (begin - 1) + ')') : '') +
-    listing(lines.slice(begin - 1, end), begin, n) +
-    (end < files[i].size ? btn('Later lines ↓', 'goLine(' + (end + 1) + ')') : '')
+    (begin > 1 ? btn('↑ Earlier lines', 'goLine(' + (begin - 1) + ', true)') : '') +
+    listing(lines.slice(begin - 1, end), begin, n, false, colour, true) +
+    (end < files[i].size ? btn('Later lines ↓', 'goLine(' + (end + 1) + ', true)') : '')
   const box = $('sourceView'),
     focus = box.querySelector('.anchor')
   box.scrollTop = focus.offsetTop - box.clientHeight * 0.3
@@ -478,35 +666,54 @@ function renderLines() {
   const calls =
     lines
       .slice(Math.max(n - 3, 0), n + 12)
-      .map((l) => l.slice(0, 2000))
+      .map((l) => l.slice(0, LONG_LINE))
       .join('\n')
       .match(/\b[a-zA-Z_]\w*(?=\s*\()/g) || []
-  const names = [...new Set(calls)].filter((s) => named.has(s)).slice(0, 6)
-  $('related').innerHTML = names.length
-    ? 'Definitions nearby' + names.map((s) => btn(esc(s), "definitions('" + s + "')")).join('')
+  // The rarest names say the most about this place. __init__ is declared everywhere.
+  const nearby = [...new Set(calls)]
+    .filter((s) => !s.startsWith('__') && named().has(s))
+    .sort((a, b) => named().get(a).length - named().get(b).length)
+    .slice(0, 6)
+  $('related').innerHTML = nearby.length
+    ? 'Definitions nearby' + nearby.map((s) => btn(esc(s), "definitions('" + s + "')")).join('')
     : ''
 }
-function definitions(s) {
-  const { i, n } = showing,
-    back = fileBack
-  fileBack = () => viewFile(i, n, back)
-  panel(
-    'Name matches',
-    btn('‹ Back', 'fileBack()') +
-      '<h2>' +
-      esc(s) +
-      '</h2>' +
-      named
-        .get(s)
-        .map(([j, k]) => line(files[j].path, 'L' + k, 'viewFile(' + j + ',' + k + ',fileBack)'))
-        .join(''),
-    true,
-  )
+// Older editions list these words as declarations. They are types and keywords.
+const NOT_NAMES = new Set(
+  'mut uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t size_t float double int bool char void auto torch std const scalar_t T'.split(
+    ' ',
+  ),
+)
+const symbolsOf = (i) => files[i].symbols.filter(([s]) => !NOT_NAMES.has(s))
+/** The file that teaches most of those not practiced yet: the ones the tour showed, then this
+    chapter's, code before settings and tests, and the most used first. */
+function nextFresh(ids) {
+  const seen = new Set(stopIds.filter((i) => S.seen[i]).map((i) => sourceRef(A[i].p).file))
+  const area = C[cur().ch]?.name
+  const rank = (i) => {
+    const f = files[i]
+    return [
+      Number(seen.has(i)),
+      Number(symbolsOf(i).length > 0),
+      Number(!/(^|\/)(\.|tests?\/|docs?\/|bench|examples?\/)/.test(f.path)),
+      Number(f.area === area),
+      f.users?.length || 0,
+      f.symbols.length,
+    ]
+  }
+  let best, top
+  for (const i of ids) {
+    if (S.drills[i]) continue
+    const own = rank(i)
+    // Equal ranks keep the order of the list, which is by path.
+    const more = top ? own.findIndex((value, k) => value !== top[k]) : 0
+    if (!top || (more >= 0 && own[more] > top[more])) [best, top] = [i, own]
+  }
+  return best
 }
 function practiceNext() {
   const ids = matches.map(([i]) => i)
-  const i =
-    ids.find((j) => S.drills[j]?.due <= today()) ?? ids.find((j) => !S.drills[j]) ?? fileDue().map(Number)[0]
+  const i = ids.find((j) => S.drills[j]?.due <= today()) ?? nextFresh(ids) ?? fileDue().map(Number)[0]
   if (i == null) {
     backToIndex()
     toast('Nothing due in this selection.')
@@ -528,16 +735,18 @@ async function practice(i) {
   }
   if (target !== $('practice')) return
   const cursor = S.drills[i]?.next || 0
-  const symbols = f.symbols,
+  const symbols = symbolsOf(i),
     pick = symbols[cursor % Math.max(symbols.length, 1)]
   const wordLine = lines.findIndex((l) => /[a-zA-Z_]\w{2,}/.test(l))
   const n = pick?.[1] || Math.max(1, (wordLine < 0 ? lines.findIndex((l) => l.trim()) : wordLine) + 1)
   const term =
     pick?.[0] || lines[n - 1].match(/[a-zA-Z_]\w{2,}/)?.[0] || lines[n - 1].trim().slice(0, 64) || ' '
   const start = Math.max(1, n - 3)
+  // A short name such as q or id must not blank the same letters inside other words.
+  const gap = /^\w+$/.test(term) ? new RegExp('(?<![\\w$])' + term + '(?![\\w$])', 'g') : term
   const excerpt = lines.slice(start - 1, n + 5).map((line) => {
     if (line.length <= 600) return line
-    const left = Math.max(0, line.indexOf(term) - 180)
+    const left = Math.max(0, (typeof gap === 'string' ? line.indexOf(term) : line.search(gap)) - 180)
     return (left ? '…' : '') + line.slice(left, left + 600) + (left + 600 < line.length ? '…' : '')
   })
   const question = pick ? 'Which symbol is declared here?' : 'What text belongs in the gap?'
@@ -557,14 +766,14 @@ async function practice(i) {
   ]
   const order = [0, 1, 2].sort((a, b) => Math.sin(i + attempts + a) - Math.sin(i + attempts + b))
   drill = { i, n, attempts, options, cursor, start, excerpt }
-  const masked = excerpt.map((l) => l.replaceAll(term, '____'))
+  const masked = excerpt.map((l) => l.replaceAll(gap, '____'))
   target.innerHTML =
     '<div class="sourcePath">' +
     esc(f.path) +
     '</div><p class="question">' +
     question +
     '</p>' +
-    listing(masked, start, n) +
+    listing(masked, start, n, false, colouring(f.path)) +
     order.map((k) => btn(esc(options[k]), 'scoreFile(' + k + ')', 'answer')).join('') +
     '<div class="actions">' +
     btn('Files', 'backToIndex()') +
@@ -582,10 +791,13 @@ async function practice(i) {
 }
 function scoreFile(k) {
   const { i, n, attempts, options } = drill
-  const level = k === 0 ? (S.drills[i]?.level || 0) + 1 : 0
-  S.drills[i] = { attempts: attempts + 1, level, due: today() + (level === 0 ? 1 : level === 1 ? 3 : 7) }
+  const before = S.drills[i]
+  // Practicing early does not postpone a review, as for the chapter questions.
+  const early = k === 0 && before?.due > today()
+  const level = k === 0 ? (before?.level || 0) + (early ? 0 : 1) : 0
+  const due = early ? before.due : today() + (level === 0 ? 1 : level === 1 ? 3 : 7)
   // Preserve the failed symbol for tomorrow, and advance only on success.
-  S.drills[i].next = S.drills[i].level ? drill.cursor + 1 : drill.cursor
+  S.drills[i] = { attempts: attempts + 1, level, due, next: k === 0 ? drill.cursor + 1 : drill.cursor }
   save()
   if (!matches.length && !query && scope < 0) {
     query = ''
@@ -607,7 +819,7 @@ function scoreFile(k) {
       (k === 0 ? 'Answer · ' : 'You chose ' + esc(options[k]) + ' · Correct answer · ') +
       esc(options[0]) +
       '</p>' +
-      listing(drill.excerpt, drill.start, n) +
+      listing(drill.excerpt, drill.start, n, false, colouring(files[i].path)) +
       '<p>What changes here, and what depends on it?</p><div class="actions">' +
       btn('Inspect source', 'viewFile(drill.i,drill.n,backToIndex)') +
       btn('Files', 'backToIndex()') +

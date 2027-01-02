@@ -2,7 +2,7 @@
 
 A Mac app that turns a PDF book, research paper or code repository into a course you can hear and try. It reads aloud, stops at visual examples and brings back missed questions.
 
-**[Interactive lessons](docs/user-guide.md#interactive-lessons)** → **Try it** → predict → experiment → explain. Cadence builds a practice map on this Mac when an edition opens. You can try a new case now or save it for tomorrow.
+**[Interactive lessons](docs/user-guide.md#interactive-lessons)** → **Try it** → predict → experiment → explain. Cadence builds a practice map on this Mac when you first open it. You can try a new case now or save it for tomorrow.
 
 Try **Interactive lessons → Try the print shop** to compare two tools offline. **Build a lab** asks the tutor you choose for an experiment about the current chapter. **[Check coverage](docs/user-guide.md#check-coverage)** shows where source text may be missing.
 
@@ -59,9 +59,11 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | To… | Edit |
 |---|---|
 | Change text, layout or shortcuts | `reader/*.js` and `reader/style.css`. Reopen the app to see it. No build needed |
-| Fix how a word is pronounced | `PRONUNCIATIONS` and `SPELLED_OUT` in `pipeline/voice.py`. Applies to audio made from now on. Delete an edition's `audio/` folder to record it again |
+| Change a colour or how fast things move | `reader/theme.css`. Every colour has one name there, with a light and a dark value. `tests/js/theme.test.js` fails if text would become hard to read |
+| Fix how a word is pronounced | `speakable` in `pipeline/voice.py`, with the lists above it. Applies to audio made from now on. Delete an edition's `audio/` folder to record it again. Leave `PRONUNCIATIONS` alone: a change there renames every recording |
 | Change how PDFs are split into chapters | `plan_route` in `pipeline/import_pdf.py` |
 | Fix a PDF that is read badly | `pipeline/pdf_paragraphs.py` decides which lines belong together, and `pdf_pages.py` what is code, a page number or a scan. First add the layout to `tests/python/test_pdf_layouts.py`, so that it stays fixed |
+| Show another part of a page at a visual stop | `pipeline/pdf_figures.py` finds the figure, listing or table. Delete an edition's `regions.js` to have it found again |
 | Change when an import warns that it went badly | `find_problems` in `pipeline/import_pdf.py` |
 | Support another programming language | `DECLARATION` and `link_imports` in `pipeline/repo_index.py` |
 | Add a grading service | `src/Provider.swift`, which lists the other two places |
@@ -90,7 +92,7 @@ For a manual Swift rebuild, run `./build.sh` once Cadence has quit. Leave the li
 ## Test it
 
 ```sh
-./test.sh                          # a few seconds: Python, JavaScript and Swift logic
+./test.sh                          # about half a minute: Python, JavaScript and Swift logic, side by side
 tests/ui/run.sh                    # opens windows: import, study, save and reopen, two windows at once
 tests/ui/run.sh chapter              # synthetic book, existing lesson and whole-book generation
 tests/ui/run.sh course offline     # same, for the Evals edition
@@ -104,7 +106,7 @@ Tests use disposable copies. They never touch your library.
 - `reader/library/<id>/` holds each book's text, images and audio. Your place, notes and scores are in its `progress.json`. Lessons are in its `lessons/` folder. Deleting that folder is safe, but writing the lessons again uses your plan again.
 - Settings are in macOS preferences and API keys are in Keychain, both under `local.becoming1000x.Cadence`. Neither is copied with the folder.
 
-To free space, quit Cadence and remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
+To free space, quit Cadence and run `.venv/bin/python3 pipeline/shrink_audio.py`, which turns older recordings into files about seven times smaller. Or remove only the generated `audio/` folder of a chosen edition. It grows back as you listen. Keep `lessons/answers/` to resume unfinished walkthroughs without paying for the same requests twice. Narration and lesson writers discard their own scratch directories after a failed write.
 
 To move to another Mac, copy `reader/library/` into the same place there. See [Set up a new Mac](../../docs/new-mac.md).
 
@@ -120,4 +122,4 @@ To move to another Mac, copy `reader/library/` into the same place there. See [S
 - The neural voice and the exercises work best in English.
 - The Mac app and helper programs need this folder. Moving `Cadence.app` out of it leaves the app without its reader.
 - PyMuPDF, which reads the PDFs, is under the AGPL or a commercial licence, and the neural voice uses GPL packages. That is fine for your own use. Read [Licence](../../README.md#licence) before you pass on a copy that includes them or use it in a company product.
-- Audio is large, about 1.1 GB for a 300-page book.
+- Audio takes about 160 MB for a 300-page book.

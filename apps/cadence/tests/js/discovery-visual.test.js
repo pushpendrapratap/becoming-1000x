@@ -75,6 +75,16 @@ for (const kind of ['sequence', 'trace']) {
 }
 console.log('PASS discovery steps, literal text and teardown')
 
+{
+  let seen = 0
+  const steps = [{ label: 'Claim', detail: 'one' }, { label: 'Reason', detail: 'two' }]
+  const dispose = mount(host, { kind: 'sequence', steps }, () => {}, {}, () => seen++)
+  assert.equal(seen, 0)
+  button('Reason').fire('click')
+  assert.equal(seen, 1, 'opening the last step is reported')
+  dispose()
+}
+
 const comparison = { kind: 'compare', labels: ['Base', 'Small', 'Wide'], unit: 'ms', condition: 'Fixed load' }
 show({ ...comparison, values: [-1.2, 0, -1.1] })
 button('Wide').fire('click')
