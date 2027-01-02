@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -171,6 +172,7 @@ class ImportPDFTests(TemporaryLibrary):
         for item in book["items"]:
             if not item.get("focus") and not item.get("quiz"):
                 item["t"] = item["t"].replace("the market", "the old market square")
+        book["hue"] = 200  # A newer importer can describe a book with more words than this one.
         write_script(edition / "book.js", "book", book)
         (edition / "pages.js").write_text('const pageText=["", "a page of the older importer"]')
         for name in ("tests.js", "regions.js", "meta.json"):
@@ -188,7 +190,9 @@ class ImportPDFTests(TemporaryLibrary):
             self.assertTrue(any(reason in text or text in reason for text in spoken), reason)
         stops = {i for i, item in enumerate(book["items"]) if item.get("focus")}
         self.assertEqual(set(map(int, read_script(edition / "regions.js"))), stops)
-        self.assertIn('"title": "My book"', (edition / "meta.json").read_text())
+        meta = json.loads((edition / "meta.json").read_text())
+        self.assertEqual((meta["title"], meta["hue"]), ("My book", 200))
+        self.assertNotIn("items", meta)
 
     def lose_book(self):
         """An edition without its book.js, and what its reader has made with it."""

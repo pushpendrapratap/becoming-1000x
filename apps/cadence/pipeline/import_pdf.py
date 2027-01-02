@@ -883,8 +883,8 @@ def make_missing(missing, edition, pdf, folder, use_ai=True):
 
 def _write_meta(folder, book):
     """Repeat what describes the book, because the library list should not read all of book.js."""
-    names = ("title", "author", "pages", "generated", "ocr", "problems")
-    meta = {name: book[name] for name in names if name in book}
+    large = ("chapters", "items", "sourceAudit")
+    meta = {name: value for name, value in book.items() if name not in large}
     (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
 
