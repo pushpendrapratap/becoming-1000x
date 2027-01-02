@@ -337,6 +337,14 @@ class MarginTests(unittest.TestCase):
                     expected = [heading.format(n=3)] * is_running + ["13"]
                     self.assertEqual(sorted(self.running(document)[2], key=len, reverse=True), expected)
 
+    def test_cells_that_repeat_on_one_page_are_read(self):
+        """A table at the top of a page. A running title is on several pages."""
+        columns = [("Gate A", "Gate B", "Gate C"), ("open", "open", "open")]
+        cells = [(60 + 120 * n, 40 + 20 * line, cell)
+                 for n, column in enumerate(columns) for line, cell in enumerate(column)]  # fmt: skip
+        document = book_of([*cells, (60, 300, "Roots hold the soil.")], ["Waves reach the shore."])
+        self.assertEqual(self.running(document)[0], [])
+
     def test_size_of_the_text_is_not_that_of_its_code(self):
         """A book with more code than text, in smaller letters than its running titles."""
         document = pymupdf.open()

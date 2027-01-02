@@ -108,8 +108,8 @@ def clean(text):
 
 
 def survey(document):
-    seen_on = defaultdict(list)  # text in a margin -> page numbers
-    numbered = defaultdict(list)  # the same without a page number
+    seen_on = defaultdict(set)  # text in a margin -> page numbers
+    numbered = defaultdict(set)  # the same without a page number
     words, compounds = Counter(), set()
     folios = Counter()
     sizes = Counter(), Counter()  # text size -> how many characters, of ordinary text and of code
@@ -122,10 +122,10 @@ def survey(document):
             text = clean("\n".join(texts))
             sizes[_is_code(lines)][round(_size(lines), 1)] += len(text)
             if _in_margin(_top(page, lines)):
-                seen_on[text].append(number)
+                seen_on[text].add(number)
                 title = _without_page_number(text)
                 if title:
-                    numbered[title].append(number)
+                    numbered[title].add(number)
                     folios.update(number + 1 - printed for printed in _printed_numbers(text))
     # Only a number that many margins agree on is the page number.
     [(folio, agreeing)] = folios.most_common(1) or [(None, 0)]
@@ -144,11 +144,12 @@ def survey(document):
 
 
 def _repeated(seen_on):
-    # Three times on nearby pages. The last word of a paragraph can also be at the top of
-    # several pages, but those are far apart.
+    # On three nearby pages. The last word of a paragraph can also be at the top of several pages,
+    # but those are far apart.
+    ordered = {text: sorted(pages) for text, pages in seen_on.items()}
     return frozenset(
         text
-        for text, pages in seen_on.items()
+        for text, pages in ordered.items()
         if any(third - first <= 6 for first, third in zip(pages, pages[2:]))
     )
 
