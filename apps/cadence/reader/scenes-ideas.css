@@ -621,3 +621,233 @@ circle.sc-time-head {
     transition: none !important;
   }
 }
+
+/* ---- passage: ink on paper, so it has colours of its own */
+.sc-kind-passage {
+  --sc-paper: #f7f1e3;
+  --sc-print: #2a2118; /* 14 to 1 on the paper */
+  --sc-faded: #6e6353; /* 5 to 1 */
+  --sc-pen: #1d5a4c; /* 7 to 1 */
+}
+.sc-read-sheet {
+  position: absolute;
+  border-radius: 4px 10px 10px 4px;
+  /* The left edge falls into the fold of the book. */
+  background:
+    linear-gradient(90deg, rgba(94, 70, 32, 0.34), rgba(94, 70, 32, 0.1) 2.2%, rgba(94, 70, 32, 0) 6.5%),
+    linear-gradient(180deg, #faf5e9, var(--sc-paper) 40%, #f2ead8);
+  box-shadow: 0 2px 0 #d8ccb2, 0 5px 0 #c3b697, 0 20px 44px rgba(0, 0, 0, 0.42);
+}
+.sc-kind-passage .sc-lines {
+  z-index: 1;
+}
+.sc-read-print {
+  position: absolute;
+  color: var(--sc-print);
+  font: 32px/1.42 Georgia, serif;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.sc-read-print::before {
+  position: absolute;
+  top: -48px;
+  left: -50px;
+  color: #d5c4a0;
+  font-size: 150px;
+  line-height: 1;
+  content: '“';
+}
+.sc-read-paragraph {
+  margin: 0;
+}
+.sc-read-paragraph + .sc-read-paragraph {
+  text-indent: 1.2em;
+}
+.sc-read-by {
+  margin: 0.5em 0 0;
+  color: var(--sc-faded);
+  font-size: max(24px, 0.8em);
+  font-style: italic;
+  text-align: right;
+}
+.sc-read-folio {
+  position: absolute;
+  right: 74px;
+  bottom: 40px;
+  color: var(--sc-faded);
+  font: 24px/1 Georgia, serif;
+}
+.sc-read-piece {
+  border-radius: 4px;
+  transition:
+    color var(--sc-enter),
+    background-color var(--sc-enter);
+}
+.sc-read-dim .sc-read-piece {
+  color: var(--sc-faded);
+}
+.sc-read-dim .sc-read-piece.sc-read-now {
+  background-color: rgba(255, 190, 116, 0.5);
+  color: var(--sc-print);
+}
+.sc-read-stroke,
+.sc-read-leader {
+  fill: none;
+  stroke: #94866f;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke var(--sc-enter);
+}
+.sc-read-leader {
+  stroke-width: 2;
+}
+.sc-read-now > :is(.sc-read-stroke, .sc-read-leader) {
+  stroke: var(--sc-pen);
+}
+.sc-read-now > .sc-read-stroke {
+  stroke-width: 4.5;
+}
+.sc-read-note {
+  position: absolute;
+  box-sizing: border-box;
+  color: var(--sc-faded);
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.26;
+  white-space: pre;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--sc-leave),
+    visibility 0s var(--sc-leave),
+    color var(--sc-enter);
+}
+/* The spine of a note, at which its line ends. */
+.sc-read-note::before {
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  left: -17px;
+  width: 4px;
+  border-radius: 2px;
+  background: #94866f;
+  content: '';
+  transition: background-color var(--sc-enter);
+}
+.sc-read-note.sc-read-on {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--sc-enter),
+    visibility 0s,
+    color var(--sc-enter);
+}
+.sc-read-note.sc-read-now {
+  color: var(--sc-pen);
+}
+.sc-read-note.sc-read-now::before {
+  background: var(--sc-pen);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-kind-passage * {
+    transition: none !important;
+  }
+}
+
+/* ---- nest: everything that moves is placed by scenes-ideas.js for each moment of the way */
+.sc-nest-frame {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 3px solid color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 72%, var(--sc-bg));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--sc-tone, #1c4f45) 15%, var(--sc-bg));
+  color: var(--sc-ink);
+}
+.sc-nest-now {
+  border-color: var(--sc-gold);
+}
+.sc-nest-world {
+  position: absolute;
+  transform-origin: 0 0;
+  /* A faint grid, which makes the way in visible when little else is there. */
+  background: radial-gradient(circle, rgba(250, 249, 244, 0.13) 1.6px, transparent 2px) 0 0 / 44px 44px;
+}
+.sc-nest-words {
+  position: absolute;
+  color: var(--sc-soft);
+  line-height: 1.3;
+  white-space: pre;
+}
+.sc-nest-centred {
+  text-align: center;
+}
+.sc-nest-other {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 2px solid #6f8c81;
+  border-radius: 12px;
+  background: var(--sc-bg);
+  color: var(--sc-soft);
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre;
+}
+.sc-nest-title,
+.sc-nest-door {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sc-ink);
+  font-family: inherit;
+  white-space: pre;
+  cursor: pointer;
+}
+.sc-nest-title:disabled,
+.sc-nest-door:disabled {
+  color: var(--sc-ink);
+  cursor: default;
+}
+.sc-nest-title {
+  top: 0;
+  left: 0;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: left;
+  transform-origin: 0 0;
+}
+.sc-nest-crumb {
+  color: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 70%, var(--sc-ink));
+}
+.sc-nest-back {
+  position: absolute;
+  right: calc(100% + 0.25em);
+  opacity: 0;
+}
+.sc-nest-crumb .sc-nest-back {
+  opacity: 1;
+}
+.sc-nest-crumb:hover {
+  color: var(--sc-ink);
+  text-decoration: underline;
+}
+.sc-nest-door {
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sc-nest-name {
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+.sc-nest-title:focus-visible,
+.sc-nest-door:focus-visible {
+  outline: 3px solid var(--sc-ink);
+  outline-offset: -4px;
+}

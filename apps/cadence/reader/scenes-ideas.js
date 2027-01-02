@@ -88,7 +88,8 @@
   /** The same number of lines, but about equally long, so that no word stands alone on the last one. */
   function even(words, room) {
     let lines = wrap(words, room)
-    for (let less = room - 0.5; lines.length > 1 && less > room / 2; less -= 0.5) {
+    const least = Math.max(room / 2, widest(text(words).split(/[ \t\r\n]+/)))
+    for (let less = room - 0.5; lines.length > 1 && less > least; less -= 0.5) {
       const next = wrap(words, less)
       if (next.length > lines.length) break
       lines = next
@@ -1376,7 +1377,500 @@
     }
   }
 
+  // ---- passage: a few sentences of the book, read closely
+
+  // The sheet of paper, the words of the book on it, and the margin for the notes.
+  const SHEET = { x: 40, y: 18, w: 1120, h: 584 },
+    PRINT = { x: 118, w: 616, top: 54, bottom: 566 },
+    MARGIN = { x: 806, w: 316, top: 50, bottom: 570 }
+
+  /** What can be used of a passage. A mark knows from where to where it goes in the quotation, or -1 if it is not there. */
+  function passageParts(scene) {
+    const quote = text(scene?.quote)
+    const marks = keyed(scene?.marks).slice(0, 5).map((mark) => {
+      const words = text(mark.words),
+        at = !words ? -1 : Number.isInteger(mark.at) && quote.startsWith(words, mark.at) ? mark.at : quote.indexOf(words)
+      return { k: String(mark.k), words, at, end: at < 0 ? -1 : at + words.length, note: text(mark.note) }
+    })
+    return { quote, marks, by: text(scene?.by), page: number(scene?.ref?.p, 0) }
+  }
+
+  /** What is marked after step n, and which marks the step is about. */
+  function passageState(scene, n) {
+    const keys = passageParts(scene).marks.map(({ k }) => k),
+      story = storyOf(scene, keys),
+      { on, now } = story[placeIn(story, n)]
+    return { on: keys.filter((k) => on.has(k)), now: keys.filter((k) => now.has(k)) }
+  }
+
+  /**
+   * The notes in the margin: each as near to its words as the others allow. `spots` says for every mark where its
+   * words end, {x, y}, or null. Returns {size, together, notes: {k: {lines, y, h}}}. When there are too
+   * many words for all notes at once, `together` is false, and each step shows only its own.
+   */
+  function passageLayout(marks, spots, bottom = MARGIN.bottom) {
+    const GAP = 18,
+      room = bottom - MARGIN.top,
+      written = (size, some) =>
+        some.map((mark) => {
+          const lines = even(mark.note, (MARGIN.w - 4) / size)
+          return { ...mark, size, lines, h: Math.max(1, lines.length) * Math.round(size * 1.26) }
+        }),
+      fits = (notes) => sum(notes.map(({ h }) => h)) + GAP * (notes.length - 1) <= room,
+      size = [28, 26, SMALLEST].find((size) => fits(written(size, marks)))
+    return { together: !!size, place: size ? () => stack(written(size, marks)) : (some) => stack(written([28, 26].find((size) => fits(written(size, some))) || SMALLEST, some)) }
+
+    function stack(notes) {
+      // In the order of the words, as far as there is room.
+      const order = notes.sort((a, b) => (spots.get(a.k)?.y ?? 0) - (spots.get(b.k)?.y ?? 0) || (spots.get(a.k)?.x ?? 0) - (spots.get(b.k)?.x ?? 0))
+      while (!fits(order)) order.pop()
+      let y = MARGIN.top
+      for (const note of order) {
+        const wanted = spots.get(note.k) ? spots.get(note.k).y - note.h / 2 : y
+        note.y = Math.max(y, wanted)
+        y = note.y + note.h + GAP
+      }
+      // What went too far down comes back up and pushes the others.
+      let end = bottom
+      for (const note of [...order].reverse()) {
+        note.y = Math.min(note.y, end - note.h)
+        end = note.y - GAP
+      }
+      return new Map(order.map((note) => [note.k, note]))
+    }
+  }
+
+  /** One stroke of a pen under a line of words. It is never quite straight, but the same each time. */
+  function penStroke({ x0, x1, y }, seed) {
+    const w = x1 - x0,
+      bend = [1.9, -1.4, 1.2, -2.1, 1.6][seed % 5],
+      rise = [-1.6, 0.8, -0.9][seed % 3],
+      at = (share, off) => round(x0 - 3 + (w + 7) * share) + ' ' + round(y + off)
+    return {
+      d: 'M' + at(0, 1) + 'C' + at(0.16, 1 + bend) + ' ' + at(0.34, -bend) + ' ' + at(0.52, rise * 0.4) + 'S' + at(0.86, bend) + ' ' + at(1, rise),
+      length: w + 8,
+      end: { x: x1 + 4, y: y + rise },
+    }
+  }
+  /** The thin line from the end of a stroke to its note: below the words that still follow, and then across the margin. */
+  function penLeader(from, band, note) {
+    const edge = PRINT.x + PRINT.w + 12,
+      to = MARGIN.x - 16,
+      goal = limit(band, note.y + 10, note.y + note.h - 10),
+      turn = Math.min(from.x + 26, edge),
+      at = (x, y) => round(x) + ' ' + round(y)
+    return {
+      d: 'M' + at(from.x, from.y) + 'Q' + at(from.x + 9, band) + ' ' + at(turn, band) + 'L' + at(edge, band) + 'C' + at(mix(edge, to, 0.5), band) + ' ' + at(mix(edge, to, 0.45), goal) + ' ' + at(to, goal),
+      length: to - from.x + Math.abs(goal - band) * 0.7 + 6,
+    }
+  }
+
+  /** A passage in words: the quotation itself, and then what was marked in it and why. */
+  const heardPassage = ({ quote, by, marks }, state) => [
+    '“' + quote.replace(/\s+/g, ' ') + '”' + (by && ', ' + by),
+    ...marks.filter(({ k }) => state.on.includes(k)).map(({ words, note }) => 'Marked: “' + words.replace(/\s+/g, ' ') + '”' + (note && ': ' + note)),
+  ]
+
+  function drawPassage(view, scene) {
+    const parts = passageParts(scene),
+      { quote, marks } = parts
+    view.stage.append(place(make('div', 'sc-read-sheet'), SHEET))
+    const lines = lineLayer(view),
+      print = place(make('div', 'sc-read-print'), PRINT),
+      pieces = []
+    // The quotation is cut where a mark begins or ends, so that each piece can have a look of its own.
+    const edges = [...new Set(marks.flatMap(({ at, end }) => (at < 0 ? [] : [at, end])))].sort((a, b) => a - b)
+    let start = 0
+    for (const paragraph of quote.split('\n')) {
+      const line = make('p', 'sc-read-paragraph'),
+        end = start + paragraph.length,
+        cuts = [start, ...edges.filter((edge) => edge > start && edge < end), end]
+      for (let i = 1; i < cuts.length; i++) {
+        const [from, to] = [cuts[i - 1], cuts[i]],
+          element = make('span', 'sc-read-piece', quote.slice(from, to))
+        pieces.push({ element, keys: marks.filter((mark) => mark.at <= from && mark.end >= to && to > from).map(({ k }) => k) })
+        line.append(element)
+      }
+      print.append(line)
+      start = end + 1
+    }
+    if (parts.by) print.append(make('p', 'sc-read-by', '— ' + parts.by))
+    view.stage.append(print)
+    if (parts.page > 0) view.stage.append(make('div', 'sc-read-folio', 'page ' + parts.page))
+
+    const things = new Map()
+    for (const { k } of marks) {
+      const note = make('div', 'sc-read-note'),
+        group = shape('g', { class: 'sc-read-pen' })
+      view.stage.append(note)
+      lines.append(group)
+      things.set(k, { note, group, strokes: [], leader: null, end: null })
+    }
+
+    let plan = passageLayout(marks, new Map()),
+      size = 32,
+      state = null
+    // The words are set in the largest letters that leave them on the sheet. Only the page knows where its lines
+    // break, so the strokes are made when that is settled.
+    view.fit.push(() => {
+      for (size of [44, 40, 37, 34, 32, 30, 28, 26]) {
+        print.style.fontSize = size + 'px'
+        if (print.offsetHeight <= PRINT.bottom - PRINT.top) break
+      }
+      print.style.top = round(limit((SHEET.y * 2 + SHEET.h - print.offsetHeight) / 2, PRINT.top, 190)) + 'px'
+      const stage = view.stage.getBoundingClientRect(),
+        scale = stage.width / W || 1,
+        spots = new Map()
+      marks.forEach(({ k }, i) => {
+        const rows = []
+        for (const { element, keys } of pieces) {
+          if (!keys.includes(k)) continue
+          for (const box of element.getClientRects?.() || []) {
+            const row = { x0: (box.left - stage.left) / scale, x1: (box.right - stage.left) / scale, y: (box.bottom - stage.top) / scale - size * 0.1 }
+            if (row.x1 - row.x0 < 2) continue
+            const same = rows.find((other) => Math.abs(other.y - row.y) < size / 2)
+            if (same) Object.assign(same, { x0: Math.min(same.x0, row.x0), x1: Math.max(same.x1, row.x1) })
+            else rows.push(row)
+          }
+        }
+        const thing = things.get(k)
+        thing.strokes = rows.map((row, n) => {
+          const { d, length, end } = penStroke(row, i * 2 + n)
+          const path = shape('path', { class: 'sc-read-stroke', d, pathLength: round(length) })
+          thing.group.append(path)
+          thing.end = { ...end, line: row.y }
+          return { path, length }
+        })
+        if (thing.end) spots.set(k, thing.end)
+      })
+      plan = passageLayout(marks, spots, parts.page > 0 ? MARGIN.bottom - 34 : MARGIN.bottom)
+      if (state) show(state, true)
+    })
+
+    /** Draw so much of some lines, one after the other: 0 is nothing and 1 is all of them. */
+    function trace(strokes, share) {
+      let left = share * sum(strokes.map(({ length }) => length))
+      for (const { path, length } of strokes) {
+        const drawn = limit(left, 0, length)
+        path.setAttribute('stroke-dasharray', round(drawn) + ' ' + Math.ceil(length + 9))
+        path.setAttribute('opacity', drawn > 0.5 ? 1 : 0)
+        left -= length
+      }
+    }
+
+    const shown = new Set()
+    function show(next, instant) {
+      state = next
+      const about = (k) => state.now.includes(k),
+        fresh = state.on.filter((k) => !shown.has(k)),
+        // Where there is no room for all notes, only those of this step stand in the margin.
+        noted = marks.filter(({ k }) => state.on.includes(k) && (plan.together || about(k))),
+        notes = plan.place(plan.together ? marks : noted)
+      for (const { element, keys } of pieces) {
+        element.classList.toggle('sc-read-now', keys.some(about) && !fresh.some((k) => keys.includes(k)))
+        element.classList.toggle('sc-read-was', keys.some((k) => state.on.includes(k)))
+      }
+      print.classList.toggle('sc-read-dim', state.now.length > 0)
+      for (const [k, thing] of things) {
+        const here = state.on.includes(k) && !fresh.includes(k),
+          note = notes.get(k),
+          stands = !!note && noted.some((mark) => mark.k === k)
+        if (!here) shown.delete(k)
+        thing.leader?.path.remove()
+        thing.leader = null
+        if (stands && thing.end) {
+          // Two leaders on the same line of print run side by side.
+          const same = marks.filter((mark) => Math.abs((things.get(mark.k).end?.line ?? -99) - thing.end.line) < size / 2),
+            order = same.sort((a, b) => things.get(a.k).end.x - things.get(b.k).end.x).findIndex((mark) => mark.k === k),
+            { d, length } = penLeader(thing.end, thing.end.line + size * 0.24 + (order - (same.length - 1) / 2) * 4, note)
+          thing.leader = { path: shape('path', { class: 'sc-read-leader', d, pathLength: round(length) }), length }
+          thing.group.append(thing.leader.path)
+          trace([thing.leader], here ? 1 : 0)
+        }
+        trace(thing.strokes, here ? 1 : 0)
+        if (stands) {
+          thing.note.textContent = note.lines.join('\n')
+          thing.note.style.fontSize = note.size + 'px'
+          place(thing.note, { x: MARGIN.x, y: note.y, w: MARGIN.w, h: note.h })
+        }
+        for (const element of [thing.note, thing.group]) element.classList.toggle('sc-read-now', about(k))
+        thing.note.classList.toggle('sc-read-on', here && stands)
+      }
+      say(view, heardPassage(parts, state))
+
+      // First the pen runs under the words, then out to the margin, and then the note is there.
+      let clock = 0
+      const turns = fresh.map((k) => {
+        const thing = things.get(k),
+          under = thing.strokes.length ? limit(sum(thing.strokes.map(({ length }) => length)) * 0.9, 260, 700) : 0,
+          out = thing.leader ? 280 : 0,
+          from = clock
+        clock += under + out + 80
+        return { k, thing, from, under, out }
+      })
+      const total = Math.min(clock, 1700)
+      animate(view, total, instant, (p) => {
+        const time = p * clock
+        for (const { k, thing, from, under, out } of turns) {
+          const share = (start, lasts) => (p === 1 ? 1 : limit((time - start) / (lasts || 1), 0, 1))
+          if (p < 1 && time < from) continue
+          trace(thing.strokes, share(from, under))
+          if (thing.leader) trace([thing.leader], share(from + under, out))
+          for (const { element, keys } of pieces) if (keys.includes(k)) element.classList.toggle('sc-read-now', about(k))
+          if (share(from + under + out * 0.6, 1) < 1) continue
+          shown.add(k)
+          thing.note.classList.toggle('sc-read-on', notes.has(k) && noted.some((mark) => mark.k === k))
+        }
+      })
+    }
+    view.after = (now, instant, step) => show(passageState(scene, step), instant)
+  }
+
+  // ---- nest: levels inside levels, and a camera that goes into them
+
+  const STRIP = 42, // the edge of an outer level that stays visible above the inner one: its name stands there
+    CRUMB = 26, // the size of that name
+    PAD = 24
+
+  function nestParts(scene) {
+    return keyed(scene?.levels)
+      .slice(0, 5)
+      .map(({ k, label, note, also }) => ({ k: String(k), label: text(label), note: text(note), also: list(also).map(text).filter(Boolean).slice(0, 3) }))
+  }
+
+  /**
+   * Which levels were visited until step n, and in which one the camera is: the one that the step names last. A
+   * step that names an outer level goes back out to it. `focus` is -1 before the first step.
+   */
+  function nestState(scene, n) {
+    const keys = nestParts(scene).map(({ k }) => k),
+      steps = list(scene?.steps),
+      // Nobody gets into an inner level without passing the outer ones.
+      story = storyOf(scene, keys, (k) => keys.slice(0, keys.indexOf(k))),
+      at = placeIn(story, n)
+    let focus = -1
+    story.slice(1, at + 1).forEach(({ on }, i) => {
+      const named = list(steps[i]?.show).map(String).filter((k) => keys.includes(k)),
+        fresh = keys.findLastIndex((k) => on.has(k) && !story[i].on.has(k))
+      focus = named.length ? Math.max(keys.indexOf(named.at(-1)), i === steps.length - 1 ? fresh : -1) : fresh >= 0 ? fresh : Math.max(focus, 0)
+    })
+    const { on, now } = story[at]
+    return { on: keys.filter((k) => on.has(k)), now: keys.filter((k) => now.has(k)), focus }
+  }
+
+  /**
+   * Where everything stands. Every level has a `frame`, which it fills while the camera is in it or deeper, and
+   * inside the frame of the level around it a `slot`, where it is seen from outside. Both have the same shape, so
+   * the camera only has to enlarge. The rest is counted from the corner of the frame that it stands in.
+   */
+  function nestLayout(scene) {
+    const levels = nestParts(scene).map((level, j, all) => {
+      const frame = { x: 36 + 14 * j, y: 24 + STRIP * j, w: W - 2 * (36 + 14 * j), h: H - 48 - (STRIP + 12) * j },
+        room = frame.w - 2 * PAD,
+        last = j === all.length - 1,
+        size = Math.min(last ? 60 : 52, room / Math.max(1, ems(level.label) * 1.02)),
+        noteSize = [last ? 34 : 30, 28, 26].find((size) => wrap(level.note, room / size).length < 2) || 26,
+        lines = even(level.note, room / noteSize),
+        words = lines.length * Math.round(noteSize * 1.3),
+        high = size * 1.2 + words
+      // In the innermost level nothing else follows, so its words stand in the middle.
+      return {
+        ...level,
+        frame,
+        title: { size, x: last ? 0 : PAD, y: last ? (frame.h - high) / 2 - 8 : 12 },
+        words: { lines, size: noteSize, y: (last ? (frame.h - high) / 2 - 8 : 12) + size * 1.2, h: words, centred: last },
+      }
+    })
+    levels.slice(1).forEach((inner, j) => {
+      const outer = levels[j],
+        top = outer.words.y + outer.words.h + 18,
+        free = outer.frame.h - PAD - top,
+        share = Math.min(inner.also.length ? 0.45 : 0.54, free / inner.frame.h),
+        w = inner.frame.w * share,
+        h = inner.frame.h * share,
+        x = (outer.frame.w - w) / 2,
+        y = top + (free - h) / 2,
+        beside = x - 2 * PAD
+      // What else is there: one on the right, one on the left, and a third under the first.
+      const places = [[1, 0], [-1, 0], [1, 1]].slice(0, inner.also.length),
+        both = inner.also.length > 2
+      inner.slot = { x, y, w, h }
+      inner.door = fitted(inner.label, w - 2 * PAD, h - 20, [40, 36, 32, 28, SMALLEST])
+      outer.others = inner.also.map((label, i) => {
+        const [side, row] = places[i],
+          high = side > 0 && both ? (h - 16) / 2 : h
+        return {
+          label,
+          ...fitted(label, beside - 24, high - 8, [28, 26, SMALLEST]),
+          x: side > 0 ? x + w + PAD : PAD,
+          y: y + row * (high + 16),
+          w: beside,
+          h: high,
+        }
+      })
+    })
+    return { levels }
+
+    /** A label in the largest of these letters with which it stays in its box. */
+    function fitted(label, w, h, sizes) {
+      const size = sizes.find((size) => ems(longestWord(label)) * size <= w && wrap(label, w / size).length * size * 1.2 <= h) || sizes.at(-1)
+      return { size, lines: even(label, w / size) }
+    }
+    function longestWord(label) {
+      return label.split(/\s+/).reduce((a, b) => (ems(b) > ems(a) ? b : a), '')
+    }
+  }
+
+  /**
+   * What the camera sees at `at`: 1 is inside level 1, and 1.5 is half way from there into level 2. Returns the
+   * frame of each level as it is then on the stage.
+   */
+  function nestCamera({ levels }, at) {
+    const seen = []
+    levels.forEach(({ frame, slot }, j) => {
+      if (at >= j) return seen.push({ ...frame, zoom: 1 })
+      // Inside its outer level, which may itself still be seen from outside. Going in, each moment enlarges by the
+      // same factor, so the way feels even.
+      const outer = seen[j - 1],
+        grow = frame.w / slot.w,
+        zoom = at > j - 1 ? grow ** (at - j + 1) : 1,
+        fixed = (axis) => {
+          const from = levels[j - 1].frame[axis] + slot[axis]
+          return grow > 1.001 ? (from * grow - frame[axis]) / (grow - 1) : from
+        },
+        on = (axis) =>
+          at > j - 1
+            ? fixed(axis) + (levels[j - 1].frame[axis] + slot[axis] - fixed(axis)) * zoom
+            : outer[axis] + slot[axis] * outer.zoom
+      const w = at > j - 1 ? slot.w * zoom : slot.w * outer.zoom
+      seen.push({ x: on('x'), y: on('y'), w, h: (w * frame.h) / frame.w, zoom: w / frame.w })
+    })
+    return seen
+  }
+
+  function drawNest(view, scene) {
+    const plan = nestLayout(scene),
+      { levels } = plan,
+      RIM = 3, // the border of a frame, from whose inner edge the page counts
+      parts = []
+    view.interactive = true
+    view.stage.setAttribute('role', 'group')
+    view.stage.setAttribute('aria-label', text(scene.title) || 'Levels inside each other')
+    let around = view.stage
+    levels.forEach((level, j) => {
+      const tone = j ? view.tone(level.label, j - 1) : '',
+        frame = make('div', 'sc-nest-frame' + tone),
+        world = make('div', 'sc-nest-world'),
+        words = block('sc-nest-words' + (level.words.centred ? ' sc-nest-centred' : ''), level.words.lines),
+        title = make('button', 'sc-nest-title'),
+        door = make('button', 'sc-nest-door')
+      place(world, { x: -RIM, y: -RIM, w: level.frame.w, h: level.frame.h })
+      place(words, { x: PAD, y: level.words.y, w: level.frame.w - 2 * PAD })
+      words.style.fontSize = level.words.size + 'px'
+      world.append(words)
+      const others = (level.others || []).map((other) => {
+        const box = place(block('sc-nest-other', other.lines), other)
+        box.style.fontSize = other.size + 'px'
+        world.append(box)
+        return box
+      })
+      title.type = door.type = 'button'
+      title.append(make('span', 'sc-nest-back', '‹'), make('span', '', level.label))
+      title.style.fontSize = level.title.size + 'px'
+      if (level.words.centred) Object.assign(title.style, { width: level.frame.w + 'px', textAlign: 'center' })
+      title.addEventListener('click', () => go(j))
+      if (level.door) {
+        const name = block('sc-nest-name', level.door.lines)
+        name.style.fontSize = level.door.size + 'px'
+        door.append(name)
+        door.addEventListener('click', () => go(j))
+      }
+      frame.append(world, title, door)
+      around.append(frame)
+      parts.push({ frame, world, words, others, title, door })
+      around = frame
+    })
+
+    let at = 0, // where the camera is
+      state = nestState(scene, -1)
+    const ramp = (t, from, to) => limit((t - from) / (to - from), 0, 1)
+    const fade = (element, share) => {
+      element.style.opacity = round(share)
+      element.style.visibility = share > 0.01 ? '' : 'hidden'
+    }
+
+    /** Everything as the camera sees it from there. */
+    function look(from) {
+      at = from
+      const seen = nestCamera(plan, at)
+      levels.forEach((level, j) => {
+        const { frame, world, words, others, title, door } = parts[j],
+          box = seen[j],
+          outer = j ? { x: seen[j - 1].x + RIM, y: seen[j - 1].y + RIM } : { x: 0, y: 0 },
+          t = at - j // below 0 the level is seen from outside, and above 0 the camera goes on into the next
+        place(frame, { x: box.x - outer.x, y: box.y - outer.y, w: box.w, h: box.h })
+        fade(frame, state.focus < 0 ? 0 : j ? ramp(t, -1.55, -1) : 1)
+        const inner = levels[j + 1]
+        let zoom = box.zoom,
+          x = 0,
+          y = 0
+        if (t > 0 && inner) {
+          // The world around the next level grows with it and leaves over the edge of the frame.
+          zoom = seen[j + 1].w / inner.slot.w
+          x = seen[j + 1].x - box.x - inner.slot.x * zoom
+          y = seen[j + 1].y - box.y - inner.slot.y * zoom
+        }
+        world.style.transform = 'translate(' + round(x) + 'px,' + round(y) + 'px) scale(' + zoom.toFixed(4) + ')'
+        fade(world, t <= 0 ? ramp(t, -0.5, 0) : 1 - ramp(t, 0.6, 0.98))
+        // The words go first, or they would run through the name while both move.
+        fade(words, 1 - ramp(t, 0, 0.12))
+        for (const other of others) fade(other, 1 - ramp(t, 0.5, 0.95))
+        // The name is large while the camera is here. Later it stands small in the strip above the next level.
+        const small = t > 0 ? ramp(t, 0, 0.8) : 0,
+          size = mix(box.zoom, CRUMB / level.title.size, small),
+          spot = { x: mix(level.title.x * box.zoom, 40, small), y: mix(level.title.y * box.zoom, 6, small) }
+        title.style.transform = 'translate(' + round(spot.x - RIM) + 'px,' + round(spot.y - RIM) + 'px) scale(' + size.toFixed(4) + ')'
+        fade(title, ramp(t, -0.5, 0))
+        title.classList.toggle('sc-nest-crumb', t > 0.5)
+        fade(door, 1 - ramp(t, -1, -0.6))
+        if (level.slot) door.style.transform = 'scale(' + (box.w / level.slot.w).toFixed(4) + ')'
+      })
+    }
+    function travel(to, instant) {
+      const from = at,
+        far = Math.abs(to - from)
+      // A short look at where one is, and then the way. Two levels at once do not take twice as long.
+      animate(view, far ? 500 + 450 * far : 0, instant, (p) => look(mix(from, to, p)))
+      levels.forEach((level, j) => {
+        const { frame, title, door } = parts[j],
+          visited = state.on.includes(level.k)
+        frame.classList.toggle('sc-nest-here', j === to)
+        frame.classList.toggle('sc-nest-now', j === to && j === state.focus && state.now.includes(level.k))
+        title.disabled = j === to
+        if (j === to) title.setAttribute('aria-current', 'location')
+        else title.removeAttribute('aria-current')
+        title.setAttribute('aria-label', j < to ? 'Back out to ' + level.label : level.label)
+        // Where the lesson has not been yet, there is nothing to see.
+        door.disabled = !visited
+        door.setAttribute('aria-label', visited ? 'Into ' + level.label : level.label)
+      })
+    }
+    /** The learner goes somewhere. The next step brings the camera back to the lesson. */
+    function go(to) {
+      if (state.on.includes(levels[to].k)) travel(to)
+    }
+    view.after = (now, instant, step) => {
+      const first = state.focus < 0
+      state = nestState(scene, step)
+      // On an empty stage there is nowhere to come from.
+      if (first || state.focus < 0) look(Math.max(0, first && state.focus > 0 && !instant ? 0 : state.focus))
+      travel(Math.max(0, state.focus), instant)
+    }
+  }
+
   Scenes.add('timeline', { elements: ['events', 'links'], draw: drawTimeline })
   Scenes.add('argument', { elements: ['parts'], draw: drawArgument })
-  Object.assign(Scenes, { timelineState, timelineLayout, argumentState, argumentLayout })
+  Scenes.add('passage', { elements: ['marks'], draw: drawPassage })
+  Scenes.add('nest', { elements: ['levels'], draw: drawNest })
+  Object.assign(Scenes, { timelineState, timelineLayout, argumentState, argumentLayout, passageState, passageLayout, nestState, nestLayout, nestCamera })
 })()
