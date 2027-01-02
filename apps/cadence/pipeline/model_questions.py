@@ -22,7 +22,6 @@ from edition import Question
 from pdf_pages import clean
 from question_rules import (
     POINTER,
-    WORD,
     can_be_denied,
     contradicts,
     ideas,
@@ -103,7 +102,7 @@ def find_halves(passages):
         (passage, parts)
         for passage in passages
         if (parts := halves(passage.sentence))
-        and can_be_denied(WORD.findall(parts.answer))
+        and can_be_denied(parts.answer)
         and not (parts.kind == "why" and parts.answer_first)
     ]
 

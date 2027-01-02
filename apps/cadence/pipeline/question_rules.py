@@ -156,28 +156,42 @@ TELL_APART = frozenset(
 )
 
 
-def can_be_denied(words):
-    """Whether one of these words has a clear opposite, such as "more", "before", "not" or a number."""
-    return _turns_round(words) or not TELL_APART.isdisjoint(word.lower() for word in words)
+# What only may happen leaves room for something else to happen, so nothing contradicts it. May is a month.
+POSSIBLE = re.compile(r"\b(?:may|might|[Pp]erhaps|[Mm]aybe|[Pp]ossibly)\b")
 
 
-def _differing(one, other):
-    """The words that only one of two answers has."""
-    first, second = _said(one), _said(other)
-    return [word for word in _telling(one) if stem(word) not in second] + [
-        word for word in _telling(other) if stem(word) not in first
-    ]
+def can_be_denied(text):
+    """Whether a statement has a word with a clear opposite, such as "more", "before", "not" or a number."""
+    return _has_opposite(WORD.findall(text)) and not POSSIBLE.search(text)
 
 
-def contradicts(one, other):
-    """Whether two answers differ in a word with a clear opposite, so that not both can be right."""
-    return can_be_denied(_differing(one, other))
+def contradicts(answer, wrong):
+    """Whether a wrong answer surely is one, because it turns round what the right one says.
+
+    One that only leaves something out does not, because a part of what is right is right as well.
+    """
+    if POSSIBLE.search(f"{answer} {wrong}"):
+        return False
+    left_out, own = _only_in(answer, wrong), _only_in(wrong, answer)
+    if not own and not any(map(NEGATION.match, left_out)):
+        return False
+    return _has_opposite(left_out + own)
 
 
 def nearly_the_same(one, other):
     """Whether two answers are alike but for a word, as in "speaks Spanish" and "knows Spanish"."""
-    words = _differing(one, other)
-    return len(_telling(one)) > 2 >= len(words) > 0 and not can_be_denied(words)
+    words = _only_in(one, other) + _only_in(other, one)
+    return len(_telling(one)) > 2 >= len(words) > 0 and not _has_opposite(words)
+
+
+def _has_opposite(words):
+    return _turns_round(words) or not TELL_APART.isdisjoint(word.lower() for word in words)
+
+
+def _only_in(one, other):
+    """The words of an answer that the other one does not have."""
+    said = _said(other)
+    return [word for word in _telling(one) if stem(word) not in said]
 
 
 def is_about(question, asked, answer):

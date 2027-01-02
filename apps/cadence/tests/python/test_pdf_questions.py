@@ -523,6 +523,8 @@ class HalvesTests(unittest.TestCase):
         self.assertEqual(sorted(self.find(*asked)), sorted(asked))
         # To "the roots hold the sand" it wrote "the roots keep the sand" as a wrong answer.
         self.assertEqual(self.find(FOREST), [])
+        # What only may happen leaves room for other right answers.
+        self.assertEqual(self.find("If a colony loses its queen in summer, it might die within 90 days."), [])
         # Here it mostly asks for the first half, although that is the answer.
         self.assertEqual(self.find("The bees are never cold, so they stay in their cluster all winter."), [])
 
@@ -606,12 +608,18 @@ class HalvesTests(unittest.TestCase):
             ("The colony gets larger in May", "The colony gets smaller in May", True),
             ("The colony gets larger in May", "The workers leave the hive", True),
             ("The scouts cannot find a tree", "The scouts can find a tree", True),
+            ("The scouts do not fly at night", "The scouts fly at night", True),
             ("The colony needs 9 days", "The colony needs 20 days", True),
             ("The colony needs two days", "The colony needs three days", True),
             ("Both hives share the same queen", "Both hives share a different queen", True),
             # Another word for the same, and two things of which both can be true.
             ("The swarm leaves its old hive", "The swarm quits its old hive", False),
             ("The scouts cannot find a tree", "The scouts cannot find any honey", False),
+            # A part of what is right is right as well.
+            ("The colony gets larger and needs more honey", "The colony gets larger", False),
+            # Where something only may happen, something else may happen as well.
+            ("The swarm may leave before noon", "The swarm may leave after noon", False),
+            ("The swarm leaves before noon", "The swarm might leave after noon", False),
         ):
             with self.subTest(right, wrong=wrong):
                 self.assertEqual(contradicts(right, wrong), does)
