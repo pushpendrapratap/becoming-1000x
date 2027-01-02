@@ -8,7 +8,7 @@
   const until = async (ready, message) => {
     for (let i = 0; i < 200; i++) {
       if (ready()) return
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await window.sheetTest.wait(100)
     }
     throw Error(message)
   }

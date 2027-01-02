@@ -2,7 +2,7 @@
 // file explained and then the whole project, all in the real window. run.sh starts this with
 // CADENCE_TUTOR=claude, so no account is used and nothing leaves the Mac.
 ;(async () => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const { wait } = window.sheetTest
   const sendTest = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const report = (value) => sendTest('report', { value })
   const assert = (ok, msg) => {

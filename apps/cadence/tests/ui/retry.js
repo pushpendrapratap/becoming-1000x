@@ -1,7 +1,7 @@
 // Rejected answers stay editable, and two misses always leave a way forward. Uses Apple Intelligence.
 ;(async () => {
   const report = (value) => webkit.messageHandlers.cadence.postMessage({ op: 'report', value })
-  const wait = (t) => new Promise((resolve) => setTimeout(resolve, t))
+  const { wait } = window.sheetTest
   let errors = 0
   const check = (ok, name) => {
     if (!ok) errors++

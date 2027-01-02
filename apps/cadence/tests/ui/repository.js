@@ -1,6 +1,6 @@
 // Import a repository from the welcome page, study it, then reopen it with progress intact.
 ;(async () => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const { wait } = window.sheetTest
   const sendTest = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const report = (value) => sendTest('report', { value })
   const assert = (ok, msg) => {

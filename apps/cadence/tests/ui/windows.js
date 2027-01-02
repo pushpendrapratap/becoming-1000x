@@ -8,7 +8,7 @@
 //   PDF                              second window: speak, bookmark, close
 //   repository with a bookmark       first window again, reloaded from disk: check what was saved
 ;(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { wait } = window.sheetTest
   const tell = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const assert = (ok, what) => {
     if (!ok) throw Error(what)
@@ -121,8 +121,12 @@
     // Long enough for the first window to notice this one and start speaking.
     await wait(3000)
     au.muted = true
-    start()
-    await wait(800)
+    // The first window may begin its passage again at this very moment, which silences this one. It is quiet for
+    // good once it has heard from this one.
+    for (let i = 0; i < 3 && !playing; i++) {
+      start()
+      await wait(800)
+    }
     assert(playing, 'the second window speaks')
     pause()
     await wait(500)

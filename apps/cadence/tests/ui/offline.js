@@ -49,7 +49,7 @@
       check(S.cards[ch + '-3'].lastReview.length === 4, 'review history')
       closePanel()
       report('PASS chapter ' + ch)
-      await new Promise((resolve) => setTimeout(resolve, 40))
+      await window.sheetTest.wait(40)
     }
     report('OFFLINE COMPLETE ' + decisions)
   } catch (e) {

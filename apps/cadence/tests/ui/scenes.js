@@ -3,14 +3,7 @@
 // words end up, so tests/js cannot check this. run.sh puts the lessons into window.sampleLessons.
 // To look at the same scenes yourself, open tests/lessons/demo.html as it describes.
 ;(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  /** Lets the page finish what it is doing. While the screen is locked, a timer takes seconds and a message does not. */
-  const turn = () =>
-    new Promise((resolve) => {
-      const { port1, port2 } = new MessageChannel()
-      port1.onmessage = resolve
-      port2.postMessage('')
-    })
+  const { turn, wait } = window.sheetTest
   const tell = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const SMALLEST = 10.4 // pixels. Below this, words in a picture are hard to read.
   const WIDTHS = [800, 1200] // of the picture, in the smallest window and in a large one

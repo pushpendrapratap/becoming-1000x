@@ -6,7 +6,7 @@
     send('report', { value: 'FAIL ' + event.reason })
     send('done')
   })
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { wait } = window.sheetTest
   const report = (value) => send('report', { value })
   const check = (ok, what) => report((ok ? 'PASS ' : 'FAIL ') + what)
   await wait(400)

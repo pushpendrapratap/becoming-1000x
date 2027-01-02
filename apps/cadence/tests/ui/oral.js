@@ -1,7 +1,7 @@
 // A spoken answer: Whisper transcription, then grading by Apple Intelligence. Takes a few minutes.
 ;(async () => {
   const report = (value) => webkit.messageHandlers.cadence.postMessage({ op: 'report', value })
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { wait } = window.sheetTest
   const snap = async (name) => {
     await wait(280)
     send('snap', { name })

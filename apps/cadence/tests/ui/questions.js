@@ -5,7 +5,7 @@
   const waitFor = async (ready, failure) => {
     for (let i = 0; i < 300; i++) {
       if (ready()) return
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await window.sheetTest.wait(100)
     }
     throw Error(failure)
   }

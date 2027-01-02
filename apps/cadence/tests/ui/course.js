@@ -1,7 +1,7 @@
 // The hand-made edition end to end: playback, pauses, all visuals, labs, tests, resume after relaunch.
 ;(async () => {
   const report = (value) => webkit.messageHandlers.cadence.postMessage({ op: 'report', value })
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { wait } = window.sheetTest
   // The first narration takes a few seconds, because the voice model has to load.
   const until = async (ready) => {
     for (let i = 0; i < 300 && !ready(); i++) await wait(100)
@@ -39,9 +39,11 @@
       pause()
       report([S.i, S.at, S.voice, au.error?.message, au.duration])
       assert(S.i === 1 && S.at > 0 && S.voice === 'heart', 'real playback and automatic advance')
-      let pos = S.at
+      // For a moment after a pause the player only guesses where it stopped, and worse on a busy Mac.
       await wait(500)
-      assert(au.paused && Math.abs(pos - au.currentTime) < 0.08, 'stays paused')
+      const rest = au.currentTime
+      await wait(500)
+      assert(au.paused && au.currentTime === rest && Math.abs(S.at - rest) < 0.25, 'stays paused')
       mark()
       test(1)
       answer(1)

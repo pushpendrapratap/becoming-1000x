@@ -1,7 +1,7 @@
 // A failed save shows a warning that survives redraws, and Retry recovers it.
 // run.sh makes the edition's folder read-only until "BLOCKED", then launches a second time.
 ;(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { wait } = window.sheetTest
   const report = (value) => send('report', { value })
   await wait(400)
   if (S.notes.retryDemo) {

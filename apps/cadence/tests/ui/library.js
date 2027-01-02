@@ -1,6 +1,6 @@
 // Import a PDF from the welcome page, study it, then reopen it with progress intact.
 ;(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const { wait } = window.sheetTest
   const tell = (op, data = {}) => window.webkit.messageHandlers.cadence.postMessage({ op, ...data })
   const assert = (ok, what) => {
     if (!ok) throw Error(what)
