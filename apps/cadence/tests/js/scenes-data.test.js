@@ -477,7 +477,7 @@ const busy = frozen([
       set: Object.fromEntries(range(0, 5).map((i) => ['a' + i, String(n * i).repeat(8)])),
     })),
   },
-  // Everything that stays from step to step: a new name, and a key.
+  // Everything that stays from step to step: a new name, a key, and a line between two boxes.
   {
     kind: 'track',
     title: 'Names and meanings',
@@ -486,6 +486,17 @@ const busy = frozen([
       { show: ['r'], do: [{ mark: 'r', at: [0], as: 'bad', means: 'lost' }] },
       { do: [{ name: 'r', text: 'Rebuilt' }] },
       { do: [{ mark: 'r', at: [1], as: 'old', means: 'before' }, { write: 'r', at: 0, text: 'c' }] },
+    ],
+  },
+  {
+    kind: 'trace',
+    title: 'One object',
+    code: ['a = []', 'b = a', 'b = [1]'],
+    vars: ['a', 'x', 'b'],
+    steps: [
+      { line: 1, set: { a: '[0]', x: '2' } },
+      { line: 2, set: { b: '[0]' }, same: ['a', 'b'] },
+      { line: 3, set: { b: '[1]' } },
     ],
   },
 ])
@@ -1027,6 +1038,37 @@ console.log('PASS a row of a track takes its new name, forwards and back')
   assert.ok(plan.w - 26 >= longest && plan.w > 1.25 * plan.h, 'the words stand in one line, as large as before')
 }
 console.log('PASS a cell is hardly wider than high, unless a text needs it')
+
+// ---- trace: two variables that hold one object
+{
+  const list = '[tea, milk]',
+    shorter = '[tea]'
+  const step = (line, set, more) => ({ line, set, ...more })
+  const scene = { kind: 'trace', title: 't', code: ['a', 'b', 'c', 'd'], vars: ['order', 'count', 'trial'], steps: [step(1, { order: list, count: '2' }), step(2, { trial: list }, { same: ['trial', 'order'] }), step(3, { order: shorter, trial: shorter }, { ask: true }), step(4, { trial: '[]' })] } // prettier-ignore
+  const same = (n) => Scenes.traceState(scene, n).same
+  assert.deepEqual([0, 1, 2, 3].map(same), [[], ['order', 'trial'], ['order', 'trial'], []])
+  const apart = { ...scene, steps: [step(1, { order: list, trial: list }), step(2, {}, { same: ['order', 'count'] })] }
+  assert.deepEqual(Scenes.traceState(apart, 1).same, [], 'equal values alone, or different ones, join nothing')
+
+  const view = draw(scene),
+    said = () => view.all('.sc-trace-one').map((one) => one.textContent).join() // prettier-ignore
+  const after = (n) => (view.apply(n, true), said())
+  assert.deepEqual([0, 1, 3, 1].map(after), ['', 'one object', '', 'one object'])
+  assert.match(view.heard(), /order and trial are one object/)
+  // The two boxes stand together, so the line between them crosses no other.
+  const [order, count, trial] = Scenes.traceLayout(scene).boxes
+  assert.ok(order.y < trial.y && trial.y < count.y)
+
+  // A step that sets one of them apart while its value is asked for does not give that away.
+  const split = { ...scene, steps: [...scene.steps.slice(0, 2), step(3, { trial: '[]' }, { ask: true })] }
+  const asked = draw(split)
+  asked.apply(2, true)
+  assert.equal(asked.all('.sc-trace-one').length, 1)
+  asked.all('.sc-trace-ask')[0].fire('click')
+  page.later(1000)
+  assert.equal(asked.all('.sc-trace-one').length, 0)
+}
+console.log('PASS variables that hold one object are joined until one of them is set to something else')
 
 // ---- Odd lessons: whatever a field holds, the page does not break
 {

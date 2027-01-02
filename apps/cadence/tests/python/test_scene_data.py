@@ -558,6 +558,24 @@ class MeaningTests(unittest.TestCase):
             ],
         )
 
+    def test_variables_that_hold_one_object(self):
+        first = dict(line=1, set=dict(total="[1]", price="[1]"))
+        scene, problems = checked(trace({**first, "same": ["total", "price"]}))
+        self.assertEqual((scene["steps"][0]["same"], problems), (["total", "price"], []))
+        for same, words in (
+            (["total"], "“same” must name two or more of the “vars”, not “[\"total\"]”."),
+            (["total", "sum"], "“same” must name two or more of the “vars”, not “[\"total\", \"sum\"]”."),
+        ):
+            scene, problems = checked(trace({**first, "same": same}))
+            self.assertEqual(("same" in scene["steps"][0], problems), (False, [words]))
+        scene, problems = checked(
+            trace(first, dict(line=3, set=dict(total="[2]"), same=["total", "price"]))
+        )
+        self.assertNotIn("same", scene["steps"][1])
+        self.assertEqual(
+            problems, ["“same” says that “total, price” hold one object, but their values differ."]
+        )
+
 
 class TraceTests(unittest.TestCase):
     def lines(self, *steps, context=None, **changes):

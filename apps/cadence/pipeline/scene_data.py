@@ -49,13 +49,12 @@ comes from other cells, "show" those.
    "steps": [{"say": "…", "show": ["r1"]},
              {"say": "…", "show": ["r2", "c2"], "do": [{"write": [2, 2], "value": "bb"}]}]}
 
-trace: up to 16 lines of code and one to six variables. A step runs one "line", counted from 1, and "set"
-gives the values that change, each up to 24 letters. "out" is what the line prints. "ask": true hides the
-new values, and the lesson waits until the learner has guessed: its "say" asks for them and does not name
-them. Steps have no "show". Follow one input, and compute every value
-before you write it. A step may skip what only repeats, if "set" then gives all that has changed by now. For a
-file of a repository give "path", "from", "to" and "anchor" instead of "code", as in a code scene. "line" is
-then the number in the file.
+trace: up to 16 lines of code and one to six variables. A step runs one "line", counted from 1; "set" gives
+the values that change, each up to 24 letters, and "out" is what the line prints. "ask": true hides the new
+values until the learner has guessed: its "say" asks for them without naming them. "same": ["a", "b"]: these
+hold one object, until one is set to something else. Steps have no "show". Follow one input and compute every
+value first. A step may skip repeats if "set" then gives all that changed. For a repository file give "path",
+"from", "to" and "anchor" instead of "code", as in a code scene; "line" is then the file's number.
   {"kind": "trace", "lang": "python", "code": ["total = 0", "for price in [4, 9]:", "    total += price"],
    "vars": ["price", "total"],
    "steps": [{"say": "…", "line": 1, "set": {"total": "0"}}, {"say": "…", "line": 2, "set": {"price": "4"}},
@@ -677,6 +676,7 @@ def _trace(raw, scene, context, notes):
     if never:
         notes.add(f"No step sets {_quoted(', '.join(never))}. Give a value, or leave it out of “vars”.")
     python = "py" in clean_text(raw.get("lang"), 20).lower() or str(raw.get("path")).endswith(".py")
+    held = {}  # what each variable holds by now
 
     def run(raw_step, step, notes):
         """Add the line that a step runs, the values it changes and what it prints."""
@@ -698,6 +698,11 @@ def _trace(raw, scene, context, notes):
             notes.add(f"A step needs “line”, the number of the line that runs, from {first or 1} to {last}.")
         if values:
             step["set"] = values
+        held.update(values)
+        if raw_step.get("same"):
+            same = _same(raw_step["same"], names, held, notes)
+            if same:
+                step["same"] = same
         if out is not None and out != "":
             step["out"] = _value(out, python, OUT, "The text in “out”", notes)
         if raw_step.get("ask") and values:
@@ -706,6 +711,18 @@ def _trace(raw, scene, context, notes):
             notes.add("A step has “ask” without “set”, so there is no value to guess.")
 
     return None, dict(extra=run)
+
+
+def _same(raw, names, held, notes):
+    """The variables that a step says hold one object, or None after a note."""
+    same = list(dict.fromkeys(clean_text(name, NAME) for name in _listed(raw)))
+    if len(same) < 2 or not set(same) <= set(names):
+        notes.add(f"“same” must name two or more of the “vars”, not {_quoted(raw)}.")
+    elif not all(name in held for name in same) or len({held[name] for name in same}) > 1:
+        notes.add(f"“same” says that {_quoted(', '.join(same))} hold one object, but their values differ.")
+    else:
+        return same
+    return None
 
 
 def _program(raw, scene, context, notes):

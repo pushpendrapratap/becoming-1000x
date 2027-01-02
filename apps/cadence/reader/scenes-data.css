@@ -524,6 +524,31 @@
   border-color: var(--sc-gold);
   box-shadow: 0 0 0 5px rgba(255, 198, 136, 0.22);
 }
+.sc-trace-name,
+.sc-trace-past {
+  transition: left var(--sc-enter) var(--sc-ease);
+}
+/* Two variables that hold one object. The layer lies over the board and must not take a click. */
+.sc-trace-same {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sc-trace-bracket path {
+  fill: none;
+  stroke: var(--sc-soft);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sc-trace-one {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  color: var(--sc-soft);
+  font-size: var(--sc-small);
+  line-height: 1.15;
+}
 .sc-trace-value {
   font:
     600 var(--sc-big) / 1.1 'SF Mono',

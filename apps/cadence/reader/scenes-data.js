@@ -1100,12 +1100,13 @@
   /**
    * After step n: the line that has just run, counted from 0 in the code that is shown, and the one before
    * it; what each variable holds, with its earlier values, the newest first; and all that was printed.
+   * `same` names the variables that hold one object, and `sameBefore` those that did before this step.
    */
   function traceState(scene, n) {
     const count = Math.min(list(scene?.code).length, MOST_CODE),
       names = [...new Set(list(scene?.vars).filter(isKey).map(String))].slice(0, MOST_VARS)
     const vars = names.map((name) => ({ name, value: '', before: [], changed: false, asked: false })),
-      state = { line: -1, last: -1, vars, out: [], printed: false }
+      state = { line: -1, last: -1, vars, out: [], printed: false, same: [], sameBefore: [] }
     for (const step of list(scene?.steps).slice(0, n + 1)) {
       state.last = state.line
       if (Number.isInteger(step?.line) && step.line > 0 && step.line <= count) state.line = step.line - 1
@@ -1120,8 +1121,24 @@
       }
       state.printed = !!text(step?.out)
       if (state.printed) state.out.push(text(step.out))
+      state.sameBefore = state.same
+      state.same = oneObject(vars, state.same, list(step?.same).map(String))
     }
     return state
+  }
+
+  /**
+   * The variables that hold one object after a step: those that the step names, or else those that did
+   * before, without the ones that were set to something else. Equal values alone never say this.
+   */
+  function oneObject(vars, before, named) {
+    const valueOf = (name) => vars.find((one) => one.name === name)?.value,
+      sharing = (names, value) => names.filter((name) => value && valueOf(name) === value),
+      claimed = vars.map((one) => one.name).filter((name) => named.includes(name))
+    if (claimed.length > 1 && sharing(claimed, valueOf(claimed[0])).length === claimed.length) return claimed
+    const untouched = before.find((name) => !vars.find((one) => one.name === name).changed),
+      left = sharing(before, valueOf(untouched ?? before[0]))
+    return left.length > 1 ? left : []
   }
 
   /** The lines as they are shown: a tab is four spaces, and what all lines are set in by is left out. */
@@ -1165,6 +1182,20 @@
     return new RegExp('(\\s+' + any.map((name) => `|(?<!${letter})${name}(?!${letter})`).join('') + ')', 'u')
   }
 
+  /**
+   * The order in which the variables stand: as the lesson names them, except that those which hold one object
+   * at some step stand together, so that the line between their boxes crosses no other box.
+   */
+  function standing(names, groups) {
+    const order = [...names]
+    for (const [first, ...others] of groups)
+      for (const [i, name] of others.entries()) {
+        order.splice(order.indexOf(name), 1)
+        order.splice(order.indexOf(first) + i + 1, 0, name)
+      }
+    return order
+  }
+
   /** Where the code and the variables of a trace stand and how large they are, for the whole scene. */
   function traceLayout(scene) {
     const lines = codeLines(scene),
@@ -1201,26 +1232,41 @@
       w = Math.min(widest, gutter + longest * MONO * size + 34),
       // If not all of the code fits, its frame is as high as some whole lines.
       h = Math.min(rows.length, Math.floor((tallest - 28) / lead)) * lead + 28,
-      x = (W - w - gap - side) / 2,
+      // What stands beside the name of a joined box reaches further right, so the picture stands further left.
+      groups = list(scene?.steps)
+        .map((_, i) => traceState(scene, i).same)
+        .filter((names) => names.length),
+      x = (W - w - gap - side - (groups.length ? 36 : 0)) / 2,
       y = top + (tallest - h) / 2,
       left = x + w + gap
 
     // Each variable has its name above its value. What was printed stands below them.
+    // Boxes that hold one object are joined by a line, and `band` is the room below the upper one for the
+    // words. Where there are too many variables for that, the words stand beside the box instead.
+    const names = vars.map((one) => one.name),
+      order = standing(names, groups),
+      room = (H - 72 - (out.length ? 130 : 0)) / Math.max(1, vars.length),
+      band = groups.length && room >= 124 ? 30 : 0,
+      crowded = groups.length > 0 && !band
+
     const printed = out.length ? 130 : 0,
-      each = Math.min(160, (H - 72 - printed) / Math.max(1, vars.length)),
-      box = Math.min(84, each - 38),
-      big = limit(Math.min((side - 120) / (letters * MONO), box * 0.6), SMALLEST, 50),
-      wide = limit(letters * MONO * big + 36, 110, side),
+      each = Math.min(160 + band, room),
+      box = Math.min(84, each - 38 - band),
+      big = limit(Math.min((side - (crowded ? 174 : 120)) / (letters * MONO), box * 0.6), SMALLEST, 50),
+      wide = limit(letters * MONO * big + 36, 110, crowded ? side - 130 : side),
       tall = vars.length * each + printed,
-      first = (H - tall) / 2
+      first = (H - tall) / 2,
+      slots = names.map((name) => first + order.indexOf(name) * each)
     return {
       ...{ x, y, w, h, size, lead, gutter, rows, lines, start, side, left, big },
-      boxes: vars.map((_, i) => ({ x: left, y: first + i * each + 32, w: wide, h: box })),
+      band,
+      order,
+      boxes: slots.map((at) => ({ x: left, y: at + 32, w: wide, h: box })),
       // Earlier values stand beside the value, or beside the name if the value takes all the width.
       past: vars.map(({ name }, i) => {
-        const free = Math.min(beforeAt(name), side * 0.6),
-          at = first + i * each
-        if (side - wide >= 110) return { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box }
+        const at = slots[i],
+          free = Math.min(beforeAt(name), side * 0.6)
+        if (!crowded && side - wide >= 110) return { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box }
         return { x: left + free, y: at - 2, w: side - free, h: 32 }
       }),
       out: printed ? { x: left, y: first + tall - 106, w: side, h: 106 } : null,
@@ -1305,9 +1351,32 @@
       board.append(put(label, { x: plan.left, y: plan.boxes[i].y - 34, w: plan.side }), box, past)
       const ink = thing({ x: 0, y: 0, o: 1 }, onStage(value)),
         old = thing({ x: 0, y: 0, o: 1 }, onStage(past))
-      return { box, value, past, ink, old, room: plan.past[i].w }
+      return { box, value, label, past, ink, old, room: plan.past[i].w }
     })
     const output = plan.out && board.appendChild(put(make('div', 'sc-trace-out'), plan.out))
+    // The line lies under the boxes, so that it never runs over what one of them holds.
+    const joint = make('div', 'sc-trace-same'),
+      bracket = thing({ x: 0, y: 0, o: 1 }, onStage(joint))
+    board.prepend(joint)
+    let tied = '' // the names that the line joins on the screen
+
+    /** Join the boxes of these variables with a line, and say what it means. */
+    function tie(names) {
+      joint.replaceChildren()
+      if (names.length < 2) return
+      const boxes = names
+          .map((name) => plan.boxes[vars.findIndex((one) => one.name === name)])
+          .sort((a, b) => a.y - b.y),
+        [upper] = boxes,
+        x = upper.x + 18,
+        lines = sheet('sc-trace-bracket')
+      const parts = boxes.slice(1).flatMap((box, i) => ['M', x, boxes[i].y + boxes[i].h, 'V', box.y])
+      lines.append(shape('path', { d: path(...parts) }))
+      const place = plan.band
+        ? { x: x + 14, y: upper.y + upper.h, w: 160, h: plan.band }
+        : { x: upper.x + upper.w + 12, y: upper.y + upper.h / 2 - 30, w: 90, h: 60 }
+      joint.append(lines, put(make('div', 'sc-trace-one', 'one object'), place))
+    }
 
     // A question stays answered once its "?" was clicked, also when the learner comes back to it.
     const answered = new Set()
@@ -1362,7 +1431,7 @@
         moves = []
       shown = n
       questions = []
-      for (const one of [cursor, slide, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
+      for (const one of [cursor, slide, bracket, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
       board.classList.toggle('sc-on', n >= 0)
       rows.forEach((row) => row.element.classList.toggle('sc-hit', row.line === line))
       wires.replaceChildren()
@@ -1432,8 +1501,30 @@
         }
       })
       if (output) doAt(moves, next && state.printed ? arrival : 0, () => print(state))
+      // While a value of theirs is asked for, the bracket stays as it was, or it would give the answer away.
+      const isAnswered = (i) => answered.has(n + ' ' + vars[i].name),
+        secret = state.vars.some(
+          (one, i) => one.asked && !isAnswered(i) && [...state.same, ...state.sameBefore].includes(one.name),
+        ),
+        same = secret ? state.sameBefore : state.same,
+        join = () => tie(same)
+      // The line runs through the names of the lower boxes, which therefore step to the right. So does what
+      // stands beside such a name, into the margin, so that it keeps its room.
+      const lower = plan.order.filter((name) => same.includes(name)).slice(1)
+      places.forEach(({ label, past }, i) => {
+        const indent = lower.includes(vars[i].name) ? 36 : 0,
+          beside = plan.past[i].y < plan.boxes[i].y
+        label.style.left = round(plan.left + indent) + 'px'
+        past.style.left = round(plan.past[i].x + (beside ? indent : 0)) + 'px'
+      })
+      if (next && tied !== same.join('\n')) replace(moves, bracket, arrival, join)
+      else {
+        doAt(moves, 0, join)
+        moveTo(moves, bracket, { o: 1, y: 0 }, 0, motion.mark)
+      }
+      tied = same.join('\n')
       play(view, moves, instant)
-      describe(view, n < 0 ? [] : traceWords(state, plan, (i) => answered.has(n + ' ' + vars[i].name)))
+      describe(view, n < 0 ? [] : traceWords({ ...state, same }, plan, isAnswered))
     }
   }
 
@@ -1441,13 +1532,14 @@
    * What has just happened, in words: "Line 3: b = a % b. a is 48. b is 12, before 18". A value that the
    * learner is asked for is not given away before `isAnswered(its place)`.
    */
-  function traceWords({ line, vars, out, printed }, { lines, start }, isAnswered = () => false) {
+  function traceWords({ line, vars, out, printed, same = [] }, { lines, start }, isAnswered = () => false) {
     const said = [line < 0 ? '' : 'Line ' + (start + line) + ': ' + lines[line].trim()]
     vars.forEach(({ name, value, before, changed, asked }, i) => {
       if (!value) return
       const now = asked && !isAnswered(i) ? 'asked for' : value
       said.push(name + ' is ' + now + (changed && before.length ? ', before ' + before[0] : ''))
     })
+    if (same.length) said.push(same.slice(0, -1).join(', ') + ' and ' + same.at(-1) + ' are one object')
     if (printed) said.push('It prints ' + out.at(-1))
     return said
   }
