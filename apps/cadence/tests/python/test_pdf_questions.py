@@ -86,6 +86,17 @@ HARBOUR = [
 ]
 
 
+# The same subject in German, of which the rules about words know nothing.
+STOCK = [
+    (1, "Der Winter"),
+    (1, "Im Winter bilden die Bienen eine dichte Traube, weil eine einzelne Biene allein erfriert."),
+    (2, "Die Königin sitzt in der Mitte der Traube und wird von den Arbeiterinnen mit Honig versorgt."),
+    (3, "Im späten Frühling teilt sich ein starkes Volk, und die alte Königin verlässt den Stock."),
+    (4, "Der Imker öffnet den Kasten selten, denn jede Störung kostet das Volk viel Wärme und Ruhe."),
+    (5, "Alte Waben werden dunkel und eng, deshalb ersetzt der Imker die Waben alle paar Jahre."),
+]
+
+
 def sentences(source):
     return [sentence for _, text in source for sentence in re.split(r"(?<=[.]) ", text)]
 
@@ -143,6 +154,12 @@ class TextTests(unittest.TestCase):
                     self.assertEqual(wrong[0] in "aeiou", q.answer[0] in "aeiou")
         # Finding 3 of the review: a pair that returns shows that the new word is the answer.
         self.assertEqual(len({word for q in questions for word in (q.answer, q.wrong, q.other)}), 12)
+
+    def test_a_missing_word_of_another_language_has_wrong_words_written_alike(self):
+        for q in self.ask(*STOCK):
+            self.assertNotEqual(q.reason, "Der Winter")
+            for wrong in (q.wrong, q.other):
+                self.assertEqual(wrong[0].isupper(), q.answer[0].isupper())
 
     def test_one_sentence(self):
         questions = self.ask((3, FOREST))
@@ -363,6 +380,49 @@ cat reply-$number
         questions, _, _ = self.ask()
         self.assertEqual(len({q.prompt for q in questions}), 4)
 
+    def test_a_text_that_is_declined_costs_one_round(self):
+        self.replies([None] * 4, [CLUSTER, QUEEN, DRONES, MITES])
+        program = self.helper.read_text()
+        decline = "[ $number = 0 ] && echo guardrailViolation >&2 && exit 1"
+        self.program(program.replace("cat reply-", f"{decline}\ncat reply-"))
+        questions, by_ai, printed = self.ask()
+        self.assertTrue(by_ai)
+        self.assertEqual(printed, "")
+        expected = [item["question"] for item in (CLUSTER, QUEEN, DRONES, MITES)]
+        self.assertEqual([q.prompt for q in questions], expected)
+
+    def test_questions_in_another_language_are_kept(self):
+        german = [
+            written(
+                "Warum bilden die Bienen im Winter eine Traube?",
+                "Eine einzelne Biene erfriert",
+                "Die Königin braucht Schutz vor Feinden",
+                "Der Stock ist im Winter zu klein",
+            ),
+            written(
+                "Was geschieht im Frühling mit einem starken Volk?",
+                "Es teilt sich",
+                "Es stirbt aus",
+                "Es schläft noch",
+            ),
+            written(
+                "Weshalb öffnet der Imker den Kasten so selten?",
+                "Das Volk verliert sonst Wärme",
+                "Die Bienen fliegen sonst alle fort",
+                "Der Honig wird sonst zu trocken",
+            ),
+            written(
+                "Warum werden Waben nach einigen Jahren ersetzt?",
+                "Sie werden dunkel und eng",
+                "Sie werden hell und weit",
+                "Sie schmelzen in der Sonne",
+            ),
+        ]
+        self.replies(german)
+        questions, by_ai, _ = self.ask(STOCK)
+        self.assertTrue(by_ai)
+        self.assertEqual([q.prompt for q in questions], [item["question"] for item in german])
+
     def test_the_model_reads_what_is_around_the_idea(self):
         self.replies([CLUSTER, QUEEN, DRONES, MITES])
         self.ask()
@@ -396,7 +456,7 @@ cat reply-$number
 
     def test_a_silent_model_is_explained(self):
         for message, program in (
-            ("is not available on this Mac", "exit 2"),
+            ("is not available at the moment", "exit 2"),
             ("declined (guardrailViolation)", "echo guardrailViolation >&2; exit 1"),
             ("gave a reply that cannot be read", "echo Sorry"),
             ("could not start", None),

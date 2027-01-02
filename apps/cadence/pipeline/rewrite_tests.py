@@ -62,7 +62,7 @@ def rewrite_tests(folder, use_ai=True):
     for number, source in enumerate(sources, 1):
         questions = _questions(stored[number])
         text = " ".join(text for _, text in source)
-        kept.append([q if q and (number in begun or not flaw(q, text)) else None for q in questions])
+        kept.append([q if q and (number in begun or _is_good(q, text)) else None for q in questions])
     asked = [q.reason for questions in kept[1:] for q in questions if q]
 
     rewritten = []
@@ -160,6 +160,10 @@ def _questions(test):
         other = row[5] if len(row) > 5 else ""
         questions.append(Question(page, label, prompt, answer, wrong, other, reason, misconception))
     return questions if _banks([questions])[1] == test else [None] * 4
+
+
+def _is_good(question, text):
+    return "____" not in question.prompt and not flaw(question, text)
 
 
 def _hides_a_fair_word(question, test):

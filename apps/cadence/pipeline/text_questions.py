@@ -44,7 +44,7 @@ class TextQuestions:
         self.pairs = {passage: pair for passage in passages if (pair := _pair(passage))}
         self.answers = [*self.pairs.values(), *_statements(passages)]
         self.nouns, self.familiar = _nouns(passages)
-        self.words = _common_words(passages)
+        self.words = _long_words(passages)
         # A word that the chapter also writes small is not a name.
         self.small = {word for passage in passages for word in WORD.findall(passage.sentence)}
         self.offered = set()  # answers, right and wrong
@@ -74,8 +74,14 @@ class TextQuestions:
         words = re.findall(r"\b[^\W\d_]+\b", passage.sentence) or passage.sentence.split()
         fresh = [word for word in words if stem(word) not in self.hidden]
         word = max(fresh or words, key=lambda word: (word.lower() not in COMMON, len(word)))
-        present = set(map(stem, words)) | self.hidden
-        wrong = [other for other in self.words if stem(other) not in present]
+        taken = set(map(stem, words)) | self.hidden
+
+        def distance(other):
+            # In German a capital shows a noun, and everywhere it shows a name.
+            alike = other[0].isupper() == word[0].isupper()
+            return not alike, abs(len(other) - len(word)) // 3, -self.words[other]
+
+        wrong = sorted((other for other in self.words if stem(other) not in taken), key=distance)
         wrong += [other for other in FILLERS if other != word.lower()]
         return self._hide(passage, word, list(dict.fromkeys(wrong)))
 
@@ -454,14 +460,14 @@ def _nouns(passages):
     return places, familiar
 
 
-def _common_words(passages):
-    words = Counter(
-        word.lower()
+def _long_words(passages):
+    """How often the text uses each word of five letters or more, as it is written there."""
+    return Counter(
+        word
         for passage in passages
         for word in re.findall(r"\b[^\W\d_]{5,}\b", passage.sentence)
-        if word.islower() and word not in COMMON
+        if word.lower() not in COMMON
     )
-    return [word for word, _ in words.most_common(40)]
 
 
 def _gaps(sentence, familiar):

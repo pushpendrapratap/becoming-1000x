@@ -40,6 +40,7 @@ from text_questions import TextQuestions
 SECONDS_PER_CHAPTER = 80
 MOST_ROUNDS = 2  # of asking the model about a chapter, so that an import takes minutes
 UNFIT = -100  # the worth of a sentence that is too short or too long to ask about
+USUAL_LENGTH = 140  # characters of a sentence that says something in full
 MOST_AROUND = 500  # characters around a sentence. Four of these have to fit the small model
 FIELDS = ("question", "answer", "wrong", "other", "reason", "misconception")
 LONGEST_PART = 300  # characters of a question, an answer or a reason, which the practice page shows
@@ -55,6 +56,10 @@ class Passage(NamedTuple):
 
 class NoReply(Exception):
     """Apple Intelligence wrote nothing. The text completes "Apple Intelligence ..."."""
+
+
+class Refused(NoReply):
+    """The same, but because of the text it was given. It may still write about another."""
 
 
 def write_questions(source, use_ai, avoid=(), keep=(None,) * 4):
@@ -126,7 +131,9 @@ def find_passages(source):
     if not prose:
         pieces = {text[:240]: page for page, text in reversed(source) if text}
         pieces = pieces or {"Page illustration": 1}
-        return [Passage(page, text, text, 0) for text, page in reversed(pieces.items())]
+        return [
+            Passage(page, text, text, 0, _usual(text)) for text, page in reversed(pieces.items())
+        ]
     counts = Counter(idea for _, sentence in prose for idea in ideas(sentence))
     themes = {idea for idea, count in counts.most_common(30) if count > 2}
     passages = {}
@@ -174,14 +181,21 @@ def _quarters(passages):
     return quarters
 
 
+def _usual(sentence):
+    """Zero for a sentence of the usual length, and less for any other."""
+    return -abs(len(sentence) - USUAL_LENGTH) / 50
+
+
 def _worth(sentence, themes):
     """How much a question about a sentence can teach. Zero or less when it explains nothing."""
     if not (50 <= len(sentence) <= 280 and len(sentence.split()) >= 7):
         return UNFIT
+    if sentence.endswith("?"):
+        return _usual(sentence) - 12
     explains = sum(weight for weight, pattern in EXPLAINS if pattern.search(sentence))
-    if not explains or sentence.endswith("?"):
-        return 0
-    worth = explains + min(3, len(ideas(sentence) & themes)) - abs(len(sentence) - 140) / 50
+    if not explains:
+        return _usual(sentence)  # also every sentence of a book that is not in English
+    worth = explains + min(3, len(ideas(sentence) & themes)) + _usual(sentence)
     worth -= 2 * len(CODE.findall(sentence))
     if ON_THE_PAGE.search(sentence) or AUTHOR.search(sentence):
         worth -= 12
@@ -206,7 +220,7 @@ REQUESTS = [
             r"\b(?:unlike|whereas|instead of|rather than|contrast|compared)\b",
             "Ask how two things differ.",
         ),
-        (r"\b(?:if|when|unless|without|once)\b", "Ask what happens if."),
+        (r"\b(?:if|when|unless|without|once)\b", "Ask what happens in that case."),
         (r"", "Ask what this leads to."),
     )
 ]
@@ -219,12 +233,16 @@ def _ask_model(questions, quarters):
     """
     waiting = [list(quarter) for quarter in quarters]
     deadline = time.monotonic() + SECONDS_PER_CHAPTER
+    refusal = None
     for _ in range(MOST_ROUNDS):
         started = time.monotonic()
         asked = _next_passages(questions, waiting)
         if not asked:
-            return
-        reply = _run_model(_prompt([passage for _, passage in asked]), deadline)
+            break
+        try:
+            reply = _run_model(_prompt([passage for _, passage in asked]), deadline)
+        except Refused as problem:
+            refusal, reply = problem, {}
         for number, (quarter, passage) in enumerate(asked, 1):
             question = _read_item(reply.get(f"item{number}"), passage)
             if question and not questions[quarter] and _is_good(question, passage, questions):
@@ -232,7 +250,9 @@ def _ask_model(questions, quarters):
         # A round that cannot finish in time would only make the user wait.
         took = time.monotonic() - started
         if all(questions) or started + 2 * took > deadline:
-            return
+            break
+    if refusal and not all(questions):
+        raise refusal
 
 
 def _next_passages(questions, waiting):
@@ -316,9 +336,9 @@ def _run_model(prompt, deadline):
                     prompt = None  # Already sent. Only wait from now on.
                     continue
                 if process.returncode == 2:
-                    raise NoReply("is not available on this Mac")
+                    raise NoReply("is not available at the moment")
                 if process.returncode:
-                    raise NoReply(f"declined ({error.strip()[:120]})")
+                    raise Refused(f"declined ({error.strip()[:120]})")
                 return _read_reply(output)
             raise NoReply("was skipped")
         finally:
@@ -330,7 +350,7 @@ def _read_reply(output):
     try:
         reply = json.loads(output)
     except ValueError as error:
-        raise NoReply("gave a reply that cannot be read") from error
+        raise Refused("gave a reply that cannot be read") from error
     return reply if isinstance(reply, dict) else {}
 
 

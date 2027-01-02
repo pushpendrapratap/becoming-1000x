@@ -50,6 +50,12 @@ def ideas(text):
     }
 
 
+def is_english(text):
+    """Whether the rules about words can judge a text. They know no other language."""
+    words = WORD.findall(text.lower())
+    return sum(word in COMMON for word in words) > len(words) / 5
+
+
 def repeats(text, known):
     """Whether text says nearly the same as one that was seen before. known has their ideas."""
     words = ideas(text)
@@ -190,6 +196,8 @@ NO_DIFFERENCE = frozenset("a an the is are was were it its they their he she his
 def flaw(question, around=""):
     """What is wrong with a question, or None. around is the text it was made from."""
     answer, wrong = question.answer, [question.wrong, question.other]
+    if around and not is_english(around):
+        return _flaw_of_answers(answer, wrong)
     return (
         _flaw_of_prompt(question.prompt, around)
         or _flaw_of_answers(answer, wrong)
