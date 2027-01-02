@@ -558,7 +558,7 @@ class NarrationTests(PageTests):
         """Its pause is at the top of the page, and not where the text speaks of the table."""
         rows = (
             self.HEADER,
-            ("Monday", "2.5 m", "weak", "Open the gate, close it in the evening."),
+            ("Monday", "2.5 m", "weak", "Open it and look at the wall again."),
             ("Tuesday", "3.5 m", "strong", "Close it and look at the wall."),
             ("Friday", "1.5 m", "weak", "Open the gate for most of the day."),
         )
