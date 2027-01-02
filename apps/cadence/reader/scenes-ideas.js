@@ -149,10 +149,9 @@
   /** Words that were put on lines beforehand, so that the page cannot break them in another way. */
   const block = (className, lines) => make('div', className, lines.join('\n'))
 
-  /** The picture in words, for someone who cannot see it. It comes from the same state as the drawing. */
-  function describe(view, scene, words) {
-    const all = [text(scene.title), ...words].filter(Boolean).join('. ')
-    view.stage.setAttribute('aria-label', all)
+  /** The picture in words, for people who hear it. They come from the same state as the drawing. */
+  function say(view, words) {
+    if (view.words) view.words.textContent = words.filter(Boolean).join('. ')
   }
 
   // ---- timeline: what happened when, true to scale
@@ -612,6 +611,22 @@
     }
   }
 
+  /** A timeline in words: everything that is on it, in order of time, and then what this step adds. */
+  function heardTimeline({ parts, clock }, state, told) {
+    const { events, links, lanes } = parts,
+      on = (k) => state.on.includes(k),
+      dated = (event) => clock.stretch(event.at, event.end).filter(Boolean).join(' '),
+      name = (k) => events.find((event) => event.k === k).label
+    return [
+      ...[...events]
+        .sort((a, b) => a.at - b.at)
+        .filter(({ k }) => on(k))
+        .map((event) => [dated(event), event.label, lanes[event.lane]].filter(Boolean).join(', ')),
+      ...links.filter(({ k }) => on(k)).map(({ from, to, label }) => name(from) + ' leads to ' + name(to) + (label && ': ' + label)),
+      ...(state.stretch ? ['Now: ' + told.date.filter(Boolean).join(' '), told.since, ...told.notes] : [told.since]),
+    ]
+  }
+
   function drawTimeline(view, scene) {
     const plan = timelineLayout(scene),
       { parts, clock, x } = plan,
@@ -746,7 +761,7 @@
       view.stage.classList.toggle('sc-time-told', !!about)
       caption.classList.toggle('sc-time-quiet', !state.on.length)
       if (!instant && !still()) caption.classList.add('sc-time-wait')
-      describe(view, scene, [told.date.filter(Boolean).join(' '), told.since, ...told.notes])
+      say(view, heardTimeline(plan, state, told))
 
       const from = cursor ?? parts.from,
         // Nobody travels to something that happens at the same time.
@@ -790,6 +805,578 @@
     }
   }
 
+  // ---- argument: what is claimed, what holds it up and what attacks it
+
+  // What a part does for the one it belongs to. The first three hold it up. The last two strike: an objection
+  // cuts the link between a reason and the claim, and a reply cuts the link of the objection.
+  const ROLES = {
+    reason: { word: 'Reason', tone: 1, icon: 'M4 4h16M12 21V9.5M6.5 15L12 9.5L17.5 15' }, // something that holds up
+    evidence: { word: 'Evidence', tone: 3, icon: 'M15.5 15.5L21 21M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0z' }, // a magnifier
+    assumption: { word: 'Assumption', tone: 4, icon: 'M7 19a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 9.6A4.8 4.8 0 0 1 17.4 19z' }, // a cloud
+    objection: { word: 'Objection', tone: 2, icon: 'M13.5 2L5 13.5h6L10 22l9-12h-6.5z', strikes: true }, // a flash
+    reply: { word: 'Reply', tone: 5, icon: 'M12 2.5l8 3v6c0 5-3.4 8.4-8 10c-4.6-1.6-8-5-8-10v-6z', strikes: true }, // a shield
+  }
+  const CLAIM_ICON = 'M6 22V3M6 4h13l-3.5 4.5L19 13H6' // a flag
+  const VERDICTS = { holds: '✓ holds', weak: '~ weak', open: '? open' }
+
+  /** What can be used of an argument: the claim and, in the order of the scene, the parts that belong to it. */
+  function argumentParts(scene) {
+    const claim = { k: isKey(scene?.claim?.k) ? String(scene.claim.k) : 'claim', text: text(scene?.claim?.text ?? scene?.claim) }
+    const parts = keyed(scene?.parts)
+      .filter((part) => String(part.k) !== claim.k && Object.hasOwn(ROLES, part.role))
+      .slice(0, 7)
+      .map(({ k, role, of, text: words, by }) => ({ k: String(k), role, of: String(of), text: text(words), by: text(by) }))
+    // Everything leads to the claim. A part of something that is not there, or of itself by a detour, belongs
+    // to the claim directly.
+    const leads = (part, seen = new Set()) => {
+      if (part.of === claim.k) return true
+      const next = parts.find(({ k }) => k === part.of)
+      return !!next && !seen.has(next) && leads(next, seen.add(next))
+    }
+    for (const part of parts) if (!leads(part)) part.of = claim.k
+    return { claim, parts }
+  }
+
+  /**
+   * How a part stands when only `on` is there and `off` was taken away. `whole`: it does its work. `cut`: an
+   * objection that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in any case,
+   * while of the reasons and the evidence one is enough.
+   */
+  function standing(parts, k, on, off = new Set()) {
+    if (off.has(k)) return 'off'
+    const under = parts.filter((part) => part.of === k && on.has(part.k)),
+      whole = (part) => standing(parts, part.k, on, off) === 'whole'
+    if (under.some((part) => ROLES[part.role].strikes && whole(part))) return 'cut'
+    const props = under.filter(({ role }) => role === 'reason' || role === 'evidence')
+    if (under.some((part) => part.role === 'assumption' && !whole(part))) return 'bare'
+    return props.length && !props.some(whole) ? 'bare' : 'whole'
+  }
+
+  /** What an argument shows after step n: what is there, what this step is about, how each part stands, and the verdicts. */
+  function argumentState(scene, n) {
+    const { claim, parts } = argumentParts(scene),
+      keys = [claim.k, ...parts.map(({ k }) => k)],
+      of = new Map(parts.map((part) => [part.k, [part.of]])),
+      steps = list(scene?.steps),
+      story = storyOf(scene, keys, (k) => of.get(k) || [], (step) => [...list(step?.show), ...(isKey(step?.weigh) ? [step.weigh] : [])]),
+      at = placeIn(story, n),
+      verdicts = {}
+    for (const step of steps.slice(0, at))
+      if (keys.includes(String(step?.weigh)) && Object.hasOwn(VERDICTS, step.as)) verdicts[step.weigh] = step.as
+    const { on, now } = story[at]
+    return {
+      on: keys.filter((k) => on.has(k)),
+      now: keys.filter((k) => now.has(k)),
+      stands: Object.fromEntries(keys.filter((k) => on.has(k)).map((k) => [k, standing(parts, k, on)])),
+      verdicts,
+    }
+  }
+
+  // The claim lies on top like a slab, and everything that belongs to it stands below. A part has its own
+  // parts under it in one or more columns, or in one column beside it. What holds something up is tied to it
+  // from below, along the left side of a pile, or from the side. What strikes runs up on the right and cuts
+  // across above the part that it attacks, where the link of that part is. So the two never meet.
+  const SHIFT = 40, // the room beside a pile for the links that run along it
+    GUTTER = 62, // between a part and a column beside it
+    BETWEEN = 30, // columns under a part
+    STRIKE = 44, // above a part that is attacked: room for the mark
+    TIE = 26 // how far below the top of a part a link begins at its side
+
+  // From large letters to small ones. In the small ones the role stands in front of the words, on the same line.
+  const CARDS = [
+    { size: 32, head: 36, rim: 28 },
+    { size: 30, head: 34, rim: 26 },
+    { size: 28, head: 32, rim: 26 },
+    { size: 28, head: 0, rim: 24 },
+    { size: 26, head: 0, rim: 22 },
+    { size: SMALLEST, head: 0, rim: 20 },
+    { size: SMALLEST, head: 0, rim: 16, line: 1.15 },
+  ]
+
+  /** Every way to put `n` things into columns, in order: [[3], [1, 2], …]. The last column holds at least `last`. */
+  const columnsOf = (n, last = 1) => {
+    if (!n) return [[]]
+    const ways = []
+    for (let size = 1; size <= n; size++) for (const rest of columnsOf(n - size)) ways.push([size, ...rest])
+    return ways.filter((way) => way.at(-1) >= last)
+  }
+
+  /** Where the claim and its parts stand, for the whole scene. */
+  function argumentLayout(scene) {
+    const { claim, parts } = argumentParts(scene),
+      weighed = new Set(list(scene?.steps).map((step) => String(step?.weigh))),
+      strikes = (part) => ROLES[part.role].strikes,
+      kids = new Map([claim, ...parts].map(({ k }) => [k, parts.filter((part) => part.of === k)])),
+      attacked = (k) => kids.get(k).some(strikes)
+    let plan = null
+    // Only a scene that nobody checked has more words than fit. Then they are cut, and the page keeps them as a hint.
+    for (const longest of [Infinity, 60, 44, 30, 16])
+      for (const style of CARDS)
+        // Cards with only a few letters on a line read badly, so they are taken only when nothing else fits.
+        for (const thin of [16, 0]) if ((plan ??= arrange(style, longest, thin))) return { ...plan, claim, parts, style, weighed }
+
+    function arrange(style, longest, thin) {
+      const { size } = style,
+        line = Math.round(size * (style.line || 1.22)),
+        top = 26,
+        bottom = H - 52, // under it stands what the learner can do
+        slab = slabOf(),
+        zone = parts.some((part) => part.of === claim.k && attacked(part.k)) ? 54 : 40,
+        room = bottom - top - slab.h - zone
+      // Words that are too many for these letters need no further search.
+      const area = sum(parts.map((part) => (leadOf(part) + ems(saidBy(part))) * size * line + 200 * style.rim))
+      if (area > room * (W - 2 * EDGE)) return null
+      const seen = new Map(),
+        made = grow(claim.k, W - 2 * EDGE)
+      if (made.h > room) return null
+
+      // What is left over goes between the claim and what holds it up first, and the rest around both.
+      const spare = room - made.h,
+        more = parts.length ? Math.min(44, spare * 0.35) : 0,
+        y = top + (spare - more) / 2,
+        boxes = new Map([[claim.k, { ...slab, x: EDGE, y, w: W - 2 * EDGE }]])
+      for (const box of made.boxes) {
+        const part = parts.find(({ k }) => k === box.k)
+        boxes.set(box.k, { ...box, lines: linesOf(part, box.w), lead: leadOf(part), x: box.x + EDGE, y: box.y + y + slab.h + zone + more, gap: box.gap || zone + more })
+      }
+      return { boxes, links: linksOf(boxes) }
+
+      /** A text that is not longer than `longest`. */
+      function cut(words) {
+        return words.length > longest ? words.slice(0, longest - 1).trimEnd() + '…' : words
+      }
+      /** The claim: its name on the left, its words in the largest letters that need two lines, and a place for the verdict. */
+      function slabOf() {
+        const judged = weighed.has(claim.k)
+        for (const large of [42, 38, 34, 32, 30, 28]) {
+          // The claim is larger than what belongs to it, but never so large that there is no room for that.
+          if (large > size + 10 && large > 32) continue
+          const lines = wrap(cut(claim.text), (W - 2 * EDGE - 250) / large),
+            words = Math.max(1, lines.length) * Math.round(large * 1.2)
+          // The verdict stands under the name, or at the end when there is only one line.
+          const beside = lines.length < 2 && ems(claim.text) * large < W - 2 * EDGE - 250 - (judged ? 150 : 0)
+          if (large > 28 && (lines.length > 2 || (lines.length < 2 && !beside))) continue
+          return { k: claim.k, lines: lines.slice(0, 4), size: large, beside, h: Math.max(words, judged && !beside ? 70 : 0) + 28 }
+        }
+      }
+      /** What a part says and who says it. The name stays on one line if it can. */
+      function saidBy(part, room = Infinity) {
+        const by = part.by && '—\u00a0' + part.by.replaceAll(' ', '\u00a0')
+        return [cut(part.text), ems(by) > room ? by.replaceAll('\u00a0', ' ') : by].filter(Boolean).join(' ')
+      }
+      /** How much of the first line the role takes where it has no line of its own: its icon and its word. */
+      function leadOf(part) {
+        return style.head ? 0 : ems(ROLES[part.role].word) * 1.03 + 1.45
+      }
+      function linesOf(part, w) {
+        const room = (w - 38) / size
+        return wrap(saidBy(part, room), room, leadOf(part))
+      }
+      /** How high a part is at this width. */
+      function highOf(part, w) {
+        return Math.max(1, linesOf(part, w).length) * line + style.head + style.rim + (weighed.has(part.k) ? 34 : 0)
+      }
+      /** How much narrower a part is than its column, because strikes run up on its right. */
+      function narrower(k) {
+        return k === claim.k ? 0 : sum(kids.get(k).filter(strikes).map((part) => SHIFT + narrower(part.k)))
+      }
+
+      /**
+       * A part with everything that belongs to it, in the arrangement that is the least high. `boxes` are counted
+       * from its own corner, and `lift` says that a strike needs room above it.
+       */
+      function grow(k, w) {
+        w = Math.floor(w / 6) * 6
+        const id = k + ' ' + w
+        if (!seen.has(id)) seen.set(id, grown(k, w))
+        return seen.get(id)
+      }
+      function grown(k, w) {
+        const part = parts.find((one) => one.k === k),
+          // What strikes stands last, so that nothing is in its way up. The claim has no link that could be cut.
+          own = part ? [...kids.get(k).filter((one) => !strikes(one)), ...kids.get(k).filter(strikes)] : kids.get(k),
+          least = part ? kids.get(k).filter(strikes).length : 0
+        const card = (x, width) => (part ? [{ k, x, y: 0, w: width, h: highOf(part, width) }] : []),
+          narrow = (width) => (part ? thin * limit(10 - (width - 38) / size, 0, 9) : 0)
+        let best = { h: Infinity, cost: Infinity, boxes: [] }
+        const offer = (plan) => {
+          if (plan.cost < best.cost) best = plan
+        }
+
+        // Under it, in one or more columns.
+        const width = w - (part ? narrower(k) : 0)
+        if (width >= 190) {
+          const boxes = card(0, width),
+            head = most(boxes.map((box) => box.h))
+          if (!own.length) return { h: head, cost: head + narrow(width), boxes }
+          for (const way of columnsOf(own.length, least)) {
+            let from = 0
+            const columns = share(way.map((n) => own.slice(from, (from += n))), w, !part)
+            if (!columns) continue
+            const h = head + Math.max(...columns.map((column) => column.h)),
+              // The parts of a claim are easiest to compare side by side.
+              piled = part ? 0 : 30 * (own.length - way.length),
+              cost = narrow(width) + piled + most(columns.map((column) => column.cost - column.h))
+            let x = 0
+            const all = [...boxes]
+            for (const column of columns) {
+              for (const box of column.boxes) all.push({ ...box, x: box.x + x, y: box.y + head })
+              x += column.w + BETWEEN
+            }
+            offer({ h, cost: h + cost, boxes: all })
+          }
+        }
+        // Beside it, in one column. What strikes is on top there, where it has a free way up.
+        if (part && own.length)
+          for (const share of [0.34, 0.4, 0.46, 0.52, 0.6]) {
+            const first = Math.round((w - GUTTER) * share),
+              second = w - GUTTER - first
+            if (first < 190 || second < 190) continue
+            const pile = beside([...own].reverse().sort((a, b) => !!strikes(b) - !!strikes(a)), second)
+            if (pile.h === Infinity) continue
+            const [box] = card(0, first),
+              h = Math.max(box.h, pile.h)
+            // The link of a part that strikes runs up on its right, so there the column stands on the left.
+            const turned = strikes(part) && part.of !== claim.k
+            if (turned) box.x = w - first
+            const around = pile.boxes.map((one) => (turned ? { ...one, x: second - one.x - one.w, turned: !one.turned } : { ...one, x: one.x + first + GUTTER }))
+            offer({ h, cost: h + 12 + Math.max(narrow(first), pile.cost), boxes: [box, ...around], lift: pile.lift })
+          }
+        return best
+      }
+      /** Parts under each other in a column beside the part that they belong to. */
+      function beside(group, w) {
+        const boxes = []
+        let y = 0,
+          cost = 0,
+          lift = false
+        group.forEach((part, i) => {
+          const made = grow(part.k, w),
+            gap = attacked(part.k) || made.lift ? STRIKE : 16
+          cost = Math.max(cost, made.cost - made.h)
+          if (i) y += gap
+          else lift = gap === STRIKE
+          for (const box of made.boxes) boxes.push({ ...box, y: box.y + y, ...(box.k === part.k && { by: 'beside', gap }) })
+          y += made.h
+        })
+        return { h: y, cost, boxes, lift }
+      }
+      /** Columns that are about equally high: who has more to say gets more of the width. */
+      function share(groups, w, first) {
+        const width = w - (groups.length - 1) * BETWEEN,
+          least = Math.min(200, width / groups.length),
+          words = (part) => part.text.length + part.by.length + 24 + sum(kids.get(part.k).map(words))
+        if (least < 190) return null
+        let weights = groups.map((group) => sum(group.map(words))),
+          best = null
+        for (let round = 0; round < (groups.length > 1 ? 4 : 1); round++) {
+          const total = sum(weights),
+            wide = weights.map((weight) => Math.max(least, (width * weight) / total)),
+            over = sum(wide) - width,
+            loose = sum(wide.map((w) => w - least)) || 1,
+            columns = groups.map((group, i) => pile(group, wide[i] - (over * (wide[i] - least)) / loose, first)),
+            cost = Math.max(...columns.map((column) => column.cost))
+          if (cost < Infinity && (!best || cost < best.cost)) best = { cost, columns }
+          const middle = sum(columns.map((column) => Math.min(column.h, 2000))) / columns.length
+          weights = columns.map((column) => column.w * Math.sqrt(Math.min(column.h, 2000) / middle))
+        }
+        return best?.columns
+      }
+      /** One column under a part: its parts under each other, with room for their links. `first` is right under the claim. */
+      function pile(group, w, first) {
+        const holds = first ? group : group.filter((part) => !strikes(part)),
+          along = holds.length > 1, // their links run along the left side, or else one comes from the top
+          rooms = new Map(),
+          boxes = []
+        // From the last one up, because every strike needs a way up on the right of all that stands above it.
+        let right = w
+        for (const part of [...group].reverse())
+          if (!holds.includes(part)) {
+            rooms.set(part, right)
+            right -= narrower(part.k) + SHIFT
+          }
+        let y = 0,
+          cost = 0
+        group.forEach((part, i) => {
+          const held = holds.includes(part),
+            x = held && along ? SHIFT : 0,
+            made = grow(part.k, (rooms.get(part) ?? right) - x)
+          cost = Math.max(cost, made.cost - made.h)
+          // Right under the claim all columns begin at the same height, with the room that the claim leaves.
+          const gap = first && !i ? 0 : attacked(part.k) || made.lift ? STRIKE : held && !along ? 32 : 16
+          y += gap
+          for (const box of made.boxes) boxes.push({ ...box, x: box.x + x, y: box.y + y, ...(box.k === part.k && { gap, by: !held ? 'right' : along ? 'left' : 'top' }) })
+          y += made.h
+        })
+        return { w, h: y, cost: y + cost, boxes }
+      }
+    }
+
+    /**
+     * The link of every part, as the corners of its way, and the place where a strike cuts it. What holds ends
+     * at the part that it holds, and what strikes ends at the place where it cuts.
+     */
+    function linksOf(boxes) {
+      const links = new Map(),
+        // Counted from the left of a box, or from its right when its column is turned around.
+        from = (box, x) => (box.turned ? box.x + box.w - x : box.x + x),
+        foot = (box) => box.y + box.h
+      for (const part of parts) {
+        const box = boxes.get(part.k),
+          goal = boxes.get(part.of),
+          above = box.y - box.gap * 0.45,
+          tie = box.y + TIE
+        let points, cut
+        if (box.by === 'beside') {
+          const at = limit(tie, goal.y + TIE, foot(goal) - 18)
+          points = [[from(box, 0), tie], [from(box, -38), tie], [from(box, -38), at], [from(box, -GUTTER), at]]
+          cut = [from(box, -19), tie]
+        } else if (box.by === 'left') {
+          const x = from(box, -SHIFT / 2)
+          points = [[from(box, 0), tie], [x, tie], [x, foot(goal)]]
+          cut = [x, above]
+        } else {
+          const x = from(box, box.by === 'top' ? Math.min(box.w / 2, 220) : box.w - SHIFT / 2)
+          points = [[x, box.y], [x, foot(goal)]]
+          cut = [x, above]
+        }
+        links.set(part.k, { points, cut, above })
+      }
+      for (const part of parts) {
+        if (!strikes(part)) continue
+        const box = boxes.get(part.k),
+          link = links.get(part.k),
+          [start, next] = link.points
+        if (part.of === claim.k) {
+          // The claim has no link, so the mark stands at its lower edge.
+          link.points = [start, [start[0], foot(boxes.get(claim.k)) + 17]]
+          continue
+        }
+        const goal = boxes.get(part.of),
+          { cut, above } = links.get(part.of)
+        if (goal.by === 'beside' && box.by === 'beside' && box.turned !== goal.turned)
+          // Both stand at the gap in which the link of the goal begins.
+          link.points = [start, next, [next[0], cut[1]], cut]
+        else if (goal.by === 'beside' && box.by !== 'beside' && Math.abs(from(goal, 0) - (goal.turned ? box.x + box.w : box.x)) < 1) {
+          // Right under the goal: along its side, where its link begins.
+          const side = goal.turned ? box.x + box.w : box.x
+          link.points = [[side, box.y + TIE], [cut[0], box.y + TIE], cut]
+          link.cut = [cut[0], box.y - box.gap * 0.45]
+        } else {
+          // Up to the height above the part that is attacked, across, and down if the link of that leaves from its side.
+          const x = next[0]
+          link.points = [start, ...(box.by === 'beside' ? [next] : []), [x, above], [cut[0], above], ...(cut[1] === above ? [] : [cut])]
+        }
+      }
+      return links
+    }
+  }
+
+  /** A way along these corners, with the corners rounded: what an SVG path needs, and about how long it is. */
+  function wayOf(points) {
+    const far = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]),
+      toward = (a, b, by) => [mix(a[0], b[0], by / far(a, b)), mix(a[1], b[1], by / far(a, b))],
+      at = ([x, y]) => round(x) + ' ' + round(y)
+    points = points.filter((point, i) => !i || far(point, points[i - 1]) > 0.5)
+    let d = 'M' + at(points[0])
+    for (let i = 1; i < points.length; i++) {
+      const [last, here, next] = [points[i - 1], points[i], points[i + 1]],
+        r = next && Math.min(14, far(last, here) / 2, far(here, next) / 2)
+      d += next ? 'L' + at(toward(here, last, r)) + 'Q' + at(here) + ' ' + at(toward(here, next, r)) : 'L' + at(here)
+    }
+    const [before, end] = points.slice(-2)
+    return { d, length: sum(points.slice(1).map((point, i) => far(points[i], point))), tip: { x: end[0], y: end[1], angle: Math.atan2(end[1] - before[1], end[0] - before[0]) } }
+  }
+  /** The corners of a way up to a place on it, and from there on. */
+  function partedAt([x, y], points) {
+    const between = (v, a, b) => v >= Math.min(a, b) - 0.5 && v <= Math.max(a, b) + 0.5,
+      i = points.findIndex((a, n) => points[n + 1] && between(x, a[0], points[n + 1][0]) && between(y, a[1], points[n + 1][1]))
+    return i < 0 ? [points] : [[...points.slice(0, i + 1), [x, y]], [[x, y], ...points.slice(i + 1)]]
+  }
+  /** The dashes of a line of which so much is drawn. */
+  const dashes = (length, drawn) => {
+    const all = []
+    for (let at = 0; at < drawn - 0.5; at += 20) all.push(round(Math.min(12, drawn - at)), 8)
+    return [...(all.length ? all.slice(0, -1) : [0]), Math.ceil(length) + 20].join(' ')
+  }
+
+  function icon(d) {
+    const svg = shape('svg', { class: 'sc-argue-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true' })
+    svg.append(shape('path', { d }))
+    return svg
+  }
+
+  /** What is left of the claim after the learner took something away, in one sentence. */
+  function verdictWithout({ claim, parts }, on, off) {
+    const stands = (k) => standing(parts, k, on, off),
+      own = parts.filter((part) => part.of === claim.k && on.has(part.k)),
+      props = own.filter(({ role }) => role === 'reason' || role === 'evidence'),
+      holding = props.filter((part) => stands(part.k) === 'whole')
+    if (stands(claim.k) === 'cut') return 'An objection stands against the claim, and nobody answers it.'
+    if (own.some((part) => part.role === 'assumption' && stands(part.k) !== 'whole')) return 'The claim needs what it assumes. Without that it does not hold.'
+    if (!holding.length) return props.length ? 'Nothing holds the claim up now.' : 'The claim stands alone here.'
+    const what = props.every(({ role }) => role === 'reason') ? 'reason' : 'support',
+      all = holding.length === props.length
+    if (props.length === 1) return 'The claim still stands on its only ' + what + '.'
+    return 'The claim still stands on ' + (!all ? holding.length + ' of ' + props.length : props.length === 2 ? 'both' : 'all ' + props.length) + ' ' + what + 's.'
+  }
+
+  function drawArgument(view, scene) {
+    const plan = argumentLayout(scene),
+      { claim, parts, style } = plan,
+      lines = lineLayer(view),
+      line = Math.round(style.size * (style.line || 1.22)),
+      off = new Set(), // what the learner took away, until the next step
+      things = new Map()
+    view.interactive = true
+    view.stage.setAttribute('role', 'group')
+    view.stage.setAttribute('aria-label', text(scene.title) || 'An argument')
+
+    // The claim.
+    const slab = plan.boxes.get(claim.k),
+      top = place(make('div', 'sc-argue-claim'), slab),
+      name = make('div', 'sc-argue-head'),
+      words = block('sc-argue-words', slab.lines),
+      judged = make('div', 'sc-argue-verdict')
+    words.style.fontSize = slab.size + 'px'
+    words.style.lineHeight = Math.round(slab.size * 1.2) + 'px'
+    name.append(icon(CLAIM_ICON), make('span', '', 'Claim'))
+    const left = make('div', 'sc-argue-left')
+    left.append(name)
+    ;(slab.beside ? top : left).append(judged)
+    top.prepend(left, words)
+    view.stage.append(top)
+    things.set(claim.k, { card: top, judged })
+
+    // The parts, in the order in which the argument reads: each one before what belongs to it.
+    const inOrder = (k) => parts.filter((part) => part.of === k).flatMap((part) => [part, ...inOrder(part.k)])
+    for (const part of inOrder(claim.k)) {
+      const { word, tone, strikes } = ROLES[part.role],
+        box = plan.boxes.get(part.k),
+        link = plan.links.get(part.k),
+        card = place(make('button', 'sc-argue-part sc-tone' + tone + (style.head ? '' : ' sc-argue-run')), box),
+        head = make('span', 'sc-argue-head'),
+        words = block('sc-argue-words', box.lines),
+        judged = make('span', 'sc-argue-verdict'),
+        group = shape('g', { class: 'sc-argue-link sc-tone' + tone + (strikes ? ' sc-argue-strikes' : '') })
+      card.type = 'button'
+      card.style.fontSize = style.size + 'px'
+      card.style.lineHeight = line + 'px'
+      if (style.head) head.style.height = style.head + 'px'
+      else words.style.textIndent = round(box.lead) + 'em'
+      if (box.lines.join(' ').includes('…')) card.title = part.text
+      head.append(icon(ROLES[part.role].icon), make('span', '', word))
+      card.append(...(style.head ? [head, words] : [words]), ...(plan.weighed.has(part.k) ? [judged] : []))
+      if (!style.head) words.append(head)
+      card.addEventListener('click', () => take(part.k))
+      view.stage.append(card)
+
+      // A link is drawn in two pieces when something strikes it, so that only what lies behind the cut breaks.
+      const struck = parts.some((other) => other.of === part.k && ROLES[other.role].strikes),
+        pieces = (struck ? partedAt(link.cut, link.points) : [link.points]).map(wayOf).map(({ d, length, tip }, i) => {
+          const path = shape('path', { class: i || !struck ? 'sc-argue-far' : 'sc-argue-near', d, pathLength: round(length) })
+          group.append(path)
+          return { path, length, tip }
+        })
+      const { x, y } = pieces.at(-1).tip
+      const end = strikes ? shape('g', { class: 'sc-argue-mark', transform: 'translate(' + round(x) + ' ' + round(y) + ')' }) : arrowHead(pieces.at(-1).tip)
+      if (strikes) end.append(shape('circle', { r: 15 }), shape('path', { d: 'M-6 -6L6 6M6 -6L-6 6' }))
+      group.append(end)
+      lines.append(group)
+      things.set(part.k, { card, judged, group, pieces, end, length: sum(pieces.map((piece) => piece.length)), strikes })
+    }
+    // Marks lie on top of the lines that they cut.
+    for (const { group, strikes } of things.values()) if (strikes) lines.append(group)
+
+    const told = make('p', 'sc-argue-told')
+    told.setAttribute('aria-live', 'polite')
+    view.stage.append(told)
+
+    /** Draw so much of a link: 0 is nothing and 1 is all of it. */
+    function trace({ pieces, length, strikes, group, end }, share) {
+      let left = share * length
+      for (const { path, length } of pieces) {
+        const drawn = limit(left, 0, length)
+        path.setAttribute('stroke-dasharray', strikes ? dashes(length, drawn) : round(drawn) + ' ' + Math.ceil(length + 9))
+        path.setAttribute('opacity', drawn > 0.5 ? 1 : 0)
+        left -= length
+      }
+      for (const element of [group, end]) element.classList.toggle('sc-argue-on', share >= 1)
+    }
+
+    let state = argumentState(scene, -1)
+    /** How every part stands, as the classes that the styles know. */
+    function settle() {
+      const on = new Set(state.on)
+      for (const [k, thing] of things) {
+        const how = on.has(k) ? standing(parts, k, on, off) : 'whole',
+          part = parts.find((one) => one.k === k)
+        for (const element of [thing.card, thing.group])
+          for (const name of ['off', 'cut', 'bare']) element?.classList.toggle('sc-argue-' + name, how === name)
+        // A link to something that was taken away leads nowhere.
+        thing.group?.classList.toggle('sc-argue-loose', off.has(part?.of))
+        if (part) thing.card.setAttribute('aria-label', heard(part, how))
+      }
+      told.textContent = off.size ? verdictWithout(plan, on, off) : state.on.length > 1 ? 'Click a part to see what stands without it.' : ''
+      told.classList.toggle('sc-argue-hint', !off.size)
+      // The lesson judged the whole argument, and not what the learner left of it.
+      view.stage.classList.toggle('sc-argue-tried', off.size > 0)
+    }
+    function heard(part, how) {
+      const goal = parts.find(({ k }) => k === part.of),
+        { word, strikes } = ROLES[part.role],
+        about = goal ? 'the ' + ROLES[goal.role].word.toLowerCase() + ' “' + goal.text + '”' : 'the claim',
+        fate = { off: 'Taken away', cut: strikes ? 'Answered' : 'Cut off by an objection', bare: 'Has lost its support' }[how]
+      return [word + (strikes ? ' against ' : ' for ') + about + ': ' + part.text, part.by && 'From ' + part.by, fate].filter(Boolean).join('. ')
+    }
+    function take(k) {
+      if (!off.delete(k)) off.add(k)
+      settle()
+    }
+
+    const shown = new Set()
+    view.after = (now, instant, step) => {
+      off.clear()
+      state = argumentState(scene, step)
+      const fresh = [claim.k, ...inOrder(claim.k).map(({ k }) => k)].filter((k) => state.on.includes(k) && !shown.has(k))
+      for (const [k, thing] of things) {
+        const here = state.on.includes(k) && !fresh.includes(k)
+        if (!here) shown.delete(k)
+        thing.card.classList.toggle('sc-argue-on', here)
+        thing.card.classList.toggle('sc-argue-now', state.now.includes(k))
+        thing.group?.classList.toggle('sc-argue-now', state.now.includes(k))
+        if (thing.pieces) trace(thing, here ? 1 : 0)
+        const verdict = state.verdicts[k]
+        thing.judged.textContent = verdict ? VERDICTS[verdict] : ''
+        thing.judged.classList.toggle('sc-argue-on', !!verdict)
+      }
+      // Each new part comes up, and then its link grows toward what it belongs to. What a strike does is seen when
+      // it has arrived.
+      let clock = 0
+      const turns = fresh.map((k) => {
+        const thing = things.get(k),
+          from = clock,
+          draws = thing.pieces ? limit(thing.length * 1.6, 260, 520) : 0
+        clock += fresh.length > 2 ? 240 : draws + 200
+        return { k, thing, from, draws, to: from + 180 + draws }
+      })
+      const total = Math.min(1500, most(turns.map(({ to }) => to)))
+      const scale = total ? most(turns.map(({ to }) => to)) / total : 1
+      if (!fresh.length) settle()
+      animate(view, total, instant, (p) => {
+        const time = p * total * scale
+        for (const { k, thing, from, draws } of turns) {
+          if (p < 1 && time < from) continue
+          shown.add(k)
+          thing.card.classList.add('sc-argue-on')
+          if (thing.pieces) trace(thing, p === 1 ? 1 : limit((time - from - 180) / draws, 0, 1))
+        }
+        if (p === 1) settle()
+      })
+    }
+  }
+
   Scenes.add('timeline', { elements: ['events', 'links'], draw: drawTimeline })
-  Object.assign(Scenes, { timelineState, timelineLayout })
+  Scenes.add('argument', { elements: ['parts'], draw: drawArgument })
+  Object.assign(Scenes, { timelineState, timelineLayout, argumentState, argumentLayout })
 })()

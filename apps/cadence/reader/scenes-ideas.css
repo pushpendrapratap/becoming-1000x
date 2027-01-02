@@ -398,3 +398,226 @@ circle.sc-time-head {
   opacity: 0;
   transition-duration: 0s;
 }
+
+/* ---- argument */
+.sc-kind-argument {
+  --sc-quiet: #9fb8ae;
+}
+.sc-argue-claim,
+.sc-argue-part {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--sc-line);
+  border-radius: 16px;
+  color: var(--sc-ink);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition:
+    opacity var(--sc-leave) ease,
+    visibility 0s var(--sc-leave),
+    transform var(--sc-leave) ease,
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+.sc-argue-claim.sc-argue-on,
+.sc-argue-part.sc-argue-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--sc-enter) var(--sc-ease),
+    visibility 0s,
+    transform 0.35s var(--sc-ease),
+    border-color var(--sc-mark),
+    background-color var(--sc-mark),
+    box-shadow var(--sc-mark);
+}
+/* The claim lies on everything else, so it is a slab and not one more card. */
+.sc-argue-claim {
+  --sc-line: var(--sc-mint);
+  display: flex;
+  align-items: center;
+  padding: 0 24px 0 21px;
+  border-radius: 10px;
+  border-width: 3px 3px 8px;
+  background: color-mix(in srgb, var(--sc-mint) 14%, var(--sc-box));
+  font-weight: 650;
+}
+.sc-argue-left {
+  flex: none;
+  width: 186px;
+}
+.sc-argue-claim .sc-argue-head {
+  color: var(--sc-mint);
+  font-size: 28px;
+  line-height: 36px;
+}
+.sc-argue-claim .sc-argue-words {
+  flex: 1;
+}
+.sc-argue-part {
+  --sc-line: color-mix(in srgb, var(--sc-tone) 78%, var(--sc-box));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 16px;
+  background: color-mix(in srgb, var(--sc-tone) 15%, var(--sc-box));
+  font-family: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.sc-argue-part:hover {
+  background: color-mix(in srgb, var(--sc-tone) 26%, var(--sc-box));
+}
+.sc-argue-part:focus-visible {
+  outline: 3px solid var(--sc-ink);
+  outline-offset: 5px;
+}
+.sc-argue-words {
+  position: relative;
+  display: block;
+  white-space: pre;
+}
+.sc-argue-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.26em;
+  color: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 82%, var(--sc-ink));
+  font-weight: 700;
+  white-space: pre;
+}
+/* In small cards the role begins the first line. */
+.sc-argue-run .sc-argue-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  gap: 0.2em;
+  text-indent: 0;
+}
+.sc-argue-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sc-argue-verdict {
+  color: var(--sc-ink);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 34px;
+  white-space: pre;
+  opacity: 0;
+  transition: opacity var(--sc-enter);
+}
+.sc-argue-verdict.sc-argue-on {
+  opacity: 1;
+}
+.sc-argue-tried .sc-argue-verdict {
+  opacity: 0;
+}
+.sc-argue-now {
+  box-shadow: 0 0 0 4px var(--sc-gold), 0 0 34px rgba(255, 198, 136, 0.28);
+}
+/* What was cut off or has lost its support is still there to read, but it carries nothing. */
+.sc-argue-part.sc-argue-cut,
+.sc-argue-part.sc-argue-bare,
+.sc-argue-part.sc-argue-off {
+  --sc-line: color-mix(in srgb, var(--sc-tone) 46%, var(--sc-bg));
+  border-style: dashed;
+  background: var(--sc-bg);
+  color: var(--sc-quiet);
+}
+.sc-argue-part.sc-argue-off {
+  --sc-line: #6f8c81;
+}
+.sc-argue-part.sc-argue-off .sc-argue-head {
+  color: var(--sc-quiet);
+}
+.sc-argue-part.sc-argue-off .sc-argue-words {
+  text-decoration: line-through 2px rgba(159, 184, 174, 0.5);
+}
+/* Without anything under it the claim sags. */
+.sc-argue-claim.sc-argue-bare,
+.sc-argue-claim.sc-argue-cut {
+  border-style: dashed;
+  border-bottom-width: 3px;
+  background: var(--sc-bg);
+}
+.sc-argue-claim.sc-argue-on.sc-argue-bare {
+  transform: translateY(10px);
+}
+.sc-argue-near,
+.sc-argue-far {
+  fill: none;
+  stroke: color-mix(in srgb, var(--sc-tone) 86%, var(--sc-bg));
+  stroke-width: 5;
+  transition:
+    stroke var(--sc-mark),
+    stroke-width var(--sc-mark);
+}
+.sc-argue-strikes > path {
+  stroke-width: 4;
+}
+.sc-argue-link .sc-head {
+  fill: var(--sc-tone);
+}
+.sc-argue-link > :is(.sc-head, .sc-argue-mark) {
+  opacity: 0;
+  transition: opacity var(--sc-leave);
+}
+.sc-argue-link > .sc-argue-on {
+  opacity: 1;
+}
+.sc-argue-mark circle {
+  fill: var(--sc-bg);
+  stroke: var(--sc-tone);
+  stroke-width: 3.5;
+}
+.sc-argue-mark path {
+  fill: none;
+  stroke: var(--sc-ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+/* A link that does nothing any more is a faint trace without an end: behind a cut, or all of it. */
+.sc-argue-cut .sc-argue-far,
+.sc-argue-bare > path,
+.sc-argue-loose > path {
+  stroke: color-mix(in srgb, var(--sc-tone) 34%, var(--sc-bg));
+  stroke-width: 3;
+}
+.sc-argue-link:is(.sc-argue-cut, .sc-argue-bare, .sc-argue-loose) > :is(.sc-head, .sc-argue-mark),
+.sc-argue-link.sc-argue-off > * {
+  opacity: 0;
+}
+.sc-argue-told {
+  position: absolute;
+  top: 574px;
+  right: 48px;
+  left: 48px;
+  margin: 0;
+  color: var(--sc-ink);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 34px;
+}
+.sc-argue-told.sc-argue-hint {
+  color: var(--sc-quiet);
+  font-size: max(var(--sc-least), 24px);
+  font-weight: 400;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-kind-argument * {
+    transition: none !important;
+  }
+}
