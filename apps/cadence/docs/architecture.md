@@ -32,6 +32,7 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 | `history.json` | Repositories only: up to 400 commits, newest first, as `{id, date, subject, body, files}`, without merges, author names or addresses. Absent for a GitHub download and outside Git |
 | `lessons/` | Animated lessons written by a tutor. See [Lessons](#lessons) |
 | `progress.json` | Your progress. Preserve it when moving or repairing an edition |
+| `first-opening.json` | What an import asked for, such as the offer of lessons, while the edition has not been opened yet. The app removes it then |
 
 The data files are `const name = <JSON>` so that they load from disk without a server. The large ones, `book.js` and `pages.js`, are `const name = JSON.parse('…')`, which WebKit reads about five times faster. Python reads either form with `edition.read_script`.
 
@@ -296,7 +297,7 @@ Three rules keep windows out of each other's way:
 
 A walkthrough asked for during an import starts in the window that shows the edition when it is ready, which can be another one. It does not start if the tutor is then no longer the one the sheet named.
 
-An import that ends while its panel is not on screen replaces nothing. The window then shows a line below its title bar (`src/Banner.swift`) with **Open**. What was asked for with the import, such as a walkthrough or the offer of lessons, waits until the edition is opened for the first time, in whichever window that is.
+An import that ends while its panel is not on screen replaces nothing. The window then shows a line below its title bar (`src/Banner.swift`) with **Open**. What was asked for with the import, such as a walkthrough or the offer of lessons, waits in `first-opening.json` until the edition is opened for the first time, in whichever window that is, also after Cadence was quit.
 
 Swift reads what a script prints with `Pipe.lines` (`src/ScriptOutput.swift`). The built-in `FileHandle.bytes` makes all its readers in an app take turns, so an import would wait for a silent tutor.
 
@@ -310,7 +311,7 @@ Sent with `send(op, data)`, received in `src/Bridge.swift`.
 
 | `op` | Data | Effect |
 |---|---|---|
-| `save` | `value`, `retry` | Write `progress.json`. The page sends it at once for what you do, and at most every 15 seconds for the place while the voice reads |
+| `save` | `value`, `retry` | Write `progress.json`. The page sends it at once for what you do, 1.5 seconds after you stop typing, and at most every 15 seconds for the place while the voice reads. Before the page goes, because you quit, close the window or open another edition, the app asks for what is still waiting (`saveLastChanges` in `src/ReaderPage.swift`) |
 | `progressUnreadable` | | Sent by the script that the app puts before the page: the text of `progress.json` cannot be read. The app refuses every `save` from then on |
 | `reloadProgress`, `showProgress`, `resetProgress` | | For an unreadable `progress.json`: read it again, show it in Finder, or set it aside. While there is none, Finder shows the folder of the edition |
 | `warm` | `ids`, `keys` | Generate audio for up to 8 recording slots, including listening notes. Replaces the previous request. The page asks for this passage and the next five, also beyond a stop, and during a chapter test for the start of the next chapter |
@@ -386,7 +387,7 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 
 `import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `pdf_questions.py` finds the sentences of a chapter that explain something. `model_questions.py` asks Apple Intelligence about them one at a time: about one half of the sentence, with the other half as the right answer. It asks only where that answer can be contradicted, and keeps a question only when both wrong answers contradict the right one. `question_rules.py` judges every question by its form. It cannot tell whether an answer is true. One that fails is replaced by a question about another passage, or by one that `text_questions.py` makes from the words of the book. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer. A walkthrough has `walkthrough_sources.py` and `walkthrough_prompts.py` for the same two jobs, and `walkthrough.py` for everything that follows from the survey by rule.
 
-**Who writes a test.** `tutor_tests.py` asks a tutor for the whole test of a chapter in one request, with the chapter's text. Each part of the answer names a quote, which is looked up as in a lesson, and passes the rules of `question_rules.py`. An answer with a part missing goes back once, with the reasons. The final test is made from what the other tests explain, because the text of a whole book would not fit. `book.generated` has an entry for each test: the name of the tutor that wrote it, true when Apple Intelligence wrote at least one question, or false. `book.questionRules` is the version of the rules that the questions made on this Mac were checked with. It is missing in older books, and 0 when Apple Intelligence was asked and never answered. In both cases the page offers to try again here. Both values are in `meta.json` too.
+**Who writes a test.** `tutor_tests.py` asks a tutor for the whole test of a chapter in one request, with the chapter's text. Each part of the answer names a quote, which is looked up as in a lesson, and passes the rules of `question_rules.py`. An answer with a part missing goes back once, with the reasons. The final test is made from what the other tests explain, because the text of a whole book would not fit. `book.generated` has an entry for each test: the name of the tutor that wrote it, true when Apple Intelligence wrote at least one question, or false. `book.questionRules` is the version of the rules that the questions made on this Mac were checked with. It is missing in older books, and 0 when Apple Intelligence did not answer about every chapter. In both cases the page offers to try again here. Both values are in `meta.json` too.
 
 Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. What a killed import left behind is removed by the next one, once it is a day old. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 

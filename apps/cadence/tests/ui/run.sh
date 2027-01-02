@@ -142,6 +142,14 @@ PY
             course) launch course; launch course ;;
             lesson) FAKE_TUTOR=discovery CADENCE_TUTOR=claude launch $name ;;
             settings) CADENCE_TUTOR=claude launch $name ;;
+            keeps)
+                launch keeps
+                saved=$(grep -l 'Remember this to the last letter' reader/library/*/progress.json | wc -l)
+                (( saved == 2 )) && echo "PASS both notes are saved to the last letter" || echo "FAIL $((saved)) of 2 notes saved"
+                # Only the repository stays, so the PDF is new once more.
+                rm -rf "${$(grep -L '"code": true' reader/library/*/meta.json):h}"
+                launch later
+                launch later ;;
             scenes)
                 # A page may not read these files, so the sample lessons go into the script itself.
                 .venv/bin/python3 - "$app/tests/lessons" <<'PY' || exit 1
@@ -181,7 +189,7 @@ PY
     # These launch the app more than once, and every launch must finish.
     local finished=1
     [[ $name == (save|damaged) ]] && finished=2
-    [[ $name == legacy ]] && finished=3
+    [[ $name == (legacy|keeps) ]] && finished=3
     if (( $(grep -c 'COMPLETE\|RETRY TESTS\|on-demand synthesis' "$log") < finished )) || grep -q '^FAIL\|TESTS · [1-9]' "$log" || ! grep -qE 'TEST COMPLETE|OFFLINE COMPLETE|ORAL TESTS COMPLETE|RETRY TESTS|on-demand synthesis' "$log"; then
         echo "FAIL $name. Log and screenshots: $box"
         tail -5 "$log"

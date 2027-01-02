@@ -123,6 +123,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
 
     /// Ask before closing, quitting or switching editions while a save has failed.
     func mayLeaveReader() -> Bool {
+        saveLastChanges()
         guard unsaved else { return true }
         // With several windows open, show which one is asking.
         window.makeKeyAndOrderFront(nil)

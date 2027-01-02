@@ -270,13 +270,35 @@ extension ReaderWindow {
     }
 
     /// An edition that was just imported, and what its page does when it is opened for the first time.
-    struct Imported {
+    struct Imported: Codable {
         let edition: String
         /// A PDF that was not in the library before. Its page offers lessons for the whole book.
         let isNewPDF: Bool
         let walk: RepositoryOptions.Walkthrough?
         /// Offers it while it has to wait.
         weak var banner: Banner?
+
+        private enum CodingKeys: CodingKey { case edition, isNewPDF, walk }
+
+        private static func file(_ edition: String) -> URL {
+            Locations.library.appendingPathComponent(edition).appendingPathComponent("first-opening.json")
+        }
+        /// In the folder of the edition it can wait for days. A window knows only its last import.
+        func keep() throws { try JSONEncoder().encode(self).write(to: Self.file(edition), options: .atomic) }
+
+        /// Removed before it is used. A file that stayed would start the walkthrough again and again, and each
+        /// counts as usage.
+        static func take(_ edition: String) -> Imported? {
+            let file = file(edition)
+            guard let data = try? Data(contentsOf: file) else { return nil }
+            do {
+                try FileManager.default.removeItem(at: file)
+                return try JSONDecoder().decode(Imported.self, from: data)
+            } catch {
+                NSLog("Cadence can’t use %@: %@", file.path, error.localizedDescription)
+                return nil
+            }
+        }
     }
 
     /// Whether the import is what this window shows. An import can take minutes, and meanwhile the window
@@ -296,6 +318,9 @@ extension ReaderWindow {
         if isWatched { select(new.edition) }
         // Still there if it has to wait, or if the person chose to stay with unsaved progress.
         guard imported != nil else { return }
+        do { try new.keep() } catch {
+            NSLog("Cadence remembers only until it quits what to do with %@: %@", new.edition, error.localizedDescription)
+        }
         let promise = new.walk == nil ? "" : " Its walkthrough starts when you open it."
         imported?.banner = show("“\(book.title)” is ready.\(promise)", button: "Open", dismiss: "Later") {
             $0.select(new.edition)
@@ -304,7 +329,8 @@ extension ReaderWindow {
 
     /// What the import of this edition asked for. It happens once, in the window that opens it first.
     private func takeImported(_ id: String) -> Imported? {
-        guard let reader = app.readers.first(where: { $0.imported?.edition == id }) else { return nil }
+        let kept = Imported.take(id)
+        guard let reader = app.readers.first(where: { $0.imported?.edition == id }) else { return kept }
         defer { reader.imported = nil }
         reader.imported?.banner?.close()
         return reader.imported

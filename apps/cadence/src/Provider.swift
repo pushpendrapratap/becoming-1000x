@@ -4,7 +4,7 @@ import Security
 /// The services that can grade an answer, how to find each one's command-line helper, and
 /// where its settings live. To add a service, add a case here, then handle it in
 /// CloudExaminer (`request` and `extract`, or `account`), ModelCatalog and ExaminerSettings.
-enum Provider: String, CaseIterable {
+enum Provider: String, CaseIterable, Codable {
     case local = "Apple Intelligence"
     case codex = "Codex"
     case claude = "Claude"

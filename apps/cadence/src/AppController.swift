@@ -257,6 +257,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     /// Every window with a failed save asks before the app quits. The first "Stay" ends the asking.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard mayStopWriting() else { return .terminateCancel }
+        for reader in readers { reader.saveLastChanges() }
         let asking = readers.filter(\.unsaved)
         for (position, reader) in asking.enumerated() where !reader.mayLeaveReader() {
             // The app stays open, so the windows that agreed to discard still have changes to lose.

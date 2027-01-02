@@ -64,6 +64,17 @@ extension ReaderWindow {
         loadReader()
     }
 
+    /// Have the page save now what it would save a moment later: the last words of a note, or the place of
+    /// the voice. For a page that is about to go. One that hangs is not waited for.
+    func saveLastChanges() {
+        guard !key.isEmpty, let view else { return }
+        var hasAnswered = false
+        // What the page sends arrives before the answer to this.
+        view.evaluateJavaScript("saveNow()") { _, _ in hasAnswered = true }
+        let limit = Date(timeIntervalSinceNow: 1)
+        while !hasAnswered, Date() < limit { RunLoop.main.run(mode: .default, before: limit) }
+    }
+
     /// End what the page on screen has started, and stop listening to it.
     func closePage() {
         cancelOral()
@@ -119,8 +130,8 @@ extension ReaderWindow {
             : "The page stopped and was opened again. Your saved progress is safe."
         // What the page still held is gone with it, so there is nothing left to ask about.
         unsaved = false
-        guard pageStops.isOneTooMany() else { return reopen() }
         closePage()
+        guard pageStops.isOneTooMany() else { return loadReader() }
         let question = NSAlert()
         question.messageText = "This page keeps stopping"
         question.informativeText =

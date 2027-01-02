@@ -20,7 +20,7 @@ import AppKit
     }
 
     /// A walkthrough to start once the imported edition is on screen.
-    struct Walkthrough {
+    struct Walkthrough: Codable {
         let tutor: Provider
         /// Empty for the tutor's own default.
         let model: String
