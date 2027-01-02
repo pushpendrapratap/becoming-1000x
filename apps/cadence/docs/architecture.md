@@ -222,12 +222,17 @@ In a walkthrough a scene has more:
 | `diagram` | `layout` (`flow` left to right, `down` top to bottom, `cycle`, `hub` with the first node in the middle, or `states` for a lifecycle), `nodes: [{k, label, note?, at?}]`, `edges: [{k, from, to, label?}]` where `k` is `"from>to"` | nodes and edges. An edge brings its two nodes with it |
 | `compare` | `columns: [text]` (two or three), `rows: [{k, label, cells: [text]}]` | rows |
 | `sequence` | `actors: [{k, label}]`, `messages: [{k, from, to, label, at?}]` | messages |
-| `chart` | `type` (`bar` or `line`), `x: [text]`, `series: [{k, label, values: [number]}]`, `unit?` | series |
+| `chart` | `type` (`bar` or `line`), `x: [text]`, `series: [{k, label, values: [number]}]`, `unit?` | series. A step may have `point: [position in x]`, the columns it talks about |
 | `formula` | `parts: [{k, text, note?}]`, read left to right | parts |
 | `lab` | `expr`, `vars: [{k, label, min, max, value, step}]`, `result: {label, unit, digits}`, `plot?` (the variable on the x axis), `ask?` | none. A step may have `set: {k: number}`, and the sliders move there |
 | `code` | `code: [line]`, `start` (number of the first line), `marks: [{k, from, to, note}]`, `lang?`, and `file` in a repository | marks |
-| `figure` | `item`, a passage that is a visual stop | none |
+| `figure` | `item`, a passage that is a visual stop | none. A step may have `look`, such as `"top left"`, and the view moves there |
 | `quiz` | `question`, `options: [text]` (three), `answer` (index), `why`. Two steps: the question, then the explanation. The page waits for a choice in between | none |
+| `plot` | `x` and `y`: `{label, min, max}`. `curves: [{k, label, expr}]`, or `{k, label, points: [[x, y]], shape?}` with `shape` `dots` or `steps`, otherwise a line. `marks?: [{k, label, x?, y?, on?}]`: a point, or a line across when only `x` or only `y` is there. `on` is the curve it sits on. `areas?: [{k, label, under, above?, from, to}]`, `vars?` as in a lab (up to two) | curves, marks and areas. A step may have `set: {k: number}`, which bends the curves, and `at: {curve, x, tangent?}`, which moves the dot |
+| `derive` | `lines: [{k, text, why?}]` from top to bottom. `text` is in the notation explained at the top of `reader/scenes-math.js` | lines. A line brings all lines above it |
+| `sim` | `time: {label, until, step}` (`label` is the unit in the plural), `stocks: [{k, label, start, change, min?, max?, unit?}]` (one to three). `change` is a formula of stocks, sliders and `t`, added per unit of time. `start` is a number or a formula of sliders. `vars?` as in a lab (up to three), `ask?` | none. A step may have `set: {k: number}`, and `run`: `true` or a time up to which it plays |
+| `scale` | `unit`, `items: [{k, label, value, text?}]` (two to eight, above zero) | items. Each is compared with the one shown before it |
+| `dist` | `units`, `each` (what one dot is), `groups: [{k, label, count, bins?}]`, `axis?: {label, min, max, bins}`, `catch?` (the group that the line should find, on the side where it lies) | groups. A step may have `arrange` (`crowd`, `groups`, `histogram`), `cut: number` and `mark: ["mean", "median"]` |
 | `system` | Walkthroughs only. The map of all parts: `nodes: [{k, label, kind, inside, at?}]` and `edges: [{k, from, to, label?, extra?}]`. Always the whole map in the same places. The tutor only says what lights up. An `extra` edge is one that the survey missed, and moves nothing | nodes and edges. What no step names stays dim |
 | `terms` | Walkthroughs only. `terms: [{k, term, meaning, code?, at?}]` | terms |
 | `record` | Walkthroughs only. One piece of data: `name`, `fields: [{k, field, type?, meaning}]` | fields |
@@ -235,7 +240,7 @@ In a walkthrough a scene has more:
 
 `at` is `{file, line}` and links a node or a message to the source. In a repository `code` scene the tutor only names the lines. The code itself is copied from the edition, so it cannot be misquoted.
 
-A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parentheses and `min max sqrt abs exp ln log log2 round floor ceil`. `tests/lessons/expressions.json` holds examples that the Python and the JavaScript evaluator must both get right.
+A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parentheses and `min max sqrt abs exp ln log log2 round floor ceil sin cos tan`. `tests/lessons/expressions.json` holds examples that the Python and the JavaScript evaluator must both get right. The formulas of a `plot` and a `sim` follow the same rules, and a plot's also have `x`. `tests/lessons/math.json` and `simulations.json` hold heights and runs that both languages must work out alike.
 
 ### In the page
 
@@ -248,6 +253,7 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
 | `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests |
 | `Scenes.state(scene, step)` | Which keys are shown and which are current after that step, for tests |
+| `Scenes.kit.math(text)`, `mathWords(text)`, `mathTree(text)` | A formula as one MathML element, as spoken words, and as a tree for tests (`reader/scenes-math.js`) |
 | `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
 
 `reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place. `lessonShow(id, scene, back)` opens a lesson, paused, at the scene that explains a question asked elsewhere. It changes nothing that is kept, and its first button, Escape and its end call `back()`. At the end of a lesson, lesson.js makes an empty `<div id="lessonRecall">` and calls `Recall.atLessonEnd(element, id, picks)`. `picks` are the answers of this time when the lesson was watched once more. `reader/walkthrough.js` adds what only a walkthrough has: its chapters in the list, starting one, the exact details, the card of a part, and the account of what was read. Only repositories load it.

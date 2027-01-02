@@ -36,9 +36,9 @@ import scene_ideas
 import scene_math
 import stated
 from scene_tools import (
-    CELL, FIELD, LABEL, LINK_LABEL, MARK_NOTE, MEANING, NOTE, OPTION, POINT, PRECISE, QUESTION, QUOTE,
-    REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key, clean_text, elements, evaluate,
-    finite_number, labelled, tidy_number, whole_number, whole_sentences,
+    CELL, FIELD, LABEL, LINK_LABEL, MARK_NOTE, MEANING, MOST_STEPS, NOTE, OPTION, POINT, PRECISE, QUESTION,
+    QUOTE, REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key, clean_text, elements, evaluate,
+    finite_number, labelled, not_in_the_source, slider, slider_moves, whole_number, whole_sentences,
 )
 from voice import audio_id
 
@@ -63,7 +63,6 @@ WALK_KINDS = ("system", "terms", "record", "why")  # only in the chapters of a w
 LAYOUTS = ("flow", "down", "cycle", "hub", "states")
 
 MOST_SCENES = 16
-MOST_STEPS = 8
 LONGEST_SAY = 500  # characters; more than half a minute of speech for one step
 MOST_CODE_LINES = 40
 LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
@@ -433,7 +432,7 @@ def _steps(raw, keys, notes, variables=None, is_diagram=False, is_map=False, ext
         if keys is not None:
             step["show"] = _shown(raw_step.get("show"), keys, notes, is_diagram)
         if variables is not None and raw_step.get("set") is not None:
-            moved = _slider_moves(raw_step["set"], variables, notes)
+            moved = slider_moves(raw_step["set"], variables, notes)
             if moved:
                 step["set"] = moved
         if extra:
@@ -611,7 +610,7 @@ def _chart(raw, scene, context, notes):
         invented = [
             f"{value:g}" for made in scene["series"] for value in made["values"] if value not in known
         ]
-        _not_in_the_book("values", invented, scene, notes)
+        not_in_the_source("values", invented, scene, notes)
     if clean_text(raw.get("unit"), 24):
         scene["unit"] = clean_text(raw.get("unit"), 24)
 
@@ -641,7 +640,7 @@ def _formula(raw, scene, context, notes):
 def _lab(raw, scene, context, notes):
     variables = {}
     for raw_variable in raw.get("vars") if isinstance(raw.get("vars"), list) else []:
-        variable = _variable(raw_variable, notes)
+        variable = slider(raw_variable, notes)
         if variable and variable["k"] not in variables:
             variables[variable["k"]] = variable
     if not 1 <= len(variables) <= 4:
@@ -678,58 +677,6 @@ def _lab(raw, scene, context, notes):
     return None, dict(variables=variables)
 
 
-def _variable(raw, notes):
-    if not isinstance(raw, dict):
-        return None
-    key = str(raw.get("k") or "").strip()
-    low, high, value = (finite_number(raw.get(name)) for name in ("min", "max", "value"))
-    if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
-        notes.add(
-            f"A variable is called “{clean_text(key, 30)}”. Use a short name made of letters, such as rate."
-        )
-        return None
-    if low is None or high is None or not low < high:
-        notes.add(f"Variable “{key}” needs a min that is smaller than its max.")
-        return None
-    if value is None or not low <= value <= high:
-        notes.add(f"Variable “{key}” starts outside its range of {low:g} to {high:g}.")
-        value = low if value is None else min(max(value, low), high)
-    step = finite_number(raw.get("step"))
-    if step is None or not 0 < step <= high - low:
-        step = _slider_step(high - low)
-    label = clean_text(raw.get("label"), LABEL) or key
-    return dict(k=key, label=label, min=low, max=high, value=value, step=step)
-
-
-def _slider_step(span):
-    """About a hundred positions, at a round number such as 0.5, 1 or 20."""
-    size = 10 ** math.floor(math.log10(span / 100))
-    step = next(size * factor for factor in (1, 2, 5, 10) if size * factor >= span / 100)
-    return tidy_number(round(step, 10))
-
-
-def _slider_moves(raw, variables, notes):
-    moved = {}
-    for key, value in raw.items() if isinstance(raw, dict) else []:
-        variable, number = variables.get(str(key).strip()), finite_number(value)
-        if variable is None or number is None:
-            notes.add(f"A step sets “{clean_text(key, 30)}”, which is not a variable with a number.")
-        else:
-            moved[variable["k"]] = min(max(number, variable["min"]), variable["max"])
-    return moved
-
-
-def _not_in_the_book(what, invented, scene, notes):
-    """Mark a scene that shows something the book does not, although its quote may well be real.
-
-    The mark is on the scene and not on its quote, which also decides what a lesson covers.
-    """
-    if invented:
-        scene["checked"] = False
-        shown = clean_text(", ".join(dict.fromkeys(invented)), 200)
-        notes.add(f"These {what} are not in the source: {shown}. Show only what it holds.")
-
-
 def _code(raw, scene, context, notes):
     if context.kind == "repo":
         first = _code_from_repository(raw, scene, context, notes)
@@ -746,7 +693,7 @@ def _code(raw, scene, context, notes):
         scene["code"] = [str(line).rstrip()[:LONGEST_CODE_LINE] for line in lines[:MOST_CODE_LINES]]
         known = stated.Code(context.source_text())
         invented = [line.strip() for line in scene["code"] if line not in known]
-        _not_in_the_book("lines", invented, scene, notes)
+        not_in_the_source("lines", invented, scene, notes)
         if clean_text(raw.get("lang"), 20):
             scene["lang"] = clean_text(raw.get("lang"), 20)
     shift = first - whole_number(raw.get("from"), first) if context.kind == "repo" else 0

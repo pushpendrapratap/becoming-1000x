@@ -254,7 +254,7 @@ class PlotProblemTest(Case):
         good = dict(k="good", label="good", expr="g*x")
         for curve, *parts in (
             (dict(expr="g*x +"), "Curve “bad” cannot use “g*x +”", "not complete"),
-            (dict(expr="sin(x)"), "cannot use “sin(x)”", "For a wave, give “points” with “shape”: “line”."),
+            (dict(expr="cot(x)"), "cannot use “cot(x)”"),
             (dict(expr="speed*x"), "speed"),
             (dict(expr="sqrt(-1 - x)"), "no height that can be drawn between x = 0 and 4"),
             (dict(expr="g*x", points=[[0, 1], [1, 2]]), "“expr” and “points”. Make two curves"),

@@ -222,6 +222,26 @@ console.log('PASS a figure of a book is cut out of its page')
 }
 console.log('PASS a picture can be heard, as far as it has come')
 
+// ---- Formulas: with the names at the sliders, and read aloud as one says them
+{
+  const vars = [['hits', 'Relevant results'], ['k', 'Results returned']].map(([k, label]) => ({ k, label, min: 1, max: 9, value: 3 })) // prettier-ignore
+  const written = (expr, label) => {
+    const lab = { kind: 'lab', title: 'l', vars, expr, result: { label }, steps: [] }
+    return draw(lab).host.querySelector('.sc-expr').querySelector('math').getAttribute('aria-label')
+  }
+  assert.equal(written('hits / k', 'Precision'), Scenes.kit.mathWords('"Precision" = "Relevant results" / "Results returned"'))
+  assert.match(written('1e3 * hits', ''), /^1e3|^1 ?000|^1/, 'the e of a number is no name')
+  const heard = (...parts) => {
+    const scene = { kind: 'formula', title: 'f', parts: parts.map(([words, note], i) => ({ k: 'p' + i, text: words, note })), steps: [] } // prettier-ignore
+    const view = draw(scene)
+    view.apply(0)
+    return view.host.querySelector('.sc-hidden').textContent
+  }
+  assert.equal(heard(['precision', 'what is right'], ['='], ['hits']), 'precision, what is right. =. hits')
+  assert.equal(heard(['E', 'energy'], ['='], ['m'], ['c^2', 'light']).split('. ').at(-1), Scenes.kit.mathWords('c^2') + ', light')
+}
+console.log('PASS formulas have the names of their sliders and can be heard')
+
 // ---- Less motion: everything is there at once
 {
   page.calm = true

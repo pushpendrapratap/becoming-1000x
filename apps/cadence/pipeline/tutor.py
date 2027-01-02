@@ -664,6 +664,9 @@ def _failure(output):
     return (AccountFailure if account else Failure)(reason)
 
 
+_BACKSLASH = r'\\(?:(["\\/bfnrt]|u[0-9a-fA-F]{4})|)'  # with the rest of the escape that it begins, if it does
+
+
 def read_answer(text):
     """The JSON object in a tutor's answer, which may be wrapped in a fence or a sentence."""
     text = text.strip()
@@ -672,11 +675,16 @@ def read_answer(text):
     start = text.find("{")
     if start < 0:
         return None
-    # The last try reads the first object and ignores a remark that follows it.
+
+    def first_object(candidate):  # and not the remark that may follow it
+        return decoder.raw_decode(candidate)[0]
+
     for read, candidate in (
         (decoder.decode, text),
         (decoder.decode, text[start : text.rfind("}") + 1]),
-        (lambda rest: decoder.raw_decode(rest)[0], text[start:]),
+        (first_object, text[start:]),
+        # A formula such as \sqrt{2} has a backslash that JSON does not know. It stands for itself.
+        (first_object, re.sub(_BACKSLASH, lambda found: found[0] if found[1] else r"\\", text[start:])),
     ):
         try:
             answer = read(candidate)

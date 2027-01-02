@@ -19,7 +19,10 @@ _SCALES = dict(
     b=1e9, bn=1e9, billion=1e9, t=1e12, tn=1e12, trillion=1e12,
 )
 # Words that state a number without naming it, with what they can stand for.
-_FRACTIONS = dict(half=1 / 2, halve=1 / 2, third=1 / 3, quarter=1 / 4, fourth=1 / 4, fifth=1 / 5, tenth=1 / 10)
+_FRACTIONS = dict(
+    half=1 / 2, halve=1 / 2, third=1 / 3, quarter=1 / 4, fourth=1 / 4, fifth=1 / 5, eighth=1 / 8, tenth=1 / 10,
+    hundredth=1e-2, thousandth=1e-3, millionth=1e-6, billionth=1e-9,
+)
 _SIGNS = {"½": 1 / 2, "⅓": 1 / 3, "⅔": 2 / 3, "¼": 1 / 4, "¾": 3 / 4, "⅕": 1 / 5, "⅛": 1 / 8}
 _MULTIPLES = dict(once=1, single=1, twice=2, double=2, doubled=2, pair=2, triple=3, tripled=3, dozen=12)
 

@@ -158,8 +158,9 @@ says what it stands for. Steps show parts.
 
 lab: a formula with one to four sliders in realistic ranges. "expr" may use the variables' keys
 (plain names such as rate), numbers, pi, + - * / ^, parentheses and min max sqrt abs exp ln log
-log2 round floor ceil. "plot" names the variable for the x axis of a curve, and "ask" is a question
-to think about before touching a slider. Steps have no "show" but may move sliders with "set".
+log2 round floor ceil sin cos tan (of radians). "plot" names the variable for the x axis of a curve,
+and "ask" is a question to think about before touching a slider. Steps have no "show" but may move
+sliders with "set".
   {"kind": "lab", "expr": "hits / k",
    "vars": [{"k": "hits", "label": "Relevant results", "min": 0, "max": 10, "value": 3, "step": 1},
             {"k": "k", "label": "Results returned", "min": 1, "max": 20, "value": 5, "step": 1}],

@@ -13,6 +13,7 @@ import re
 import stated
 from scene_tools import (
     LABEL,
+    MOST_STEPS,
     Notes,
     clean_key,
     clean_text,
@@ -20,6 +21,9 @@ from scene_tools import (
     evaluate,
     finite_number,
     is_finite,
+    not_in_the_source,
+    slider,
+    slider_moves,
     tidy_number,
 )
 
@@ -72,12 +76,9 @@ MOST_HIGH = 1e15  # no axis could name a larger number, so it counts as no value
 
 
 def _plot(raw, scene, context, notes):
-    # lesson_format.py loads this module, so it can only be asked for its helpers once both are there.
-    from lesson_format import _not_in_the_book, _variable
-
     variables = {}
     for raw_variable in _entries(raw.get("vars")):
-        variable = _variable(raw_variable, notes)
+        variable = slider(raw_variable, notes)
         if variable and variable["k"] == "x":
             notes.add("A slider cannot be called x, because x runs along the axis. Give it another key.")
         elif variable:
@@ -95,7 +96,7 @@ def _plot(raw, scene, context, notes):
     measured = [y for curve in curves if "shape" in curve for _, y in curve["points"]]
     if measured and context.kind == "book":
         known = stated.Numbers(context.source_text())
-        _not_in_the_book("values", [f"{y:g}" for y in measured if y not in known], scene, notes)
+        not_in_the_source("values", [f"{y:g}" for y in measured if y not in known], scene, notes)
 
     moves = [step.get("set") for step in _entries(raw.get("steps")) if isinstance(step, dict)]
     moved_keys = {str(key).strip() for move in moves if isinstance(move, dict) for key in move}
@@ -241,10 +242,7 @@ def _curve(raw, start, scene, notes):
         try:
             evaluate(curve["expr"], {**start, "x": low})
         except ValueError as reason:
-            hint = ""
-            if re.search(r"\b(sin|cos|tan)\b", curve["expr"]):
-                hint = " For a wave, give “points” with “shape”: “line”."
-            notes.add(f"{called} cannot use “{clean_text(raw['expr'], 80)}”. {reason}{hint}")
+            notes.add(f"{called} cannot use “{clean_text(raw['expr'], 80)}”. {reason}")
             return None
         curve["label"] = curve["label"] or clean_text(f"y = {curve['expr']}", NAME)
     else:
@@ -398,14 +396,12 @@ def plain_formula(raw, names):
 
 def _settings(raw_steps, variables, scene):
     """The sliders and the dot at the start and after every step: [(values, dot or None), …]."""
-    from lesson_format import MOST_STEPS, _slider_moves
-
     quiet = Notes([], 0, "")  # the steps are checked aloud later
     values, dot = {key: variable["value"] for key, variable in variables.items()}, None
     settings = [(dict(values), dot)]
     for step in _entries(raw_steps)[:MOST_STEPS]:
         step = step if isinstance(step, dict) else {}
-        values.update(_slider_moves(step.get("set"), variables, quiet))
+        values.update(slider_moves(step.get("set"), variables, quiet))
         dot = _dot(step.get("at"), values, scene, quiet) or dot
         settings.append((dict(values), dot))
     return settings

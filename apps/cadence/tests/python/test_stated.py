@@ -50,6 +50,7 @@ class NumbersTest(unittest.TestCase):
             ("Nineteen ninety was the year; three million two hundred thousand came.", 19, 90, 3_200_000),
             ("Half of the requests hit the cache, a quarter the disk, two thirds both.", 50, 0.5, 25, 67, 66.7),
             ("It ran twice, then a dozen times, and tripled two and a half years later.", 2, 12, 3, 2.5),
+            ("A thousandth of a second, five hundredths of it, or three millionths.", 1e-3, 0.05, 3e-6),
         ):
             self.states(text, *values)
 

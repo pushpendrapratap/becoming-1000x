@@ -16,7 +16,8 @@ import re
 
 import stated
 from scene_tools import (
-    Unusable, clean_key, clean_text, elements, evaluate, finite_number, labelled, tidy_number, whole_number,
+    MOST_STEPS, Unusable, clean_key, clean_text, elements, evaluate, finite_number, labelled, slider,
+    slider_step, tidy_number, whole_number,
 )
 
 WHEN = """\
@@ -75,8 +76,6 @@ def _entries(raw):
 
 def _kept_steps(raw):
     """The steps that lesson_format.py will keep: no more than fit, and each with something to say."""
-    from lesson_format import MOST_STEPS
-
     steps = [dict(say=step) if isinstance(step, str) else step for step in _entries(raw)[:MOST_STEPS]]
     return [step for step in steps if isinstance(step, dict) and clean_text(step.get("say"), 10)]
 
@@ -153,10 +152,7 @@ def _value(formula, names):
 
 
 def _sim(raw, scene, context, notes):
-    # lesson_format.py loads this module, so it can only be asked for its helpers once both are there.
-    from lesson_format import _slider_step, _variable
-
-    scene["time"] = _time(raw.get("time"), _slider_step, notes)
+    scene["time"] = _time(raw.get("time"), slider_step, notes)
     named = [
         str(entry.get("k") or "").strip()
         for entry in _entries(raw.get("stocks")) + _entries(raw.get("vars"))
@@ -167,7 +163,7 @@ def _sim(raw, scene, context, notes):
         raise Unusable(f"Two stocks or sliders have the key “{clean_text(twice, 30)}”. Give each its own.")
     variables = {}
     for raw_variable in _entries(raw.get("vars")):
-        variable = _variable(raw_variable, notes)
+        variable = slider(raw_variable, notes)
         if variable:
             variable["label"] = clean_text(variable["label"], SLIDER)
             variables[variable["k"]] = variable

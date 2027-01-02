@@ -1156,6 +1156,11 @@ class TutorTests(unittest.TestCase):
         # A real line break or tab in a string, and a remark after the object.
         self.assertEqual(tutor.read_answer('{"title": "one\ntwo\tthree"}'), dict(title="one\ntwo\tthree"))
         self.assertEqual(tutor.read_answer('{"title": "T"}\nNote: I left out {x}.'), dict(title="T"))
+        # A formula with single backslashes is no JSON, but it says what was meant.
+        self.assertEqual(
+            tutor.read_answer(r'{"a": "\sqrt{2} \upsilon", "b": "\\sum \"q\" \u00e9\n"} Done.'),
+            dict(a=r"\sqrt{2} \upsilon", b='\\sum "q" é\n'),
+        )
         for text in ("", "No.", "[1, 2]", "{broken"):
             self.assertIsNone(tutor.read_answer(text))
 

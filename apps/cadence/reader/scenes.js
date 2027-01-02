@@ -51,6 +51,9 @@ const Scenes = (() => {
     round: (x) => Math.floor(x + 0.5),
     floor: Math.floor,
     ceil: Math.ceil,
+    sin: Math.sin, // of an angle in radians, as in any programming language
+    cos: Math.cos,
+    tan: Math.tan,
   }
   const TOKEN = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|([-+*/^(),]))/y
 
@@ -1155,8 +1158,12 @@ const Scenes = (() => {
       ? Math.min(6, Number(String(step).split('e-')[1]))
       : Math.min(6, part.length)
   }
-  const plain = (n, decimals) =>
-    n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  const formats = new Map() // making one takes far longer than using it, and a slider needs many
+  function plain(n, decimals) {
+    if (!formats.has(decimals))
+      formats.set(decimals, new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })) // prettier-ignore
+    return formats.get(decimals).format(n)
+  }
   /** A number as it is in the book, without the noise that binary fractions leave: 0.1 + 0.2 is 0.3. */
   const exact = (n) => n.toLocaleString('en-US', { maximumSignificantDigits: 12 })
   /** A number for an axis or a label: in full when small, 12.5K, 3M or 5B when large. */
@@ -1857,10 +1864,15 @@ const Scenes = (() => {
     const box = make('div', 'sc-formula'),
       row = make('div', 'sc-formula-row')
     box.append(row)
-    for (const part of list(scene.parts).filter(Boolean)) {
+    const parts = list(scene.parts).filter(Boolean),
+      // Most formulas here are words. One with a part such as x^2 is set as in a book (scenes-math.js).
+      maths = kit.math && parts.some((part) => /[\^_]|sqrt\(/.test(text(part.text)))
+    for (const part of parts) {
       const note = text(part.note)
       const piece = make('div', 'sc-part sc-el' + (note ? '' : ' sc-part-plain'))
-      piece.append(make('div', 'sc-part-text', part.text))
+      const written = make('div', 'sc-part-text', maths ? '' : part.text)
+      if (maths) written.append(kit.math(part.text))
+      piece.append(written)
       if (note) piece.append(make('div', 'sc-part-note', note))
       row.append(piece)
       view.add(part.k, piece)
@@ -1880,6 +1892,29 @@ const Scenes = (() => {
       row.classList.add('sc-wrap')
       shrink(0.5)
     })
+  }
+
+  /**
+   * The formula of a lab, set as in a book and with the names that stand at the sliders. A long one gets
+   * smaller letters, then the short names of the formula itself, and at last stands there as it was typed.
+   */
+  function fitExpression(element, expr, vars, label) {
+    const words = (name) => '"' + name.replace(/["“”]/g, '') + '"'
+    const named = (nameOf) =>
+      (label ? words(label) + ' = ' : '') +
+      expr.replace(/(?<![\w.])[A-Za-z_]\w*/g, (word) => {
+        const found = vars.find((v) => String(v.k) === word)
+        return found ? words(nameOf(found)) : word === 'log2' ? 'log_2' : word
+      })
+    for (const nameOf of kit.math ? [(v) => text(v.label) || String(v.k), (v) => String(v.k)] : []) {
+      element.replaceChildren(kit.math(named(nameOf)))
+      for (let size = 27; size > 17; size--) {
+        element.style.fontSize = size + 'px'
+        if (element.scrollWidth <= element.clientWidth + 1) return
+      }
+    }
+    element.style.fontSize = ''
+    element.textContent = (label ? label + ' = ' : '') + expr
   }
 
   function drawLab(view, scene) {
@@ -1922,13 +1957,9 @@ const Scenes = (() => {
     answer.append(make('div', 'sc-result-label', result.label), figure)
     if (text(result.unit)) answer.append(make('div', 'sc-result-unit', result.unit))
     side.append(answer)
-    side.append(
-      make(
-        'div',
-        'sc-expr',
-        text(result.label) ? text(result.label) + ' = ' + text(scene.expr) : text(scene.expr),
-      ),
-    )
+    const written = make('div', 'sc-expr')
+    side.append(written)
+    view.fit.push(() => fitExpression(written, text(scene.expr), vars, text(result.label)))
     const plot = plotted && shape('svg', { class: 'sc-plot', viewBox: '0 0 660 300', 'aria-hidden': 'true' })
     if (plot) side.append(plot)
 
@@ -2615,11 +2646,13 @@ const Scenes = (() => {
     const names = new Map(lists.filter((item) => item?.label).map((item) => [String(item.k), text(item.label)]))
     const arrows = lists.filter((item) => item && isKey(item.from) && isKey(item.to) && isKey(item.k))
     const named = new Set(arrows.map((arrow) => String(arrow.k)))
-    const said = []
+    const said = [],
+      // The text of x² is x2. A formula knows how it is read aloud.
+      spoken = (part) => (part.querySelector('math')?.getAttribute('aria-label') || part.textContent).trim()
     for (const [element, keys] of elements) {
       if (!keys.some(isOn) || keys.some((key) => named.has(key))) continue
-      const own = [...(element.children || [])].map((part) => part.textContent.trim()).filter(Boolean)
-      said.push(own.length ? own.join(', ') : element.textContent.trim())
+      const own = [...(element.children || [])].map(spoken).filter(Boolean)
+      said.push(own.length ? own.join(', ') : spoken(element))
     }
     for (const { k, from, to, label } of arrows)
       if (isOn(k) && names.has(String(from)) && names.has(String(to)))

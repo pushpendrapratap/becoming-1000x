@@ -14,6 +14,8 @@ TITLE, LABEL, NOTE, CELL, POINT = 80, 48, 90, 80, 140
 MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 400, 40, 240, 300
 TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
 
+MOST_STEPS = 8  # in one scene
+
 
 # ---- Lab formulas
 
@@ -33,6 +35,9 @@ _ONE_ARGUMENT = {
     "round": lambda x: math.floor(x + 0.5),
     "floor": math.floor,
     "ceil": math.ceil,
+    "sin": math.sin,  # of an angle in radians, as in any programming language
+    "cos": math.cos,
+    "tan": math.tan,
 }
 _ANY_ARGUMENTS = {"min": min, "max": max}
 _OPERATORS = {
@@ -137,6 +142,64 @@ class Notes:
 
 class Unusable(Exception):
     """The scene cannot be drawn. The message says why."""
+
+
+# ---- Sliders, and what the source does not say
+
+
+def slider(raw, notes):
+    """A variable of a formula that the learner may change: {k, label, min, max, value, step}."""
+    if not isinstance(raw, dict):
+        return None
+    key = str(raw.get("k") or "").strip()
+    low, high, value = (finite_number(raw.get(name)) for name in ("min", "max", "value"))
+    if not re.fullmatch(r"[A-Za-z_]\w{0,23}", key):
+        notes.add(
+            f"A variable is called “{clean_text(key, 30)}”. Use a short name made of letters, such as rate."
+        )
+        return None
+    if low is None or high is None or not low < high:
+        notes.add(f"Variable “{key}” needs a min that is smaller than its max.")
+        return None
+    if value is None or not low <= value <= high:
+        notes.add(f"Variable “{key}” starts outside its range of {low:g} to {high:g}.")
+        value = low if value is None else min(max(value, low), high)
+    step = finite_number(raw.get("step"))
+    if step is None or not 0 < step <= high - low:
+        step = slider_step(high - low)
+    label = clean_text(raw.get("label"), LABEL) or key
+    return dict(k=key, label=label, min=low, max=high, value=value, step=step)
+
+
+def slider_step(span):
+    """About a hundred positions, at a round number such as 0.5, 1 or 20."""
+    wanted = span / 100 * 0.999999  # so that a rounding error does not choose the next larger one
+    size = 10 ** math.floor(math.log10(wanted))
+    step = next(size * factor for factor in (1, 2, 5, 10) if size * factor >= wanted)
+    return tidy_number(float(f"{step:.3g}"))
+
+
+def slider_moves(raw, variables, notes):
+    """Where a step sends the sliders, each within its range. variables holds them by their keys."""
+    moved = {}
+    for key, value in raw.items() if isinstance(raw, dict) else []:
+        variable, number = variables.get(str(key).strip()), finite_number(value)
+        if variable is None or number is None:
+            notes.add(f"A step sets “{clean_text(key, 30)}”, which is not a variable with a number.")
+        else:
+            moved[variable["k"]] = min(max(number, variable["min"]), variable["max"])
+    return moved
+
+
+def not_in_the_source(what, invented, scene, notes):
+    """Mark a scene that shows something the book does not, although its quote may well be real.
+
+    The mark is on the scene and not on its quote, which also decides what a lesson covers.
+    """
+    if invented:
+        scene["checked"] = False
+        shown = clean_text(", ".join(dict.fromkeys(invented)), 200)
+        notes.add(f"These {what} are not in the source: {shown}. Show only what it holds.")
 
 
 # ---- Elements, keys and text
