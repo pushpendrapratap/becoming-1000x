@@ -191,17 +191,21 @@ function walkAgain() {
 
 // ---- Exact details below a scene
 
-/** Show the exact version of a scene when it is wanted. lesson.js calls this for every scene. */
+/** Show the exact version of a scene when it is wanted. lesson.js calls this for every scene, and with
+    null at the end. The button and the open box stay where they are for a scene without one, so that
+    the picture keeps its size. */
 function walkExact(scene) {
   const button = $('lsMore'),
     box = $('lsExact')
-  button.hidden = !scene?.precise
+  button.hidden = !L.play.lesson.scenes.some((entry) => entry.precise)
+  button.disabled = !scene?.precise
   button.setAttribute('aria-expanded', String(!!L.exact))
-  box.hidden = !scene?.precise || !L.exact
+  box.hidden = !scene || button.hidden || !L.exact
   if (box.hidden) return
+  if (!scene.precise) return (box.innerHTML = '<div class="summary">There are no exact details for this scene.</div>')
   box.innerHTML =
     '<div><b>Exactly</b> ' +
-    esc(scene.precise) +
+    esc(scene.precise).replace(/`([^`]+)`/g, '<code>$1</code>') +
     (scene.dropped
       ? ' <span class="ls-warn">' +
         walkCount(scene.dropped, 'quoted line') +
@@ -236,7 +240,7 @@ function walkRead() {
   }
   lessonControls()
 }
-/** The other places a scene rests on, beside the one lesson.js shows. */
+/** The other places a scene rests on, beside the one lesson.js shows: a button for each. */
 function walkProofs(scene) {
   return (scene.also || [])
     .filter((place) => files[place.file])
@@ -247,10 +251,9 @@ function walkProofs(scene) {
         ',line:' +
         Number(place.line) +
         '})">' +
-        esc(fileName(place.file) + ' · L' + place.line) +
+        esc(files[place.file].path + ' · L' + place.line) +
         ' ✓</button>',
     )
-    .join('')
 }
 
 // ---- The card of a part

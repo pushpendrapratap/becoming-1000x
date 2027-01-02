@@ -536,6 +536,18 @@ async function saved(ids = ['c1p1'], state) {
     for (const id of ${JSON.stringify(ids)}) lessonData(id, { ...lesson, id })
     var kindAt = (kind, step = 0) => Scenes.flatten(lesson).findIndex((x) => lesson.scenes[x.scene].kind === kind && x.step === step)
     var html = () => $('panel').innerHTML
+    // The children of an element, which the fake page does not make from HTML.
+    var focused = null
+    var segments = (count) => Array.from({ length: count }, () => {
+      const names = new Set()
+      return {
+        names, attributes: {}, tabIndex: -1, firstChild: { style: {} },
+        classList: { toggle: (name, on) => names[on ? 'add' : 'delete'](name) },
+        setAttribute(name, value) { this.attributes[name] = value },
+        removeAttribute(name) { delete this.attributes[name] },
+        focus() { focused = this },
+      }
+    })
   `)
   return page
 }
@@ -1034,6 +1046,132 @@ const cases = {
       assert.doesNotMatch($('lsLinks').innerHTML, /Some numbers/)
     `)
   },
+
+  async 'the line of scenes is made once and then only updated'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1', { paused: true })`)
+    await settle()
+    run(`
+      const scenes = lesson.scenes, quiz = scenes.findIndex((scene) => scene.kind === 'quiz')
+      const made = html().match(/<button class="ls-seg.*?<\\/button>/g)
+      assert.equal(made.length, scenes.length)
+      scenes.forEach((scene, k) => assert.ok(made[k].includes(esc(scene.title)), 'its title can be read'))
+      assert.deepEqual(made.map((segment) => /ls-mark/.test(segment)), scenes.map((scene) => ['quiz', 'lab'].includes(scene.kind)))
+      assert.match(made[quiz], />\\?</)
+      const bar = ($('lsBar').children = segments(scenes.length))
+      let again = 0
+      Object.defineProperty($('lsBar'), 'innerHTML', { set: () => again++ })
+      lessonGo(kindAt('diagram', 1))
+      assert.deepEqual(bar.map((segment) => segment.firstChild.style.width).slice(0, 3), ['100%', (100 * 2) / scenes[1].steps.length + '%', '0%'])
+      assert.deepEqual(bar.map((segment) => segment.attributes['aria-current']).slice(0, 3), [undefined, 'step', undefined])
+      lessonSpeed()
+      lessonGo(kindAt('quiz'))
+      assert.equal(again, 0, 'the focus stays, and the line can move')
+      assert.equal(bar[1].attributes['aria-current'], undefined)
+      assert.deepEqual(bar.flatMap((segment, k) => (segment.tabIndex === 0 ? [k] : [])), [quiz], 'one stop for Tab, at the scene on the screen')
+      // In the line itself the arrows go from scene to scene, and the focus goes with them.
+      const inBar = { closest: (selector) => (selector === '.ls-seg' ? bar[quiz] : null) }
+      lessonScene(1)
+      assert.deepEqual(key('ArrowRight', inBar), [true, true])
+      assert.deepEqual([L.play.scene, focused], [2, bar[2]])
+      key('End', inBar)
+      assert.deepEqual([L.play.scene, focused], [scenes.length - 1, bar.at(-1)])
+      key('Home', inBar)
+      assert.deepEqual([L.play.n, focused], [0, bar[0]])
+      // Space there plays and pauses. Pressing the scene again would only start it over.
+      const was = L.play.playing
+      assert.deepEqual(key(' ', { closest: (selector) => (/button|ls-seg/.test(selector) ? bar[0] : null) }), [true, true])
+      assert.equal(L.play.playing, !was)
+      assert.match(html(), /id="lsBar"[^>]*onmousedown="event.preventDefault\\(\\)"/, 'a click leaves the focus where it is')
+      key('ArrowRight')
+      assert.deepEqual([L.play.scene, L.play.n], [0, 1], 'anywhere else they go from step to step')
+    `)
+  },
+
+  async 'the first line says where you are and keeps its room for the title'() {
+    const { run } = await saved(['c1p1', 'c1p2'])
+    run(`
+      const long = JSON.parse(JSON.stringify(lesson))
+      long.scenes[0].title = 'How the <scheduler> keeps the accelerator full'
+      long.scenes[0].also = [{ file: 1, line: 2 }, { file: 2, line: 1 }]
+      if (book.code) long.scenes[0].ref = { file: 0, line: 1, checked: true }
+      lessonIndex({ version: 1, ready: { c1p1: summary(lesson), c1p2: summary(lesson) },
+        plan: [planned[0], { ...planned[1], parts: 2, to: 2 }, { ...planned[1], id: 'c1p2', from: 2, part: 2, parts: 2 }, ...planned.slice(2)] })
+      lessonData('c1p2', long)
+      watchLesson('c1p2', { paused: true })
+    `)
+    await settle()
+    run(`
+      assert.match(html(), book.code ? /<div class="ls-name"/ : /<button class="ls-name"[^>]*><span>Deep dive 2 · /)
+      assert.equal($('lsTitle').textContent, 'How the <scheduler> keeps the accelerator full')
+      assert.match($('lsCount').innerHTML, /How the &lt;scheduler&gt;/, 'the menu of scenes is there for every lesson')
+      assert.equal($('lsScene').textContent, 'Scene 1 of ' + lesson.scenes.length)
+      const [seen, folded] = $('lsLinks').innerHTML.split('class="ls-menu"')
+      assert.equal(seen.match(/ls-chip/g).length, 1, 'one source beside the title')
+      if (book.code) {
+        assert.match(seen, />\\+2</)
+        assert.ok(folded.includes(esc(files[1].path)) && folded.includes(esc(files[2].path)), 'whole paths')
+      } else assert.match(folded, />Hear the original</)
+    `)
+  },
+
+  async 'a thing keeps its colour from scene to scene'() {
+    const { run } = await saved()
+    run(`
+      const tones = Scenes.tones
+      let counted = 0
+      Scenes.tones = (lesson) => (counted++, tones(lesson))
+      watchLesson('c1p1', { paused: true })
+    `)
+    await settle()
+    run(`
+      lessonScene(1)
+      lessonScene(2)
+      assert.equal(counted, 1, 'worked out once')
+      assert.ok(drawn.at(-1).options.tones instanceof Map)
+      assert.equal(drawn.at(-1).options.tones, drawn[0].options.tones)
+    `)
+  },
+
+  async 'a question says at once how to answer it and is not repeated below its picture'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1')`)
+    await settle()
+    run(`
+      lessonGo(kindAt('quiz'))
+      assert.equal($('lsCaption').textContent, '', 'the question is in the picture')
+      assert.equal(L.play.wait, '', 'it is still being read aloud')
+      assert.match($('lsHint').textContent, /Choose an answer, or press 1, 2 or 3/)
+      assert.equal($('lsGo').textContent, 'Show the answer')
+      assert.deepEqual([$('lsPill').hidden, $('lsGo').hidden], [false, false])
+      lessonOn()
+      assert.deepEqual([L.play.n, L.play.playing], [kindAt('quiz', 1), true])
+      assert.equal($('lsPill').hidden, !$('lsHint').textContent)
+      lessonGo(kindAt('diagram', 1))
+      assert.equal($('lsCaption').textContent, L.play.flat[L.play.n].say)
+      // The longest sentences keep their room from the start, but not those that are in a picture.
+      const room = html().match(/class="ls-room"[^>]*>[^<]*/g).map((line) => line.replace(/^[^>]*>/, ''))
+      const sentences = L.play.flat.filter((entry) => lesson.scenes[entry.scene].kind !== 'quiz').map((entry) => esc(entry.say))
+      assert.equal(room[0].length, Math.max(...sentences.map((say) => say.length)))
+      assert.ok(room.every((say) => sentences.includes(say)))
+    `)
+  },
+
+  async 'the player says how much is left, and once how to go on without sound'() {
+    const { run } = await saved()
+    run(`watchLesson('c1p1')`)
+    await settle()
+    run(`
+      assert.equal($('lsTime').textContent, '3 min left', 'four minutes at 1.6 times the speed')
+      lessonGo(L.play.flat.length - 1)
+      assert.equal($('lsTime').textContent, 'under 1 min left')
+      lessonGo(0)
+      lessonSound()
+      assert.match($('lsHint').textContent, /sound is off.*Space/i)
+      key(' ')
+      assert.equal($('lsPill').hidden, true, 'said once')
+    `)
+  },
 }
 
 async function each() {
@@ -1484,7 +1622,7 @@ async function main() {
     assert.equal(P.playing, true)
     assert.ok(ops('speaking').length > told, 'going on after a pause tells the app too')
     // Space on a focused button is that button's, and keys typed into a slider are the slider's.
-    assert.deepEqual(key(' ', { closest: () => ({}) }), [false, false])
+    assert.deepEqual(key(' ', { closest: (selector) => (/button/.test(selector) ? {} : null) }), [false, false])
     assert.deepEqual(key('ArrowRight', { matches: () => true }), [false, false])
     assert.deepEqual(key('x'), [false, false])
     // Arrows: steps, and a new picture when the scene changes.

@@ -1,6 +1,7 @@
 /* Animated lessons: the header button, the card that offers a lesson, the list, and the player
    around the picture. The picture itself, inside .ls-stage, belongs to scenes.js and scenes.css.
-   The player is kept quiet on purpose, so that the picture is the only thing asking for attention. */
+   The player is kept quiet on purpose, so that the picture is the only thing asking for attention.
+   Colours and movements have their names in theme.css. */
 
 /* ---- In the main screen */
 #lessonsBtn.busy::after,
@@ -9,13 +10,13 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #d9874c;
+  background: var(--today);
 }
 #lessonsBtn.busy::after {
   animation: ls-pulse 1.4s ease-in-out infinite;
 }
 #lessonsBtn.failed::after {
-  background: #c4572f;
+  background: var(--alert);
 }
 @keyframes ls-pulse {
   50% {
@@ -33,15 +34,15 @@
   max-width: 100%;
   padding: 10px 18px;
   border-radius: 40px;
-  border: 1px solid #b6d9c5;
-  background: #e2f2e7;
-  color: var(--forest);
+  border: 1px solid var(--tint-line);
+  background: var(--tint);
+  color: var(--ink);
   font-size: 14px;
   text-align: left;
 }
 .ls-card:hover {
   opacity: 1;
-  background: #d3ecdc;
+  background: var(--tint-over);
 }
 .ls-card.ls-dive {
   background: transparent;
@@ -59,7 +60,7 @@
   justify-content: space-between;
   gap: 14px;
   padding: 12px 3px;
-  border-bottom: 1px solid #dce4dc;
+  border-bottom: 1px solid var(--line);
 }
 .ls-row > div {
   min-width: 0;
@@ -86,7 +87,7 @@
   font-size: 13px;
 }
 #panel small.ls-warn {
-  color: #8a5410;
+  color: var(--warm-ink);
 }
 .ls-note {
   display: flex;
@@ -96,7 +97,7 @@
   margin: 10px 0;
   padding: 10px 14px;
   border-radius: 12px;
-  background: #e0ede8;
+  background: var(--tint);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -104,24 +105,24 @@
   flex: none; /* a long text beside it wraps, not the button */
 }
 .ls-note.ls-warn {
-  background: #f8e7ce;
-  color: #603810;
+  background: var(--warm);
+  color: var(--warm-ink);
 }
 .ls-start {
   margin: 14px 0 6px;
   padding: 12px 14px 2px;
   border-radius: 14px;
-  background: #e2f2e7;
+  background: var(--tint);
 }
 .ls-start .ls-row {
   border: 0;
 }
 .ls-book {
   padding: 5px 14px;
-  border-bottom: 1px solid #dce4dc;
+  border-bottom: 1px solid var(--line);
 }
 .ls-book.ls-current {
-  background: #e2f2e7;
+  background: var(--tint);
   border-radius: 14px;
   border-color: transparent;
 }
@@ -154,7 +155,7 @@
   display: inline-block;
   width: 16px;
   color: var(--accent);
-  transition: transform 0.15s;
+  transition: transform var(--quick);
 }
 .ls-chapter[open] summary span:first-child::before {
   transform: rotate(90deg);
@@ -176,226 +177,348 @@
   margin: 14px 0 6px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: #e4efe6;
+  background: var(--tint);
   font-size: 15px;
   overflow-wrap: anywhere;
-}
-
-/* ---- The player */
-dialog.theater {
-  width: min(1240px, 97vw);
-  height: 96vh;
-  max-height: 96vh;
-}
-.theater #panel {
-  height: 100%;
-  padding: 12px 18px 10px;
-  display: flex;
-  flex-direction: column;
-}
-/* Every line of height above the picture makes the picture smaller. So the panel's own title row
-   is reduced to its close button, and lesson.js writes the lesson's name beside the scene number. */
-.theater #panel {
-  position: relative;
-}
-.theater #panel > .row:first-child {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  z-index: 2;
-}
-.theater #panel > .row:first-child .label {
-  display: none;
-}
-.ls-player {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ls-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 50px;
-}
-.ls-head {
-  padding-right: 48px; /* the close button */
-}
-.ls-head > div:first-child {
-  min-width: 0;
-}
-.ls-head .label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ls-jump {
-  max-width: 100%;
-  font: inherit;
-  color: var(--accent);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  text-overflow: ellipsis;
-}
-#panel .ls-head h2 {
-  margin: 2px 0 0;
-  font-size: clamp(20px, 2.3vw, 27px);
-  line-height: 1.15;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ls-links {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.ls-links button {
-  font-size: 13px;
-  padding: 7px 13px;
-  border-radius: 40px;
-  border: 1px solid #d6ded6;
-  background: #ffffff66;
-  max-width: 300px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ls-links .ls-chip {
-  font:
-    12.5px ui-monospace,
-    monospace;
-  color: var(--accent);
-  border-color: #b6d9c5;
-  background: #e9f5ec;
-}
-.ls-links .ls-chip.ls-warn {
-  color: #603810;
-  border-color: #ecd2a6;
-  background: #f8e7ce;
-}
-/* A caution about the numbers of a scene, beside its source. Two lines fit beside a title. */
-.ls-unsure {
-  align-self: center;
-  max-width: 270px;
-  font-size: 12px;
-  line-height: 1.25;
-  text-align: right;
-  color: #8a5410;
 }
 #panel .ls-about {
   margin: -6px 0 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.ls-parts {
-  display: flex;
-  flex: none;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 4px;
-  border-radius: 13px;
-  background: #edf1eb;
-}
-.ls-parts button {
-  display: block;
-  flex: 1 0 190px;
-  min-width: max-content;
-  padding: 7px 12px;
-  border-radius: 10px;
-  color: var(--forest);
-  font-size: 14px;
-  text-align: left;
-  white-space: nowrap;
-}
-.ls-parts button span {
-  display: block;
-  width: 0;
-  min-width: 100%;
+
+/* ---- The player has the whole window. From top to bottom: one line that says where you are, the
+   picture, the sentence, the scenes as a line, and the controls. The picture takes every bit of height
+   that the others leave, and none of the others changes its height while a lesson plays. */
+dialog.theater {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border-radius: 0;
+  box-shadow: none;
 }
-.ls-parts button:not(:disabled):hover {
-  background: white;
-  opacity: 1;
+dialog.theater[open] {
+  display: flex; /* a warning that progress is not saved can stand above the panel */
+  flex-direction: column;
 }
-.ls-parts button:disabled {
-  cursor: default;
-  opacity: 1;
+.theater #panel {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  padding: 6px 14px 8px;
+}
+/* The panel's own title row is reduced to its close button. */
+.theater #panel > .row:first-child {
+  position: absolute;
+  top: 13px;
+  right: 14px;
+  z-index: 3;
+}
+.theater #panel > .row:first-child .label {
+  display: none;
+}
+.ls-player {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Where you are: back to the list, the lesson, the scene, and where the scene comes from. */
+.ls-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 46px; /* a title of two lines fits, so a long one moves nothing */
+  padding-right: 42px; /* the close button */
+}
+.ls-back,
+.ls-name,
+.ls-more {
+  flex: none;
+  font-size: 13px;
   color: var(--muted);
 }
-.ls-parts .ls-here {
-  background: #d7ecdd;
-  box-shadow: inset 0 0 0 1px #91bda5;
+.ls-back {
+  gap: 2px;
+  height: 32px;
+  padding: 0 12px 0 6px;
+  border-radius: 16px;
+}
+.ls-where {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ls-name {
+  flex: 0 1 auto;
+  max-width: 42%;
+  line-height: 1.25;
+  text-align: left;
+  color: var(--accent);
+  font-weight: 600;
+}
+button.ls-name {
+  min-height: 32px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+}
+.ls-name span,
+#panel .ls-head h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ls-name svg {
+  margin-left: 3px; /* inside the text, so that it follows the last word, also in a second line */
+}
+#panel .ls-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-bottom: 0.14em; /* the lower ends of the letters of the last line */
+  font-size: 21px;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.ls-links {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ls-chip {
+  max-width: 280px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: 1px solid var(--tint-line);
+  background: var(--tint);
+  color: var(--accent);
+  font:
+    12.5px ui-monospace,
+    monospace;
+}
+.ls-chip.ls-warn {
+  color: var(--warm-ink);
+  border-color: var(--warm-line);
+  background: var(--warm);
+}
+.ls-chip:disabled {
+  opacity: 1;
+}
+.ls-more {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 16px;
+}
+/* A caution about the numbers of a scene, beside its source. Two lines fit beside a title. */
+.ls-unsure {
+  max-width: 256px;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: right;
+  color: var(--warm-ink);
+}
+
+/* A menu of the player opens below its button and closes with Escape or a click elsewhere. */
+.ls-name {
+  anchor-name: --ls-name;
+}
+.ls-more {
+  anchor-name: --ls-more;
+}
+.ls-menu {
+  position-anchor: --ls-more;
+  position-area: bottom span-left;
+  inset: auto;
+  margin: 6px 0;
+  width: max-content;
+  max-width: min(480px, 92vw);
+  max-height: 72vh;
+  overflow: auto;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 14px 44px var(--shade);
+}
+#lsChapter {
+  position-anchor: --ls-name;
+  position-area: bottom span-right;
+  width: 420px;
+}
+.ls-menu:popover-open {
+  animation: ls-appear var(--quick);
+}
+@keyframes ls-appear {
+  from {
+    opacity: 0;
+  }
+}
+.ls-menu button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ls-parts button {
+  gap: 16px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.ls-parts button:disabled {
+  opacity: 1;
 }
 .ls-parts small {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 1px;
   font-size: 12px;
-  font-weight: 500;
-  opacity: .86;
+  font-weight: 450;
+  color: var(--muted);
 }
-.ls-parts .ls-here small { font-weight: 700; color: var(--accent); }
-.ls-parts button:first-child { position: sticky; left: 0; background: #edf1eb; }
-.ls-parts button[aria-current] {
-  color: white;
-  background: var(--forest);
+.ls-parts em {
+  flex: none;
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 450;
+  color: var(--muted);
+}
+.ls-parts .ls-here {
+  background: var(--tint);
+}
+.ls-parts .ls-here small,
+.ls-parts [aria-current] em {
+  font-weight: 650;
+  color: var(--accent);
+}
+
+/* The picture, and what has to be said now on its lower edge, where it moves nothing. */
+.ls-picture {
+  flex: 1;
+  min-height: 120px;
+  position: relative;
 }
 .ls-frame {
-  flex: 1;
-  min-height: 170px;
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  border-radius: 18px;
-  /* The colour of the stage in scenes.css, so the bars beside a scaled picture do not show. */
-  background: #0e332d;
-  box-shadow: inset 0 0 0 1px #ffffff12;
+  border-radius: 16px;
+  background: var(--forest);
 }
 .ls-stage {
   position: absolute;
   inset: 0;
 }
-.ls-caption {
-  /* Three lines are kept free, so that a long sentence does not move the picture. */
-  min-height: 4.35em;
+.ls-pill {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  translate: -50%;
+  z-index: 2;
+  max-width: 94%;
   display: flex;
   align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 4px 15px;
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13.5px;
+  white-space: nowrap;
+  box-shadow: 0 3px 14px var(--shade);
+  animation: ls-appear 0.2s 0.35s both; /* what is over in a moment never shows */
+}
+.ls-pill button {
+  height: 26px;
+  margin-right: -10px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--tint); /* quiet, because the answers and the sliders come first */
+  color: var(--accent);
+}
+.ls-pill button:hover {
+  opacity: 1;
+  background: var(--tint-over);
+}
+#lsOffer:not([hidden]) ~ #lsPill {
+  display: none; /* it says the same with a way out */
+}
+
+/* The sentence being said. Unseen copies of the longest ones keep its room. */
+.ls-words {
+  flex: none;
+  display: grid;
   justify-content: center;
-  padding: 0 4%;
+  padding: 14px 0 4px;
+}
+.ls-room,
+.ls-caption {
+  grid-area: 1 / 1;
+  max-width: 54em;
   font:
-    clamp(16px, 1.45vw, 19px)/1.45 Georgia,
+    clamp(16px, 1.5vw, 23px)/1.42 Georgia,
     serif;
   text-align: center;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
+.ls-room {
+  visibility: hidden;
+}
+.ls-silent .ls-caption {
+  cursor: pointer; /* a click goes on */
+}
+
 /* What a walkthrough adds, see walkthrough.js. */
 .ls-exact {
+  flex: none;
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  max-height: 22vh;
+  height: clamp(74px, 17vh, 150px);
   overflow: auto;
+  margin: 4px 0 6px;
   padding: 10px 14px;
   border-left: 4px solid var(--accent);
-  border-radius: 6px;
-  background: #e9f1ea;
+  border-radius: 8px;
+  background: var(--tint);
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.ls-exact[hidden],
-#lsMore[hidden] {
-  display: none;
-}
 .ls-exact > div {
   flex: 1;
 }
+.ls-exact code {
+  font: 0.92em ui-monospace, monospace;
+}
+.ls-exact button {
+  position: sticky;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+}
 .ls-exact .ls-warn {
-  color: #8a5410;
+  color: var(--warm-ink);
 }
 .ls-linked {
   display: flex;
@@ -417,99 +540,251 @@ dialog.theater {
   padding-left: 20px;
   line-height: 1.6;
 }
-.ls-offer {
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: #e0ede8;
-  color: #154e45;
-  text-align: center;
-  font-size: 14px;
-}
-.ls-offer[hidden] {
-  display: none;
-}
-.ls-offer button {
-  color: inherit;
-  text-decoration: underline;
-  font-weight: 650;
-  padding: 3px 8px;
-}
+
+/* The scenes as one line, each as wide as it has steps. */
 .ls-bar {
+  flex: none;
   display: flex;
-  gap: 4px;
+  gap: 3px;
 }
 .ls-seg {
-  min-width: 6px;
-  height: 16px;
-  padding: 5px 0;
-  background: none;
-  background-clip: content-box;
   display: block;
   position: relative;
+  min-width: 6px;
+  height: 22px;
+}
+.ls-seg:hover {
+  opacity: 1;
 }
 .ls-seg::before,
-.ls-seg i {
+.ls-seg > i {
   position: absolute;
   left: 0;
-  top: 5px;
-  height: 6px;
-  border-radius: 4px;
+  top: 9px;
+  height: 5px;
+  border-radius: 3px;
+  transition:
+    width 0.3s,
+    top var(--quick),
+    height var(--quick);
 }
 .ls-seg::before {
   content: '';
   width: 100%;
-  background: #dbe3db;
+  background: var(--line);
 }
-.ls-seg i {
+.ls-seg > i {
   background: var(--accent);
-  transition: width 0.3s;
 }
-.ls-seg.now::before {
-  background: #c5d6cb;
+.ls-seg.ls-now::before {
+  background: color-mix(in srgb, var(--accent) 32%, var(--line));
 }
-.ls-transport {
+.ls-seg:is(:hover, :focus-visible)::before,
+.ls-seg:is(:hover, :focus-visible) > i {
+  top: 7px;
+  height: 9px;
+  border-radius: 5px;
+}
+.ls-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.ls-now .ls-mark {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ls-done .ls-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+}
+
+/* The controls: on the left what moves the lesson, on the right what changes it. */
+.ls-controls {
+  flex: none;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 46px;
 }
-.ls-transport .row {
-  justify-content: flex-start;
-  gap: 8px;
+.ls-controls > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
-.ls-transport .end {
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-.ls-transport button {
-  height: 38px;
-  min-width: 38px;
-  border-radius: 40px;
+.ls-controls button,
+.ls-jump {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border-radius: 18px;
   font-size: 13px;
+  white-space: nowrap;
 }
-.ls-transport .row:not(.middle) button {
-  padding: 0 13px;
-  border: 1px solid #d8e1d9;
+.ls-controls .ls-tool {
+  gap: 7px;
 }
-.ls-transport .middle button:not(.solid):hover {
-  background: #e6ede6;
-  opacity: 1;
+.ls-tool > i {
+  display: contents;
+}
+.ls-tool > span {
+  display: none;
 }
 #lsPlay {
-  min-width: 52px;
+  width: 44px;
+  height: 44px;
   min-height: 0;
-  height: 46px;
-  padding: 0 16px;
-  font-size: 14px;
+  margin: 0 4px;
+  padding: 0;
+  border-radius: 50%;
 }
-.ls-hint {
-  min-height: 16px;
+.ls-controls [aria-expanded='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+#lsSpeed {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+.ls-jump {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  font-weight: 550;
+}
+.ls-jump select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ls-jump:has(select:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.ls-time {
+  display: none;
+  margin-left: 4px;
+  font-size: 13px;
   color: var(--muted);
-  text-align: center;
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+:is(.ls-controls button, .ls-jump, .ls-back, button.ls-name, .ls-more, .ls-menu button, .ls-exact button):not(:disabled):not(.solid):hover {
+  opacity: 1;
+  background: var(--well);
+}
+
+/* A tip names a control and the key that does the same. It also shows for the keyboard focus. */
+.theater [data-tip] {
+  position: relative;
+}
+.theater [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  translate: -50%;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: var(--toast);
+  color: var(--on-dark);
+  box-shadow: 0 0 0 1px var(--glass-line); /* an edge, also on the dark picture */
+  font:
+    500 12.5px/1.3 -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+.theater [data-tip]:hover::after {
+  visibility: visible;
+  transition: visibility 0s 0.45s;
+}
+.theater .ls-seg:hover::after {
+  transition: none; /* the titles of scenes are read by moving along the line */
+}
+.theater [data-tip]:focus-visible::after {
+  animation: ls-tip 3s;
+}
+@keyframes ls-tip {
+  from,
+  to {
+    visibility: visible;
+  }
+}
+/* Near an edge of the window a tip opens away from it. */
+.theater :is(.ls-head, .ls-controls > div:first-child) [data-tip]::after,
+.theater .ls-seg::after {
+  left: 0;
+  translate: none;
+}
+.theater :is(.ls-links, .ls-controls > div:last-child) [data-tip]::after,
+.theater .ls-late::after {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+.theater .ls-head [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 7px);
+}
+
+@media (min-width: 1000px) {
+  .ls-time {
+    display: inline;
+  }
+}
+@media (min-width: 1240px) {
+  .ls-tool > span {
+    display: inline;
+  }
+}
+@media (max-height: 700px) {
+  .theater #panel {
+    padding: 2px 12px 4px;
+  }
+  .theater #panel > .row:first-child {
+    top: 7px;
+  }
+  .ls-head {
+    height: 42px;
+  }
+  #panel .ls-head h2 {
+    font-size: 19px;
+  }
+  .ls-words {
+    padding: 11px 0 3px;
+  }
+  .ls-controls {
+    height: 42px;
+  }
+  #lsPlay {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 /* The last screen of a lesson is drawn on the dark stage, like the scenes before it. */
 .ls-end {
+  --focus: var(--focus-dark);
   height: 100%;
   overflow: auto;
   display: flex;
@@ -518,7 +793,7 @@ dialog.theater {
   justify-content: center;
   gap: 10px;
   padding: 4% 8%;
-  color: #f3f6ee;
+  color: var(--on-dark);
   text-align: center;
 }
 .ls-end .label {
@@ -530,10 +805,10 @@ dialog.theater {
 }
 #panel .ls-end p {
   max-width: 640px;
-  color: #cfe0d7;
+  color: var(--on-dark-soft);
 }
 #panel .ls-end small {
-  color: #a9cabb;
+  color: var(--on-dark-soft);
 }
 #panel .ls-end small.ls-warn {
   color: var(--gold);
@@ -553,38 +828,21 @@ dialog.theater {
   display: inline-block;
 }
 .ls-actions .ghost {
-  color: #f3f6ee;
-  border-color: #ffffff40;
-  background: #ffffff14;
+  color: var(--on-dark);
+  border-color: var(--glass-line);
+  background: var(--glass);
 }
 .ls-actions .solid {
   background: var(--mint);
   color: var(--forest);
 }
-.ls-actions .solid:hover {
-  background: #d7f3e1;
-}
 
-@media (max-height: 700px) {
-  .theater #panel {
-    padding: 8px 14px 6px;
-  }
-  .ls-player {
-    gap: 5px;
-  }
-  .ls-head {
-    min-height: 40px;
-  }
-  .ls-caption {
-    min-height: 3.1em;
-    font-size: 15px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   #lessonsBtn.busy::after {
     animation: none;
   }
-  .ls-seg i,
+  .ls-seg::before,
+  .ls-seg > i,
   .ls-chapter summary span:first-child::before {
     transition: none;
   }
