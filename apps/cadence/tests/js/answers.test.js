@@ -330,3 +330,77 @@ check(
   assert.match(added[0].textContent, /0:00 of 2:00/)
 `,
 )
+check(
+  'a recording without its words is kept until the question is left, and can be transcribed again',
+  `
+  let beside = null // what is beside the microphone
+  const mic = { classList: { add() {} }, before(button) { beside = button } }
+  document.querySelector = (selector) => (selector === '.mic' ? mic : {})
+  document.createElement = () => ({ setAttribute() {}, remove() { beside = null } })
+  $('oralStatus').append = () => {}
+  const told = () =>
+    sent.filter(({ op }) => /^(record|transcribeAgain|cancelOral)$/.test(op)).map(({ op, keep }) => op + (keep ? ' keep' : ''))
+  const record = (reply, ...outcome) => {
+    sent.length = 0
+    recordAnswer(reply)
+    const { token } = sent.at(-1)
+    oralEvent(token, 'recording')
+    oralEvent(token, 'transcribing')
+    oralEvent(token, ...outcome)
+  }
+  const slow = 'It took too long.', kept = 'Your recording is kept until you leave this question.'
+
+  explain()
+  record(undefined, 'error', slow, true)
+  same(told(), ['record', 'cancelOral keep'])
+  assert.equal($('oralStatus').textContent, slow + ' ' + kept)
+  assert.equal(beside?.textContent, 'Transcribe again')
+
+  // Looking at the source replaces the screen, and is not leaving.
+  beside = null
+  oralScreen(true)
+  same(told(), ['record', 'cancelOral keep'])
+  assert.ok(shown().includes(kept))
+  assert.equal(beside?.textContent, 'Transcribe again')
+
+  beside.onclick()
+  same(told(), ['record', 'cancelOral keep', 'transcribeAgain'])
+  assert.equal(beside, null)
+  oralEvent(sent.at(-1).token, 'transcribing')
+  oralEvent(sent.at(-1).token, 'text', 'my own words')
+  assert.equal(activeOral().draft, 'my own words')
+  assert.equal(beside, null)
+
+  // The app deletes it when nobody wants it any more, and hears so only once.
+  const caseInstead = () => assessed([met, met, met], { offline: true })
+  for (const leave of [closePanel, deferOral, caseInstead, () => test(1)]) {
+    explain()
+    record(undefined, 'error', slow, true)
+    sent.length = 0
+    leave()
+    same(told(), ['cancelOral'], String(leave))
+    assert.equal(beside, null)
+    closePanel()
+    same(told(), ['cancelOral'], String(leave))
+  }
+
+  // A new recording takes the place of the old one, and so does an answer that is typed.
+  explain()
+  record(undefined, 'error', slow, true)
+  record(undefined, 'error', 'The microphone is off.')
+  same(told(), ['record', 'cancelOral'])
+  assert.equal($('oralStatus').textContent, 'The microphone is off.')
+  assert.equal(beside, null)
+
+  // An exercise has a screen of its own. It cancels what it has asked for when it is left.
+  const heard = [], reply = (...event) => heard.push(event)
+  record(reply, 'error', slow, true)
+  same(heard, [['error', slow + ' ' + kept]])
+  assert.equal(beside?.textContent, 'Transcribe again')
+  assert.equal(oralReply, reply)
+  beside.onclick()
+  oralEvent(sent.at(-1).token, 'text', 'an idea')
+  same(heard.at(-1), ['text', 'an idea'])
+  assert.equal(oralReply, null)
+`,
+)

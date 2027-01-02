@@ -9,14 +9,31 @@ let oralToken = 0,
   oralTimer = 0,
   oralClock = 0,
   oralBusy = false,
-  oralReply = null // Discovery shares the microphone and examiner, but has its own attempt.
-function cancelOral() {
+  oralReply = null, // Discovery shares the microphone and examiner, but has its own attempt.
+  oralAgain = null // The button for a recording that the app still has, because its words could not be found out.
+const RECORDING_KEPT = 'Your recording is kept until you leave this question.'
+/** The app deletes the recording when it hears this, except with `keep`. */
+function cancelOral(keep = false) {
   clearInterval(oralClock)
   clearTimeout(oralTimer)
-  if (oralBusy) send('cancelOral')
+  if (oralBusy || (oralAgain && !keep)) send('cancelOral', keep ? { keep } : {})
   oralToken++
   oralBusy = false
+  if (keep) return
   oralReply = null
+  forgetRecording()
+}
+function forgetRecording() {
+  oralAgain?.remove()
+  oralAgain = null
+}
+/** Nobody can give the same two-minute answer twice, so offer to try once more with what was said. */
+function keepRecording(reply) {
+  oralAgain = document.createElement('button')
+  oralAgain.className = (reply ? 'ghost' : 'solid') + ' again' // an exercise has its own main button
+  oralAgain.textContent = 'Transcribe again'
+  oralAgain.onclick = () =>
+    send('transcribeAgain', { token: busyOral('Turning speech into text on this Mac…', reply) })
 }
 function activeOral() {
   return S.oral[currentQuestion().key]
@@ -123,7 +140,7 @@ function localNote({ decision, reason }) {
   return said ? understood + 'Something essential is missing.' : 'Your answer does not cover this idea yet.'
 }
 function oralScreen(edit = false) {
-  cancelOral()
+  cancelOral(edit && !!oralAgain)
   const { ch, id, q, why, options } = currentQuestion(),
     o = activeOral(),
     task = oralTask()
@@ -225,16 +242,22 @@ function oralScreen(edit = false) {
     '</div>'
   body +=
     '<div class="row microw">' +
-    btn(microphone + (retry ? ' Record again' : ' Record answer'), 'recordAnswer()', 'solid mic') +
+    btn(
+      microphone + (retry || oralAgain ? ' Record again' : ' Record answer'),
+      'recordAnswer()',
+      (oralAgain ? 'ghost' : 'solid') + ' mic',
+    ) +
     btn(icon('sound', 16) + ' Hear question', 'sayText(session.script)', 'ghost hear') +
     '</div>'
   body +=
     '<p class="summary" id="oralStatus" role="status">' +
-    (bridge
-      ? retry
-        ? 'Edit your previous answer or record a replacement.'
-        : 'Record or type an answer to enable Check answer. Up to 2 minutes.'
-      : 'Open Cadence.app for on-device transcription and grading.') +
+    (!bridge
+      ? 'Open Cadence.app for on-device transcription and grading.'
+      : oralAgain
+        ? RECORDING_KEPT
+        : retry
+          ? 'Edit your previous answer or record a replacement.'
+          : 'Record or type an answer to enable Check answer. Up to 2 minutes.') +
     '</p>'
   body += caseButton()
   body +=
@@ -262,6 +285,7 @@ function oralScreen(edit = false) {
   }
   document.querySelector('.mic').disabled = !bridge
   document.querySelector('.check').disabled = !bridge || !o.draft.trim()
+  if (oralAgain) document.querySelector('.mic').before(oralAgain)
 }
 function oralSource() {
   page(oralTask().source, () => oralScreen(true))
@@ -273,6 +297,7 @@ function storeDraft() {
   document.querySelector('.check').disabled = oralBusy || !bridge || !o.draft.trim()
 }
 function busyOral(label, reply = null) {
+  forgetRecording() // The app deletes it for a new recording or an answer to check, or it is used now.
   oralBusy = true
   oralReply = reply
   stopSpeech()
@@ -317,7 +342,7 @@ function requestAssessment(question, criteria, answer, reply) {
     60000,
   )
 }
-function oralEvent(token, kind, value) {
+function oralEvent(token, kind, value, kept = false) {
   if (!oralBusy || token !== oralToken || !dlg.open || !$('draft')) return
   const mic = document.querySelector('.mic')
   if (kind === 'online') {
@@ -357,8 +382,16 @@ function oralEvent(token, kind, value) {
     return
   }
   const reply = oralReply
-  cancelOral()
-  if (reply) return reply(kind, value)
+  cancelOral(kept)
+  if (kept) {
+    keepRecording(reply)
+    value += ' ' + RECORDING_KEPT
+  }
+  if (reply) {
+    reply(kind, value)
+    if (kept) document.querySelector('.mic').before(oralAgain)
+    return
+  }
   const o = activeOral()
   if (kind === 'unscored') {
     o.examError = value
@@ -383,6 +416,7 @@ function oralEvent(token, kind, value) {
   if (kind === 'error') $('oralStatus').className = 'summary error'
 }
 function assessed(findings, local = null) {
+  cancelOral() // also for an offline case, which takes the place of a recording that is still kept
   const { ch, id, key } = currentQuestion(),
     o = activeOral(),
     t = oralTask(),
@@ -473,6 +507,7 @@ function finishOral() {
   grade(true, { history: o.history, coached: o.missed, choice: o.choice, offline }, !o.review)
 }
 function deferOral() {
+  cancelOral() // nobody comes back to a recording that is still kept
   const { key } = currentQuestion(),
     o = activeOral()
   delete S.oral[key]

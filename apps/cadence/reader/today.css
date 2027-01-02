@@ -349,6 +349,10 @@ dialog:has(#panel > .actions:last-child, #recall > .actions) {
 #oralStatus + .alternative {
   margin: 10px 0 14px;
 }
+/* Both buttons for a recording stand together, and hearing the question keeps its place at the right. */
+#panel .microw .again + .mic {
+  margin-right: auto;
+}
 .continueReview {
   margin-left: auto; /* in a line of its own it stays where the main button always is */
 }
