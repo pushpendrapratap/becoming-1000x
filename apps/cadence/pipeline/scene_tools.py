@@ -15,6 +15,8 @@ MARK_NOTE, OPTION, QUESTION, WHY, LINK_LABEL, SUMMARY, QUOTE = 140, 120, 240, 40
 TERM, MEANING, FIELD, REASON, PRECISE = 40, 140, 48, 220, 1500
 
 MOST_STEPS = 8  # in one scene
+MOST_CODE_LINES = 40
+LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
 
 
 # ---- Lab formulas
@@ -200,6 +202,34 @@ def not_in_the_source(what, invented, scene, notes):
         scene["checked"] = False
         shown = clean_text(", ".join(dict.fromkeys(invented)), 200)
         notes.add(f"These {what} are not in the source: {shown}. Show only what it holds.")
+
+
+# ---- Code from a repository
+
+
+def code_from_repository(raw, scene, context, notes):
+    """Copy the named lines from the edition into scene. Returns the number of the first line."""
+    wanted = dict(path=raw.get("path"), line=raw.get("from"), anchor=raw.get("anchor"))
+    place = context.find_place(wanted)
+    if place is None:
+        raise Unusable(f"There is no file “{clean_text(raw.get('path'), 120)}” in this repository.")
+    file, first, found = place
+    lines = context.lines(file)
+    length = max(whole_number(raw.get("to"), first) - whole_number(raw.get("from"), first), 0) + 1
+    if length > MOST_CODE_LINES:
+        notes.add(f"It shows {length} lines. Show at most {MOST_CODE_LINES}, or make two scenes.")
+    last = min(first + min(length, MOST_CODE_LINES) - 1, len(lines))
+    if not found:
+        notes.add(
+            f"The anchor “{clean_text(raw.get('anchor'), 80)}” is not a line of "
+            f"{context.files[file]['path']}."
+            " Copy the text of line “from” exactly."
+        )
+    scene["file"] = file
+    scene["start"] = first
+    scene["code"] = [line[:LONGEST_CODE_LINE] for line in lines[first - 1 : last]]
+    scene["ref"] = dict(file=file, line=first, checked=found)
+    return first
 
 
 # ---- Elements, keys and text

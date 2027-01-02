@@ -2562,7 +2562,7 @@ const Scenes = (() => {
   // ---- Colours that mean something
 
   /** The fields whose entries are things with a name, in any kind of scene. */
-  const NAMED = ['nodes', 'actors', 'columns', 'series', 'terms', 'rows', 'pointers', 'curves', 'stocks', 'lanes', 'levels', 'groups', 'items'] // prettier-ignore
+  const NAMED = ['nodes', 'actors', 'columns', 'series', 'terms', 'rows', 'pointers', 'curves', 'stocks', 'lanes', 'levels', 'groups', 'items', 'vars'] // prettier-ignore
   /** One spelling for "Producer", "producers" and "The producer", so that they count as one thing. */
   const nameOf = (label) =>
     text(label)
@@ -2617,25 +2617,22 @@ const Scenes = (() => {
   /**
    * Call paint(0 to 1) on every frame for `ms` milliseconds. A scene has one such run at a time, and a
    * new one takes over from the last, so paint has to start from what is on the screen now. A jump, or
-   * a learner who asked for less motion, goes straight to paint(1).
+   * a learner who asked for less motion, goes straight to paint(1). Its second argument is the share of
+   * the time that is over, for a paint that moves several things, each in its own time.
    */
   function animate(view, ms, instant, paint) {
     cancelAnimationFrame(view.frame)
-    if (instant || still() || !(ms > 0)) return paint(1)
+    if (instant || still() || !(ms > 0)) return paint(1, 1)
     let start
     const tick = (now) => {
       start ??= now
       const t = Math.min(1, (now - start) / ms)
-      paint(glide(t))
+      paint(glide(t), t)
       if (t < 1) view.frame = requestAnimationFrame(tick)
     }
     view.frame = requestAnimationFrame(tick)
   }
 
-  /**
-   * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
-   * backwards, and `destroy()` lets go of everything.
-   */
   /**
    * What the picture shows so far, in words, for people who hear it: what is on each thing, then what
    * leads where. elements are the parts of the picture with their keys, on the keys that are shown.
@@ -2661,6 +2658,10 @@ const Scenes = (() => {
   }
 
   let scenesDrawn = 0
+  /**
+   * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
+   * backwards, and `destroy()` lets go of everything.
+   */
   function draw(host, scene, options = {}) {
     scene = scene && typeof scene === 'object' ? scene : {}
     const frame = make('div', 'sc-frame')

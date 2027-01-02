@@ -36,9 +36,10 @@ import scene_ideas
 import scene_math
 import stated
 from scene_tools import (
-    CELL, FIELD, LABEL, LINK_LABEL, MARK_NOTE, MEANING, MOST_STEPS, NOTE, OPTION, POINT, PRECISE, QUESTION,
-    QUOTE, REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key, clean_text, elements, evaluate,
-    finite_number, labelled, not_in_the_source, slider, slider_moves, whole_number, whole_sentences,
+    CELL, FIELD, LABEL, LINK_LABEL, LONGEST_CODE_LINE, MARK_NOTE, MEANING, MOST_CODE_LINES, MOST_STEPS, NOTE,
+    OPTION, POINT, PRECISE, QUESTION, QUOTE, REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key,
+    clean_text, code_from_repository, elements, evaluate, finite_number, labelled, not_in_the_source, slider,
+    slider_moves, whole_number, whole_sentences,
 )
 from voice import audio_id
 
@@ -64,8 +65,6 @@ LAYOUTS = ("flow", "down", "cycle", "hub", "states")
 
 MOST_SCENES = 16
 LONGEST_SAY = 500  # characters; more than half a minute of speech for one step
-MOST_CODE_LINES = 40
-LONGEST_CODE_LINE = 400  # generated files can hold one enormous line
 
 # A quote counts as found when this many of its words stand together in the text.
 SHORTEST_QUOTE = 4  # words, when all of them are found
@@ -679,7 +678,7 @@ def _lab(raw, scene, context, notes):
 
 def _code(raw, scene, context, notes):
     if context.kind == "repo":
-        first = _code_from_repository(raw, scene, context, notes)
+        first = code_from_repository(raw, scene, context, notes)
     else:
         first = 1
         lines = raw.get("code")
@@ -713,31 +712,6 @@ def _code(raw, scene, context, notes):
 
     scene["marks"] = elements(raw.get("marks"), notes, "marks", 0, 12, mark)
     return [made["k"] for made in scene["marks"]], {}
-
-
-def _code_from_repository(raw, scene, context, notes):
-    """Copy the named lines from the edition into scene. Returns the number of the first line."""
-    wanted = dict(path=raw.get("path"), line=raw.get("from"), anchor=raw.get("anchor"))
-    place = context.find_place(wanted)
-    if place is None:
-        raise Unusable(f"There is no file “{clean_text(raw.get('path'), 120)}” in this repository.")
-    file, first, found = place
-    lines = context.lines(file)
-    length = max(whole_number(raw.get("to"), first) - whole_number(raw.get("from"), first), 0) + 1
-    if length > MOST_CODE_LINES:
-        notes.add(f"It shows {length} lines. Show at most {MOST_CODE_LINES}, or make two scenes.")
-    last = min(first + min(length, MOST_CODE_LINES) - 1, len(lines))
-    if not found:
-        notes.add(
-            f"The anchor “{clean_text(raw.get('anchor'), 80)}” is not a line of "
-            f"{context.files[file]['path']}."
-            " Copy the text of line “from” exactly."
-        )
-    scene["file"] = file
-    scene["start"] = first
-    scene["code"] = [line[:LONGEST_CODE_LINE] for line in lines[first - 1 : last]]
-    scene["ref"] = dict(file=file, line=first, checked=found)
-    return first
 
 
 def _figure(raw, scene, context, notes):

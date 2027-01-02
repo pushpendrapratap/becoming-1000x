@@ -11,7 +11,9 @@ watches.
 import json
 import re
 
-from scene_tools import Notes, Unusable, clean_key, clean_text, elements, finite_number, whole_number
+from scene_tools import (
+    Notes, Unusable, clean_key, clean_text, code_from_repository, elements, finite_number, whole_number,
+)
 
 WHEN = """\
 - track: things in a row that come, go or change places: a log, a queue, a stack, a ring buffer, an
@@ -672,13 +674,12 @@ def _program(raw, scene, context, notes):
     """Put the code into scene. Returns the number of its first line in the file, as the tutor counts, or
     None for a program that stands in the lesson itself."""
     if context.kind == "repo" and (raw.get("path") or not raw.get("code")):
-        from lesson_format import _code_from_repository  # it loads this module, so not at the top
 
         first, last = whole_number(raw.get("from"), 1), whole_number(raw.get("to"), 1)
         if last - first >= MOST_CODE:
             notes.add(f"It shows {last - first + 1} lines. Show at most {MOST_CODE}.")
             last = first + MOST_CODE - 1
-        _code_from_repository({**raw, "to": last}, scene, context, notes)
+        code_from_repository({**raw, "to": last}, scene, context, notes)
         return first
     lines = raw.get("code")
     lines = lines.splitlines() if isinstance(lines, str) else _listed(lines)

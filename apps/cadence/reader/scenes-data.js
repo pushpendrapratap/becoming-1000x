@@ -26,14 +26,11 @@
 
   // ---- Moving things
 
-  /** kit.animate slows a whole run at both ends. A step has several movements in it, so undo that here. */
-  const timeOf = (eased) => (eased < 0.5 ? Math.cbrt(eased / 4) : 1 - Math.cbrt((1 - eased) / 4))
-
   /** Run movements {at, ms, paint(0 to 1)} on the one clock of the scene, each slow at its own two ends. */
   function play(view, moves, instant) {
     const end = most(moves.map((move) => move.at + move.ms))
-    animate(view, Math.min(end, LONGEST), instant, (eased) => {
-      const time = eased === 1 ? end : timeOf(eased) * end
+    animate(view, Math.min(end, LONGEST), instant, (_, over) => {
+      const time = over * end
       for (const move of moves) {
         if (move.done || time < move.at) continue
         move.done = time >= move.at + move.ms
