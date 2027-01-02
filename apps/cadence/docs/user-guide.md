@@ -46,10 +46,12 @@ Press ⌘N, or choose **Cadence → New Window**, to study two things side by si
 | Key | Action |
 |---|---|
 | Space | Play, pause or continue |
-| ← → | Previous or next passage |
+| ← → | Previous or next passage, or page and visual when one is open |
 | R | Replay |
 | B | Bookmark |
+| N | Write a note about this passage |
 | P | Show the page or the source file |
+| / or ⌘F | Search the book, or the files of a repository |
 | ⇧⌘S | Share this passage with Chief of Staff or Memory |
 | Esc | Close a panel |
 | ⌘+ ⌘− | Make everything larger or smaller, in every window. ⌘0 goes back to the actual size |
@@ -61,9 +63,23 @@ Some editions include **listening notes**. You hear the explanation during norma
 
 Reopen the book after notes are added. An existing mid-passage recording resumes at its saved time. Replay from the beginning to hear the new version. Bookmarks, scores, shared links and the listening plan keep their original passage numbers. Time estimates still use the original script.
 
-The day button shows a plan of up to seven sittings. The clock button sets a timer for a shorter one.
+**Listening plan** in [Today](#today-and-recall) divides the book into up to seven sittings. The clock button sets a timer for a shorter one. When the time is over, the course or the lesson pauses, also while a panel is open.
 
 The voice takes a short breath between passages, and a longer one before a new section. If Heart, the neural voice, is slow to start, **Use Mac voice now** switches for this session only. If Heart does not answer, a Mac voice reads until it is ready. A passage that Heart cannot read is also read by a Mac voice. Cadence then takes the best American English voice on your Mac. You can add better ones in **System Settings → Accessibility**.
+
+## Today and Recall
+
+**Today**, at the top, answers one question: what now? It names one step, why it helps and how long it takes, with two others below. It opens by itself when you come back on another day, and Space takes you to where you were. Under **Your course**, four marks show what each chapter has been through: **Seen**, **Tried**, **Explained** and **Remembered**. Press a chapter to see everything it offers. **Ask me now** there asks its questions before their day.
+
+**Recall** brings back questions from your lessons and tests shortly before you would forget them. A round takes about three minutes.
+
+1. Read the question and answer it in your head.
+2. Press Space to see the choices. Click one or press its number. The last number is **I don’t know**.
+3. Read why, then press Space to go on. **See it again** opens the scene that explains it.
+
+A question you knew returns after three days, then after 7, 16, 35, 90 and 180. One you missed is asked once more at the end, and again tomorrow. **Don’t ask again** is for a question that is wrong or not worth remembering. **Undo** beside it takes that back.
+
+At the end of a lesson, Cadence asks the questions you missed once more. **Explain it in one sentence** lets you tell the main idea in your own words.
 
 ## Interactive lessons
 
@@ -172,11 +188,13 @@ Lessons do not count as listening. Your coverage and tests work as before, so yo
 
 Each chapter has three choices and one explanation in your own words. A wrong choice leads to a short follow-up.
 
-For the explanation, choose **Record answer** or type. Check the transcript before **Check answer**. Cadence looks for three ideas, asks about missing ones, then gives you a new case. After two misses you can move on, and the question returns tomorrow. Answers you get right on your own return after three days, then seven.
+For the explanation, choose **Record answer** or type. Check the transcript before **Check answer**. Cadence looks for three ideas, asks about missing ones, then gives you a new case. After two misses you can move on, and the question returns tomorrow. Answers you get right on your own return after three days, then after 7, 16, 35, 90 and 180.
 
-Practicing again before a question is due does not postpone it. **Review tomorrow** keeps your draft for the next review. **Try again** keeps your last result until you finish the new attempt.
+Practicing again before a question is due does not postpone it. **Review tomorrow** keeps your draft, also in a chapter test. **Try again** keeps your last result until you finish the new attempt.
 
-**Try an offline case** replaces grading with choices. It needs no microphone or AI.
+If Cadence cannot turn a recording into text, it keeps the recording until you leave the question. **Transcribe again** tries once more.
+
+**Try an offline case** replaces grading with choices. It needs no microphone or AI. The result counts it apart from explanations in your own words.
 
 ## Repositories
 
@@ -260,6 +278,6 @@ If that file is `meta.json`, the library lists the book as **Unreadable edition*
 
 ## Privacy
 
-- Recordings are temporary and deleted after transcription.
+- Recordings are temporary. Each is deleted as soon as it has become text, or when you leave the question.
 - Your answers and notes are stored as plain text in `progress.json`.
 - A repository import skips files that usually hold secrets, such as `.env` and key files, and any file with a private key in it, except source code, where the tests of real projects keep throwaway keys. **Help** counts what was left out and why, and names the first 200 files. No filter catches every secret.

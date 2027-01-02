@@ -49,7 +49,7 @@ repository=$(.venv/bin/python3 "$work/pipeline/import_repo.py" "$work/fixture-re
 check import-problems node tests/js/import-problems.test.js "$work/reader/library/$pdf"
 check codebase node tests/js/codebase.test.js "$work/reader/library/$repository"
 for kind in pdf repository; do
-    for name in discovery lesson completion listening shared-moments study-progress study-tools recall today; do
+    for name in discovery lesson completion listening shared-moments study-progress study-tools recall today answers panels; do
         check $name-$kind node tests/js/$name.test.js "$work/reader/library/${(P)kind}"
     done
 done

@@ -280,7 +280,7 @@ function codeHelp() {
   const names = (book.skippedFiles || []).filter(([, why]) => why !== 'read as Latin-1')
   panel(
     'Codebase Cadence',
-    '<h2>Trace, predict, explain</h2><p>Press Space to listen. At a stop, choose a prediction and compare it with the source. Press Space again for the explanation. Use P to see the whole file, B to save a passage, R to replay and the arrows to step.</p><h3>Beyond the tour</h3><p>Files lets you search paths, symbols and the text inside files, follow names and practice individual files. Name matches suggest possible connections. Verify them in the code. Automatic exercises check literal source recall. The field tests include spoken explanations and offline alternatives.</p><h3>In a lesson</h3><p>Space &nbsp; Play and pause, or go on<br>← / → &nbsp; The sentence before and after<br>↑ / ↓ &nbsp; The scene before and after<br>1 2 3 &nbsp; Choose an answer<br>M &nbsp; Voice on or off<br>C &nbsp; Text below the picture on or off<br>T &nbsp; The whole text, with a search<br>F &nbsp; Cinema: only the picture and its text<br>D &nbsp; Read the exact details aloud<br>Return &nbsp; At the end, start what comes next<br>? &nbsp; These keys<br>Esc &nbsp; Leave the cinema, then the lesson</p><h3>Snapshot</h3><p>' +
+    '<h2>Trace, predict, explain</h2><p>Press Space to listen. At a stop, choose a prediction and compare it with the source. Press Space again for the explanation. Use P to see the whole file, B to save a passage, N to write a note about it, / to search the files, R to replay and the arrows to step.</p><h3>Beyond the tour</h3><p>Files lets you search paths, symbols and the text inside files, follow names and practice individual files. Name matches suggest possible connections. Verify them in the code. Automatic exercises check literal source recall. The field tests include spoken explanations and offline alternatives.</p><h3>In a lesson</h3><p>Space &nbsp; Play and pause, or go on<br>← / → &nbsp; The sentence before and after<br>↑ / ↓ &nbsp; The scene before and after<br>1 2 3 &nbsp; Choose an answer<br>M &nbsp; Voice on or off<br>C &nbsp; Text below the picture on or off<br>T &nbsp; The whole text, with a search<br>F &nbsp; Cinema: only the picture and its text<br>D &nbsp; Read the exact details aloud<br>Return &nbsp; At the end, start what comes next<br>? &nbsp; These keys<br>Esc &nbsp; Leave the cinema, then the lesson</p><h3>Snapshot</h3><p>' +
       esc(fileSummary()) +
       '. Skipped ' +
       esc(left.map(([why, n]) => number(n) + ' ' + why).join(', ') || 'none') +
@@ -302,7 +302,7 @@ function codeHelp() {
 function cacheLab() {
   panel(
     'Prefix cache · whole blocks',
-    '<h2>How much work survives?</h2><p>Assume a warm, identical prefix, complete 16-token blocks and no tighter limit. Predict what happens at 16, 17 and 32 tokens.</p><label class="slider">Prompt length<input id="length" type="range" min="1" max="80" value="17" oninput="cacheUpdate()"><b id="amount"></b></label><div id="blocks"></div><div class="feedback" id="cacheResult"></div><div class="actions">' +
+    '<h2>How much work survives?</h2><p>Assume a warm, identical prefix, complete 16-token blocks and no tighter limit. Predict what happens at 16, 17 and 32 tokens.</p><label class="slider">Prompt length<input id="length" type="range" min="1" max="80" value="17" oninput="cacheUpdate()"><b id="amount"></b></label><div id="blocks"></div><div class="feedback" id="cacheResult" role="status"></div><div class="actions">' +
       btn('Compare with test', 'page()') +
       btn('Back', 'closePanel()', 'solid') +
       '</div>',
@@ -795,7 +795,7 @@ function scoreFile(k) {
   // Practicing early does not postpone a review, as for the chapter questions.
   const early = k === 0 && before?.due > today()
   const level = k === 0 ? (before?.level || 0) + (early ? 0 : 1) : 0
-  const due = early ? before.due : today() + (level === 0 ? 1 : level === 1 ? 3 : 7)
+  const due = early ? before.due : today() + daysUntilReview(level)
   // Preserve the failed symbol for tomorrow, and advance only on success.
   S.drills[i] = { attempts: attempts + 1, level, due, next: k === 0 ? drill.cursor + 1 : drill.cursor }
   save()

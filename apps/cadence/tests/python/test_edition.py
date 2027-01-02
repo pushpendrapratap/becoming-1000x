@@ -91,7 +91,7 @@ class EditionTests(unittest.TestCase):
             for item in items:
                 voice.write_wav(edition / f"audio/{item['id']}.wav", bytes(4000))
             worker = subprocess.Popen(
-                [sys.executable, "-u", support.APP / "pipeline/narrate.py", edition],
+                [sys.executable, "-u", support.APP / "pipeline/narrate.py", edition, "--m4a"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

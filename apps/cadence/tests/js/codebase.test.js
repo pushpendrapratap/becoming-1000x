@@ -91,6 +91,21 @@ async function main() {
     assert.equal(S.drills[0].level, 0, 'a wrong answer always counts')
   `,
   )
+  await check(
+    'a file that is known comes back later each time, like the questions of a test',
+    `
+    use([['a.py', { symbols: [['one', 1], ['two', 2]] }]], ['def one():\\ndef two():'])
+    delete S.drills[0]
+    const days = []
+    for (let i = 0; i < 4; i++) {
+      if (i) S.drills[0].due = today()
+      await practice(0)
+      scoreFile(0)
+      days.push(S.drills[0].due - today())
+    }
+    assert.equal(days.join(), '3,7,16,35')
+  `,
+  )
 
   await check(
     'search finds text inside files and survives opening one of them',

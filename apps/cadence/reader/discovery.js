@@ -475,5 +475,10 @@ window.Discovery = (() => {
       r.studied != null ? (q && !('applied' in r) ? 'apply' : 'reason') :
       'prediction' in r ? 'explore' : 'predict')
   }
-  return { start, path, sample, tutor, closed, offer }
+  /** The exercise made from the text of one chapter, for Today and the page of a chapter: {key, open}, or null. */
+  function local(ch) {
+    const { row } = chapterExercise(ch)
+    return row && { key: row.key, open: () => { if (readable()) open(row, row.activity) } }
+  }
+  return { start, path, sample, tutor, closed, offer, local }
 })()

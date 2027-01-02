@@ -70,6 +70,7 @@ These appear in data that already exists on your Macs. Changing one makes old da
 |---|---|---|
 | `local.becoming1000x.Cadence` and the other bundle identifiers | each `resources/Info.plist` | Settings, Keychain items and macOS permissions |
 | `heart-103-v2` | `apps/cadence/pipeline/voice.py` | Names of new audio files. After a change, a rebuilt Evals edition no longer finds its recordings |
+| `fingerprint` | `apps/cadence/reader/recall.js` | Keys of the questions of lessons in `progress.json`. After a change, Recall no longer finds them until you watch the lesson again |
 | `codebase-v3` | `apps/cadence/pipeline/import_repo.py` | Folder names of imported repositories. After a change, importing the same code again makes a second copy |
 | `computer-systems`, `ai-ml` and the other keys in `FIELDS` | `apps/cadence/pipeline/fields.py` | `field` in `progress.json` and in saved lessons. After a change, Cadence forgets the way you chose and goes back to its guess |
 | `w0`, `w1`… and the other lesson ids | `reader/library/*/lessons/` and `progress.json` | Your place in each lesson, and finding the lessons already written |

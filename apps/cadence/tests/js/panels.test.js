@@ -446,5 +446,15 @@ async function main() {
   `,
     { i: 1, notes: { 1: 'winter', marker: true, 9999: 'of a passage that is gone' } },
   )
+  await check(
+    'notes are listed with the bookmarks, and open there',
+    `
+    side(1)
+    const list = $('list').innerHTML
+    same([...list.matchAll(/onclick="([^"]+)"/g)].map(([, action]) => action), ['openNote(1)', 'jump(2)'])
+    assert.match(list, /· Note<\\/small>A &lt;b&gt;winter<\\/span>/, 'a short one is shown whole')
+  `,
+    { i: 1, marks: { 2: true }, notes: { 1: 'A <b>winter', marker: true, 9999: 'of a passage that is gone' } },
+  )
 }
 main()

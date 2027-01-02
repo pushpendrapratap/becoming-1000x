@@ -37,6 +37,7 @@ function reader(saved = {}, options = {}) {
       answers = [...html.matchAll(/class="answer"/g)].map(() => element())
     },
     today: () => context.day,
+    daysUntilReview: (level) => [1, 3, 7, 16, 35, 90, 180][Math.min(level, 6)], // extras.js
     save: () => context.saves++,
     cur: () => book.items[context.S.i],
     labPosition: () => context.S.i,
@@ -113,6 +114,19 @@ if (require.main === module) {
   const kept = open({ discovery: tested.S.discovery })
   assert.match(kept.title, /^Explore/)
   console.log('PASS practice asks chapter-test questions only once the test is done, and resumes either kind')
+}
+
+if (require.main === module) {
+  // Today offers the exercise of one chapter by itself.
+  const page = reader({}, { chapters: [['Short.'], sentences[1]] })
+  assert.equal(page.run('Discovery.local(0)'), null, 'this chapter makes none')
+  const { key } = page.run('Discovery.local(1)')
+  assert.equal(page.S.discovery, undefined, 'asking for it changes nothing')
+  page.run('Discovery.local(1).open()')
+  assert.match(page.title, /^Predict · Fog/)
+  page.choose(0)
+  assert.ok('prediction' in page.S.discovery.records[key], 'its key leads to what was done')
+  console.log('PASS Today opens the exercise of a chapter without the map')
 }
 
 if (require.main === module) {

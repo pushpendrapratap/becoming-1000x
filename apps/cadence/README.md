@@ -1,6 +1,6 @@
 # Cadence
 
-A Mac app that turns a PDF book, research paper or code repository into a course you can hear and try. It reads aloud, stops at visual examples and brings back missed questions.
+A Mac app that turns a PDF book, research paper or code repository into a course you can hear and try. It reads aloud, stops at visual examples and brings questions back before you forget them.
 
 **[Interactive lessons](docs/user-guide.md#interactive-lessons)** → **Try it** → predict → experiment → explain. Cadence builds a practice map on this Mac when you first open it. You can try a new case now or save it for tomorrow.
 
@@ -73,6 +73,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter and its optional deep dives are selected, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
 | Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
 | Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`. Open `tests/lessons/demo.html` to see every kind |
+| Change when questions come back, or what **Today** suggests | `daysUntilReview` in `reader/extras.js`, then `reader/recall.js` and `ideas` in `reader/today.js`. See [Recall and Today](docs/architecture.md#recall-and-today) |
 | Change interactive lessons | `reader/discovery.js` connects the map to the player. `discovery-source.js` selects local activities, `pipeline/discovery.py` checks optional tutor activities. See [Interactive lessons](docs/architecture.md#interactive-lessons) |
 | Add a kind of scene | `pipeline/lesson_format.py` (check it), `reader/scenes.js` (draw it), `pipeline/tutor_prompts.py` or `walkthrough_prompts.py` (describe it to the tutor), then the table in `docs/architecture.md` and a scene in `tests/lessons/book.json` or `walk.json`. Name it in `CHOICES` of `tutor_prompts.py` and in the pictures of the fields it suits |
 | Change the lesson list or the player | `reader/lesson.js` and `reader/lesson.css`. `reader/walkthrough.js` for what only a walkthrough has |

@@ -56,19 +56,22 @@ A passage in `book.items`:
 | `recording` | Optional alternate audio ID for a saved offset. Absence means the original recording |
 | `rate`, `voice` | Playback settings |
 | `seen`, `marks` | Passages heard, and bookmarks, by passage number |
-| `tests` | Finished answers by chapter |
+| `notes` | Your notes, by passage number. An emptied one is removed |
+| `tests` | Finished answers by chapter. `offline` marks an explanation that was replaced by a case with choices. In `history`, `asked` is the follow-up question that an answer replied to |
 | `retakes` | Answers of a test being taken again, by chapter. They replace the entry in `tests` when complete |
-| `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds a review put off before it was finished |
+| `cards` | Review schedule by `"chapter-question"`: `level` and `due`. `deferred` holds an answer put off before it was finished, in a review or in a chapter test |
+| `recall` | The same for the questions of lessons, by `"lesson:fingerprint"`: `level`, `due`, how often it was missed (`miss`) and the day it was last asked (`last`) |
 | `oral` | Unfinished spoken answers |
 | `discovery` | Interactive practice, version 1. `records` maps an activity key to the prediction, control position, study date, deferral, first choice result, hint use and explanation (draft, grading attempts and feedback) |
 | `drills`, `predictions` | Repository file practice and answers at source stops |
-| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks`, your first answer to each question scene. `again` holds the answers while a finished lesson is watched once more. `text` is a mark of what the lesson says. When it no longer fits, the place and the answers are forgotten and everything else in the entry stays. `back` is the lesson an answer was asked from |
+| `lessons` | Your place in each animated lesson, by lesson id: `scene`, `step`, `done`, and `picks`, your first answer to each question scene. `again` holds the answers while a finished lesson is watched once more. `text` is a mark of what the lesson says. When it no longer fits, the place and the answers are forgotten and everything else in the entry stays. `back` is the lesson an answer was asked from. `reason` is the main idea in your own words, kept like an explanation in `discovery` |
 | `captions` | `false` hides the text below the picture of a lesson. Absence means shown |
 | `field` | The way of teaching you chose instead of the suggested one, a key of `fields` in `lessons/index.js` |
 | `walked` | Which walkthrough the places in `w0`, `w1` … belong to. They are cleared when another one replaces it |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
+| `opened` | The day on which this edition was last opened. Today opens by itself on the first visit of another day |
 
-Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Independent answers are due after 3 days, then 7. An independent answer before the due date changes nothing.
+Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Each independent answer in a row waits about twice as long as the one before: 3, 7, 16, 35, 90 and then 180 days. Tests, lessons, repository files and interactive practice all take these steps from `daysUntilReview` in `reader/extras.js`. An independent answer before the due date changes nothing. A card that is due on day 100000 belongs to a question you don’t want to be asked again.
 
 If `progress.json` exists but cannot be read, `window.progressUnreadable` is true and the app refuses every `save`. The page starts empty then, so saving would destroy what the file still holds. The app itself notices a file that it cannot open. Whether the text in it makes sense is for the page’s own JSON parser alone to say. The app therefore puts a short script before the page (`src/PageStart.swift`), which sends `progressUnreadable` if that parser refuses the text, always before the first `save`. **Start over** renames the file to `progress-unreadable-<date>.json`.
 
@@ -248,6 +251,15 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 | `Scenes.width`, `Scenes.height` | The size of the stage every scene is drawn on, 1200 by 620. The page scales it to the room there is |
 
 `reader/lesson.js` is everything around it: the list of lessons, asking the app to write one, playback, narration, keys and your place. `lessonShow(id, scene, back)` opens a lesson, paused, at the scene that explains a question asked elsewhere. It changes nothing that is kept, and its first button, Escape and its end call `back()`. At the end of a lesson, lesson.js makes an empty `<div id="lessonRecall">` and calls `Recall.atLessonEnd(element, id, picks)`. `picks` are the answers of this time when the lesson was watched once more. `reader/walkthrough.js` adds what only a walkthrough has: its chapters in the list, starting one, the exact details, the card of a part, and the account of what was read. Only repositories load it.
+
+## Recall and Today
+
+`reader/recall.js` brings the questions of chapter tests (`cards`) and of lessons (`recall`) back on their day. `reader/today.js` chooses one next step and shows what each chapter has been through. `library.js` loads both into editions that bring an older `index.html`.
+
+- **The words of a lesson’s question stay in `lessons/<id>.js`.** Its card is found by a fingerprint of the question and its right answer. A lesson that is written again keeps the cards of the questions that it keeps. The card of a question that is gone stays in the file and is not asked.
+- **A question gets its card when its lesson ends.** It returns in three days after a right first answer, and tomorrow otherwise. A course that was watched before Recall existed gets its cards when the book opens. At most ten new ones are due on the same day.
+- **A round has up to eight questions.** Those closest to being forgotten come first, measured against their own interval (`lateness` in `reader/extras.js`), with the chapters mixed. A missed one is asked once more at the end of the round, which changes nothing in its card. Explanations and exercises take longer, so they are offered one at a time afterwards.
+- **Today stores only `opened`.** Its four marks follow from other fields: seen (`lessons`, `seen`), tried (`lessons`, `tests`, `discovery`, `predictions`), explained (`lessons`, `tests`, `discovery`) and remembered (`level` 3 or more in `cards` or `recall`, which takes a right answer after a week). `Discovery.local(chapter)` gives it the exercise made from the text of a chapter.
 
 ## Windows
 

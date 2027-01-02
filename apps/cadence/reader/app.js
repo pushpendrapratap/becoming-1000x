@@ -361,19 +361,25 @@ function side(t = tab) {
     }).join('')
   if (tab === 1)
     list =
-      Object.keys(S.marks)
+      Object.keys({ ...S.marks, ...S.notes })
         .filter((i) => A[i]) // one from before the edition was made again may have no passage
-        .map(
-          (i) =>
-            '<button onclick="jump(' +
+        .map((i) => {
+          const note = S.notes[i] ? String(S.notes[i]) : ''
+          return (
+            '<button onclick="' +
+            (note ? 'openNote' : 'jump') +
+            '(' +
             i +
             ')"><span><small>' +
             sourceLabel(A[i].p) +
+            (note ? ' · Note' : '') +
             '</small>' +
-            esc(A[i].title || A[i].t.slice(0, 66)) +
-            '…</span></button>',
-        )
-        .join('') || '<div class="empty">Press B to save a passage or diagram here.</div>'
+            esc(note ? note.slice(0, 66) : A[i].title || A[i].t.slice(0, 66)) +
+            (note && note.length <= 66 ? '' : '…') +
+            '</span></button>'
+          )
+        })
+        .join('') || '<div class="empty">Press B to save a passage or diagram here, or N to write a note about it.</div>'
   if (tab === 2)
     list = tests
       .slice(1)
@@ -404,7 +410,7 @@ function side(t = tab) {
 function score(ch) {
   const r = S.tests[ch] || []
   return r.length === 4
-    ? r.filter((x) => x.ok && !x.coached).length + ' / 4 independently'
+    ? r.filter((x) => x.ok && !x.coached && !x.offline).length + ' / 4 independently'
     : r.length
       ? 'Resume · ' + r.length + ' of 4'
       : '4 challenges'
@@ -567,6 +573,7 @@ function draw() {
   $('trackName').textContent = tag + '  ·  PDF ' + q.p
   $('nextLook').innerHTML =
     icon('eye', 16) + (next !== undefined ? 'Next visual · p. ' + A[next].p : 'All visuals')
+  $('nextLook').hidden = !stopIds.length
   $('seek').min = c.at
   $('seek').max = end(q.ch) - 1
   stats()

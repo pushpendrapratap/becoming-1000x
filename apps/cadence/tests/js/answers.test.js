@@ -209,6 +209,7 @@ check(
   assert.equal(S.tests[1][3].offline, true)
   assert.ok(S.tests[1][3].history.every((turn) => !turn.asked))
   assert.match(words(), /3 of 4 independently 1 by offline case · 0 corrected with help · 0 unresolved/)
+  assert.equal(score(1), '3 / 4 independently', 'the list of tests says the same')
   same(card('1-3'), [0, 3])
   breakdown(1, 3)
   assert.match(words(), /Unscored draft Not graded 3 of 3 ideas shown/)
