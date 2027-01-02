@@ -79,3 +79,54 @@ assert.match(same.apply.question, /\(rope\)/)
 const readme = build(repo(['README.md'], [['Run ____ first', 'setup', 0]]), 0)
 assert.match(readme.predict.question, /first/)
 console.log('PASS a second case shares a page, ideas or a file with the first')
+
+// A sentence that cannot be split into a real question is only ever recalled, or left out.
+const split = line => build(pdf([line, 'Porters stack the crates beside the crane every morning.']), 0)
+for (const line of [
+  'Crews check the moorings as something to do when arriving at an unfamiliar quay.',
+  'The harbour master adds a second tug if needed [8].',
+  'The logbook lists every vessel the crew should know when to call a tug.',
+  'Porters sort the crates at night when it is registered as fragile cargo.',
+  'But the tide always wins when the skipper ignores the chart.',
+  'Two of the causes were a worn rope and a very late tug.',
+  'Skippers who study the chart carefully and reduce speed near the bar.',
+  'Figure 8.2 shows the winch that crews use when the anchor drags badly.',
+  'Write to permissions@example.com when you want to copy the harbour map.',
+  'When the crane stops (for example after a fault, the crew waits.',
+]) {
+  const made = split(line)
+  const questions = [made?.predict, made?.apply].filter(Boolean).map(q => q.question).join(' ')
+  assert.doesNotMatch(questions, /What follows|author finish|Why does the author|qualification|relate to/, line)
+}
+assert.match(split('When the swell rises above two metres, pilots stay ashore until it drops.').predict.question, /relate to/)
+console.log('PASS fragments, captions and front matter never become claim questions')
+
+// Chapter-test rows that answer themselves, or that no passage supports, are passed over.
+const row = (question, why, ...options) => [1, question, why, ...options]
+const circular = row('What lets repeated sailing happen daily?', 'The timetable repeats.', 'Repeated sailing', 'A fixed berth', 'Extra crew')
+const front = row('How do I feel in the acknowledgments about my editor?', 'Gratitude.', 'Grateful', 'Annoyed', 'Indifferent')
+const plain = row('What does the night ferry wait for?', 'The timetable links it to the late train.', 'The late train', 'The high tide', 'A pilot')
+const filtered = build(pdf([ferry, pilot], [circular, front, plain]), 0)
+assert.equal(filtered.predict.question, plain[1])
+const unsupported = row('Which colour marks a northern buoy?', 'Convention.', 'Black above yellow', 'Red', 'Green')
+const weak = build(pdf([ferry], [unsupported]), 0)
+assert.doesNotMatch(weak.predict.repair + weak.visual.steps[0].detail, /night ferry/)
+assert.doesNotMatch(build(pdf([ferry], [unsupported, plain]), 0).predict.question, /buoy/)
+console.log('PASS weak, circular and front-matter test rows are not practised')
+
+// The second question never offers the answer that was just revealed.
+const links = build(pdf([
+  [1, 'When the swell rises above two metres, pilots stay ashore near the harbour bar.'],
+  [1, 'When the fog reaches the harbour bar, every ferry slows to a crawl.'],
+  [1, 'When the tide falls below the harbour bar, barges wait in the outer roads.'],
+  [1, 'When the wind backs north over the harbour bar, cranes stop lifting steel.'],
+]), 0)
+assert.ok(links.apply && !links.apply.options.includes(right(links.predict)))
+console.log('PASS the second case brings its own choices')
+
+// A lab needs a sentence about what it models.
+for (const line of [
+  'We read the batch of harbour messages and one request had been left out.',
+  'The ferry crews normally run the winch with a batch size of one request.',
+]) assert.equal(build(pdf([line]), 0).visual.kind, 'sequence', line)
+console.log('PASS a batch of messages is not a batching experiment')
