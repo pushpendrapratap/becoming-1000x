@@ -12,7 +12,7 @@ a whole repository (w0, w1 …). It prints progress lines, "READY <id>" after ea
 then "DONE" or "ERROR <reason>". The app shows the progress and loads each lesson when it is
 ready.
 
-A lesson that is saved is not asked for again, unless --again says to write it anew. The old
+A saved lesson of a book is not asked for again, unless --again says to write it anew. The old
 file then stays until the new one is complete. --field says how the book is taught, which is
 otherwise guessed from its words (fields.py).
 
@@ -186,8 +186,15 @@ class Index:
         try:
             os.rename(file, kept)
         except OSError:
-            return  # It is not listed, and writing it again will say that it cannot be read.
+            return  # It is not listed, and asking for it again will say that it cannot be read.
         self.damaged.append(kept.name)
+
+    def holds(self, name):
+        """Whether a lesson has a file, also one that is not listed because it cannot be read."""
+        return self._file(name).exists()
+
+    def is_locked(self, name):
+        return self.holds(name) and not os.access(self._file(name), os.W_OK)
 
     def _file(self, name):
         # Names can come from a saved index, including when retiring an old walkthrough.
@@ -484,7 +491,7 @@ class Tutor:
                 return _claude_answer(printed, errors, status)
             written = output.read_text(encoding="utf-8") if output.exists() else ""
             if status != 0 or not written.strip():
-                raise _failure(printed + _said_by_codex(errors, prompt))
+                raise _failure(_no_answer(printed) + _said_by_codex(errors, prompt))
             return written, self.model or ""
 
     def _run(self, command, prompt, folder, minutes):
@@ -608,7 +615,7 @@ def _claude_answer(printed, errors, status):
         # The rest of the report can name files and commands, which say nothing about the cause.
         raise _failure(f"{report.get('subtype')} {report.get('errors')} {errors}") from None
     except (ValueError, TypeError):
-        raise _failure(printed + errors) from None
+        raise _failure(_no_answer(printed) + errors) from None
     if status != 0 or report.get("is_error") or not isinstance(answer, str):
         # Only a report of an error holds an error. Otherwise the answer is the book's text.
         raise _failure(f"{answer}\n{errors}" if report.get("is_error") else errors)
@@ -616,13 +623,25 @@ def _claude_answer(printed, errors, status):
     return answer, next(iter(models), "") if isinstance(models, dict) else ""
 
 
+def _no_answer(printed):
+    """What a helper printed, unless it is an answer that was cut off. Its words are the book's.
+
+    A book about rate limits would otherwise look like a limit of the account, and no other lesson
+    would be started.
+    """
+    return "" if printed.lstrip().startswith(("{", "```")) else printed
+
+
 def _said_by_codex(errors, prompt):
-    """What codex itself reported. It first repeats the prompt, whose words are the book's."""
-    after = errors.rpartition(prompt.strip())[2]  # everything, when the prompt is not there
+    """What codex itself reported. It first repeats the prompt, whose words are the book's too."""
+    prompt = prompt.strip()
+    _, repeated, after = errors.rpartition(prompt)  # after is everything, if it is not repeated
+    if not repeated and prompt[:200] in errors:
+        return ""  # It ended while it was still repeating the prompt.
     reports = [
         line for line in after.splitlines() if line.lstrip().lower().startswith(("error", "stream error"))
     ]
-    return "\n".join(reports) or after[-2000:]
+    return "\n".join(reports) or ("" if repeated else after[-2000:])
 
 
 def _explain(output):
@@ -1084,6 +1103,9 @@ def make(edition, arguments, stoppable=False):
         signal.signal(signal.SIGTERM, tutor.cancel)
         # A helper has a group of its own, so Ctrl-C in a terminal only reaches this script.
         signal.signal(signal.SIGINT, tutor.cancel)
+        # The same for a closed terminal window, unless the script was started with nohup.
+        if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
+            signal.signal(signal.SIGHUP, tutor.cancel)
     if not os.access(arguments.helper, os.X_OK):
         say(f"ERROR The {TUTORS[arguments.provider]} helper was not found. Check Tutor Settings.")
         return 1
@@ -1098,11 +1120,15 @@ def make(edition, arguments, stoppable=False):
 
     def work(request):
         try:
-            if not edition.is_code and not arguments.again and request.id in index.ready:
+            saved = request.id in index.ready or index.holds(request.id)
+            if saved and not edition.is_code and not arguments.again:
                 if index.lesson(request.id) is None:
                     raise Failure(f"Saved lesson {request.id} could not be read. Check its file.")
                 say(f"READY {request.id}")
                 return None
+            # Found out before the tutor is asked, because its answer could not be kept.
+            if index.is_locked(request.id):
+                raise Failure(f"Saved lesson {request.id} is locked. Unlock its file in Finder first.")
             if "part" in request.source and len(request.prompt) > tutor_sources.PACKED_CHARACTERS:
                 evidence = _chapter_evidence(request.context, tutor, say)
                 # Figure numbers belong to the full chapter, not the extracted passages.

@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -355,6 +356,24 @@ class TutorTests(unittest.TestCase):
         self.assertIn("c0p1.js.damaged", lines[0])
         self.assertEqual(damaged.with_name("c0p1.js.damaged").read_text(), "incomplete")
         self.assertEqual(self.lesson(edition, "c0p1")["id"], "c0p1")
+
+    def test_nothing_is_asked_when_the_answer_could_not_be_kept(self):
+        edition = self.chapter_fixture()
+        self.assertEqual(self.make(edition, "c0p1")[0], 0)
+        file = edition / "lessons/c0p1.js"
+        whole = file.read_text()
+        asked = len(self.calls())
+        for content, again in ((whole, ["--again"]), ("lesson(", []), ("lesson(", ["--again"])):
+            with self.subTest(content=content[:10], again=again):
+                file.write_text(content)
+                os.chflags(file, stat.UF_IMMUTABLE)  # "Locked" in Finder
+                try:
+                    status, lines = self.make(edition, "c0p1", *again)
+                finally:
+                    os.chflags(file, 0)
+                self.assertEqual((status, len(self.calls())), (1, asked), lines)
+                self.assertRegex(lines[-1], "Saved lesson c0p1 (is locked|could not be read)")
+                self.assertEqual(file.read_text(), content)
 
     def test_one_damaged_lesson_does_not_block_the_others(self):
         edition = self.chapter_fixture()
@@ -957,6 +976,18 @@ class TutorTests(unittest.TestCase):
                     status, lines = self.make(edition, "c0p1", provider="codex")
                 self.assertEqual(status, 1)
                 self.assertIn(reason, lines[-1])
+        # A helper that is killed half-way leaves a part of the prompt or of its answer.
+        for provider, printed, end in [
+            ("codex", "", "and rate limit."), ("codex", '{"title": "Unauthorized quota', None),
+            ("claude", '{"type": "result", "result": "The rate limit and the quota', None),
+        ]:
+            with self.subTest(provider=provider, printed=printed, end=end):
+                def run(helper, command, prompt, folder, minutes):
+                    return printed, prompt[: prompt.index(end) + len(end)] if end else "", -9
+
+                with patch.object(tutor.Tutor, "_run", run):
+                    status, lines = self.make(edition, "c0p1", provider=provider)
+                self.assertEqual((status, "Check your connection" in lines[-1]), (1, True), lines)
         # A report of success that ends badly holds the lesson, whose words are the book's.
         answer = json.dumps(dict(result="Unauthorized users hit your quota.", is_error=False))
         with self.assertRaisesRegex(tutor.Failure, "connection"):
@@ -1027,21 +1058,23 @@ class TutorTests(unittest.TestCase):
             "c1p1",
             "c2p1",
         ]
-        with patch.dict(os.environ, FAKE_TUTOR="slow"):
-            running = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
-        with running:
-            deadline = time.time() + 20
-            while len(self.calls()) < 2 and time.time() < deadline:
-                time.sleep(0.05)
-            running.send_signal(signal.SIGTERM)
-            self.assertEqual(running.wait(timeout=10), 2)
-            printed = running.stdout.read().splitlines()
-        self.assertEqual([line for line in printed if not line.startswith("Writing")], [])
-        time.sleep(0.2)
-        for call in self.calls():
-            with self.assertRaises(ProcessLookupError):
-                os.kill(call["pid"], 0)
-        self.assertEqual(self.index(self.book)["ready"], {})
+        # The app stops it with the first. The other comes when its terminal window is closed.
+        for reason in (signal.SIGTERM, signal.SIGHUP):
+            self.log.unlink(missing_ok=True)
+            with self.subTest(reason=reason.name), patch.dict(os.environ, FAKE_TUTOR="slow"):
+                with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as running:
+                    deadline = time.time() + 20
+                    while len(self.calls()) < 2 and time.time() < deadline:
+                        time.sleep(0.05)
+                    running.send_signal(reason)
+                    self.assertEqual(running.wait(timeout=10), 2)
+                    printed = running.stdout.read().splitlines()
+                self.assertEqual([line for line in printed if not line.startswith("Writing")], [])
+                time.sleep(0.2)
+                for call in self.calls():
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(call["pid"], 0)
+                self.assertEqual(self.index(self.book)["ready"], {})
 
     # ---- what the tutor is sent
 

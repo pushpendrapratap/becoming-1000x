@@ -34,6 +34,7 @@ import scene_amounts
 import scene_data
 import scene_ideas
 import scene_math
+import stated
 from scene_tools import (
     CELL, FIELD, LABEL, LINK_LABEL, MARK_NOTE, MEANING, NOTE, OPTION, POINT, PRECISE, QUESTION, QUOTE,
     REASON, SUMMARY, TERM, TITLE, WHY, Notes, Unusable, clean_key, clean_text, elements, evaluate,
@@ -606,12 +607,9 @@ def _chart(raw, scene, context, notes):
     scene["x"] = x
     scene["series"] = elements(raw.get("series"), notes, "series", 1, 3, series)
     if context.kind == "book":
-        known = discovery.numbers(context.source_text())
+        known = stated.Numbers(context.source_text())
         invented = [
-            f"{value:g}"
-            for made in scene["series"]
-            for value in made["values"]
-            if float(value) not in known
+            f"{value:g}" for made in scene["series"] for value in made["values"] if value not in known
         ]
         _not_in_the_book("values", invented, scene, notes)
     if clean_text(raw.get("unit"), 24):
@@ -746,9 +744,8 @@ def _code(raw, scene, context, notes):
             notes.add(f"It shows {len(lines)} lines. Show at most {MOST_CODE_LINES}.")
         scene["start"] = 1
         scene["code"] = [str(line).rstrip()[:LONGEST_CODE_LINE] for line in lines[:MOST_CODE_LINES]]
-        # Without white space, because the indentation of a listing does not survive a PDF.
-        source = "".join(context.source_text().split())
-        invented = [line.strip() for line in scene["code"] if "".join(line.split()) not in source]
+        known = stated.Code(context.source_text())
+        invented = [line.strip() for line in scene["code"] if line not in known]
         _not_in_the_book("lines", invented, scene, notes)
         if clean_text(raw.get("lang"), 20):
             scene["lang"] = clean_text(raw.get("lang"), 20)
