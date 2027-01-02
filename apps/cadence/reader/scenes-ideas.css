@@ -459,7 +459,7 @@ circle.sc-time-head {
     stroke var(--sc-mark),
     stroke-width var(--sc-mark);
 }
-.sc-argue-strikes > path {
+.sc-argue-against > path {
   stroke-width: 4;
 }
 .sc-argue-link .sc-head {
@@ -482,6 +482,10 @@ circle.sc-time-head {
   stroke: var(--sc-ink);
   stroke-width: 4;
   stroke-linecap: round;
+}
+/* Weakening is not refuting: the sign has the colour of the part that weakens, and no cross. */
+.sc-argue-weakens path {
+  stroke: var(--sc-tone);
 }
 /* A link that does nothing any more is a faint trace without an end: behind a cut, or all of it. */
 .sc-argue-cut .sc-argue-far,
@@ -636,6 +640,34 @@ circle.sc-time-head {
 }
 .sc-read-note.sc-read-now::before {
   background: var(--sc-pen);
+}
+/* The same number at the end of the marked words and at their note. Its room is there before it is. */
+.sc-read-num::after {
+  position: relative;
+  top: -0.55em;
+  margin-left: 2px;
+  color: var(--sc-faded);
+  font: 700 max(24px, 0.6em) / 0 Georgia, serif;
+  content: attr(data-n);
+}
+.sc-read-num {
+  visibility: hidden;
+}
+.sc-read-num.sc-read-on {
+  visibility: visible;
+}
+.sc-read-num.sc-read-now::after {
+  color: var(--sc-pen);
+}
+.sc-read-numbered {
+  padding-left: 34px;
+}
+.sc-read-numbered::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-weight: 700;
+  content: attr(data-n);
 }
 
 /* ---- nest: everything that moves is placed by scenes-ideas.js for each moment of the way */

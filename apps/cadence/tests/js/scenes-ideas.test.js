@@ -144,6 +144,38 @@ function look(element) {
 }
 console.log('PASS dates and lengths of time read the way people write them')
 
+// ---- timeline: what goes on has no end on the scale
+{
+  const open = (unit, events, show = ['e0']) => {
+    const scene = { unit, events: events.map(([at, until], i) => ({ k: 'e' + i, at, until, label: 'E' + i })), steps: [{ show }, {}] }
+    const plan = Scenes.timelineLayout(scene)
+    return { scene, plan, said: plan.captions[1].date.filter(Boolean).join(' ') }
+  }
+  for (const [unit, at, words] of [
+    ['year', 1948, 'since 1948'],
+    ['year', 1815.2917, 'since Apr 1815'],
+    ['million years', -66, 'since 66 million years ago'],
+    ['week', 0, 'from Week 0'],
+    ['ms', 20, 'from 20 ms'],
+  ])
+    assert.equal(open(unit, [[at, 'open']]).said, words)
+  // The bar runs to the end of the scale, even when it begins at the last moment, and ends in a point.
+  for (const events of [[[0, 'open'], [4]], [[0], [4, 'open']]]) {
+    const { scene, plan } = open('week', events, ['e0', 'e1']),
+      [k, at] = events[0][1] ? ['e0', 0] : ['e1', 4]
+    assert.ok(Math.abs(plan.events.get(k).x2 - plan.x(plan.parts.to)) < 0.01 && plan.parts.to > at, 'to the end')
+    assert.ok(plan.events.get(k).x2 - plan.events.get(k).x > 40, 'long enough to be seen')
+    const drawn = draw({ ...scene, kind: 'timeline', title: 'open' }).go(1)
+    assert.equal(drawn.find('.sc-time-onward').length, 1)
+    assert.equal(drawn.find('.sc-time-onward')[0].getAttribute('opacity'), '1')
+    assert.match(drawn.heard(), new RegExp('from Week ' + at + ', E'))
+    assert.doesNotMatch(drawn.heard(), /for \d+ weeks/)
+  }
+  // Nothing is added to a timeline whose events all end.
+  assert.equal(draw(sample('timeline')).go(2).find('.sc-time-onward').length, 0)
+}
+console.log('PASS what goes on or has no known end runs to the end of the scale and says since when')
+
 // ---- timeline: what a step shows, and what it says
 {
   const smallpox = sample('timeline'),
@@ -155,6 +187,7 @@ console.log('PASS dates and lengths of time read the way people write them')
     now: ['law', 'jenner>law'],
     stretch: [1853, 1853],
     since: 1796,
+    from: 'jenner',
   })
   assert.deepEqual([state(3).stretch, state(3).since], [[1967, 1977], 1959])
   assert.deepEqual([state(5).on.length, state(5).now, state(5).stretch], [7, [], null], 'a step that only looks back')
@@ -167,11 +200,11 @@ console.log('PASS dates and lengths of time read the way people write them')
   assert.deepEqual(Scenes.timelineState(made, 0).on, ['a', 'b', 'a>b'])
   assert.deepEqual(Scenes.timelineState(made, 2).on, ['a', 'b', 'c', 'a>b'])
   const two = Scenes.timelineLayout({ ...made, steps: [{ show: ['c'] }, { show: ['a'] }, { show: ['b'] }] }).captions[2]
-  assert.deepEqual([two.date, two.since], [['Day', '10', ''], '20 days earlier'])
+  assert.deepEqual([two.date, two.since], [['Day', '10', ''], '20 days before c'])
   assert.equal(Scenes.timelineState({ events }, 0).on.length, 3, 'without steps everything is there')
 
   const { captions } = Scenes.timelineLayout(smallpox)
-  assert.deepEqual([captions[0].date.join(''), captions[2].since, captions[4].since], ['', '57 years later', '8 years later, for 10 years'])
+  assert.deepEqual([captions[0].date.join(''), captions[2].since, captions[4].since], ['', '57 years after First vaccine', '8 years after The world sets a goal, for 10 years'])
   assert.deepEqual([captions[6].date, captions[6].since], [['', '1796 – 1980', ''], '184 years in all'])
   assert.deepEqual(captions[5].beside.notes.at(-1), ['→ finishes it'], 'a link that is too short for its name is named here')
 
@@ -179,7 +212,7 @@ console.log('PASS dates and lengths of time read the way people write them')
   assert.equal(
     drawn.heard(),
     '1796, First vaccine. 1853, England makes it compulsory. First vaccine leads to England makes it compulsory: ' +
-      'makes it possible. Now: 1853. 57 years later. Parents must have every infant vaccinated.',
+      'makes it possible. Now: 1853. 57 years after First vaccine. Parents must have every infant vaccinated.',
   )
   // What is new waits for the playhead, which comes from the last event.
   const flag = () => drawn.find('.sc-time-flag')[2].classes.has('sc-time-on')
@@ -191,6 +224,34 @@ console.log('PASS dates and lengths of time read the way people write them')
   assert.ok(flag() && date() === '1959' && !drawn.host.querySelector('.sc-time-wait'))
 }
 console.log('PASS a timeline shows what its steps name, says how far apart things are, and can be heard')
+
+// ---- timeline: the large date says what it measures, or stays away
+{
+  const moments = { unit: 'ms', events: [{ k: 'a', at: 1, label: 'Your transfer arrives', note: 'too late' }, { k: 'b', at: 10, label: 'All of them are done' }], steps: [{ show: ['a'] }, { show: ['b'] }] } // prettier-ignore
+  const plan = Scenes.timelineLayout(moments)
+  assert.equal(plan.kind, 'flags')
+  assert.deepEqual([plan.captions[1].bare, !!plan.captions[2].bare, plan.captions[2].since], [true, false, '9 ms after Your transfer arrives'])
+  const drawn = draw({ ...moments, kind: 'timeline', title: 'bare' }).go(0),
+    date = () => drawn.host.querySelector('.sc-time-when').textContent,
+    notes = drawn.host.querySelector('.sc-time-notes')
+  // The date stands at its flag already. The note then has the whole row.
+  assert.deepEqual([date(), notes.style.left, notes.textContent], ['', '0px', 'too late'])
+  assert.match(drawn.heard(), /Now: 1 ms\. too late$/)
+  drawn.go(1)
+  assert.equal(date(), '10ms')
+  // In rows no date stands at an event, so it stays, with the name of the event under it.
+  const rows = { ...moments, lanes: ['You', 'Disk'], steps: [{ show: ['a'] }, { show: ['b'] }] }
+  const [, one] = Scenes.timelineLayout(rows).captions
+  assert.deepEqual([!!one.bare, one.date.join(' ').trim(), one.since], [false, '1 ms', 'Your transfer arrives'])
+  // A long name is cut after a word, and the notes begin beyond it.
+  const long = { ...moments, events: [{ ...moments.events[0], label: 'The first of all the transfers arrives here' }, { ...moments.events[1], note: 'n '.repeat(30) }] } // prettier-ignore
+  const far = Scenes.timelineLayout(long),
+    { since, beside } = far.captions[2]
+  assert.match(since, /^9 ms after The first of( \S+)*…$/)
+  assert.ok(long.events[0].label.startsWith(since.slice('9 ms after '.length, -1) + ' '), since)
+  assert.ok(far.column > since.length * 12 && beside.notes.length, String(far.column))
+}
+console.log('PASS the date under a timeline names what it measures from, and stays away when it measures nothing')
 
 // ---- timeline: true to scale, and room for ten
 function timeline({ events: count, lanes = 0, links = 0, close = 1, long = 0.4, label = 32 }) {
@@ -303,7 +364,7 @@ function checkTimeline(scene) {
 {
   const ROLES = { r: 'reason', s: 'reason', e: 'evidence', f: 'evidence', u: 'assumption', o: 'objection', p: 'objection', a: 'reply', b: 'reply' } // prettier-ignore
   for (const [tree, expected] of samples.standing) {
-    const parts = tree.split(' ').map(([k, of]) => ({ k, role: ROLES[k], of, text: k }))
+    const parts = tree.split(' ').map(([k, of, mark]) => ({ k, role: ROLES[k], of, text: k, strikes: mark === '!' }))
     const scene = { claim: { k: 'c', text: 'c' }, parts, steps: [{ show: parts.map(({ k }) => k) }] }
     assert.equal(Scenes.argumentState(scene, 0).stands.c, expected, tree)
   }
@@ -373,6 +434,14 @@ function checkArgument(scene) {
       for (const box of cards) assert.ok(!meet(line, box, -2), `${what}: the link of ${part.k} runs through ${box.name}`)
     })
   }
+  // An objection that was only weakened keeps its sign, and so does the reply to it. The two never touch.
+  for (const answer of parts.filter(({ role }) => role === 'reply' || role === 'objection')) {
+    const attack = parts.find(({ k, role }) => k === answer.of && (role === 'reply' || role === 'objection'))
+    if (!attack) continue
+    const [a, b] = [attack, answer].map(({ k }) => links.get(k).mark || links.get(k).points.at(-1))
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) >= 33, `${what}: the signs of ${attack.k} and ${answer.k} touch`)
+    for (const box of cards) assert.ok(!meet({ x: b[0] - 14, y: b[1] - 14, w: 28, h: 28 }, box, -2), `${what}: the sign of ${answer.k} lies on ${box.name}`)
+  }
   const whole = parts.every((part) => [part.text, part.by && '— ' + part.by].filter(Boolean).join(' ') === words(boxes.get(part.k)).replaceAll('\u00a0', ' '))
   return whole && words(boxes.get(claim.k)) === claim.text
 }
@@ -422,7 +491,7 @@ function checkArgument(scene) {
     is = (words, name) => street.button(words).classes.has('sc-argue-' + name),
     claim = (name) => street.host.querySelector('.sc-argue-claim').classes.has('sc-argue-' + name)
   assert.equal(told(), 'Click a part to see what stands without it.')
-  assert.match(street.button('Deliveries').getAttribute('aria-label'), /^Objection against the reason “Shops sell more.*From The baker.*Answered$/)
+  assert.match(street.button('Deliveries').getAttribute('aria-label'), /^Objection that refutes the reason “Shops sell more.*From The baker.*Answered$/)
   street.button('Vans may').fire('click')
   assert.ok(is('Vans may', 'off') && is('Shops sell', 'cut') && !is('Deliveries', 'cut'), 'without the reply the objection strikes')
   assert.equal(told(), 'The claim still stands on 1 of 2 reasons.')
@@ -438,6 +507,7 @@ function checkArgument(scene) {
   const without = (roles, ...gone) => {
     const parts = roles.split(' ').map((pair, i) => ({ k: pair[0] + i, role: { r: 'reason', u: 'assumption', o: 'objection', a: 'reply', e: 'evidence' }[pair[0]], of: 'c', text: 'Part ' + i }))
     for (const part of parts) if (part.role === 'reply') part.of = parts.find(({ role }) => role === 'objection').k
+    for (const part of parts) if (part.role === 'objection' || part.role === 'reply') part.strikes = true
     const drawn = draw({ kind: 'argument', title: roles, claim: { k: 'c', text: 'It is so.' }, parts, steps: [{ show: parts.map(({ k }) => k) }] }).go(0) // prettier-ignore
     for (const i of gone) drawn.button('Part ' + i).fire('click')
     return drawn.host.querySelector('.sc-argue-told').textContent
@@ -459,6 +529,36 @@ function checkArgument(scene) {
   assert.ok(is('Shops sell', 'cut'))
 }
 console.log('PASS a learner can take parts of an argument away, and sees what still stands')
+
+// ---- argument: what only weakens is not drawn as if it refuted
+{
+  const parts = [
+    { k: 'r', role: 'reason', of: 'c', text: 'Costs differ.' },
+    { k: 'o', role: 'objection', of: 'r', text: 'Some lose their work.' },
+    { k: 'a', role: 'reply', of: 'o', text: 'The sum still grows.' },
+    { k: 'q', role: 'objection', of: 'c', text: 'Habit is left out.' },
+  ]
+  const scene = { kind: 'argument', title: 'Weakened', claim: { k: 'c', text: 'He should bake.' }, parts, steps: [{ show: ['r', 'o', 'q'] }, { show: ['a'], weigh: 'c', as: 'holds' }] } // prettier-ignore
+  assert.deepEqual(Scenes.argumentState(scene, 1).stands, { c: 'whole', r: 'whole', o: 'whole', a: 'whole', q: 'whole' })
+  const drawn = draw(scene).go(1),
+    struck = () => [...drawn.find('.sc-argue-claim'), ...drawn.find('.sc-argue-part'), ...drawn.find('.sc-argue-link')].filter((thing) => thing.classes.has('sc-argue-cut') || thing.classes.has('sc-argue-bare')) // prettier-ignore
+  assert.deepEqual(struck(), [], 'nothing is cut, faded or without support')
+  const marks = () => drawn.find('.sc-argue-mark').map((mark) => [mark.classes.has('sc-argue-weakens'), mark.querySelector('path').getAttribute('d').includes('C')]) // prettier-ignore
+  assert.deepEqual(marks(), [[true, true], [true, true], [true, true]], 'each has the sign “~”, and no cross')
+  assert.equal(drawn.find('.sc-argue-near').length, 0, 'no link is parted')
+  assert.match(drawn.button('Costs differ').getAttribute('aria-label'), /Weakened, but it still stands$/)
+  assert.match(drawn.button('Some lose').getAttribute('aria-label'), /^Objection that weakens the reason “Costs differ\.”/)
+  drawn.button('sum still').fire('click')
+  assert.deepEqual(struck(), [], 'without the reply the objection still only weakens')
+  assert.equal(drawn.host.querySelector('.sc-argue-told').textContent, 'The claim still stands on its only reason.')
+  // A strike has its cross. Where both meet the same link, the cross lies on top.
+  const both = { ...scene, title: 'Both', parts: [...parts, { k: 's', role: 'objection', of: 'r', text: 'It is false.', strikes: true }], steps: [{ show: ['r', 'o', 'a', 'q', 's'] }] } // prettier-ignore
+  const mixed = draw(both).go(0)
+  assert.equal(mixed.button('Costs differ').classes.has('sc-argue-cut'), true)
+  const order = mixed.find('.sc-argue-mark').map((mark) => mark.classes.has('sc-argue-weakens'))
+  assert.equal(order.at(-1), false, order.join())
+}
+console.log('PASS an objection or a reply that only weakens leaves its target whole and has no cross')
 
 // ---- passage: the notes in the margin
 seed = 11
@@ -535,6 +635,17 @@ seed = 11
   const leader = drawn.find('.sc-read-pen')[1].querySelector('.sc-read-leader').getAttribute('d').split(' ').map(Number),
     top = parseFloat(note().style.top)
   assert.ok(leader.at(-2) < parseFloat(note().style.left) && leader.at(-1) >= top && leader.at(-1) <= top + parseFloat(note().style.height))
+  // Only the marks of this step have a line to their note. A number ties each of the others to its note.
+  const leaders = () => drawn.find('.sc-read-pen').map((pen) => pen.querySelectorAll('.sc-read-leader').length),
+    numbers = (selector) => drawn.find(selector).filter((one) => one.classes.has('sc-read-on')).map((one) => one.getAttribute('data-n'))
+  assert.deepEqual(leaders(), [0, 1, 0])
+  assert.deepEqual(numbers('.sc-read-num'), ['1', '2'], 'at the end of the words')
+  assert.deepEqual(numbers('.sc-read-note'), ['1', '2'], 'and at their notes')
+  assert.equal(drawn.find('.sc-read-num').length, 3)
+  assert.equal(drawn.find('.sc-read-paragraph').map((line) => line.textContent).join('\n'), ferry.quote, 'the numbers are not words of the quotation')
+  const one = draw({ ...sample('passage'), marks: ferry.marks.slice(0, 1), steps: [{ show: [ferry.marks[0].k] }] }).go(0)
+  assert.equal(one.find('.sc-read-num').length, 0, 'one mark needs no number')
+  assert.equal(one.find('.sc-read-note')[0].getAttribute('data-n'), null)
   assert.match(drawn.heard(), /^“We were three.*spoon\.”, The Ferry Year, chapter two\. Marked: “three, and.*ourselves\.\. Marked: “Nobody spoke/s)
   drawn.go(4)
   assert.ok(!print.classes.has('sc-read-dim') && pens().flat().every((seen) => seen === '1'))

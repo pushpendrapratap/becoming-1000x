@@ -157,7 +157,13 @@
 
   // ---- timeline: what happened when, true to scale
 
-  /** What can be used of a timeline. Its scale always reaches over all that is on it. */
+  /** The last moment of an event that is known. Of one that is still going on, that is its beginning. */
+  const lastOf = (event) => (event.open ? event.at : event.end)
+
+  /**
+   * What can be used of a timeline. Its scale always reaches over all that is on it. An event with "until":
+   * "open" goes on beyond it, so its `end` is the end of the scale, which leaves it room to be seen.
+   */
   function timelineParts(scene) {
     const lanes = list(scene?.lanes).map(text),
       events = []
@@ -168,11 +174,20 @@
         k: String(raw.k),
         at,
         end: Math.max(at, number(raw.until, at)),
+        open: raw.until === 'open',
         label: text(raw.label),
         note: text(raw.note),
         lane: Number.isInteger(raw.lane) && lanes[raw.lane] ? raw.lane : 0,
       })
     }
+    const moments = events.flatMap((event) => [event.at, event.end]),
+      from = Math.min(number(scene?.from, Infinity), ...moments),
+      low = Number.isFinite(from) ? from : 0
+    let to = Math.max(number(scene?.to, -Infinity), ...moments)
+    if (!(to > low)) to = low + 1
+    const begun = events.filter((event) => event.open)
+    if (begun.length) to = Math.max(to, most(begun.map(({ at }) => at)) + (to - low) * 0.18)
+    for (const event of begun) event.end = to
     const links = list(scene?.links)
       .filter((link) => link && typeof link === 'object')
       .map((link) => ({
@@ -190,11 +205,7 @@
       link.leaves = link.back || effect.at >= cause.end ? cause.end : Math.max(cause.at, effect.at)
       link.arrives = link.back ? cause.end : effect.at
     }
-    const moments = events.flatMap((event) => [event.at, event.end]),
-      from = Math.min(number(scene?.from, Infinity), ...moments),
-      to = Math.max(number(scene?.to, -Infinity), ...moments),
-      low = Number.isFinite(from) ? from : 0
-    return { lanes, events, links: keyed(links), from: low, to: to > low ? to : low + 1, unit: text(scene?.unit) }
+    return { lanes, events, links: keyed(links), from: low, to, unit: text(scene?.unit) }
   }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -221,13 +232,13 @@
   function clockOf({ unit, from, to, events }) {
     unit = unit.trim() || 'year'
     const plural = (word) => (/s$/i.test(word) ? word : word.replace(/([^aeiou])y$/i, '$1ie') + 's'),
-      digits = Math.min(2, most(events.flatMap((event) => [event.at, event.end]).map((n) => decimalsOf(n)))),
+      digits = Math.min(2, most(events.flatMap((event) => [event.at, lastOf(event)]).map((n) => decimalsOf(n)))),
       // Years from 0 or 1 to a small number are years of something, such as a plan or a life.
       calendar = /^years?$/i.test(unit) && !(from >= 0 && from <= 1 && to <= 120),
       deep = /^(thousand|million|billion)s? years?$/i.test(unit),
       // "Day 14", but "14 ms".
       named = !calendar && /^\p{L}{3,}$/u.test(unit) && !/^(sec|secs|min|mins|hrs|mya)$/i.test(unit),
-      dates = calendar ? events.flatMap((event) => [event.at, event.end]).filter((value) => monthOf(value) >= 0) : [],
+      dates = calendar ? events.flatMap((event) => [event.at, lastOf(event)]).filter((value) => monthOf(value) >= 0) : [],
       monthly = dates.length > 0,
       daily = dates.some(dayOf)
     const write = (n) => plain(n, Number.isInteger(n) ? 0 : digits)
@@ -255,6 +266,11 @@
         return ['', start + ' – ' + [last[0], last[1]].filter(Boolean).join(' '), last[2]]
       }
       return [last[0], first[1] + own + ' – ' + last[1], last[2]]
+    }
+    /** What began at a and goes on: "since 1948", and "from 20 ms" where no calendar says when now is. */
+    function onward(a) {
+      const [before, number, after] = moment(a)
+      return [[calendar || deep ? 'since' : 'from', before].filter(Boolean).join(' '), number, after]
     }
     /** How long it is from a to b, in words, or nothing when both have the same date. */
     function length(a, b) {
@@ -288,9 +304,13 @@
       marks,
       moment,
       stretch,
+      onward,
       length,
       /** The same in a few letters, for a flag. What all of them have in common stands at the axis. */
-      short: (a, b) => (deep ? stretch(a, b).slice(0, 2) : stretch(a, b)).filter(Boolean).join(' '),
+      short(event) {
+        const words = event.open ? onward(event.at) : stretch(event.at, event.end)
+        return (deep ? words.slice(0, 2) : words).filter(Boolean).join(' ')
+      },
       // A month stands without its year, unless no year is near.
       tick: (value, alone) =>
         !calendar ? write(deep ? Math.abs(value) : value) : (!alone && moment(value)[0]) || moment(value).filter(Boolean).join(' '), // prettier-ignore
@@ -302,7 +322,7 @@
 
   /**
    * What a timeline shows after step n: the visible things, those of this step, the stretch of time the step
-   * is about, and `since`, the moment before it from which the learner comes.
+   * is about, `since`, the moment before it from which the learner comes, and `from`, the event at that moment.
    */
   function timelineState(scene, n) {
     const { events, links } = timelineParts(scene),
@@ -311,28 +331,36 @@
       story = storyOf(scene, keys, (key) => ends.get(key) || []),
       at = placeIn(story, n)
     const stretchOf = ({ now }) => {
-      const moments = events.filter(({ k }) => now.has(k)).flatMap((event) => [event.at, event.end])
+      const moments = events.filter(({ k }) => now.has(k)).flatMap((event) => [event.at, lastOf(event)])
       // A step that only draws a link is about the time from the cause to the effect.
       if (!moments.length) moments.push(...links.filter(({ k }) => now.has(k)).flatMap((link) => [link.leaves, link.arrives]))
       return moments.length ? [Math.min(...moments), Math.max(...moments)] : null
     }
     const stretch = stretchOf(story[at]),
-      before = story.slice(0, at).map(stretchOf).findLast(Boolean)
+      earlier = story.slice(0, at).findLast(stretchOf),
+      before = earlier && stretchOf(earlier)
     let since = null
     if (stretch && before && stretch[0] > before[1]) since = before[1]
     if (stretch && before && stretch[1] < before[0]) since = before[0]
+    // The event of the step before it that stands at that moment, or else any that does.
+    const there = events.filter((event) => story[at].on.has(event.k) && (event.at === since || lastOf(event) === since)),
+      from = since == null ? null : (there.find((event) => earlier.now.has(event.k)) || there[0])?.k
     return {
       on: keys.filter((k) => story[at].on.has(k)),
       now: keys.filter((k) => story[at].now.has(k)),
       stretch,
       since,
+      ...(from && { from }),
+      // The step is about something that still goes on, and so its stretch has no end.
+      ...(events.some((event) => event.open && story[at].now.has(event.k)) && { open: true }),
     }
   }
 
   // Two ways to draw a timeline. With a few moments it is one line, and each of them has a flag on a pole above
   // or below it. With lanes, or with many things at the same time, every thing has a row and a bar of its
   // true length. In both, the lowest part of the stage says in large letters what the step is about.
-  const TIME_TOP = 30,
+  const POINT = 14, // how far the point of an open bar reaches
+    TIME_TOP = 30,
     TIME_BOTTOM = 474, // the caption begins below
     BAR = 14, // how thick a stretch of time is on the line
     LEVEL = 20, // from one stretch to another that lies over it
@@ -400,7 +428,7 @@
     function flagOf(event, style, right) {
       const at = x(event.at),
         space = (right ? W - 24 - at : at - 24) - 14,
-        date = clock.short(event.at, event.end),
+        date = clock.short(event),
         dateWidth = ems(date) * style.date,
         beside = style.flat ? dateWidth + 12 : 0,
         room = Math.min(style.room, (space - beside) / style.label),
@@ -633,11 +661,25 @@
       links = new Map(order.map((link, i) => [link.k, linkPath(link, plan, mix(highest * 0.55, highest, (i + 1) / order.length))]))
     // The captions of the empty stage and of every step. Their notes begin behind the widest date of them all, so
     // they never move sideways.
-    const said = [-1, ...Array(Math.max(1, list(scene?.steps).length)).keys()].map((n) => timelineCaption({ parts, clock, links }, timelineState(scene, n))),
+    const said = [-1, ...Array(Math.max(1, list(scene?.steps).length)).keys()].map((n) => timelineCaption({ parts, clock, links, kind: plan.kind }, timelineState(scene, n))),
       wide = ({ date: [a, b, c], since }) => Math.max(ems(b) * 64 + (ems(a) + ems(c)) * 32 + 30, ems(since) * 28),
-      column = limit(most(said.filter((one) => one.notes.length + one.names.length).map(wide)) + 60, 260, 660),
-      captions = said.map((one) => ({ ...one, beside: notesBeside(one, W - 2 * EDGE - column) }))
+      column = limit(most(said.filter((one) => !one.bare && one.notes.length + one.names.length).map(wide)) + 60, 260, 720),
+      // Where no date stands, the notes have the whole row.
+      captions = said.map((one) => ({ ...one, beside: notesBeside(one, W - 2 * EDGE - (one.bare ? 0 : column)) }))
     return { ...plan, parts, clock, links, column, captions }
+  }
+
+  const SINCE = 660, // the widest line under the date, in letters of 28
+    SMALL_WORDS = /^(a|an|and|as|at|by|for|from|in|is|its|of|on|or|the|to|with)$/i
+
+  /** The first words of a name that are at most `room` wide, so that it can stand in a sentence. */
+  function shortened(name, room) {
+    if (ems(name) * 28 <= room) return name
+    const words = name.split(/\s+/)
+    let n = 1
+    while (n < words.length && ems(words.slice(0, n + 1).join(' ') + '…') * 28 <= room) n++
+    while (n > 1 && SMALL_WORDS.test(words[n - 1])) n--
+    return words.slice(0, n).join(' ') + '…'
   }
 
   // From few notes in large letters to as many lines as there is room for under the picture.
@@ -660,25 +702,41 @@
     return { size: SMALLEST, notes: [] }
   }
 
-  /** What the lowest part of the stage says: a date, how long after the last one, the notes and the names of links. */
-  function timelineCaption({ parts, clock, links }, state) {
+  /**
+   * What the lowest part of the stage says: a date, how far it is from what, the notes and the names of links.
+   * A large date that measures nothing is `bare`: on a line with flags it stands at its event already.
+   */
+  function timelineCaption({ parts, clock, links, kind }, state) {
     const current = parts.events.filter(({ k }) => state.now.includes(k)),
       // The name of a link stands at the link if there is room for it, or else here.
-      names = parts.links.filter(({ k, label }) => label && state.now.includes(k) && !links.get(k).name).map(({ label }) => label)
+      names = parts.links.filter(({ k, label }) => label && state.now.includes(k) && !links.get(k).name).map(({ label }) => label),
+      flags = kind === 'flags'
     if (!state.stretch) {
       const first = Math.min(...parts.events.map((event) => event.at)),
-        last = most(parts.events.map((event) => event.end))
+        last = most(parts.events.map(lastOf)),
+        goesOn = parts.events.some((event) => event.open),
+        all = goesOn ? '' : clock.length(first, last)
       if (!state.on.length) return { date: ['', '', ''], since: '', notes: [], names: [] }
-      return { date: clock.stretch(first, last), since: clock.length(first, last) + ' in all', notes: [], names: [] }
+      return { date: goesOn ? clock.onward(first) : clock.stretch(first, last), since: all && all + ' in all', bare: flags && !all, notes: [], names: [] }
     }
     const [start, end] = state.stretch,
-      lasts = clock.length(start, end),
+      lasts = state.open ? '' : clock.length(start, end),
       gap = state.since == null ? '' : clock.length(state.since, state.since < start ? start : end),
-      since = gap && gap + (state.since < start ? ' later' : ' earlier'),
-      how = current.length === 1 ? 'for ' : current.length ? 'within ' : ''
+      how = current.length === 1 ? 'for ' : current.length ? 'within ' : '',
+      duration = lasts && (current.length ? how + lasts : lasts + ' apart'),
+      // A distance names what it is measured from. Without that, nobody knows what "4 weeks earlier" is about.
+      other = parts.events.find(({ k }) => k === state.from),
+      side = state.since < start ? 'after' : 'before',
+      tail = current.length && duration ? ', ' + duration : ''
+    let since = duration
+    if (gap && other) since = gap + ' ' + side + ' ' + shortened(other.label, SINCE - ems(gap + ' ' + side + ' ' + tail) * 28) + tail
+    else if (gap) since = [gap + (side === 'after' ? ' later' : ' earlier'), current.length && duration].filter(Boolean).join(', ')
+    // In rows no date stands at an event, so the date stays and says whose it is.
+    if (!since && !flags && current.length === 1) since = shortened(current[0].label, SINCE)
     return {
-      date: clock.stretch(start, end),
-      since: !lasts ? since : current.length ? [since, how + lasts].filter(Boolean).join(', ') : lasts + ' apart',
+      date: state.open ? clock.onward(start) : clock.stretch(start, end),
+      since,
+      bare: flags && !since,
       notes: current.filter(({ note }) => note).map(({ label, note }) => (current.length > 1 ? label + ': ' + note : note)),
       names,
     }
@@ -688,7 +746,7 @@
   function heardTimeline({ parts, clock }, state, told) {
     const { events, links, lanes } = parts,
       on = (k) => state.on.includes(k),
-      dated = (event) => clock.stretch(event.at, event.end).filter(Boolean).join(' '),
+      dated = (event) => (event.open ? clock.onward(event.at) : clock.stretch(event.at, event.end)).filter(Boolean).join(' '),
       name = (k) => events.find((event) => event.k === k).label
     return [
       ...[...events]
@@ -755,9 +813,17 @@
           w = Math.max(5, at.x2 - at.x),
           bar = shape('rect', { class: 'sc-time-bar', ...box, width: round(w) }),
           rim = at.h > 8 ? 5 : 3.5, // in narrow rows the ring has less room
-          around = { x: box.x - rim, y: box.y - rim, width: round(w) + 2 * rim, height: at.h + 2 * rim, rx: 4 + rim }
+          point = event.open ? POINT : 0,
+          around = { x: box.x - rim, y: box.y - rim, width: round(w + point) + 2 * rim, height: at.h + 2 * rim, rx: 4 + rim }
         group.append(shape('rect', { class: 'sc-time-ring', ...around }), bar)
-        bars.set(event.k, { bar, w })
+        // What goes on ends in a point, which leads off the scale, and not in a flat end.
+        let tip = null
+        if (event.open) {
+          const half = at.h / 2 + 5,
+            d = 'M' + round(at.x + w) + ' ' + round(at.y - half) + 'l' + POINT + ' ' + half + 'l-' + POINT + ' ' + half + 'z'
+          group.append((tip = shape('path', { class: 'sc-time-bar sc-time-onward', d, opacity: 1 })))
+        }
+        bars.set(event.k, { bar, w, tip })
       } else {
         const r = flags ? 9 : 8,
           spot = { cx: round(at.x), cy: round(at.y) }
@@ -778,6 +844,13 @@
         add(event.k, place(name, at.name), view.stage)
       }
     }
+    /** So much of the bar of a stretch. Its point comes when all of it is there. */
+    function fill(k, share) {
+      const thing = bars.get(k)
+      if (!thing) return
+      thing.bar.setAttribute('width', round(thing.w * share))
+      thing.tip?.setAttribute('opacity', share < 1 ? 0 : 1)
+    }
     const playhead = flags
       ? shape('circle', { class: 'sc-time-head', r: 15, cy: plan.y })
       : shape('path', { class: 'sc-time-head', d: 'M0 ' + (plan.y - 2) + 'l-12 -18h24z' })
@@ -791,7 +864,6 @@
     date.append(before, large, after)
     caption.append(date, since, notes)
     view.stage.append(caption)
-    place(notes, { x: plan.column, y: 0 })
     const write = ([a, b, c]) => {
       before.textContent = a
       large.textContent = b
@@ -804,7 +876,7 @@
       const state = timelineState(scene, step),
         told = plan.captions[limit(step + 1, 0, plan.captions.length - 1)],
         about = state.stretch,
-        [start, end] = about || [parts.from, parts.to],
+        [start, end] = about ? [about[0], state.open ? parts.to : about[1]] : [parts.from, parts.to],
         fresh = state.now.filter((k) => !shown.has(k))
       const reveal = (k) => {
         shown.add(k)
@@ -818,8 +890,8 @@
           for (const part of parts) part.classList.remove('sc-time-on')
         } else if (!fresh.includes(k)) {
           reveal(k)
-          bars.get(k)?.bar.setAttribute('width', round(bars.get(k).w))
-        } else bars.get(k)?.bar.setAttribute('width', 0)
+          fill(k, 1)
+        } else fill(k, 0)
       }
       view.stage.classList.toggle('sc-time-told', !!about)
       caption.classList.toggle('sc-time-quiet', !state.on.length)
@@ -844,10 +916,7 @@
             moment = event ? event.at : parts.links.find((one) => one.k === k).arrives
           if (!done && !(arrived && moment <= cursor)) continue
           reveal(k)
-          if (bars.has(k)) {
-            const { bar, w } = bars.get(k)
-            bar.setAttribute('width', round(w * (done ? 1 : limit((cursor - event.at) / (event.end - event.at), 0, 1))))
-          }
+          if (bars.has(k)) fill(k, done ? 1 : limit((cursor - event.at) / (event.end - event.at), 0, 1))
         }
         // At the end of a stretch the stretch itself is marked, so the playhead has done its work.
         playhead.classList.toggle('sc-time-on', !!about && (!done || (flags && !sweep)))
@@ -856,9 +925,10 @@
         stretch.setAttribute('d', about && arrived ? segment(start, cursor) : '')
         wash.setAttribute('x', round(x(start)))
         wash.setAttribute('width', about && arrived ? round(x(cursor) - x(start)) : 0)
-        write(done || !about ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
+        write(told.bare ? ['', '', ''] : done || !about || (arrived && state.open) ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
         if (!arrived) return
         since.textContent = told.since
+        place(notes, { x: told.bare ? 0 : plan.column, y: 0 })
         notes.replaceChildren(...told.beside.notes.map((lines) => block('', lines)))
         notes.style.fontSize = told.beside.size + 'px'
         caption.classList.remove('sc-time-wait')
@@ -869,14 +939,16 @@
 
   // ---- argument: what is claimed, what holds it up and what attacks it
 
-  // What a part does for the one it belongs to. The first three hold it up. The last two strike: an objection
-  // cuts the link between a reason and the claim, and a reply cuts the link of the objection.
+  // What a part does for the one it belongs to. The first three hold it up. The last two speak against it: an
+  // objection to a reason, or a reply to an objection. It weakens what it is of, which goes on holding. Only one
+  // with "strikes": true refutes, and then the link of what it is of is cut. Most objections that a book
+  // discusses are left open, and a cross would say that they were settled.
   const ROLES = {
     reason: { word: 'Reason', tone: 1, icon: 'M4 4h16M12 21V9.5M6.5 15L12 9.5L17.5 15' }, // something that holds up
     evidence: { word: 'Evidence', tone: 3, icon: 'M15.5 15.5L21 21M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0z' }, // a magnifier
     assumption: { word: 'Assumption', tone: 4, icon: 'M7 19a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 9.6A4.8 4.8 0 0 1 17.4 19z' }, // a cloud
-    objection: { word: 'Objection', tone: 2, icon: 'M13.5 2L5 13.5h6L10 22l9-12h-6.5z', strikes: true }, // a flash
-    reply: { word: 'Reply', tone: 5, icon: 'M12 2.5l8 3v6c0 5-3.4 8.4-8 10c-4.6-1.6-8-5-8-10v-6z', strikes: true }, // a shield
+    objection: { word: 'Objection', tone: 2, icon: 'M13.5 2L5 13.5h6L10 22l9-12h-6.5z', against: true }, // a flash
+    reply: { word: 'Reply', tone: 5, icon: 'M12 2.5l8 3v6c0 5-3.4 8.4-8 10c-4.6-1.6-8-5-8-10v-6z', against: true }, // a shield
   }
   const CLAIM_ICON = 'M6 22V3M6 4h13l-3.5 4.5L19 13H6' // a flag
   const VERDICTS = { holds: '✓ holds', weak: '~ weak', open: '? open' }
@@ -887,7 +959,7 @@
     const parts = keyed(scene?.parts)
       .filter((part) => String(part.k) !== claim.k && Object.hasOwn(ROLES, part.role))
       .slice(0, 7)
-      .map(({ k, role, of, text: words, by }) => ({ k: String(k), role, of: String(of), text: text(words), by: text(by) }))
+      .map(({ k, role, of, text: words, by, strikes }) => ({ k: String(k), role, of: String(of), text: text(words), by: text(by), strikes: !!ROLES[role].against && strikes === true }))
     // Everything leads to the claim. A part of something that is not there, or of itself by a detour, belongs
     // to the claim directly.
     const leads = (part, seen = new Set()) => {
@@ -900,15 +972,15 @@
   }
 
   /**
-   * How a part stands when only `on` is there and `off` was taken away. `whole`: it does its work. `cut`: an
-   * objection that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in
+   * How a part stands when only `on` is there and `off` was taken away. `whole`: it does its work. `cut`: a
+   * strike that nobody answered has cut it off. `bare`: what held it up is gone. An assumption is needed in
    * any case, while of the reasons and the evidence one is enough. scene_ideas.py has the same rule.
    */
   function standing(parts, k, on, off = new Set()) {
     if (off.has(k)) return 'off'
     const under = parts.filter((part) => part.of === k && on.has(part.k)),
       whole = (part) => standing(parts, part.k, on, off) === 'whole'
-    if (under.some((part) => ROLES[part.role].strikes && whole(part))) return 'cut'
+    if (under.some((part) => part.strikes && whole(part))) return 'cut'
     const props = under.filter(({ role }) => role === 'reason' || role === 'evidence')
     if (under.some((part) => part.role === 'assumption' && !whole(part))) return 'bare'
     return props.length && !props.some(whole) ? 'bare' : 'whole'
@@ -936,8 +1008,9 @@
 
   // The claim lies on top like a slab, and everything that belongs to it stands below. A part has its own
   // parts under it in one or more columns, or in one column beside it. What holds something up is tied to it
-  // from below, along the left side of a pile, or from the side. What strikes runs up on the right and cuts
-  // across above the part that it attacks, where the link of that part is. So the two never meet.
+  // from below, along the left side of a pile, or from the side. What speaks against a part runs up on the right
+  // and across above it, to where the link of that part is. So the two never meet. In the layout, "strikes"
+  // means every such part, whether it refutes or only weakens: both need the same room.
   const SHIFT = 40, // the room beside a pile for the links that run along it
     GUTTER = 62, // between a part and a column beside it
     BETWEEN = 30, // columns under a part
@@ -967,7 +1040,7 @@
   function argumentLayout(scene) {
     const { claim, parts } = argumentParts(scene),
       weighed = new Set(list(scene?.steps).map((step) => String(step?.weigh))),
-      strikes = (part) => ROLES[part.role].strikes,
+      strikes = (part) => !!ROLES[part.role].against,
       kids = new Map([claim, ...parts].map(({ k }) => [k, parts.filter((part) => part.of === k)])),
       attacked = (k) => kids.get(k).some(strikes)
     let plan = null
@@ -1249,6 +1322,12 @@
           link.points = [start, ...(box.by === 'beside' ? [next] : []), [x, above], [cut[0], above], ...(cut[1] === above ? [] : [cut])]
         }
       }
+      // A weakened objection keeps its sign, and so does the reply that ends right beside it. The sign of the
+      // reply then stands a little back on its own line.
+      for (const part of parts) {
+        const goal = strikes(part) && parts.find(({ k }) => k === part.of)
+        if (goal && strikes(goal)) links.get(part.k).mark = apartFrom(links.get(goal.k).points.at(-1), links.get(part.k).points)
+      }
       return links
     }
   }
@@ -1267,6 +1346,18 @@
     }
     const [before, end] = points.slice(-2)
     return { d, length: sum(points.slice(1).map((point, i) => far(points[i], point))), tip: { x: end[0], y: end[1], angle: Math.atan2(end[1] - before[1], end[0] - before[0]) } }
+  }
+  /** The place nearest to the end of a way, going back along it, where a sign does not touch one at `other`. */
+  function apartFrom([ox, oy], points) {
+    for (let i = points.length - 1; i > 0; i--) {
+      const [[x, y], [a, b]] = [points[i], points[i - 1]],
+        long = Math.hypot(a - x, b - y)
+      for (let gone = 0; gone <= long; gone += 2) {
+        const spot = [mix(x, a, gone / (long || 1)), mix(y, b, gone / (long || 1))]
+        if (Math.hypot(spot[0] - ox, spot[1] - oy) >= 34) return spot
+      }
+    }
+    return points.at(-1)
   }
   /** The corners of a way up to a place on it, and from there on. */
   function partedAt([x, y], points) {
@@ -1333,14 +1424,14 @@
     // The parts, in the order in which the argument reads: each one before what belongs to it.
     const inOrder = (k) => parts.filter((part) => part.of === k).flatMap((part) => [part, ...inOrder(part.k)])
     for (const part of inOrder(claim.k)) {
-      const { word, tone, strikes } = ROLES[part.role],
+      const { word, tone, against } = ROLES[part.role],
         box = plan.boxes.get(part.k),
         link = plan.links.get(part.k),
         card = place(make('button', 'sc-argue-part sc-tone' + tone + (style.head ? '' : ' sc-argue-run')), box),
         head = make('span', 'sc-argue-head'),
         words = block('sc-argue-words', box.lines),
         judged = make('span', 'sc-argue-verdict'),
-        group = shape('g', { class: 'sc-argue-link sc-tone' + tone + (strikes ? ' sc-argue-strikes' : '') })
+        group = shape('g', { class: 'sc-argue-link sc-tone' + tone + (against ? ' sc-argue-against' : '') })
       card.type = 'button'
       card.style.fontSize = style.size + 'px'
       card.style.lineHeight = line + 'px'
@@ -1353,33 +1444,35 @@
       card.addEventListener('click', () => take(part.k))
       view.stage.append(card)
 
-      // A link is drawn in two pieces when something strikes it, so that only what lies behind the cut breaks.
-      const struck = parts.some((other) => other.of === part.k && ROLES[other.role].strikes),
+      // A link is drawn in two pieces when something can cut it, so that only what lies behind the cut breaks.
+      const struck = parts.some((other) => other.of === part.k && other.strikes),
         pieces = (struck ? partedAt(link.cut, link.points) : [link.points]).map(wayOf).map(({ d, length, tip }, i) => {
           const path = shape('path', { class: i || !struck ? 'sc-argue-far' : 'sc-argue-near', d, pathLength: round(length) })
           group.append(path)
           return { path, length, tip }
         })
-      const { x, y } = pieces.at(-1).tip
-      const end = strikes ? shape('g', { class: 'sc-argue-mark', transform: 'translate(' + round(x) + ' ' + round(y) + ')' }) : arrowHead(pieces.at(-1).tip)
-      if (strikes) end.append(shape('circle', { r: 15 }), shape('path', { d: 'M-6 -6L6 6M6 -6L-6 6' }))
+      const [x, y] = link.mark || [pieces.at(-1).tip.x, pieces.at(-1).tip.y]
+      const badge = 'sc-argue-mark' + (part.strikes ? '' : ' sc-argue-weakens'),
+        end = against ? shape('g', { class: badge, transform: 'translate(' + round(x) + ' ' + round(y) + ')' }) : arrowHead(pieces.at(-1).tip)
+      // A cross says "refuted", and a "~" says "weakened", as in the verdict "~ weak".
+      if (against) end.append(shape('circle', { r: 15 }), shape('path', { d: part.strikes ? 'M-6 -6L6 6M6 -6L-6 6' : 'M-8 2C-5 -4 -2 -4 0 0S5 4 8 -2' }))
       group.append(end)
-      lines.append(group)
-      things.set(part.k, { card, judged, group, pieces, end, length: sum(pieces.map((piece) => piece.length)), strikes })
+      things.set(part.k, { card, judged, group, pieces, end, length: sum(pieces.map((piece) => piece.length)), against, strikes: part.strikes })
     }
-    // Marks lie on top of the lines that they cut.
-    for (const { group, strikes } of things.values()) if (strikes) lines.append(group)
+    // Marks lie on top of the lines that they meet. Where a cross and a "~" share a place, the cross is seen.
+    const layer = ({ against, strikes }) => (strikes ? 2 : against ? 1 : 0)
+    for (const { group } of [...things.values()].filter(({ group }) => group).sort((a, b) => layer(a) - layer(b))) lines.append(group)
 
     const told = make('p', 'sc-argue-told')
     told.setAttribute('aria-live', 'polite')
     view.stage.append(told)
 
     /** Draw so much of a link: 0 is nothing and 1 is all of it. */
-    function trace({ pieces, length, strikes, group, end }, share) {
+    function trace({ pieces, length, against, group, end }, share) {
       let left = share * length
       for (const { path, length } of pieces) {
         const drawn = limit(left, 0, length)
-        path.setAttribute('stroke-dasharray', strikes ? dashes(length, drawn) : round(drawn) + ' ' + Math.ceil(length + 9))
+        path.setAttribute('stroke-dasharray', against ? dashes(length, drawn) : round(drawn) + ' ' + Math.ceil(length + 9))
         path.setAttribute('opacity', drawn > 0.5 ? 1 : 0)
         left -= length
       }
@@ -1397,19 +1490,21 @@
           for (const name of ['off', 'cut', 'bare']) element?.classList.toggle('sc-argue-' + name, how === name)
         // A link to something that was taken away leads nowhere.
         thing.group?.classList.toggle('sc-argue-loose', off.has(part?.of))
-        if (part) thing.card.setAttribute('aria-label', heard(part, how))
+        if (part) thing.card.setAttribute('aria-label', heard(part, how, on))
       }
       told.textContent = off.size ? verdictWithout(plan, on, off) : state.on.length > 1 ? 'Click a part to see what stands without it.' : ''
       told.classList.toggle('sc-argue-hint', !off.size)
       // The lesson judged the whole argument, and not what the learner left of it.
       view.stage.classList.toggle('sc-argue-tried', off.size > 0)
     }
-    function heard(part, how) {
+    function heard(part, how, on) {
       const goal = parts.find(({ k }) => k === part.of),
-        { word, strikes } = ROLES[part.role],
+        { word, against } = ROLES[part.role],
         about = goal ? 'the ' + ROLES[goal.role].word.toLowerCase() + ' “' + goal.text + '”' : 'the claim',
-        fate = { off: 'Taken away', cut: strikes ? 'Answered' : 'Cut off by an objection', bare: 'Has lost its support' }[how]
-      return [word + (strikes ? ' against ' : ' for ') + about + ': ' + part.text, part.by && 'From ' + part.by, fate].filter(Boolean).join('. ')
+        weakened = parts.some((other) => other.of === part.k && ROLES[other.role].against && !other.strikes && on.has(other.k) && standing(parts, other.k, on, off) === 'whole'),
+        fate = { off: 'Taken away', cut: against ? 'Answered' : 'Cut off by an objection', bare: 'Has lost its support' }[how] || (weakened && 'Weakened, but it still stands'),
+        does = against ? (part.strikes ? ' that refutes ' : ' that weakens ') : ' for '
+      return [word + does + about + ': ' + part.text, part.by && 'From ' + part.by, fate].filter(Boolean).join('. ')
     }
     function take(k) {
       if (!off.delete(k)) off.add(k)
@@ -1463,7 +1558,8 @@
   // The sheet of paper, the words of the book on it, and the margin for the notes.
   const SHEET = { x: 40, y: 18, w: 1120, h: 584 },
     PRINT = { x: 118, w: 616, top: 54, bottom: 566 },
-    MARGIN = { x: 806, w: 316, top: 50, bottom: 570 }
+    MARGIN = { x: 806, w: 316, top: 50, bottom: 570 },
+    NOTE_NUMBER = 34 // the room for the number of a note, on its left (the same in scenes-ideas.css)
 
   /** What can be used of a passage. A mark knows from where to where it goes in the quotation, or -1 if it is not there. */
   function passageParts(scene) {
@@ -1473,6 +1569,8 @@
         at = !words ? -1 : Number.isInteger(mark.at) && quote.startsWith(words, mark.at) ? mark.at : quote.indexOf(words)
       return { k: String(mark.k), words, at, end: at < 0 ? -1 : at + words.length, note: text(mark.note) }
     })
+    // Two marks or more are told apart by a number, in the order in which their words end.
+    if (marks.length > 1) marks.filter(({ at }) => at >= 0).sort((a, b) => a.end - b.end || a.at - b.at).forEach((mark, i) => (mark.n = i + 1))
     return { quote, marks, by: text(scene?.by), page: number(scene?.ref?.p, 0) }
   }
 
@@ -1492,10 +1590,11 @@
    */
   function passageLayout(marks, spots, bottom = MARGIN.bottom) {
     const GAP = 18,
+      GUTTER = marks.length > 1 ? NOTE_NUMBER : 0,
       room = bottom - MARGIN.top,
       written = (size, some) =>
         some.map((mark) => {
-          const lines = even(mark.note, (MARGIN.w - 4) / size)
+          const lines = even(mark.note, (MARGIN.w - 4 - GUTTER) / size)
           return { ...mark, size, lines, h: Math.max(1, lines.length) * Math.round(size * 1.26) }
         }),
       fits = (notes) => sum(notes.map(({ h }) => h)) + GAP * (notes.length - 1) <= room,
@@ -1561,7 +1660,8 @@
     view.stage.append(place(make('div', 'sc-read-sheet'), SHEET))
     const lines = lineLayer(view),
       print = place(make('div', 'sc-read-print'), PRINT),
-      pieces = []
+      pieces = [],
+      signs = new Map() // the number at the end of the words of each mark
     // The quotation is cut where a mark begins or ends, so that each piece can have a look of its own.
     const edges = [...new Set(marks.flatMap(({ at, end }) => (at < 0 ? [] : [at, end])))].sort((a, b) => a - b)
     let start = 0
@@ -1574,6 +1674,14 @@
           element = make('span', 'sc-read-piece', quote.slice(from, to))
         pieces.push({ element, keys: marks.filter((mark) => mark.at <= from && mark.end >= to && to > from).map(({ k }) => k) })
         line.append(element)
+        // The style writes the number, so the words of the paragraph stay the words of the book.
+        for (const mark of marks.filter((one) => one.n && one.end === to && to > from)) {
+          const sign = make('span', 'sc-read-num')
+          sign.setAttribute('data-n', mark.n)
+          sign.setAttribute('aria-hidden', 'true')
+          signs.set(mark.k, sign)
+          line.append(sign)
+        }
       }
       print.append(line)
       start = end + 1
@@ -1586,6 +1694,11 @@
     for (const { k } of marks) {
       const note = make('div', 'sc-read-note'),
         group = shape('g', { class: 'sc-read-pen' })
+      const n = marks.find((mark) => mark.k === k).n
+      if (n) {
+        note.setAttribute('data-n', n)
+        note.classList.add('sc-read-numbered')
+      }
       view.stage.append(note)
       lines.append(group)
       things.set(k, { note, group, strokes: [], leader: null, end: null })
@@ -1660,9 +1773,10 @@
         if (!here) shown.delete(k)
         thing.leader?.path.remove()
         thing.leader = null
-        if (stands && thing.end) {
+        // A line to every note would run over the others. Only the marks of this step have one.
+        if (stands && thing.end && about(k)) {
           // Two leaders on the same line of print run side by side.
-          const same = marks.filter((mark) => Math.abs((things.get(mark.k).end?.line ?? -99) - thing.end.line) < size / 2),
+          const same = marks.filter((mark) => about(mark.k) && Math.abs((things.get(mark.k).end?.line ?? -99) - thing.end.line) < size / 2),
             order = same.sort((a, b) => things.get(a.k).end.x - things.get(b.k).end.x).findIndex((mark) => mark.k === k),
             { d, length } = penLeader(thing.end, thing.end.line + size * 0.24 + (order - (same.length - 1) / 2) * 4, note)
           thing.leader = { path: shape('path', { class: 'sc-read-leader', d, pathLength: round(length) }), length }
@@ -1677,6 +1791,8 @@
         }
         for (const element of [thing.note, thing.group]) element.classList.toggle('sc-read-now', about(k))
         thing.note.classList.toggle('sc-read-on', here && stands)
+        signs.get(k)?.classList.toggle('sc-read-on', here)
+        signs.get(k)?.classList.toggle('sc-read-now', about(k))
       }
       say(view, heardPassage(parts, state))
 
@@ -1702,6 +1818,7 @@
           if (share(from + under + out * 0.6, 1) < 1) continue
           shown.add(k)
           thing.note.classList.toggle('sc-read-on', notes.has(k) && noted.some((mark) => mark.k === k))
+          signs.get(k)?.classList.add('sc-read-on')
         }
       })
     }

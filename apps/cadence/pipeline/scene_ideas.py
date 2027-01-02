@@ -32,12 +32,12 @@ WHEN = """\
 
 FORMAT = """\
 timeline: one to ten "events" on a true scale. "at" is a number in "unit": year, day, ms, million
-years or another. A year before our era is negative, such as -44. With "year", a month is written
-"1815-04" and a day "1815-04-10". "until" makes an event last. Up to four "lanes" separate what runs
-at the same time; then each event names its "lane". The "links" lead from a cause to its later effect,
-and steps show them as "from>to". A label has up to 32 characters, a "note" up to 60. The date stands
-beside the label, so no label repeats it. Take every date from the source. Show one or two events per
-step.
+years or another. Before our era is negative: -44. With "year", a month is "1815-04" and a day
+"1815-04-10". "until" makes an event last: an end from the source, or "until": "open" if none is
+stated. Up to four "lanes" separate parallel events, which then name their "lane". "links" lead
+from a cause to its later effect, and steps show them as "from>to". A label has up to 32
+characters, a "note" up to 60. The date stands beside the label, so labels omit it. Take every
+date from the source. Show one or two events per step.
   {"kind": "timeline", "unit": "year", "from": 1790, "to": 1990,
    "events": [{"k": "jenner", "at": 1796, "label": "First vaccination", "note": "with matter from a cowpox sore"},
     {"k": "campaign", "at": 1967, "until": 1977, "label": "Worldwide campaign"}],
@@ -45,11 +45,12 @@ step.
    "steps": [{"say": "…", "show": ["jenner"]}, {"say": "…", "show": ["campaign"]},
     {"say": "…", "show": ["jenner>campaign"]}]}
 
-argument: a "claim" and one to seven "parts". "of" names the part, or the claim, that a part belongs
-to. A reason, evidence or an assumption holds that up. An objection strikes it, until a reply "of" the
-objection answers. What is struck holds nothing up, and a claim with nothing under it sinks. "by" says
-who argues so, if the source does. A text has up to 110 characters, with five parts 80, six 60, seven
-50. Steps show the claim and parts. "weigh" judges one: it "holds", is "weak" or "open".
+argument: a "claim" and one to seven "parts". "of" names what a part belongs to, such as the claim.
+A reason, evidence or an assumption holds it up. An objection or a reply weakens it. Only with
+"strikes": true does it refute: what is struck holds nothing up, and a claim with nothing under it
+sinks. Strike only if the source treats the point as refuted. "by" names who argues. A text has up
+to 110 characters, with five parts 80, six 60, seven 50. "weigh" judges: it "holds", is "weak"
+or "open".
   {"kind": "argument", "claim": {"k": "close", "text": "The town should close Mill Street to cars."},
    "parts": [{"k": "safe", "role": "reason", "of": "close", "text": "Children cross it on their way to school."},
     {"k": "vans", "role": "objection", "of": "safe", "text": "Cars would only move to the next street."},
@@ -104,6 +105,15 @@ def _key_finder(things, root=None):
 
 
 # ---- timeline
+
+# Words for an end that has not come or is not known. The page then draws the bar to the end of the scale.
+ONGOING = re.compile(r"open|ongoing|on-going|continuing|continues|present|now|today|unknown", re.I)
+
+
+def _end(made):
+    """The last moment of an event that is known. Of one that goes on, that is its beginning."""
+    until = made.get("until", made["at"])
+    return made["at"] if until == "open" else until
 
 
 BEFORE_OUR_ERA = r"\bb\.?\s?c\b|\bbce\b"
@@ -201,10 +211,16 @@ def _timeline(raw, scene, context, notes):
             notes.add(f"The event “{label}” has no time. Give “at” as a number in the unit “{unit}”.")
         if not label or at is None:
             return None
-        until = _moment(entry.get("until", entry.get("to")), in_years)
+        written = entry.get("until", entry.get("to"))
+        goes_on = isinstance(written, str) and bool(ONGOING.fullmatch(written.strip()))
+        until = None if goes_on else _moment(written, in_years)
+        if until is None and not goes_on and written not in (None, ""):
+            notes.add(f"The “until” of “{label}” is no time. Give a number, or \"open\" if it goes on.")
         start, end = sorted([at, at if until is None else until])
         made = dict(k=clean_key(entry.get("k")), at=start, label=label, lane=lane_of(entry, label))
-        if end > start:
+        if goes_on:
+            made["until"] = "open"
+        elif end > start:
             made["until"] = end
         note = short_text(entry.get("note"), EVENT_NOTE, notes, "The note")
         if note:
@@ -272,7 +288,7 @@ def _untold(events, in_years, context):
         last_digits = size % 100 in known and any(size // 100 == year // 100 for year in years)
         return last_digits or centuries and size % 50 in (0, 1)
 
-    moments = list(dict.fromkeys(at for made in events for at in (made["at"], made.get("until", made["at"]))))
+    moments = list(dict.fromkeys(at for made in events for at in (made["at"], _end(made))))
     left = [moment for moment in moments if not told(moment)]
     starts = [size_of(moment) for moment in moments if moment not in left] + years
     whole = [moment for moment in left if not in_years or moment % 1 == 0]  # a month does not follow from a length
@@ -300,7 +316,7 @@ def _keep_lanes(scene, lanes, notes):
 def _set_scale(raw, scene, in_years, notes):
     """From where to where the scale goes. It always covers every event."""
     first = min(made["at"] for made in scene["events"])
-    last = max(made.get("until", made["at"]) for made in scene["events"])
+    last = max(map(_end, scene["events"]))
     asked = [_moment(raw.get(end), in_years) for end in ("from", "to")]
     low, high = sorted([first if asked[0] is None else asked[0], last if asked[1] is None else asked[1]])
     beyond = [
@@ -325,7 +341,8 @@ def _set_scale(raw, scene, in_years, notes):
 def _links(raw, events, notes):
     """Which event led to which. Each link has the key that a step names it by."""
     find, links = _key_finder(events), []
-    times = {made["k"]: (made["at"], made.get("until", made["at"])) for made in events}
+    # What goes on can still be the effect of anything later.
+    times = {made["k"]: (made["at"], math.inf if made.get("until") == "open" else _end(made)) for made in events}
     for entry in _entries(raw):
         if isinstance(entry, str):
             ends = re.split(r"\s*-?>\s*", entry)
@@ -374,7 +391,7 @@ def _meant(words, value):
 
 
 def _argument(raw, scene, context, notes):
-    """A claim and the parts that hold it up or strike it: a tree that grows from the claim."""
+    """A claim and the parts that hold it up or speak against it: a tree that grows from the claim."""
     claim = raw.get("claim") if isinstance(raw.get("claim"), dict) else dict(text=raw.get("claim"))
     words = short_text(claim.get("text") or claim.get("label"), CLAIM, notes, "The claim")
     if not words:
@@ -396,10 +413,12 @@ def _argument(raw, scene, context, notes):
         by = short_text(entry.get("by"), BY, notes, "The name")
         if by:
             made["by"] = by
+        made["strikes"] = entry.get("strikes")
         return made
 
     parts = scene["parts"] = elements(entries, notes, "parts", 1, 7, part)
     _plant(parts, root, notes)
+    _strikes(parts, notes)
     keys = [root, *(made["k"] for made in parts)]
     named = {clean_key(key) for step in _entries(raw.get("steps")) if isinstance(step, dict)
              for key in _entries(step.get("show"))}
@@ -476,14 +495,27 @@ def _plant(parts, root, notes):
             part["role"] = "reason"
 
 
+def _strikes(parts, notes):
+    """Keep "strikes" only as true, and only where something is attacked. Without it a part only weakens."""
+    for part in parts:
+        written = part.pop("strikes")
+        word = str("" if written is None else written).strip().casefold()
+        if part["role"] not in ("objection", "reply"):
+            continue
+        if word in ("true", "yes", "1"):
+            part["strikes"] = True
+        elif word not in ("", "false", "no", "0"):
+            notes.add(f"The “strikes” of “{part['k']}” must be true or false. Write true only if it is refuted.")
+
+
 def _standing(parts, key, on):
-    """Whether a part does its work: "whole", "cut" by an attack or "bare" of its support.
+    """Whether a part does its work: "whole", "cut" by a strike or "bare" of its support.
 
     The page has the same rule, `standing` in reader/scenes-ideas.js, and the tests compare both.
     """
     under = [made for made in parts if made["of"] == key and made["k"] in on]
     whole = {made["k"]: _standing(parts, made["k"], on) == "whole" for made in under}
-    if any(whole[made["k"]] for made in under if made["role"] in ("objection", "reply")):
+    if any(whole[made["k"]] for made in under if made.get("strikes")):
         return "cut"
     if not all(whole[made["k"]] for made in under if made["role"] == "assumption"):
         return "bare"
