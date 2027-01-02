@@ -585,8 +585,14 @@ console.log('PASS a slider shows and says the number in use, also between two of
     x: { label: 'hours', min: 0, max: 8 },
     y: { label: 'points' },
     curves: [{ k: 'm', shape: 'dots', points: [[1, 40], [2, 52], [5, 71], [8, 90]] }],
-    steps: [{ say: 'x', show: ['m'] }, { say: 'x', at: { curve: 'm', x: 3.4 } }],
+    marks: [{ k: 'here', label: 'here', on: 'm', x: 3.4 }, { k: 'there', label: 'there', on: 'm', x: 2 }],
+    steps: [{ say: 'x', show: ['m', 'here', 'there'] }, { say: 'x', at: { curve: 'm', x: 3.4 } }],
   })
+  apply(0, true)
+  const [here, there] = all('.sc-plot-mark').map((mark) => mark.querySelectorAll('circle')[0]),
+    place = (ring) => ['cx', 'cy'].map((name) => ring.getAttribute(name))
+  assert.ok(place(there).every(Number.isFinite) || place(there).every(Boolean))
+  assert.deepEqual(place(here), place(there), 'a mark of a saved lesson goes to the nearest measurement')
   const dot = all('.sc-plot-x')[0],
     said = () => dot.getAttribute('aria-valuetext'),
     move = (x) => ((dot.value = String(x)), dot.fire('input'))

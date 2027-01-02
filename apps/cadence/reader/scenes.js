@@ -2055,6 +2055,8 @@ const Scenes = (() => {
       // Sliders that a step has sent somewhere and that have not arrived yet.
       arriving = new Set()
     const stepOf = (v) => (Number(v.step) > 0 ? Number(v.step) : (v.max - v.min) / 100)
+    /** A number of the lesson. It may lie between two steps of the slider, and is said aloud as it is. */
+    const within = (v, n) => limit(Number(Number(n).toPrecision(12)), Number(v.min), Number(v.max))
     const snap = (v, n) => {
       const step = stepOf(v)
       return limit(
@@ -2210,6 +2212,7 @@ const Scenes = (() => {
       for (const v of vars) {
         inputs[v.k].value = values[v.k]
         readouts[v.k].textContent = readoutOf[v.k](values[v.k])
+        inputs[v.k].setAttribute('aria-valuetext', readouts[v.k].textContent)
       }
       const value = compute(values)
       figure.textContent = value == null ? '—' : plain(value, digits)
@@ -2218,7 +2221,7 @@ const Scenes = (() => {
     }
 
     for (const v of vars) {
-      values[v.k] = snap(v, Number.isFinite(Number(v.value)) ? Number(v.value) : Number(v.min))
+      values[v.k] = within(v, Number.isFinite(Number(v.value)) ? v.value : v.min)
       readoutOf[v.k] = sliderText({ ...v, step: stepOf(v) }, scene.steps)
       const control = make('label', 'sc-control' + (plotted === v ? ' sc-control-plotted' : ''))
       const head = make('div', 'sc-control-head')
@@ -2254,8 +2257,8 @@ const Scenes = (() => {
     view.move = (wanted, instant) => {
       let changed = false
       for (const v of vars) {
-        if (!Number.isFinite(wanted[v.k]) || snap(v, wanted[v.k]) === targets[v.k]) continue
-        targets[v.k] = snap(v, wanted[v.k])
+        if (!Number.isFinite(wanted[v.k]) || within(v, wanted[v.k]) === targets[v.k]) continue
+        targets[v.k] = within(v, wanted[v.k])
         arriving.add(v)
         changed = true
       }
@@ -2264,7 +2267,8 @@ const Scenes = (() => {
       remember()
       const from = { ...values }
       animate(view, motion.morph, instant, (t) => {
-        for (const v of arriving) values[v.k] = snap(v, from[v.k] + (targets[v.k] - from[v.k]) * t)
+        for (const v of arriving)
+          values[v.k] = t === 1 ? targets[v.k] : snap(v, from[v.k] + (targets[v.k] - from[v.k]) * t)
         if (t === 1) arriving.clear()
         refresh()
       })

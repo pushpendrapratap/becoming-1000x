@@ -209,8 +209,10 @@ class PlotRepairTest(Case):
         for asked, found in ((1.4, 1), (1.5, 2), (3.4, 4), (4, 4)):
             with self.subTest(asked):
                 steps = [dict(say="Here.", show=["m"], at=dict(curve="m", x=asked))]
-                scene = self.silent(plot(curves=[curve], vars=[], steps=steps), [4])
+                marks = [dict(k="here", label="here", on="m", x=asked)]
+                scene = self.silent(plot(curves=[curve], marks=marks, vars=[], steps=steps), [4])
                 self.assertEqual(scene["steps"][0]["at"]["x"], found)
+                self.assertEqual(scene["marks"][0]["x"], found)
 
     def test_axes(self):
         measured = [dict(k="fall", label="measured", points=[[3, 1], [1, 2], [2, 5]])]

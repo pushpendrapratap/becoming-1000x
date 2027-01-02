@@ -1246,23 +1246,23 @@
           .sort((a, b) => a[0] - b[0]),
       }))
       .filter((curve) => curve.expr || curve.points.length)
-    const has = (key) => curves.some((curve) => curve.k === String(key))
+    const curveOf = (key) => curves.find((curve) => curve.k === String(key))
     const marks = keyed(scene?.marks)
       .map(({ k, label, x: at, y, on }) => ({
         k: String(k),
         label: text(label),
-        x: number(at),
+        x: Number.isFinite(number(at)) ? pointNear(curveOf(on), number(at)) : NaN,
         y: number(y),
-        on: has(on) ? String(on) : null,
+        on: curveOf(on) ? String(on) : null,
       }))
       .filter((mark) => Number.isFinite(mark.x) || Number.isFinite(mark.y))
     const areas = keyed(scene?.areas)
-      .filter((area) => has(area.under))
+      .filter((area) => curveOf(area.under))
       .map(({ k, label, under, above, from, to }) => ({
         k: String(k),
         label: text(label),
         under: String(under),
-        above: has(above) ? String(above) : null,
+        above: curveOf(above) ? String(above) : null,
         from: Math.max(x.low, Number.isFinite(number(from)) ? number(from) : x.low),
         to: Math.min(x.high, Number.isFinite(number(to)) ? number(to) : x.high),
       }))
@@ -1270,7 +1270,7 @@
     const vars = list(scene?.vars).filter(
       (v) => v && isKey(v.k) && Number.isFinite(number(v.min)) && number(v.max) > number(v.min),
     )
-    return { x, curves, marks, areas, vars, curve: (key) => curves.find((curve) => curve.k === String(key)) }
+    return { x, curves, marks, areas, vars, curve: curveOf }
   }
 
   /** The height of a curve at x, or NaN where it has none. */

@@ -244,7 +244,7 @@
       digits = Math.min(2, most(events.flatMap((event) => [event.at, lastOf(event)]).map((n) => decimalsOf(n)))),
       // Small numbers are years of something, such as a plan or a life, unless something says they are dates.
       dated =
-        /\b(BCE?|CE|AD)\b|[Cc]entur/.test([title, ...events.map(({ label }) => label)].join(' ')) ||
+        /\b(CE|AD) ?\d|\d ?(BCE?|CE|AD)\b|[Cc]entur/.test([title, ...events.map(({ label }) => label)].join(' ')) ||
         events.some(({ at }) => decimalsOf(at) > 2), // a month or a day
       calendar = !ago && /^years?$/i.test(unit) && !(from >= 0 && to <= 120 && !dated),
       deep = ago || /^(thousand|million|billion)s? years?$/i.test(unit),

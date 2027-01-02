@@ -822,5 +822,24 @@ console.log(
   Scenes.draw(host, { kind: 'lab', expr: 'r * 100', vars: [rate], result: { label: 'R', digits: 0 }, steps: [] })
   assert.equal(host.querySelectorAll('.sc-control-head')[0].children[1].textContent, '0.15')
   assert.equal(host.querySelectorAll('.sc-result-value')[0].textContent, '15')
+  // A saved lesson can start or set a slider between two of its positions. The voice says that number.
+  const steps = [{ say: 'x' }, { say: 'x', set: { r: 0.42 } }, { say: 'x', set: { r: 3 } }],
+    made = document.createElement('div')
+  page.body.replaceChildren(made)
+  const view = Scenes.draw(made, { kind: 'lab', expr: 'r * 100', vars: [{ ...rate, value: 0.27 }], result: { label: 'R', digits: 0 }, steps }) // prettier-ignore
+  const seen = () => [
+    made.querySelectorAll('.sc-control-head')[0].children[1].textContent,
+    made.querySelectorAll('input')[0].getAttribute('aria-valuetext'),
+    made.querySelectorAll('.sc-result-value')[0].textContent,
+  ]
+  assert.deepEqual(seen(), ['0.27', '0.27', '27'])
+  view.apply(1, true)
+  assert.deepEqual(seen(), ['0.42', '0.42', '42'])
+  const slider = made.querySelectorAll('input')[0]
+  slider.value = '0.55'
+  slider.fire('input')
+  assert.deepEqual(seen(), ['0.55', '0.55', '55'])
+  view.apply(2, true)
+  assert.deepEqual(seen(), ['1.05', '1.05', '105'], 'and never beyond its end')
 }
 console.log('PASS a slider of a lab shows its number between two steps')

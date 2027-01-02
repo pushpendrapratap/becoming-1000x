@@ -281,7 +281,7 @@ def _mark(raw, start, scene, notes):
     if x is not None and raw.get("on") is not None:
         curve = _curve_called(raw["on"], scene)
         if curve and math.isfinite(height_at(curve, x, start)):
-            return {**mark, "x": x, "on": curve["k"]}
+            return {**mark, "x": _point_near(curve, x), "on": curve["k"]}
         if y is None:
             found = "where that curve has no height" if curve else "but there is no such curve"
             notes.add(f"{called} is on “{clean_text(raw['on'], 30)}” at x = {x:g}, {found}.")
@@ -318,6 +318,13 @@ def _area(raw, start, scene, notes):
     return area
 
 
+def _point_near(curve, x):
+    """On a curve of dots the x of the nearest one, as in height_at. Nobody measured anything between them."""
+    if curve.get("shape") != "dots":
+        return x
+    return min((point[0] for point in reversed(curve["points"])), key=lambda at: abs(at - x))
+
+
 def _curve_called(key, scene):
     return next((curve for curve in scene["curves"] if curve["k"] == clean_key(key)), None)
 
@@ -338,10 +345,7 @@ def _dot(raw, values, scene, notes):
         place = f"between {low:g} and {high:g} where the curve has a height"
         notes.add(f"A step moves the dot to x = {x:g} on “{curve['k']}”. Choose an x {place}.")
         return None
-    if curve.get("shape") == "dots":
-        # Nobody measured anything between two points, so the dot goes to the nearest one, as in height_at.
-        x = min((point[0] for point in reversed(curve["points"])), key=lambda at: abs(at - x))
-    dot = dict(curve=curve["k"], x=x)
+    dot = dict(curve=curve["k"], x=_point_near(curve, x))
     if raw.get("tangent") in (True, "true", "yes"):
         if curve.get("shape"):
             notes.add(f"Curve “{curve['k']}” is drawn as {curve['shape']}, so it has no slope to show.")

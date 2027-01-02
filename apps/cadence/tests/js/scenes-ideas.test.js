@@ -167,6 +167,8 @@ function look(element) {
   assert.equal(said('year', [[79], [96]], 'Rome in the 1st century'), '79 CE')
   assert.equal(said('year', [[14]], undefined, 'Died AD '), '14 CE')
   assert.equal(said('year', [[14]], 'The emperor'), 'Year 14')
+  assert.equal(said('year', [[14]], 'How AD patients live'), 'Year 14', 'here AD is a disease')
+  assert.equal(said('year', [[14]], 'From 30 BCE on'), '14 CE')
   assert.equal(said('year', [[79.6452]]), '23 Aug 79 CE', 'a month or a day is a date')
 
   // A unit that ends in “ago” counts backwards, whether its numbers have a minus or not.
