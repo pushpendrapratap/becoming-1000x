@@ -633,10 +633,10 @@ async function main() {
     assert.match(words(), /Nothing to recall today The next question comes back in 3 days\\./)
     Recall.button()
     assert.equal($('due').innerHTML, '')
-    same(Recall.memory(2), { count: 1, remembered: false, due: day + 3 })
+    same(Recall.memories().get(2), { count: 1, remembered: false, due: day + 3 })
     S.recall[keys('c2p1')[0]].level = 3
-    assert.equal(Recall.memory(2).remembered, true)
-    same(Recall.memory(5), { count: 0, remembered: false, due: null })
+    assert.equal(Recall.memories().get(2).remembered, true)
+    assert.equal(Recall.memories().has(5), false)
   `,
   )
 

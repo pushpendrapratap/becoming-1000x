@@ -152,14 +152,15 @@ window.Recall = (() => {
       practice: practice()[0],
     }
   }
-  /** What is known about one chapter: whether anything in it is remembered, and the day something is due. */
-  function memory(place) {
-    const list = cards().filter((item) => item.place === place)
-    return {
-      count: list.length,
-      remembered: list.some(({ card }) => card.level >= MEMORY),
-      due: list.length ? Math.min(...list.map(({ card }) => card.due)) : null,
+  /** What is known about the chapters: how many questions each has, whether one of them is remembered, and
+      the day the next one is due. */
+  function memories() {
+    const places = new Map()
+    for (const { place, card } of cards()) {
+      const { count, remembered, due } = places.get(place) ?? { count: 0, remembered: false, due: Infinity }
+      places.set(place, { count: count + 1, remembered: remembered || card.level >= MEMORY, due: Math.min(due, card.due) })
     }
+    return places
   }
 
   // ---- Reading the questions
@@ -548,13 +549,18 @@ window.Recall = (() => {
   $('due').onclick = () => open()
   button()
 
-  // The list of lessons is a file of its own and arrives a moment after the page. Then look for the most
-  // urgent questions, so that nothing is offered that cannot be asked.
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const ready = (async () => {
-    for (let n = 0; n < 40 && !L.index; n++) await wait(50)
+  /** Read the questions that are due, so that nothing is offered that cannot be asked. */
+  async function prepare() {
     await gather(due().filter(quick))
     button()
+  }
+  // The list of lessons is a file of its own and arrives a moment after the page. lesson.js takes the
+  // script that reads it out of the page when it has arrived, or when there is none.
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const ready = (async () => {
+    const reading = () => !L.index && document.querySelector('script[src*="lessons/index.js"]')
+    for (let n = 0; n < 40 && reading(); n++) await wait(50)
+    await prepare()
   })()
   ready
     .then(() => wait(2000)) // opening an edition comes first
@@ -562,7 +568,7 @@ window.Recall = (() => {
     .catch((error) => globalThis.console?.error(error))
 
   return {
-    open, drop, due, cards, collect, answered, questions, mix, gather, catchUp, waiting, memory, minutes, when, ready,
+    open, drop, due, cards, collect, answered, questions, mix, gather, prepare, catchUp, waiting, memories, placeOf, minutes, when, ready,
     show, reveal, pick, next, see, hear, explain, atLessonEnd, retry, goOn, sentence, leave, button, key,
   }
 })()

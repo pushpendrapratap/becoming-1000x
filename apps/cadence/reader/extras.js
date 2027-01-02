@@ -80,7 +80,8 @@ function page(p = cur().p, back = null) {
     true,
   )
 }
-function chapter(ch) {
+/** `today` is true when this page was opened from Today (today.js), which then has a way back. */
+function chapter(ch, today = false) {
   if (book.code) return codeChapter(ch)
   const c = C[ch],
     count = stopIds.filter((i) => A[i].ch === ch).length
@@ -95,9 +96,11 @@ function chapter(ch) {
     mins((sec[end(ch)] - sec[c.at]) / S.rate) +
     ' audio · ' +
     count +
-    ' visual stops</p><div class="actions">' +
-    btn('Play from start', 'jump(' + c.at + ',true)', 'solid') +
-    (ch ? btn('Field test', 'test(' + ch + ')') : '') +
+    ' visual stops</p>' +
+    (window.Today?.rows(ch) ?? '') +
+    '<div class="actions">' +
+    (today ? btn('‹ Today', 'Today.open()') : '') +
+    btn('Play from start', 'jump(' + c.at + ',true)') +
     btn('Visuals', 'looks(' + ch + ')') +
     '</div>'
   let missed = A.findIndex((x, i) => x.ch === ch && !S.seen[i])
@@ -242,6 +245,7 @@ function week(boundary = false) {
       '</p>' +
       lines +
       '<div class="actions">' +
+      (window.Today ? btn('‹ Today', 'Today.open()') : '') +
       (first >= 0 ? btn('First gap · p. ' + A[first].p, 'jump(' + first + ')') : '') +
       (complete || atBookEnd()
         ? btn('Done', 'closePanel()', 'solid')
@@ -590,7 +594,8 @@ document.addEventListener('keydown', (e) => {
   if (dlg.open) {
     if (window.lessonKey?.(e)) return // lesson.js: the keys of the lesson player
     if (window.Recall?.key(e) || window.Today?.key(e)) return // recall.js and today.js
-    if (!book.code && dlg.classList.contains('wide') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
+    // Other wide panels have no pages to turn.
+    if ($('panel').querySelector('.pdfpage') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
       page(pageNo + (e.key === 'ArrowLeft' ? -1 : 1), returnPage)
       return
     }
