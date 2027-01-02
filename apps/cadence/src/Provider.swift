@@ -143,6 +143,27 @@ enum Provider: String, CaseIterable {
     }
 }
 
+/// Why Apple Intelligence cannot grade on this Mac now. LocalExaminer.swift finds it out.
+///
+/// Without this an account chosen in Setup would seem to do nothing. It grades what Apple Intelligence
+/// declines, and when that is off nothing is declined. Sending every answer needs a choice of its own.
+struct AppleObstacle {
+    let fact: String
+    /// What makes it work, or "" when nothing does.
+    let remedy: String
+
+    /// What the learner can do about it. `other` is a way without Apple Intelligence.
+    func advice(or other: String) -> String {
+        remedy.isEmpty ? "\(fact) You can \(other)." : "\(fact) \(remedy), or \(other)."
+    }
+    func advice(for examiner: Provider) -> String {
+        advice(
+            or: examiner == .local
+                ? "continue with the offline case"
+                : "choose Every answer in Examiner Settings to let \(examiner.title) grade")
+    }
+}
+
 /// The tutor: the account that writes lessons. Only Claude and Codex can, because their
 /// helpers run on an account's own sign-in. Chosen in Setup, TutorSettings or RepositoryOptions,
 /// used by Tutor.swift.

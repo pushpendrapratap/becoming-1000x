@@ -606,6 +606,15 @@ import JavaScriptCore
             precondition(CloudExaminer.failure(status, from: .claude) == claude, "\(status)")
             for p in [Provider.gemini, .grok] { precondition(CloudExaminer.failure(status, from: p) == others, "\(status)") }
         }
+
+        let off = AppleObstacle(fact: "It is off.", remedy: "Turn it on")
+        precondition(off.advice(for: .local) == "It is off. Turn it on, or continue with the offline case.")
+        precondition(
+            off.advice(for: .codex)
+                == "It is off. Turn it on, or choose Every answer in Examiner Settings to let ChatGPT grade.")
+        precondition(
+            AppleObstacle(fact: "It cannot run here.", remedy: "").advice(for: .local)
+                == "It cannot run here. You can continue with the offline case.")
         print("PASS reasons of a failure")
     }
 

@@ -16,6 +16,8 @@ import Security
     let connection = NSSegmentedControl(
         labels: ["Installed account", "API key"], trackingMode: .selectOne, target: nil, action: nil)
     let login = NSButton(title: "Sign in via Terminal…", target: nil, action: nil)
+    /// Waits until the key is complete.
+    private var typing: Task<Void, Never>?
     var useKey: Bool { provider.supportsAPI && connection.selectedSegment == 1 }
     @objc func refresh() {
         let p = provider
@@ -34,7 +36,8 @@ import Security
         login.isEnabled = p.helper != nil
         if p == .local {
             note.stringValue =
-                "Only Apple Intelligence will grade answers. Offline cases work without a model."
+                LocalExaminer.obstacle?.advice(or: "choose another examiner")
+                ?? "Only Apple Intelligence will grade answers. Offline cases work without a model."
         } else if useKey {
             note.stringValue =
                 "Uses your " + p.rawValue
@@ -61,7 +64,19 @@ import Security
     }
     /// A key was typed, so its models can be listed now.
     func controlTextDidEndEditing(_ notification: Notification) {
+        typing?.cancel()
         if useKey, !secret.stringValue.isEmpty { listModels(keeping: model.chosen) }
+    }
+    /// A click on the Model menu does not end the typing. Without this, the menu would still show that
+    /// there was no key, right after the key was pasted.
+    func controlTextDidChange(_ notification: Notification) {
+        typing?.cancel()
+        typing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            // The field is emptied for another provider and when the sheet closes.
+            guard let self, !Task.isCancelled, useKey, !secret.stringValue.isEmpty else { return }
+            listModels(keeping: model.chosen)
+        }
     }
     @objc func signIn() {
         HelperSignIn.open(provider) { [weak self] message in self?.note.stringValue = message }

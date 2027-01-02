@@ -21,16 +21,22 @@ import AppKit
         return
             "When you ask for a lesson, Cadence sends that part of the book, or files and commit messages of the repository, to \(writer). It counts as your usage of \(writer), whose terms and data policies apply. Your notes, answers, audio and the PDF file are never sent."
     }
-    private let grading = AccountQuestion(
-        "Who grades an answer that Apple Intelligence declines?",
-        choices: ["Nobody else"] + Provider.tutors.map { "Ask " + $0.title }
-    ) { grader in
-        guard let grader else {
-            return "Nothing is sent. Apple Intelligence grades your spoken or typed answer on this Mac. One it declines stays ungraded."
+    private let grading: AccountQuestion = {
+        let obstacle = LocalExaminer.obstacle
+        return AccountQuestion(
+            "Who grades an answer that Apple Intelligence declines?",
+            choices: ["Nobody else"] + Provider.tutors.map { "Ask " + $0.title }
+        ) { grader in
+            let warning = obstacle.map {
+                " " + $0.advice(or: "choose Every answer in Examiner Settings to let \(grader ?? "another examiner") grade")
+            }
+            guard let grader else {
+                return "Nothing is sent. Apple Intelligence grades your spoken or typed answer on this Mac. One it declines stays ungraded." + (warning ?? "")
+            }
+            return
+                "Apple Intelligence grades your spoken or typed answer on this Mac first. Only if it declines, Cadence sends the text of the answer, the question and the criteria to \(grader). These can include short passages of the book or code. It counts as your usage of \(grader), whose terms and data policies apply. Audio stays on this Mac." + (warning ?? "")
         }
-        return
-            "Apple Intelligence grades your spoken or typed answer on this Mac first. Only if it declines, Cadence sends the text of the answer, the question and the criteria to \(grader). These can include short passages of the book or code. It counts as your usage of \(grader), whose terms and data policies apply. Audio stays on this Mac."
-    }
+    }()
 
     private var questions: [AccountQuestion] = []
 
