@@ -156,12 +156,14 @@
     return order
   }
 
-  /** Say the picture in words. A scene with buttons is read as a page, so there they are hidden text. */
-  function describe(view, scene, words) {
-    const said = [text(scene.title), ...words].filter(Boolean).join('. ')
-    if (!view.interactive) return view.stage.setAttribute('aria-label', said)
+  /**
+   * Say the picture in words, for people who hear it. scenes.js keeps hidden text for that beside a picture
+   * and fills it with what is written on the things. Here the values and their places matter, so this says
+   * it better. A scene with buttons is read as a page, and gets such a text of its own.
+   */
+  function describe(view, words) {
     view.words ??= view.stage.appendChild(make('p', 'sc-hidden'))
-    view.words.textContent = said
+    view.words.textContent = words.filter(Boolean).join('. ')
   }
   const nothing = (view, words) => view.stage.append(make('div', 'sc-empty', words))
 
@@ -284,7 +286,7 @@
     }
     for (const at of [op.at].flat()) {
       const cell = row.cells[placeIn(row, at)]
-      if (cell) cell.as = markOf(op.as)
+      if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
       touch(cell)
     }
     return state
@@ -610,7 +612,7 @@
         }
       })
       play(view, moves, instant)
-      describe(view, scene, n < 0 ? [] : trackWords(last, view.on))
+      describe(view, n < 0 ? [] : trackWords(last, view.on))
     }
   }
 
@@ -737,7 +739,7 @@
         } else
           for (const [r, c] of list(op?.mark).filter(Array.isArray)) {
             const cell = spot(r - 1, c - 1)
-            if (cell) cell.as = markOf(op.as)
+            if (cell && isKey(op.as)) cell.as = markOf(op.as) // without `as` it only lights up
           }
       }
     }
@@ -941,7 +943,7 @@
         }),
       )
       play(view, moves, instant)
-      describe(view, scene, n < 0 ? [] : gridWords(state))
+      describe(view, n < 0 ? [] : gridWords(state))
     }
   }
 
@@ -1268,7 +1270,7 @@
       })
       if (output) doAt(moves, next && state.printed ? arrival : 0, () => print(state))
       play(view, moves, instant)
-      describe(view, scene, n < 0 ? [] : traceWords(state, plan, (i) => answered.has(n + ' ' + vars[i].name)))
+      describe(view, n < 0 ? [] : traceWords(state, plan, (i) => answered.has(n + ' ' + vars[i].name)))
     }
   }
 

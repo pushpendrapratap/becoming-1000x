@@ -6,11 +6,30 @@
 .sc-kind-track,
 .sc-kind-grid,
 .sc-kind-trace {
+  --sc-small: max(24px, var(--sc-least)); /* the smallest text, and a little larger in a tiny window */
   --sc-quiet: #9db3aa; /* text that has stepped back: still 4.5 to 1 or more on both greens */
   --sc-edge: #75908a; /* lines and empty places: 3 to 1 or more */
 }
 
 /* ---- Shared by the three */
+.sc-track-row,
+.sc-grid-board,
+.sc-trace-board {
+  visibility: hidden; /* so that no button of it can be reached before it is there */
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity var(--sc-enter),
+    visibility var(--sc-enter),
+    transform var(--sc-enter) var(--sc-ease);
+}
+.sc-track-row.sc-on,
+.sc-grid-board.sc-on,
+.sc-trace-board.sc-on {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
 
 /* A cell that was marked right or wrong. The sign says it, the colour only helps. */
 .sc-data-badge {
@@ -65,7 +84,7 @@
 }
 .sc-data-gone {
   fill: var(--sc-soft);
-  font-size: calc(24px * var(--sc-u, 1));
+  font-size: calc(var(--sc-small) * var(--sc-u, 1));
   text-anchor: middle;
 }
 .sc-data-struck {
@@ -73,17 +92,6 @@
 }
 
 /* ---- track */
-.sc-track-row {
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity var(--sc-enter),
-    transform var(--sc-enter) var(--sc-ease);
-}
-.sc-track-row.sc-on {
-  opacity: 1;
-  transform: none;
-}
 .sc-track-name {
   position: absolute;
   overflow: hidden;
@@ -174,7 +182,7 @@
   left: 0;
   top: 0;
   color: var(--sc-quiet);
-  font-size: calc(24px * var(--sc-u));
+  font-size: calc(var(--sc-small) * var(--sc-u));
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
   text-align: center;
@@ -193,7 +201,7 @@
   border: 3px solid var(--sc-tone);
   border-radius: 10px;
   background: color-mix(in srgb, var(--sc-tone) 20%, var(--sc-bg));
-  font-size: calc(24px * var(--sc-u));
+  font-size: calc(var(--sc-small) * var(--sc-u));
   font-weight: 650;
   line-height: calc(36px * var(--sc-u) - 7px);
   text-align: center;
@@ -222,15 +230,6 @@
 .sc-grid-board {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity var(--sc-enter),
-    transform var(--sc-enter) var(--sc-ease);
-}
-.sc-grid-board.sc-on {
-  opacity: 1;
-  transform: none;
 }
 .sc-grid-name,
 .sc-grid-corner {
@@ -238,7 +237,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  color: var(--sc-soft);
+  color: var(--sc-tone, var(--sc-soft));
   font-size: calc(28px * var(--sc-u));
   font-weight: 600;
   line-height: 1.1;
@@ -262,7 +261,7 @@
 .sc-grid-corner {
   align-items: flex-end;
   color: var(--sc-quiet);
-  font-size: calc(24px * var(--sc-u));
+  font-size: calc(var(--sc-small) * var(--sc-u));
   font-weight: 400;
 }
 .sc-grid-name.sc-hit {
@@ -329,7 +328,7 @@
   left: 10px;
   top: 4px;
   color: var(--sc-soft);
-  font-size: calc(24px * var(--sc-u));
+  font-size: calc(var(--sc-small) * var(--sc-u));
   font-weight: 400;
   text-decoration: line-through;
 }
@@ -354,7 +353,7 @@
   justify-content: center;
   gap: 14px;
   color: var(--sc-soft);
-  font-size: 24px;
+  font-size: var(--sc-small);
   font-variant-numeric: tabular-nums;
 }
 .sc-grid-legend i {
@@ -371,11 +370,6 @@
 .sc-trace-board {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  transition: opacity var(--sc-enter);
-}
-.sc-trace-board.sc-on {
-  opacity: 1;
 }
 .sc-trace-open {
   position: absolute;
@@ -384,7 +378,7 @@
   background: none;
   color: var(--sc-mint);
   font: inherit;
-  font-size: 24px;
+  font-size: var(--sc-small);
   cursor: pointer;
 }
 .sc-trace-open:hover {
@@ -421,7 +415,7 @@
   display: inline-block;
   padding-right: 4px;
   color: var(--sc-quiet);
-  font-size: 24px;
+  font-size: var(--sc-small);
   font-style: normal;
   text-align: right;
 }
@@ -522,7 +516,7 @@
   overflow: hidden;
   color: var(--sc-quiet);
   font:
-    24px/1.2 'SF Mono',
+    var(--sc-small) / 1.2 'SF Mono',
     Menlo,
     Consolas,
     monospace;
@@ -549,7 +543,7 @@
   border-radius: 12px;
   background: #071c18;
   font:
-    24px/30px 'SF Mono',
+    var(--sc-small) / 30px 'SF Mono',
     Menlo,
     Consolas,
     monospace;
