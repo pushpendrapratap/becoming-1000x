@@ -15,7 +15,9 @@ enum Zoom {
     /// The least room for the page. Its styles are made for 900 by 588 points or more, and a zoom
     /// makes each of these points larger. No window has to be larger than its screen.
     static func leastRoom(at zoom: Double, available: CGSize) -> CGSize {
-        CGSize(width: min(900 * zoom, available.width), height: min(588 * zoom, available.height))
+        CGSize(
+            width: min((900 * zoom).rounded(), available.width),
+            height: min((588 * zoom).rounded(), available.height))
     }
 
     /// `frame` made large enough. Its title bar stays where it is, unless the window would then leave

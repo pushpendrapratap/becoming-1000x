@@ -98,6 +98,13 @@
                 }
             case "pressInSheet":
                 sheetViews(NSButton.self).first { $0.title == data["button"] as? String }?.performClick(nil)
+            case "readBanner":
+                // What the line below the title bar says. Null while there is none.
+                let texts = banner?.view.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue)
+                js("bannerRead(\(encoded(texts?.first)))")
+            case "pressInBanner":
+                let buttons = banner?.view.subviews.compactMap { $0 as? NSButton } ?? []
+                buttons.first { $0.title == data["button"] as? String }?.performClick(nil)
             case "renameFixture":
                 // {from, to}: in tests/ of the disposable copy. Then as if you came back from another app.
                 let tests = Locations.home.appendingPathComponent("tests")

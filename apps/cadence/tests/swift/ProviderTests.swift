@@ -896,7 +896,7 @@ import JavaScriptCore
         // A laptop with its menu bar at the top and its Dock at the bottom.
         let screen = CGRect(x: 0, y: 70, width: 1440, height: 800)
         precondition(Zoom.leastRoom(at: 1, available: screen.size) == CGSize(width: 900, height: 588))
-        precondition(Zoom.leastRoom(at: 1.25, available: screen.size) == CGSize(width: 1125, height: 735))
+        precondition(Zoom.leastRoom(at: 1.1, available: screen.size) == CGSize(width: 990, height: 647))
         precondition(Zoom.leastRoom(at: 1.8, available: screen.size) == screen.size)
         let small = CGRect(x: 100, y: 200, width: 900, height: 620)
         precondition(Zoom.grow(small, to: CGSize(width: 800, height: 500), on: screen) == small)
