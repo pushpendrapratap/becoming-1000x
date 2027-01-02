@@ -218,6 +218,58 @@ class ImportRepoTests(unittest.TestCase):
         self.assertEqual(linked["core/model.py"], ["core/parts.py"])
         self.assertEqual(linked["core/kernels/fused.py"], [])
 
+    def test_a_folder_is_a_package_only_for_imports_that_go_through_it(self):
+        """Names such as app, utils and models are everywhere. "from torch.utils import data" is not about our utils."""
+        made = "def made():\n    return 1\n"
+        for path, text in {
+            "app/main.py": "from database import made\n\napp = made()\n",
+            "app/database.py": made,
+            "app/wsgi.py": "from main import app\n",  # the object app, and not its folder
+            "utils/plot.py": "from colours import made\n",
+            "utils/colours.py": made,
+            "data/prepare.py": "import pieces as own, json\n",
+            "data/pieces.py": made,
+            "models/export.py": "from small import (\n    made,  # a net\n)\n",
+            "models/small.py": made,
+            "train.py": "from torch.utils.data import DataLoader\nfrom torchvision import models\n",
+            "shop/shop.py": "from basket import made\n",
+            "shop/basket.py": made,
+            "shop/wsgi.py": "import shop\n",  # the file beside it
+            # Two parts of one project, and only one of them uses its src as a package.
+            "billing/src/main.py": "from ledger import *\n",
+            "billing/src/ledger.py": made,
+            "web/src/pages.py": "import redis\n",
+            "web/src/redis.py": made,
+            "web/tests/test_pages.py": "import numpy, src.pages as pages\n",
+            # Packages: one is used from outside by a folder in it, and one only by its own files.
+            "lib/jobs.py": "import redis\n",
+            "lib/redis.py": made,
+            "lib/parts/wheel.py": made,
+            "run.py": "import lib.parts.wheel\n",
+            "bot/talk.py": "from .phrases import made\nimport redis\n",
+            "bot/phrases.py": made,
+            "bot/redis.py": made,
+        }.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        for folder in ("app", "utils", "data", "models", "shop", "billing/src", "web/src", "lib", "bot"):
+            (self.repo / folder / "__init__.py").write_text("")
+        files = read_script(self.install() / "pages.js")
+        linked = {f["path"]: [files[i]["path"] for i in f["imports"]] for f in files if "imports" in f}
+        self.assertEqual(linked, {
+            "app/main.py": ["app/database.py"],
+            "app/wsgi.py": ["app/main.py"],
+            "utils/plot.py": ["utils/colours.py"],
+            "data/prepare.py": ["data/pieces.py"],
+            "models/export.py": ["models/small.py"],
+            "shop/shop.py": ["shop/basket.py"],
+            "shop/wsgi.py": ["shop/shop.py"],
+            "billing/src/main.py": ["billing/src/ledger.py"],
+            "web/tests/test_pages.py": ["web/src/pages.py"],
+            "run.py": ["lib/parts/wheel.py"],
+            "bot/talk.py": ["bot/phrases.py"],
+        })
+
     def test_git_failure_is_not_a_reason_to_read_everything(self):
         self.make_checkout()
         with (

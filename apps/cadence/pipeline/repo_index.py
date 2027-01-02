@@ -259,23 +259,48 @@ CAPITALIZED = re.compile(r"\b[A-Z]\w{2,}\b")
 ROOT_AREA = "Project root"
 
 
+def _python_names(text):
+    """What a Python file imports, as ("package.module", "thing"). Nothing but the module is "" as a thing."""
+    for match in PYTHON_FROM.finditer(text):
+        names = re.findall(r"(\w+)(?:[ \t]+as[ \t]+\w+)?", re.sub(r"#.*", "", match[2]))
+        for name in names or [""]:  # none in "import *"
+            yield match[1], name
+    for match in PYTHON_IMPORT.finditer(text):
+        for name in match[1].split(","):
+            yield name.split()[0], ""
+
+
 def _used_as_packages(folders, files, source):
     """Those of the folders with an empty __init__.py that some import takes for a package.
 
     Python looks for what a script imports in the folder of the script, and an empty file there changes nothing.
+    An import that means a folder names it from the start, and then what is in it, as in "from src.config import rate".
+    So in "from torch.utils import data" neither utils nor data is a folder of the project.
     """
-    used = set()  # names, and the paths of folders with relative imports
-    for file, text in zip(files, source) if folders else ():
-        if not file["path"].endswith(".py"):
-            continue
-        home = file["path"].split("/")[:-1]
-        for module, names in PYTHON_FROM.findall(text):
-            used.update(re.findall(r"\w+", f"{module} {names}"))
+    if not folders:
+        return set()
+    python = [(file["path"].split("/"), text) for file, text in zip(files, source) if file["path"].endswith(".py")]
+    inside = {"/".join(parts[:length]) for parts, _ in python for length in range(1, len(parts) + 1)}
+    named = defaultdict(list)  # "src" -> the folders with this name
+    for folder in folders:
+        named[folder.rpartition("/")[2]].append(folder)
+    used = set()
+    for (*home, _), text in python:
+        for module, name in _python_names(text):
             dots = len(module) - len(module.lstrip("."))
             used.update("/".join(home[: len(home) - above]) for above in range(min(dots, len(home))))
-        for match in PYTHON_IMPORT.finditer(text):
-            used.update(re.findall(r"\w+", match[1]))
-    return {folder for folder in folders if folder in used or folder.rpartition("/")[2] in used}
+            parts = [*module.split("."), name]
+            if dots or "/".join([*home, f"{parts[0]}.py"]) in inside:
+                continue  # the second is a file beside this one
+            for length, part in enumerate(parts, 1):
+                path, following = "/".join(parts[:length]), "".join(parts[length : length + 1])
+                used.update(
+                    folder
+                    for folder in named.get(part, ())
+                    if f"/{folder}".endswith(f"/{path}")
+                    and (not following or {f"{folder}/{following}", f"{folder}/{following}.py"} & inside)
+                )
+    return used.intersection(folders)
 
 
 class _Repository:
@@ -390,20 +415,11 @@ def link_imports(files, source, numbers, packages=()):
 
 def _python_imports(repository, path, text):
     folder, _, _ = path.as_posix().rpartition("/")
-
-    for match in PYTHON_FROM.finditer(text):
-        package = match[1]
-        names = re.findall(r"(\w+)(?:[ \t]+as[ \t]+\w+)?", re.sub(r"#.*", "", match[2]))
+    for package, name in _python_names(text):
+        # "from pkg import thing" names a module of the package, or something inside it.
         joint = "" if package.endswith(".") else "."
-        if not names:  # import *
-            yield repository.module(folder, package)
-        for name in names:
-            # "from pkg import thing" names a module of the package, or something inside it.
-            found = repository.module(folder, package + joint + name)
-            yield found if found is not None else repository.module(folder, package)
-    for match in PYTHON_IMPORT.finditer(text):
-        for name in match[1].split(","):
-            yield repository.module(folder, name.split()[0])
+        found = repository.module(folder, package + joint + name) if name else None
+        yield found if found is not None else repository.module(folder, package)
 
 
 def _script_imports(repository, path, text):
