@@ -66,6 +66,11 @@ def skip_requested():
     return "--interactive" in sys.argv and bool(select.select([sys.stdin], [], [], 0)[0])
 
 
+# What the reader or a user does, such as "when you open the file". Most such sentences describe a
+# step. Of twelve that were tried, two gave a good question, and of 34 others 21.
+STEP = re.compile(r"(?:without )?(?:you|we|users?|the user)\b", re.I)
+
+
 def find_halves(passages):
     """The passages that the model can be asked about, each with its halves, the surest first.
 
@@ -76,7 +81,7 @@ def find_halves(passages):
         return [(passage, None) for passage in passages]
     found = [(passage, parts) for passage in passages if (parts := halves(passage.sentence))]
     # The model sees what "it" is, but often leaves the word as it stands.
-    return sorted(found, key=lambda pair: pair[1].unclear)
+    return sorted(found, key=lambda pair: pair[1].unclear or bool(STEP.match(pair[1].asked)))
 
 
 def ask_model(passage, parts, deadline):

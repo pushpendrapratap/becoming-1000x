@@ -21,7 +21,7 @@ from edition import Question
 from import_pdf import write_tests
 from model_questions import STARTS, NoReply, Refused, find_halves
 from pdf_questions import Passage, write_questions
-from question_rules import NUMBER, flaw, is_about, quotes, same_wording
+from question_rules import NUMBER, flaw, is_about, quotes, same_wording, says
 from text_questions import halves
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
@@ -356,10 +356,19 @@ class HalvesTests(unittest.TestCase):
             "A hive can lose all of its honey if a hornet blocks the entrance.": False,
         }.items():
             self.assertEqual(halves(sentence).unclear, unclear, sentence)
-            # The model is asked about those last, because it does not always say what "it" is.
+
+    def test_ideas_that_are_named_in_full_are_asked_about_first(self):
+        for sentence, comes_first in {
+            "If a hive loses its queen in winter, all of its bees die before spring.": True,
+            # The model does not always say what "it" is, and a step teaches less than an idea.
+            "A hive can lose all of its honey if a hornet blocks its entrance.": False,
+            "When you open a hive in winter, the whole colony loses its warmth.": False,
+            "Once the user of a hive tool lifts the lid, the guards raise the alarm.": False,
+            "We weigh a hive in autumn because the colony has to live on its honey.": False,
+        }.items():
             passages = [Passage(1, text, text, 0) for text in (sentence, FOREST)]
             order = [passage.sentence for passage, _ in find_halves(passages)]
-            self.assertEqual(order, [FOREST, sentence] if unclear else [sentence, FOREST])
+            self.assertEqual(order, [sentence, FOREST] if comes_first else [FOREST, sentence])
 
     def test_other_sentences_are_left_to_the_words_of_the_book(self):
         for sentence in (
@@ -369,6 +378,8 @@ class HalvesTests(unittest.TestCase):
             "Figure 4.2 shows a cluster because a single bee freezes in winter.",
             "The keeper does not know if the old queen is still alive.",
             "When opening a hive in winter, the whole colony loses warmth.",
+            # What you can do is one way of several, not what happens.
+            "If a colony is strong in spring, you can divide it into two hives.",
             # These have no clear opposite, so a wrong answer would say the same in other words.
             "If the swarm finds no tree, the scouts do not return to the same hive.",
             "If a colony is strong, there is no reason not to divide it in spring.",
@@ -413,6 +424,16 @@ class HalvesTests(unittest.TestCase):
             ("In May 90 percent of the hives are alive", "In May 60 percent of the hives are alive"),
         ):
             self.assertFalse(quotes(answer, text), answer)
+
+    def test_a_statement_is_found_wherever_it_starts(self):
+        text = "Smoke helps. If we do not see the queen, we cannot tell whether the hive is healthy."
+        for answer, found in {
+            "We cannot tell whether the hive is healthy": True,
+            "We do not see the queen": True,
+            "We see the queen": False,
+            "We can tell whether the hive is healthy": False,
+        }.items():
+            self.assertEqual(says(text, answer), found, answer)
 
 
 def written(prompt, answer, wrong, other, **more):

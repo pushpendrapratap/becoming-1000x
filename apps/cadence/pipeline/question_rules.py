@@ -91,15 +91,22 @@ def _follow(part, whole):
     The order counts, because "the topic, not the file" is the opposite of "the file, not the topic".
     Returns the words that are not there, what whole has in between, and what it has around them.
     """
-    words, stems = _telling(whole), _said(whole)
+    words = _telling(whole)
+    # A word such as "we" can come twice. Only from one of them on, the rest follows closely.
+    found = [_follow_from(start, _telling(part), words) for start in range(len(words) or 1)]
+    return min(found, key=lambda parts: (len(parts[0]), len(parts[1])))
+
+
+def _follow_from(start, part, words):
+    stems = [stem(word) for word in words]
     missing, between = [], []
-    first = at = 0
-    for word in _telling(part):
+    first = at = start
+    for word in part:
         if stem(word) not in stems[at:]:
             missing.append(word)
             continue
         place = stems.index(stem(word), at)
-        if at:
+        if at > start:
             between += words[at:place]
         else:
             first = place

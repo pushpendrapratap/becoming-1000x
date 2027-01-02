@@ -254,6 +254,8 @@ CUT_OFF = re.compile(r"[a-z]+\b")
 # "Not the same" and "no reason not to" have no clear opposite. Together with a "not", these words
 # make an answer whose wrong versions say the same in other words.
 NO_OPPOSITE = re.compile(r"\b(?:same|except|unless|only|until)\b", re.I)
+# What you can do in a case is one way of several, not what happens.
+OPTION = re.compile(r"(?:you|we)(?:['’]ll)? (?:might|may|can|could)\b", re.I)
 SOMETHING_SHOULD = re.compile(r"(?:\S+ ){1,6}(?:should|must|ought to|needs? to|ha(?:s|ve) to)\b", re.I)
 
 
@@ -291,6 +293,8 @@ def halves(sentence):
             or len(ideas(asked) - THINGS) < 2
             or len(ideas(answer) - ideas(asked)) < 2
         ):
+            return None
+        if kind == "if" and OPTION.match(answer):
             return None
         if kind == "if" and (_kind(answer, "result") == "advice" or SOMETHING_SHOULD.match(answer)):
             kind = "should"
