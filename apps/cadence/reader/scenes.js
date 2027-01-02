@@ -1474,23 +1474,45 @@ const Scenes = (() => {
       }
       return { k, from, to, parts }
     })
-    const drawn = new Map()
+    const drawn = new Map(),
+      steps = list(scene.steps)
     for (const node of list(scene.nodes)) {
       const k = String(node?.k),
         at = boxes[k]
       if (!node || !at || drawn.has(k)) continue
       const look = scene.layout === 'states' ? ' sc-state' : ''
       const box = place(make('div', 'sc-node sc-el' + look + view.tone(node.label)), at)
-      drawn.set(k, { k, element: box })
       box.append(make('div', 'sc-node-label', node.label))
-      if (text(node.note)) box.append(make('div', 'sc-node-note', node.note))
-      // In a crowded diagram the note is cut to one line. Resting the pointer on the box shows it whole.
-      if (text(node.note)) box.title = text(node.label) + ' — ' + text(node.note)
+      // A step can write another note into the box, when something is no longer as it was.
+      const later = steps.map((step) => (step?.note && Object.hasOwn(step.note, k) ? text(step.note[k]) : '')),
+        longest = [text(node.note), ...later].reduce((a, b) => (widthOf(b) > widthOf(a) ? b : a)),
+        note = longest && make('div', 'sc-node-note')
+      const write = (words) => {
+        // An empty line keeps the place of a note that is still to come, so that the label stays where it is.
+        note.textContent = words || '\u00a0'
+        // In a crowded diagram the note is cut to one line. Resting the pointer on the box shows it whole.
+        box.title = [text(node.label), words].filter(Boolean).join(' — ')
+      }
+      if (note) write(text(node.note)), box.append(note)
+      drawn.set(k, { k, element: box, noteAt: (n) => later.slice(0, n + 1).findLast(Boolean) || text(node.note), note, write }) // prettier-ignore
       if (hasSource(node.at)) box.append(sourceButton(node.at, text(node.label), view))
       view.stage.append(box)
       view.add(node.k, box)
       const size = Math.round(limit(Math.min(at.w / 8.5, at.h / 3.4), 24, 38))
-      view.fit.push(() => fitBox(box, size, at.w < 190 ? 18 : 20))
+      view.fit.push(() => {
+        // The letters get the size in which the longest of its notes fits, and keep it.
+        const shown = note?.textContent
+        if (note) note.textContent = longest
+        fitBox(box, size, at.w < 190 ? 18 : 20)
+        if (note) note.textContent = shown
+      })
+    }
+    view.before = (instant, n) => {
+      for (const { noteAt, note, write } of drawn.values()) {
+        if (!note || (noteAt(n) || '\u00a0') === note.textContent) continue
+        write(noteAt(n))
+        if (!instant && !still()) note.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: motion.morph, easing: 'ease-out' }) // prettier-ignore
+      }
     }
     view.after = (now, instant) => follow(view, edges, [...drawn.values()], dots, now, instant)
   }
@@ -2629,7 +2651,8 @@ const Scenes = (() => {
    *
    * A picture that changes sets view.after(now, instant, step): it is called after every move with the
    * number of the step, and must show the state after that step whether the learner came forwards,
-   * backwards or from far away. The simple way is to replay the steps from the start.
+   * backwards or from far away. The simple way is to replay the steps from the start. Texts that change are
+   * written in view.before(instant, step), because what a screen reader hears is read off the picture.
    *
    * With `sliders` the scene's `vars` are sliders. A picture that hides something until the learner asks
    * for it sets view.hidden(), how much that is now, and view.reveal(), which shows all of it. It calls
@@ -2877,7 +2900,8 @@ const Scenes = (() => {
 
     return {
       apply(step, instant = false) {
-        const { on, now, values } = state(scene, step)
+        const { on, now, values } = state(scene, step),
+          at = Number.isInteger(step) ? step : -1
         view.on = on
         if (instant) stage.classList.add('sc-instant')
         for (const [element, keys] of elements) {
@@ -2891,9 +2915,10 @@ const Scenes = (() => {
           )
         }
         stage.classList.toggle('sc-focus', now.size > 0)
+        view.before?.(instant, at)
         if (view.words) view.words.textContent = inWords(scene, elements, on)
         view.move?.(values, instant)
-        view.after?.(now, instant, Number.isInteger(step) ? step : -1)
+        view.after?.(now, instant, at)
         if (instant) {
           void stage.offsetWidth // let the browser draw this state before transitions come back
           stage.classList.remove('sc-instant')

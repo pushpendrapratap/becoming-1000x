@@ -531,8 +531,27 @@ def _diagram(raw, scene, context, notes):
     if len(scene["edges"]) > 14:
         notes.add(f"It has {len(scene['edges'])} edges. Use at most 14.")
         del scene["edges"][14:]
+
+    def renote(raw_step, step, notes):
+        """What a step writes into a box whose note is no longer true. The step is then about that box."""
+        written = raw_step.get("note")
+        if written is not None and not isinstance(written, dict):
+            notes.add('The “note” of a step names the boxes that get another note: {"queue": "now full"}.')
+            written = None
+        changed = {}
+        for raw_key, words in (written or {}).items():
+            key = clean_key(raw_key)
+            if key not in known:
+                notes.add(f"A step writes a note into “{clean_text(raw_key, 40)}”, which is not a node.")
+            elif clean_text(words, NOTE):
+                changed[key] = clean_text(words, NOTE)
+                if key not in step["show"]:
+                    step["show"].append(key)
+        if changed:
+            step["note"] = changed
+
     keys = [made["k"] for made in scene["nodes"]] + [edge["k"] for edge in scene["edges"]]
-    return keys, dict(is_diagram=True)
+    return keys, dict(is_diagram=True, extra=renote)
 
 
 def _compare(raw, scene, context, notes):

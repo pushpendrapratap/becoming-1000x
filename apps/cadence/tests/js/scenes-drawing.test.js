@@ -66,6 +66,27 @@ for (const name of samples) {
 }
 console.log(`PASS ${scenes} scenes of ${samples.length} sample lessons can be played forwards, backwards and in a hurry`)
 
+// ---- A box says what is true by now
+{
+  const scene = {
+    kind: 'diagram', title: 'Gate', layout: 'flow',
+    nodes: [{ k: 'gate', label: 'Gate', note: 'shut' }, { k: 'iron', label: 'Iron' }],
+    edges: [{ k: 'gate>iron', from: 'gate', to: 'iron', label: 'lets out' }],
+    steps: [{ show: ['gate'] }, { show: ['gate>iron', 'gate', 'iron'], note: { gate: 'open again', iron: 'flows' } }, { show: ['iron'], note: { iron: 'used up' } }],
+  } // prettier-ignore
+  const view = draw(scene),
+    notes = () => view.host.querySelectorAll('.sc-node-note').map((note) => note.textContent.trim()),
+    boxes = () => view.host.querySelectorAll('.sc-node').map((box) => box.title)
+  for (const [step, expected] of [[0, ['shut', '']], [1, ['open again', 'flows']], [2, ['open again', 'used up']], [1, ['open again', 'flows']], [-1, ['shut', '']], [2, ['open again', 'used up']]]) {
+    view.apply(step, step !== 1)
+    assert.deepEqual(notes(), expected, 'after step ' + step)
+  } // prettier-ignore
+  assert.deepEqual(boxes(), ['Gate — open again', 'Iron — used up'], 'the pointer finds the note of now as well')
+  assert.match(view.host.querySelector('.sc-hidden').textContent, /open again/, 'and so does a screen reader')
+  assert.doesNotMatch(view.host.querySelector('.sc-hidden').textContent, /shut/)
+}
+console.log('PASS a step can change what stands in a box of a diagram')
+
 // ---- A lab: sliders travel, and the learner can take one over
 {
   const vars = ['a', 'b'].map((k) => ({ k, label: k, min: 0, max: 100, step: 1, value: 0 }))

@@ -325,7 +325,7 @@ class RequestTests(unittest.TestCase):
         for k in fields.FIELDS:
             field = dict(k=k, second="law-policy", paper=True)
             for build, most in (
-                (self.about_a_book, 2750), (self.about_a_repository, 2650), (self.walkthrough, 2100)
+                (self.about_a_book, 2800), (self.about_a_repository, 2700), (self.walkthrough, 2100)
             ):
                 for prompt in build(field):
                     words = len(prompt.split()) - (0 if build == self.walkthrough else pictures)

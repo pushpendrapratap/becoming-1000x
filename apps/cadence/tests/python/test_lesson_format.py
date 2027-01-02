@@ -392,6 +392,25 @@ class ProblemTests(unittest.TestCase):
         )
         self.assertEqual(len(scene["edges"]), 14)
 
+    def test_a_step_writes_another_note_into_a_box(self):
+        def gates(note):
+            return dict(
+                kind="diagram",
+                title="D",
+                ref=dict(quote=SENTENCE),
+                nodes=[dict(k="gate", label="Gate", note="shut"), dict(k="iron", label="Iron")],
+                edges=[{"from": "gate", "to": "iron"}],
+                steps=[dict(say="Look.", show=["gate>iron"]), dict(say="And now.", note=note)],
+            )
+
+        scene, problems = checked_scene(gates({"gate": "open  again", "iron": ""}))
+        self.assertEqual(problems, [])
+        # The step is about the box that it changes, so the box lights up.
+        self.assertEqual((scene["steps"][1]["note"], scene["steps"][1]["show"]), ({"gate": "open again"}, ["gate"]))
+        self.assertNotIn("note", scene["steps"][0])
+        self.assertNotIn("note", self.kept(gates({"door": "open"}), "“door”, which is not a node")["steps"][1])
+        self.assertNotIn("note", self.kept(gates("open again"), "names the boxes")["steps"][1])
+
     def test_compare(self):
         def compare(columns, rows):
             return dict(
