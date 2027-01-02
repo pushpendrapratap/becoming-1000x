@@ -50,13 +50,13 @@ what a size means. Each step shows one.
     {"k": "disk", "label": "Reading a disk", "value": 1e-4, "text": "a thousand reads from memory"}],
    "steps": [{"say": "…", "show": ["ram"]}, {"say": "…", "show": ["disk"]}]}
 
-dist: 20 to 400 dots in one to four groups. "each" says in up to 40 characters what one dot is, and
-"count" how many dots a group has. Labels: up to 24 characters. Steps show groups and "arrange" the
-dots: "crowd" (at first), "groups" or "histogram". A histogram needs an "axis", and for each group
-where its dots lie: "at": [centre, spread] for a bell curve, or "bins": a count for each part of the
-axis. There "mark" shows the "mean" or "median", and "cut" draws a line and counts the dots on its
-right. If the line should find one of two groups, on either side, name it in "catch": dots then count
-as found, missed or false alarms.
+dist: 20 to 400 dots in one to four groups. "each" says in up to 40 characters what one dot is; if
+more than one, "worth" says how many. "count" counts dots. Labels: up to 24 characters. Steps show
+groups and "arrange" the dots: "crowd" (at first), "groups" or "histogram", which needs an "axis" and
+each group's places: "at": [centre, spread] for a bell curve, or "bins", a count for each part.
+There "mark" shows "mean" or "median", and "cut" draws a line and counts what is on its right.
+"catch" names which of two groups the line should find. "share": a shown group's key writes its part
+large, like 9 of 59 = 15%.
   {"kind": "dist", "each": "one of 200 people tested", "catch": "sick",
    "groups": [{"k": "sick", "label": "Sick", "count": 4, "at": [72, 8]},
     {"k": "well", "label": "Healthy", "count": 196, "at": [40, 13]}],
@@ -447,6 +447,7 @@ def _is_told(value, unit, known):
 # ---- dist
 
 MOST_DOTS, MOST_BINS = 400, 20
+MOST_WORTH = 1e9  # with 400 dots that is more than there are people
 ARRANGEMENTS = dict(
     crowd="crowd", scatter="crowd", mixed="crowd", groups="groups", group="groups", grouped="groups",
     histogram="histogram", hist="histogram", bins="histogram", distribution="histogram",
@@ -461,11 +462,14 @@ def _dist(raw, scene, context, notes):
         notes.add("Say in “each” what one dot is, such as “one of 200 people”.")
     groups = elements(_entries(raw.get("groups")), notes, "groups", 1, 4, lambda group, _: _group(group, notes))
     _count(groups, _number(raw.get("units")), notes)
+    worth = _worth(raw.get("worth"), notes)
+    if worth != 1:
+        scene["worth"] = worth
     numbers = [number for group in groups for number in group["at"] + group["bins"]]
     steps = _kept_steps(raw.get("steps"))
     axis = _axis(raw.get("axis"), groups, [_number(step.get("cut")) for step in steps], notes)
     if context.kind == "book" and not _from_source(
-        groups, numbers if axis else [], stated.Numbers(context.source_text())
+        groups, numbers if axis else [], stated.Numbers(context.source_text()), worth
     ):
         scene["checked"] = False
     scene |= dict(units=sum(group["count"] for group in groups), groups=groups)
@@ -480,10 +484,12 @@ def _dist(raw, scene, context, notes):
         step.get("cut") is not None or step.get("mark") or _arrangement(step) == "histogram" for step in steps
     ):
         notes.add("No step shows its “axis”. Let one “arrange” the dots as a “histogram”.")
-    now = "crowd"
+    now, shown, shared = "crowd", set(), None
+    keys = [group["k"] for group in groups]
 
     def extra(raw_step, step, notes):
-        nonlocal now
+        nonlocal now, shared
+        shown.update(step["show"])
         arrange, cut, marks = _arrangement(raw_step), _number(raw_step.get("cut")), _marks(raw_step)
         if raw_step.get("arrange") and not arrange:
             notes.add(f"“{clean_text(raw_step['arrange'], 30)}” is no order. Use crowd, groups or histogram.")
@@ -496,6 +502,7 @@ def _dist(raw, scene, context, notes):
             arrange, cut, marks = "groups", None, []
         if arrange and arrange != now:
             step["arrange"] = now = arrange
+            shared = None  # a share belongs to the order in which it was asked for
         if cut is not None:
             # Between two dots of the same part of the axis nobody could say on which side they are.
             low, high, part = axis["min"], axis["max"], (axis["max"] - axis["min"]) / axis["bins"]
@@ -512,8 +519,38 @@ def _dist(raw, scene, context, notes):
             step["cut"] = place
         if marks:
             step["mark"] = marks
+        if "share" in raw_step:
+            shared = _share(step, raw_step["share"], keys, shown, shared, notes)
 
-    return [group["k"] for group in groups], dict(extra=extra)
+    return keys, dict(extra=extra)
+
+
+def _share(step, raw, keys, shown, shared, notes):
+    """Write into the step whose share it asks for. Returns the share that is then on the picture."""
+    if raw in (None, False, ""):
+        if shared:
+            step["share"] = None
+        return None
+    key = clean_key(raw)
+    if key not in keys:
+        notes.add(f"A step asks for the share of “{clean_text(raw, 30)}”, which is not a group.")
+    elif key not in shown:
+        notes.add(f"A step asks for the share of “{clean_text(raw, 30)}” before a step shows it.")
+    else:
+        step["share"] = key
+        return key
+    return shared
+
+
+def _worth(raw, notes):
+    """How many one dot stands for."""
+    if raw in (None, ""):
+        return 1
+    worth = _number(raw)
+    if worth is None or not 0 < worth <= MOST_WORTH:
+        notes.add("“worth” is how many one dot stands for: a number above 0, such as 5.")
+        return 1
+    return _round(worth)
 
 
 def _arrangement(step):
@@ -647,10 +684,11 @@ def _bell(at, low, high, parts):
     return [right - left for left, right in zip(below, below[1:])]
 
 
-def _from_source(groups, numbers, known):
+def _from_source(groups, numbers, known, worth):
     """Whether the numbers of a crowd stand in the source, as counts or as shares."""
     counts = [group["count"] for group in groups]
-    told = [count in known or count / sum(counts) in known for count in counts]
+    # The source counts what the dots stand for: 990 people, not 198 dots.
+    told = [_round(count * worth) in known or count / sum(counts) in known for count in counts]
     # One group may be all the others: 2 percent are sick, and nobody has to say that 98 are not.
     return told.count(False) <= (len(groups) > 1) and all(number in known for number in numbers)
 

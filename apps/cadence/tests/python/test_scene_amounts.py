@@ -449,6 +449,37 @@ class DistTests(AmountsTest):
         made = self.noted("cuts at 22, in the middle of a part of the axis. It now stands at 20", counted)
         self.assertEqual((made["steps"][0]["cut"], made["axis"]["max"]), (20, 40))
 
+    def test_a_dot_may_stand_for_several(self):
+        self.assertEqual(self.good(dist(worth=5))["worth"], 5)
+        self.assertEqual(self.good(dist(worth="1,000"))["worth"], 1000)
+        for one in (None, "", 1):
+            self.assertNotIn("worth", self.good(dist(worth=one)))
+        for odd in (0, -5, "many", [5], 1e300):
+            with self.subTest(odd):
+                self.assertNotIn("worth", self.noted("how many one dot stands for", dist(worth=odd)))
+        # The book has the numbers of what the dots stand for, not the numbers of the dots.
+        town = dist(worth=5, axis=None, steps=says(dict(arrange="groups")))
+        self.assertNotIn("checked", self.good(town, book("Of 1,000 people 20 are sick.")))
+        self.assertIs(self.good(town, book("Of 300 people 7 are sick."))["checked"], False)
+
+    def test_a_step_may_ask_for_a_share(self):
+        def shares(*steps):
+            return [step.get("share", "-") for step in self.good(dist(axis=None, steps=says(*steps)))["steps"]]
+
+        both = dict(show=["sick", "well"])
+        self.assertEqual(shares(both, dict(share="sick"), {}, dict(share=None)), ["-", "sick", "-", None])
+        self.assertEqual(shares(dict(show="sick", share="sick"), dict(show="well")), ["sick", "-"])
+        # A new order of the dots ends a share, so there is nothing left to take away.
+        self.assertEqual(
+            shares(both | dict(share="well"), dict(arrange="groups"), dict(share=None)), ["well", "-", "-"]
+        )
+        for words, steps in (
+            ("the share of “ill”, which is not a group", says(both | dict(share="ill"))),
+            ("the share of “well” before a step shows it", says(dict(show="sick", share="well"), both)),
+        ):
+            made = self.noted(words, dist(axis=None, steps=steps))
+            self.assertNotIn("share", made["steps"][0])
+
     def test_what_the_line_should_find(self):
         self.assertEqual(self.good(dist(catch="sick"))["catch"], "sick")
         self.assertNotIn("catch", self.noted("one of two groups", dist(catch="ill")))
