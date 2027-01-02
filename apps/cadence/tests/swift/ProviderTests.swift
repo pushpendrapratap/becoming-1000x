@@ -13,6 +13,7 @@ import JavaScriptCore
         await transcription()
         macVoices()
         shelf()
+        gitHubAddresses()
         zoom()
         try graders()
         gradesInsideOtherText()
@@ -876,6 +877,12 @@ import JavaScriptCore
                 precondition(Shelf.book(name, in: library) == nil)
             }
 
+            // Finder shows the progress, also when it is damaged, and the edition while it has none.
+            let edition = library.appendingPathComponent(keys[0]), file = edition.appendingPathComponent("progress.json")
+            precondition(Shelf.placeOfProgress(in: edition) == edition)
+            try! Data("{".utf8).write(to: file)
+            precondition(Shelf.placeOfProgress(in: edition) == file)
+
             // A folder that macOS does not let us read is not an empty library.
             let permissions = [FileAttributeKey.posixPermissions: 0o000]
             try! FileManager.default.setAttributes(permissions, ofItemAtPath: library.path)
@@ -883,6 +890,19 @@ import JavaScriptCore
             try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.path)
         }
         print("PASS list of the library")
+    }
+
+    /// What people type or copy, which an older page passes on as it is.
+    static func gitHubAddresses() {
+        for start in ["https://", "http://", "", "www.", "https://www.", "HTTPS://WWW.", " https://"] {
+            let address = GitHubAddress.complete(start + "GitHub.com/Owner/repo/tree/main\n")
+            precondition(address == "https://github.com/Owner/repo/tree/main", "\(start): \(address ?? "refused")")
+        }
+        for other in [
+            "", "owner/repo", "--inspect", "https://example.com/github.com/owner/repo", "file:///github.com/owner/repo",
+            "https://github.com.example.com/owner/repo", "https://githubXcom/owner/repo",
+        ] { precondition(GitHubAddress.complete(other) == nil, other) }
+        print("PASS GitHub addresses")
     }
 
     static func zoom() {

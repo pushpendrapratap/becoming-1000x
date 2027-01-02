@@ -18,6 +18,7 @@ import MediaPlayer
 ///   Setup.swift              before the first import, ask who writes lessons and who grades
 ///   HelperSignIn.swift       see how Claude or ChatGPT is signed in, and sign in
 ///   RepositoryOptions.swift  ask which branch to import and who explains it
+///   GitHubAddress.swift      complete the address of a repository as people type it
 ///   Narration.swift          read aloud with the neural voice or a Mac system voice
 ///   NarrationWorker.swift    keep the script of the neural voice running, recognize its files
 ///   Voices.swift             which voices of the Mac are offered, and how fast they speak

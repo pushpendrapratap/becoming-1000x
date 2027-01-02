@@ -43,4 +43,11 @@ enum Shelf {
         let isCode = meta["code"] as? Bool == true
         return Book(key: name, title: title, detail: isCode ? "\(pages) files · \(name.prefix(8))" : "\(pages) pages")
     }
+
+    /// What Finder shows when the page asks for the saved progress. A new edition has no such file yet, so
+    /// that is its folder then. The page also asks for this when another file of the edition is missing.
+    static func placeOfProgress(in edition: URL) -> URL {
+        let file = edition.appendingPathComponent("progress.json")
+        return FileManager.default.fileExists(atPath: file.path) ? file : edition
+    }
 }

@@ -22,8 +22,10 @@ extension ReaderWindow {
         case "import": choosePDF()
         case "repo": chooseRepo()
         case "github":
-            if let url = data["url"] as? String, url.hasPrefix("https://github.com/") {
+            if let url = (data["url"] as? String).flatMap(GitHubAddress.complete) {
                 offerRepository(url)
+            } else {
+                js("toast('Enter a public https://github.com/owner/repo URL.')")
             }
         case "quick": skipGeneratedQuestions()
         case "cancelImport":
@@ -41,7 +43,8 @@ extension ReaderWindow {
         case "reloadProgress":
             unsaved = false  // Nothing was saved since the page opened, by design.
             reopen()
-        case "showProgress": NSWorkspace.shared.activateFileViewerSelecting([stateFile])
+        case "showProgress":
+            NSWorkspace.shared.activateFileViewerSelecting([Shelf.placeOfProgress(in: edition)])
         case "resetProgress": setProgressAside()
 
         // Narration
