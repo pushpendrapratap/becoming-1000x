@@ -195,12 +195,12 @@ def other_file_question(i, files, source, members, homes, shown=None):
                     PRIVATE.search(theirs[at - 1]) for n, at in files[target]["symbols"] if n == name
                 )
 
-            before = line[: call.start()]
-            if not _means(file["path"], source[i], language, before, name, answer, alone):
-                continue
             around = "\n".join(lines[max(number - 5, 0) : number + 4])
             if target == shown or Path(answer).stem in around:
                 continue  # The question would answer itself.
+            before = line[: call.start()]
+            if not _means(file["path"], source[i], language, before, name, answer, alone):
+                continue
             others = [
                 t
                 for t in dict.fromkeys((*file["imports"], *members))

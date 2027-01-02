@@ -262,8 +262,9 @@ ROOT_AREA = "Project root"
 class _Repository:
     """What the import rules look things up in."""
 
-    def __init__(self, files, source, numbers):
+    def __init__(self, files, source, numbers, packages):
         self.numbers = numbers
+        self.packages = packages
         self.endings = defaultdict(list)  # "b/c.py" -> the files that end with it
         self.folders = defaultdict(list)  # "a/b" -> its files
         self.go_modules = {}  # module name -> the folder of its go.mod
@@ -327,7 +328,7 @@ class _Repository:
         return None if added and self.is_package(added) else found
 
     def is_package(self, folder):
-        return _init_of(folder) in self.numbers
+        return folder in self.packages or _init_of(folder) in self.numbers
 
     def find(self, *candidates):
         """The first candidate path that is a file of the repository."""
@@ -350,9 +351,12 @@ def _init_of(folder):
     return f"{folder}/__init__.py" if folder else "__init__.py"
 
 
-def link_imports(files, source, numbers):
-    """Add imports and users to the records. numbers maps a path to its file number."""
-    repository = _Repository(files, source, numbers)
+def link_imports(files, source, numbers, packages=()):
+    """Add imports and users to the records. numbers maps a path to its file number.
+
+    packages are the folders with an empty __init__.py, which is not among the files.
+    """
+    repository = _Repository(files, source, numbers, packages)
     for i, (file, text) in enumerate(zip(files, source)):
         finder = IMPORTS.get(language_of(file["path"], text))
         if not finder:

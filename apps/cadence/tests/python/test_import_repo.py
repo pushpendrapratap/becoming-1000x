@@ -179,6 +179,20 @@ class ImportRepoTests(unittest.TestCase):
             self.install_folder(self.repo / "private")
         self.assertEqual(list(self.library.iterdir()), [])
 
+    def test_a_library_is_not_a_file_of_a_package_with_an_empty_init(self):
+        """Most __init__.py files are empty, so they are not among the files of an edition."""
+        for path, text in {
+            "shop/__init__.py": "",
+            "shop/train.py": "import torch\nfrom shop import stock\n",
+            "shop/torch.py": "def fused():\n    return 1\n",
+            "shop/stock.py": "def count():\n    return 2\n",
+        }.items():
+            (self.repo / path).parent.mkdir(exist_ok=True)
+            (self.repo / path).write_text(text)
+        files = read_script(self.install() / "pages.js")
+        linked = {f["path"]: [files[i]["path"] for i in f.get("imports", [])] for f in files}
+        self.assertEqual(linked["shop/train.py"], ["shop/stock.py"])
+
     def test_git_failure_is_not_a_reason_to_read_everything(self):
         self.make_checkout()
         with (

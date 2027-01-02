@@ -87,7 +87,7 @@ def install(location, library=None, branch=""):
     sweep_abandoned(library, ".building-")
     skipped = Skipped()
     title, revision, entries = open_repository(location, skipped, branch)
-    files, source, key = read_source(title, revision, entries, skipped)
+    files, source, packages, key = read_source(title, revision, entries, skipped)
     if (library / key).exists():
         # Editions made before the history was kept get it now. Nothing else in them is touched.
         if not (library / key / "history.json").exists():
@@ -97,7 +97,7 @@ def install(location, library=None, branch=""):
     # Build under a name the app ignores, so a cancelled import leaves no half edition.
     with tempfile.TemporaryDirectory(prefix=".building-", dir=library) as folder:
         folder = Path(folder)
-        lessons = plan_lessons(files, source)
+        lessons = plan_lessons(files, source, packages)
         curated = sum(lesson.authored for lesson in lessons)
         if curated and title.lower() == "vllm":
             title = "vLLM"
@@ -173,8 +173,12 @@ def earlier_practice(library, title, files, source):
 
 
 def read_source(title, revision, entries, skipped):
-    """Keep the readable text files. Returns their records, their text and the edition key."""
-    files, source = [], []
+    """Keep the readable text files.
+
+    Returns their records, their text, the Python packages that only an empty file marks, and the
+    edition key.
+    """
+    files, source, packages = [], [], set()
     digest = hashlib.sha256(json.dumps([FORMAT_VERSION, title, revision]).encode())
     total = 0
     for count, (path, data) in enumerate(entries, 1):
@@ -182,6 +186,8 @@ def read_source(title, revision, entries, skipped):
             print(f"Indexing file {count:,}…", flush=True)
         if len(data) > MAX_FILE or not data.strip():
             skipped.add(path, "binary or empty")
+            if path.endswith("/__init__.py"):
+                packages.add(path.removesuffix("/__init__.py"))
             continue
         text, note = decode_source(path, data)
         if text is None:
@@ -200,19 +206,19 @@ def read_source(title, revision, entries, skipped):
         source.append(text)
     if not files:
         raise ValueError("No readable source files here. Choose a repository folder.")
-    return files, source, digest.hexdigest()
+    return files, source, packages, digest.hexdigest()
 
 
 # ---- Choosing lessons
 
 
-def plan_lessons(files, source):
+def plan_lessons(files, source, packages=()):
     """The hand-written vLLM lessons that match this source, then a tour of every area.
 
     Also completes the file records with imports, users and area.
     """
     numbers = {file["path"]: i for i, file in enumerate(files)}
-    link_imports(files, source, numbers)
+    link_imports(files, source, numbers, packages)
     lessons = [
         Lesson(name, introduction, stops, authored=True)
         for name, introduction, anchors in vllm_course.CHAPTERS
