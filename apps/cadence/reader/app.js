@@ -680,7 +680,7 @@ function fallback(chosen = false) {
       ? 'Using Mac voice for this session. Your narrator preference is unchanged.'
       : heartLate
         ? 'Heart isn’t ready. A Mac voice reads until it is.'
-        : 'Heart isn’t working. A Mac voice reads now. To try again, open the settings and choose Retry Heart.',
+        : 'Heart isn’t working. A Mac voice reads now. To try again, open Audio settings and choose Retry Heart.',
   )
   if (playing && loading) start()
   window.lessonVoiceChanged?.() // lesson.js: a lesson may be waiting for the same voice
@@ -789,7 +789,7 @@ function start() {
   } else {
     S.at = 0
     loaded = -1
-    // Heart failed with a lone sign such as “}”. A Mac voice would say its name, or nothing at all.
+    // Nothing but signs, such as “}”. Heart cannot read that, and a Mac voice would only say their names.
     if (!/[\p{L}\p{N}]/u.test(t)) return finish()
     if (voiceNow() === 'heart' && bridge) toast('Heart can’t read this passage, so a Mac voice does.')
     sayText(t, finish)

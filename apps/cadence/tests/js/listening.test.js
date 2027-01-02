@@ -348,8 +348,12 @@ async function main() {
     assert.equal(ops('speak').length, 3, 'reading goes on')
     assert.equal(ops('warm').length, asked)
 
-    // Audio settings → Retry Heart
-    sessionVoice = ''
+    // The message names a button in the sidebar and one behind it. Press them.
+    assert.match($('toast').textContent, /open Audio settings and choose Retry Heart/)
+    assert.match($('settings').innerHTML, /Audio settings/)
+    settings()
+    ;(0, eval)($('panel').innerHTML.match(/onclick="([^"]+)">Retry Heart</)[1])
+    closePanel()
     start()
     assert.ok(loading)
     assert.equal(last('warm').ids[0], S.i)
