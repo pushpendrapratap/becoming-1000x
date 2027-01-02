@@ -142,13 +142,21 @@ The bridge accepts at most 400 ids per job. Larger requests continue in the open
 
 **Opening a lesson or exercise.** Both share one selection counter per reader. Selecting another item, closing the dialog or changing panels invalidates an outstanding read. A dismissed read can still fill the cache, but it cannot open a panel, start narration or change progress. A newer read of the same id or a replacement lesson retires the old script so it cannot overwrite the new content. Refreshing the same lesson list, deep dive list or practice map keeps the selection. The counter is independent of the tutor job, so dismissing a selection leaves generation running.
 
-**Chapter sources.** The tutor receives the full chapter in reading order, including figure references. For prompts over 200,000 characters, it first reads ranges and selects verbatim excerpts. Cadence checks these against each range before requesting one animation. Multipart animations require checked references from the opening and closing parts. A part containing only visual stops requires a resolved figure instead. Missing evidence prompts correction or an error. The section count records which sections have checked references. It cannot measure conceptual completeness.
+**Chapter sources.** The tutor receives the full chapter in reading order, including figure references. It also gets the code of each listing and the words inside figures, which the importer keeps in `excerpt`. For an edition from before that, the code is what is left of the saved page text without the passages that are read aloud. Code scenes are compared with it line by line, without white space. A visual stop with neither a title nor words is left out, unless that stretch has no text that can be quoted. For prompts over 200,000 characters, it first reads ranges and selects verbatim excerpts. Cadence checks these against each range before requesting one animation. Multipart animations require checked references from the opening and closing parts. A part containing only visual stops requires a resolved figure instead. Missing evidence prompts correction or an error. The section count records which sections have checked references. It cannot measure conceptual completeness.
+
+**Deep dives.** A deep dive is told the title, summary, opening and scene titles of its chapter's overview. When one job writes both, the overview comes first. If it fails, the deep dives are written without it.
+
+**Questions.** A chapter of more than 25,000 words is cut to the text on both sides of the passage. Up to 12 passages from other chapters that share the rarest words of the question follow, each with the next passage of its section.
+
+**Numbers and code.** `stated.py` decides whether the source states a number or a line of code that a scene shows. It reads "forty percent", "$1.5 million" and ".71" as a chart would show them, and code without the quotes, dashes and line breaks of a printed page. A scene with others keeps `checked: false`, and the tutor is asked once to correct it.
 
 **Other ids.** A repository chapter has one part, and `c0p1` of a repository is its map: the main components and how a request travels through them. `w<n>` is a chapter of a [walkthrough](#a-walkthrough). `f<file number>` explains one repository file. `q<n>` answers a question you asked, and `n` is one more than the highest number already used, so an answer is never overwritten. An edition never changes after import, and a changed repository becomes a new edition, so a lesson always matches the text it was written from.
 
 **`plan`** lists the original numbered parts: `id`, `ch`, `part`, `parts`, `title`, `from` and `to` (the first passage, and the one after the last), `words` and, for a book, `pages` as `[first, last]`. It is computed from `book.js` alone, without a tutor.
 
 **`ready`** maps the id of each saved lesson to a summary: `title`, `scenes`, `steps`, `minutes`, `by`, `checked` and, where they apply, `covered`, `ch`, `file` and `question`.
+
+**`field`** says what kind of book this is: `{k, name, sure, paper, second?}`. `fields.py` guesses it on this Mac from the words of the book or code. When they are not clear enough, `sure` is false, `k` is `general` and `second` is the best guess. A repository is always taught as programming, and `second` says what its code is about. **`fields`** lists every way of teaching as `[key, name, one line]`. The learner's choice is passed on as `--field`, which wins over the guess without changing it. A request then says in which order to explain an idea, which pictures suit it, what to ask and what to check. A walkthrough is only told what the code is about.
 
 ### A walkthrough
 
@@ -186,7 +194,8 @@ A part that cannot be explained keeps its place in the list and does not stop th
 | `by`, `model`, `made` | The tutor, its model if known, and the date |
 | `checked` | `[found, cited]`: scenes whose source was found, of those that cite one |
 | `skipped`, `lost` | Walkthroughs only. `[[file, reason]]`, and how many scenes could not be drawn |
-| `covered` | Books only. `[with a scene, all]`: sections of this part |
+| `covered` | Chapters of a book only, not answers. `[with a scene, all]`: sections of this part |
+| `field` | How it was taught, a key of `fields` in the index. Missing in lessons from before that |
 | `scenes` | See below |
 
 ### A scene

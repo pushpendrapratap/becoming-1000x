@@ -1,0 +1,23 @@
+Walking on the First Day After Hip Surgery: A Randomised Trial in Two Hospitals
+
+Abstract. Background: Patients are often kept in bed for two days after a hip replacement. Methods: In this study 212 patients were assigned at random to walk with help within 24 hours or to usual care. The primary outcome was the length of stay. Results: The median stay was 3 days in the early group and 4 days in the control group (difference 1 day, 95% confidence interval 0.4 to 1.6). Falls were rare in both arms, 4 and 3. Conclusions: We found that early walking shortened the stay. The trial was too small to rule out an increase in falls.
+
+Introduction
+
+Long bed rest weakens muscles and raises the danger of thrombosis. Earlier trials were small and did not report adverse events in a uniform way (Halden et al., 2015).
+
+Methods
+
+Adults between 50 and 85 years were eligible. We excluded patients with dementia, because consent could not be obtained. Nurses who measured the outcome could not be blinded to the treatment. We planned for 200 patients to detect a difference of one day with a power of 80%.
+
+Results
+
+Table 1 shows the characteristics of both arms at baseline. Six patients left the trial. Pain scores on day two did not differ. Figure 2 gives the distribution of the length of stay. One patient in each arm developed a clot and was treated with an anticoagulant.
+
+Discussion
+
+Our results agree with those of a registry, but discharge also depends on whether a bed in a rehabilitation clinic is free. Whether the gain holds for frail patients remains open.
+
+References
+
+Halden J, et al. Early mobilisation after arthroplasty. doi 10.0000/example.2015.

@@ -158,11 +158,13 @@ At a question the lesson waits for your answer. At a lab it waits so that you ca
 
 **The end of a lesson** lists what you should now be able to explain. **See it again** plays a scene and returns to the end. The large button is the next step. A finished lesson asks its questions again when you watch it once more. Your first answers are kept.
 
-**How a book is taught.** **Lessons** says, for example, *Taught as Computer systems*. **Change** picks another way for lessons written from then on. **Write it again…** in the ⋯ menu of a saved lesson writes it anew. The old one stays until the new one is ready. Then your place and your answers in it are gone. What you said about it in your own words stays.
+**How a book is taught.** **Lessons** says, for example, *Taught as Computer systems*. Cadence guesses this on your Mac from the words of the book, and teaches in a general way when it is not sure. For a repository, your choice only says what the code is about. **Change** picks another way for lessons written from then on. **Write it again…** in the ⋯ menu of a saved lesson writes it anew. The old one stays until the new one is ready. Then your place and your answers in it are gone. What you said about it in your own words stays.
 
 **Check the source.** The button at the top of each scene names the page it rests on and opens it. **Hear the original** in the ⋯ menu beside it takes you to that passage in the audio course. Cadence looks up every scene in the book. A scene it could not find is marked *not found in the text*: treat it with care. If numbers or code in a scene are not in the book, a line beside the button says so.
 
-**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**.
+Lessons on a book with program code show its listings. Cadence looks up every line in the book. A PDF does not keep indentation, so the tutor restores it. Check the page before you copy code.
+
+**Ask a question.** Press **Ask** in a lesson or in the list. The answer comes back as a short lesson of its own and is kept under **Your questions**. Cadence also looks for the words of your question in the other chapters.
 
 Lessons do not count as listening. Your coverage and tests work as before, so you can watch a lesson first and then listen, or the other way round.
 
@@ -225,7 +227,7 @@ Online grading sends the question, the criteria and your answer. For a PDF these
 
 Open **Cadence → Tutor Settings**. **Off** is the default, and nothing is sent anywhere.
 
-With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
+With **Claude** or **ChatGPT**, pressing **Ask** for a question or lab, **Create**, **Start** for a walkthrough, or **Study** with a guide chosen in the import sheet, sends the requested chapter text, selected passage range or repository files to that provider through its own helper and sign-in. A question or lab about a book also sends up to 24 passages from its other chapters, and a deep dive sends the title, summary, opening and scene titles of the chapter's overview. Its terms and data policies apply. The work counts against your plan's usage, or is billed separately if you signed in with an API key. Your notes, answers, audio and the PDF file are never sent.
 
 Whole-book creation includes unfinished chapter animations and deep dives. Choosing chapters alone skips the deep dives. Both skip the automatically generated opening cue. Long chapters may need several requests to gather excerpts and then build the animation.
 
