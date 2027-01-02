@@ -1230,9 +1230,18 @@ const Scenes = (() => {
       formats.set(decimals, new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })) // prettier-ignore
     return formats.get(decimals).format(n)
   }
-  /** The number of a slider as the result is worked out with it, also when it lies between two steps. */
-  const setting = (value, step) =>
-    plain(value, Math.max(decimalsOf(step), decimalsOf(Number(value.toPrecision(12)))))
+  /**
+   * How the number of a slider is written: as the result is worked out with it. A lesson may start it or set it
+   * between two of its steps, as 3.7 in steps of 0.2. On its way there it has no more digits than those.
+   */
+  function sliderText({ k, min, value, step }, steps) {
+    const set = list(steps).map((entry) => entry?.set?.[k]),
+      most = Math.max(...[step, min, value, ...set].map(decimalsOf))
+    return (n) => {
+      const near = Number(n.toFixed(most))
+      return plain(near, Math.max(decimalsOf(step), decimalsOf(near)))
+    }
+  }
   /** A number as it is in the book, without the noise that binary fractions leave: 0.1 + 0.2 is 0.3. */
   const exact = (n) => n.toLocaleString('en-US', { maximumSignificantDigits: 12 })
   /** A number for an axis or a label: in full when small, 12.5K, 3M or 5B when large. */
@@ -2042,6 +2051,7 @@ const Scenes = (() => {
     const values = {},
       inputs = {},
       readouts = {},
+      readoutOf = {},
       // Sliders that a step has sent somewhere and that have not arrived yet.
       arriving = new Set()
     const stepOf = (v) => (Number(v.step) > 0 ? Number(v.step) : (v.max - v.min) / 100)
@@ -2178,7 +2188,7 @@ const Scenes = (() => {
     function nameShadow(shadow, samples, px, py) {
       const moved = vars.filter((v) => v !== plotted && before?.[v.k] !== values[v.k])
       if (!shadow.length || !moved.length) return
-      const was = moved.length === 1 ? ': ' + setting(before[moved[0].k], stepOf(moved[0])) : '',
+      const was = moved.length === 1 ? ': ' + readoutOf[moved[0].k](before[moved[0].k]) : '',
         half = (widthOf('before' + was) * 24) / 2 + 6,
         on = ([at, value]) => value != null && [px(at), py(value)],
         lines = [...shadow, ...samples].map(on).filter(Boolean)
@@ -2199,7 +2209,7 @@ const Scenes = (() => {
     function refresh() {
       for (const v of vars) {
         inputs[v.k].value = values[v.k]
-        readouts[v.k].textContent = setting(values[v.k], stepOf(v))
+        readouts[v.k].textContent = readoutOf[v.k](values[v.k])
       }
       const value = compute(values)
       figure.textContent = value == null ? '—' : plain(value, digits)
@@ -2209,6 +2219,7 @@ const Scenes = (() => {
 
     for (const v of vars) {
       values[v.k] = snap(v, Number.isFinite(Number(v.value)) ? Number(v.value) : Number(v.min))
+      readoutOf[v.k] = sliderText({ ...v, step: stepOf(v) }, scene.steps)
       const control = make('label', 'sc-control' + (plotted === v ? ' sc-control-plotted' : ''))
       const head = make('div', 'sc-control-head')
       readouts[v.k] = make('b')
@@ -2994,7 +3005,7 @@ const Scenes = (() => {
 
   const kit = {
     list, text, isKey, limit, round, make, shape, place, centre, arrowHead, axis, compact, plain, decimalsOf,
-    setting, shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate, grammar, turnsOf,
+    sliderText, shrinkToFit, sourceButton, hasSource, widthOf, still, motion, glide, animate, grammar, turnsOf,
   }
   return { draw, flatten, evaluate, layout, state, tones, add, slidersOf, kit, width: W, height: H }
 })()

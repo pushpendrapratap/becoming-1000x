@@ -131,6 +131,7 @@ faithful('with spaces around the slash, all of a product stands over it', {
   'x = y - m c / d': 'x = y − {m c / d}',
   'a b/c': 'a {b / c}',
   '1 / 2 m v^2': '{1 / 2} m v^{2}',
+  'memory = 2 x layers x batch / 1e9': 'memory = 2 x layers x {batch / 1e9}', // here x is a times sign
 })
 faithful('a hyphen that touches a word is a hyphen, and between letters it is a minus', {
   'half-life = ln(2)/k': 'half-life = {ln (2) / k}',
@@ -141,10 +142,35 @@ faithful('a hyphen that touches a word is a hyphen, and between letters it is a 
   'x_i-mean': 'x_{i} − mean',
   'gain - cost': 'gain − cost',
 })
+faithful('after a number a hyphen joins a measure, and F1-score is one name', {
+  '5-year survival = alive / diagnosed': '5 [-] year survival = {alive / diagnosed}',
+  'F1-score / 2': '{F 1 [-] score / 2}',
+  'F_1-score': 'F_{1} [-] score',
+  'F₁-score': 'F_{1} [-] score',
+  'keep = 1-dropout': 'keep = 1 − dropout',
+  'error = 1-score': 'error = 1 − score',
+  '2 * 1-score': '2 · 1 − score',
+  '5 - year': '5 − year',
+})
+faithful('brackets that hold two words and are divided or multiplied hold a difference', {
+  '(new-old)/old': '{new − old / old}',
+  'margin = (price-cost) / price': 'margin = {price − cost / price}',
+  'rate * (new-old)': 'rate · (new − old)',
+  '(cross-entropy)': '(cross-entropy)',
+  'H (cross-entropy) = 2': 'H (cross-entropy) = 2',
+})
+faithful('a remark in brackets stays with its name', {
+  'margin = profit (before tax) / revenue': 'margin = {profit (before tax) / revenue}',
+  'revenue (pre-tax)/sales': '{revenue (pre-tax) / sales}',
+  'net profit (before tax) / revenue': 'net profit (before tax) / revenue',
+  'area = height (a + b)/2': 'area = height {a + b / 2}',
+})
 faithful('max_tokens is a name, and max_x is an operator with an index', {
   'room = max_tokens - used': 'room = max_tokens − used',
   'log_file_path': 'log_file_path',
   'sum_total / n': '{sum_total / n}',
+  'sum_of_squares / n': '{sum_of_squares / n}',
+  'sum_i x_i': '∑_{i} x_{i}',
   'int_max - 1': 'int_max − 1',
   'log_b x': 'log_{b} x',
   'max_(x in S) f(x)': 'max_{x in S} f (x)',
@@ -226,6 +252,7 @@ const spoken = {
   'All humans are mortal': 'All humans are mortal',
   'margin = net income / total revenue': 'margin equals net income over total revenue',
   'half-life = max_tokens': 'half-life equals max tokens',
+  '5-year survival': '5 year survival',
 }
 for (const [line, said] of Object.entries(spoken)) assert.equal(mathWords(line), said, line)
 console.log('PASS a formula becomes one MathML element, whatever it is, and can be read aloud')

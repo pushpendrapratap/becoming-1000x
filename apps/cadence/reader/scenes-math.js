@@ -12,7 +12,7 @@
 // pipeline/scene_math.py checks what arrives here and has the words that explain it to a tutor.
 ;(() => {
   const { list, text, isKey, limit, round, make, shape, place, axis, compact, plain } = Scenes.kit
-  const { decimalsOf, widthOf, still, motion, glide, animate, arrowHead } = Scenes.kit
+  const { decimalsOf, sliderText, widthOf, still, motion, glide, animate, arrowHead } = Scenes.kit
   const W = Scenes.width,
     H = Scenes.height,
     PAD = 48
@@ -81,6 +81,8 @@
   const LONGEST = 300 // a longer text is no formula, and deep nesting could not be drawn
   // In code, max_tokens is a name. In max_x or sum_i the same words are operators with an index.
   const CODE = namesIn('max min log sum int prod')
+  // "5-year survival" is about five years, but 1-recall is a subtraction.
+  const MEASURES = namesIn('year month week day hour minute second bit byte fold way shot')
 
   const TOKEN =
     /(\s+)|"([^"]+)"|“([^”]+)”|([⁰¹²³⁴-⁹⁺⁻ⁿ]+)|([₀-₉]+)|(\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)|((?=[\p{sc=Arabic}\p{sc=Hebrew}])\p{L}[\p{L}\p{M}]*(?:\s+(?=[\p{sc=Arabic}\p{sc=Hebrew}])\p{L}[\p{L}\p{M}]*)*|\p{L}[\p{L}\p{M}]*(?:[-_]\p{L}[\p{L}\p{M}]*)*)|(<=>|<->|->|=>|<=|>=|!=|~=|\+-|\.{3}|.)/suy
@@ -110,14 +112,19 @@
   /**
    * How much of x-axis, max_tokens or x-y is one name: all of it, or only what stands before its first hyphen
    * or underscore. A hyphen joins where a word stands beside it, and between single letters it is a minus.
+   * Nobody puts one name in brackets to divide by it, so (new-old)/old is a difference. But behind a word, as
+   * in revenue (pre-tax)/sales, the brackets hold a remark.
    */
-  function wholeName(found) {
+  function wholeName(found, before, after) {
+    const isUsed = /^\)\s*[/*·×^]/.test(after) || (/[\d/*·×]\s*\($/.test(before) && after.startsWith(')')),
+      isDifference = isUsed && /(^|[^\p{L}\s])\s*\($/u.test(before)
     const [first, ...rest] = found.split(/[-_]/),
       isWord = (part) =>
         part.length > 2 && !isProduct(part) && !own(GREEK, part) && !FUNCTIONS.has(part) && !own(BIG, part) &&
         !own(MARKS, part) && !own(FENCES, part) && part !== 'sqrt' // prettier-ignore
-    const isHyphenated = !found.includes('_') && [first, ...rest].some(isWord),
-      isCode = !found.includes('-') && CODE.has(first) && /^\p{L}{3}/u.test(rest[0]) && !own(GREEK, rest[0])
+    const isHyphenated = !found.includes('_') && !isDifference && [first, ...rest].some(isWord),
+      isCode =
+        !found.includes('-') && CODE.has(first) && rest.some((part) => /^\p{L}{3}/u.test(part) && !own(GREEK, part))
     return rest.length && (isHyphenated || isCode) ? found : first
   }
 
@@ -134,7 +141,9 @@
       }
       if (name) {
         // After ^ or _ the name is a power or an index, and what follows its hyphen is not part of that.
-        name = /[_^]/.test(line[found.index - 1]) ? name.split(/[-_]/)[0] : wholeName(name)
+        name = /[_^]/.test(line[found.index - 1])
+          ? name.split(/[-_]/)[0]
+          : wholeName(name, line.slice(0, found.index), line.slice(found.index + name.length))
         TOKEN.lastIndex = found.index + name.length
       }
       const add = (is, shown, more) => tokens.push({ is, text: shown, spaced, ...more })
@@ -154,6 +163,16 @@
       else add('sign', own(SIGNS, all) || all, { raw: all })
       spaced = false
     }
+    // The hyphen of "5-year survival" and of "F1-score" joins as well.
+    tokens.forEach((token, i) => {
+      const before = tokens[i - 1],
+        next = tokens[i + 1]
+      if (token.raw !== '-' || token.spaced || !before || !next || next.spaced) return
+      const isIndex =
+        before.is === 'sub' || (!before.spaced && (tokens[i - 2]?.is === 'name' || tokens[i - 2]?.raw === '_'))
+      if ((before.is === 'number' && MEASURES.has(next.raw)) || (isIndex && next.raw === 'score'))
+        Object.assign(token, { is: 'words', text: '-' })
+    })
     // In 25 m/s the letters are units. They stand upright, and their slash stays a slash.
     tokens.forEach((token, i) => {
       const before = tokens[i - 1],
@@ -216,6 +235,9 @@
     const isWord = (node) => /^(name|words)$/.test((node?.base || node)?.is) && (node.base || node).text.length > 1
     const isFactor = (node) =>
       isOperand(node) && !isWord(node) && !node.over && !node.limits && !isOperator(node)
+    /** The brackets of "profit (before tax)" say more about the name before them. Nothing is multiplied there. */
+    const isRemark = (nodes, i) =>
+      nodes[i].group && nodes[i].spaced && isWord(nodes[i - 1]) && !leavesOf(nodes[i]).some(({ is }) => is === 'sign')
     /** The brackets around the halves of a fraction or around a power only said where it ends. */
     const bare = (node) => (node.group && /[({]/.test(node.open) ? node.group : node)
     const joined = (nodes) => (nodes.length === 1 ? nodes[0] : { row: nodes, spaced: nodes[0]?.spaced })
@@ -231,13 +253,15 @@
      * slash belongs to it. After the slash that could be read in two ways, as in a/2g, and then the line
      * stays as it was written. Only 1/2mv^2 is clear. It stays, too, where a half goes on beyond what would
      * stand over or under the bar, as in net income/total revenue or 240 km / 3 h. With spaces around the
-     * slash, all of a product such as G m M stands over it. Returns whether there is a fraction.
+     * slash, all of a product such as G m M stands over it, but not the x of "2 x heads / 3", which is a times
+     * sign. Returns whether there is a fraction.
      */
     function fraction(nodes, end) {
       const slash = at
       let first = nodes.length
       while (first && isOperand(nodes[first - 1]) && (first === nodes.length || !nodes[first].spaced)) first--
       if (first === nodes.length) return false
+      if (isRemark(nodes, first)) first--
       at++
       const under = goesOn(end) ? factor(end) : null,
         numbers = under?.is === 'number' && first === nodes.length - 1 && nodes[first].is === 'number'
@@ -249,7 +273,8 @@
         at = slash
         return false
       }
-      if (spaced && !numbers) while (first && isFactor(nodes[first - 1])) first--
+      const isTimes = (i) => nodes[i].text === 'x' && isWord(nodes[i + 1])
+      if (spaced && !numbers) while (first && isFactor(nodes[first - 1]) && !isTimes(first - 1)) first--
       const over = joined(nodes.splice(first))
       nodes.push({ over: bare(over), under: bare(under), spaced: over.spaced })
       return true
@@ -428,7 +453,7 @@
   function wordsOf(node) {
     if (!node) return ''
     // The slash in 25 m/s is not that of a fraction.
-    if (node.is === 'words') return node.text === '/' ? 'per' : own(SAID, node.text) || node.text
+    if (node.is === 'words') return own({ '/': 'per', '-': ' ' }, node.text) || own(SAID, node.text) || node.text
     if (node.is) return own(SAID, node.text) || node.text.replaceAll('_', ' ')
     if (node.row) return inTurnOf(node)
     if (node.group) {
@@ -2208,9 +2233,6 @@
       const low = number(v.min),
         high = number(v.max),
         step = number(v.step) > 0 ? number(v.step) : (high - low) / 100
-      // A start or a step of the lesson may lie between two positions of the slider, as 3.7 in steps of 0.2.
-      const set = list(scene.steps).map((entry) => number(entry?.set?.[v.k])),
-        digits = Math.max(...[step, low, number(v.value), ...set].map(decimalsOf))
       const control = make('label', 'sc-control'),
         head = make('div', 'sc-control-head'),
         shown = make('b'),
@@ -2223,7 +2245,7 @@
         take(() => (seen.values[v.k] = value))
       })
       control.append(head, slider)
-      return { v, control, shown, slider, step, digits }
+      return { v, control, shown, slider, written: sliderText({ ...v, step }, scene.steps) }
     })
     if (sliders.length) {
       const controls = make('div', 'sc-plot-controls')
@@ -2232,11 +2254,10 @@
       view.stage.append(controls)
     }
     function setSliders() {
-      for (const { v, shown, slider, step, digits } of sliders) {
+      for (const { v, shown, slider, written } of sliders) {
         slider.value = seen.values[v.k]
-        // The slider rounds to its steps. The number that the picture is calculated with is shown and said.
-        const value = Number(seen.values[v.k].toFixed(digits))
-        shown.textContent = plain(value, Math.max(decimalsOf(step), decimalsOf(value))).replace('-', '−')
+        // The slider itself rounds to its steps.
+        shown.textContent = written(seen.values[v.k]).replace('-', '−')
         slider.setAttribute('aria-valuetext', shown.textContent)
       }
     }

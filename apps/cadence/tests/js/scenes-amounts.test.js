@@ -559,6 +559,11 @@ function fit(name, boxes) {
   assert.deepEqual(shown(), ['0.55', '0.55'])
   growth.pull('growth', 0.3)
   assert.deepEqual(shown(), ['0.3', '0.3'])
+  growth.go(0, true)
+  growth.apply(1)
+  const onItsWay = Array.from({ length: 12 }, () => (page.later(40), shown()[0]))
+  assert.ok(onItsWay.some((n) => n > 0.25 && n < 0.55), 'it moves: ' + onItsWay)
+  assert.ok(onItsWay.every((n) => n.length <= 4), 'with no more digits than the numbers of the lesson: ' + onItsWay)
   console.log('PASS a slider between two steps shows its number')
 }
 

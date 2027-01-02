@@ -10,7 +10,7 @@
 // pipeline/scene_amounts.py checks these scenes before they are saved.
 ;(() => {
   const { list, text, isKey, limit, round, make, shape, place, axis, plain, compact, decimalsOf } = Scenes.kit
-  const { widthOf, motion, glide, still, setting } = Scenes.kit
+  const { widthOf, motion, glide, still, sliderText } = Scenes.kit
   const W = Scenes.width,
     H = Scenes.height,
     EDGE = 48 // nothing but a background comes closer to the edge of the stage
@@ -544,6 +544,7 @@
     })
     view.stage.append(play, track)
 
+    const written = vars.map((v) => sliderText(v, steps))
     const sliders = vars.map((v, i) => {
       const made = slider(v.label, v, (value) => {
         view.finish()
@@ -711,7 +712,7 @@
       })
       vars.forEach((v, i) => {
         const { control, value, input } = sliders[i],
-          shownValue = setting(values[v.k], v.step)
+          shownValue = written[i](values[v.k])
         if (Number(input.value) !== values[v.k]) input.value = values[v.k]
         input.setAttribute('aria-valuetext', shownValue)
         say(value, shownValue)
