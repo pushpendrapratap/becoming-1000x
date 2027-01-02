@@ -1,4 +1,27 @@
-/* Repository editions only: code listings, file explorer, practice. */
+/* Repository editions only: code listings, file explorer, practice. Surfaces and text come from
+   style.css variables. The colours below are for light paper and reach 4.5:1 on it, also on the
+   highlighted line. A dark theme replaces them here. */
+.repository {
+  --cb-surface: #fff;
+  --cb-mark: #fff1d6;
+  --cb-rule: #bbcec3;
+  --cb-word: #7a2e8e;
+  --cb-string: #17663a;
+  --cb-number: #8f4700;
+  --cb-comment: #536760;
+}
+.cb-word {
+  color: var(--cb-word);
+}
+.cb-string {
+  color: var(--cb-string);
+}
+.cb-number {
+  color: var(--cb-number);
+}
+.cb-comment {
+  color: var(--cb-comment);
+}
 .repository #stage {
   padding-top: 4px;
 }
@@ -67,30 +90,31 @@
   align-self: stretch;
   min-width: 110px;
   padding: 11px;
-  border: 1px solid #bbcec3;
+  border: 1px solid var(--cb-rule);
   border-radius: 12px;
-  background: white;
+  background: var(--cb-surface);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 .predict button:hover {
-  background: #eaf4ed;
+  background: var(--light);
 }
 .predict button:disabled {
   opacity: 0.7;
 }
 .predict .right:disabled {
-  background: #cbefd6;
+  background: var(--mint);
   opacity: 1;
 }
 .predict .miss:disabled {
-  background: #ffdfbc;
+  background: var(--gold);
 }
 .listing {
   overflow: auto;
   flex: none;
-  background: #123b36;
-  color: #e3f4e7;
+  background: var(--cb-surface);
+  color: var(--ink);
+  border: 1px solid var(--light);
   padding: 12px 0;
   border-radius: 14px;
   font:
@@ -109,7 +133,7 @@
   flex: none;
   text-align: right;
   padding-right: 17px;
-  color: #94b7ad;
+  color: var(--muted);
   font-style: normal;
   user-select: none;
 }
@@ -120,8 +144,15 @@
   font: inherit;
 }
 .listing .anchor {
-  background: #305c50;
-  color: #ffde9c;
+  background: var(--cb-mark);
+  box-shadow: inset 4px 0 var(--accent);
+}
+.listing .anchor i {
+  color: var(--ink);
+}
+.listing .more {
+  color: var(--accent);
+  font: inherit;
 }
 .verdict {
   padding: 12px 0;
@@ -143,8 +174,8 @@
   font-size: 14px;
   padding: 9px;
   border-radius: 8px;
-  border: 1px solid #c4d4ca;
-  background: white;
+  border: 1px solid var(--cb-rule);
+  background: var(--cb-surface);
 }
 .filters input {
   flex: 1;
@@ -207,4 +238,25 @@
   .repository footer {
     padding-bottom: 9px;
   }
+}
+.repository #panel .hit {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.repository #panel .hit span:last-child {
+  max-width: 100%;
+}
+.repository #panel .hit code {
+  font:
+    13px ui-monospace,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.skippedFiles {
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
