@@ -90,16 +90,30 @@ def _plot(raw, scene, context, notes):
     curves = scene["curves"] = elements(
         raw_curves, notes, "curves", 1, 3, lambda curve, _: _curve(curve, start, scene, notes)
     )
-    _settle_sliders(variables, curves, raw_curves, notes)
+    moves = [step.get("set") for step in _entries(raw.get("steps")) if isinstance(step, dict)]
+    moved_keys = {str(key).strip() for move in moves if isinstance(move, dict) for key in move}
+    sliders = _sliders(variables, curves, raw_curves, moved_keys, notes)
+    lost = {clean_key(curve.get("k")) for curve in raw_curves if isinstance(curve, dict)}
+    lost -= {"", *(curve["k"] for curve in curves)}
+    quiet = Notes([], 0, "")
+
+    def told(entry, *names):
+        """Where to note what is wrong with this entry. That its curve was lost has been said once."""
+        named = [entry.get(name) for name in names] if isinstance(entry, dict) else []
+        return quiet if any(clean_key(key) in lost for key in named) else notes
+
     for name, build, most in (("marks", _mark, 4), ("areas", _area, 2)):
-        made = [build(entry, start, scene, notes) for entry in _entries(raw.get(name))]
+        made = [
+            build(entry, start, scene, told(entry, "on", "under", "above"))
+            for entry in _entries(raw.get(name))
+        ]
         if any(made):
             scene[name] = elements(made, notes, name, 1, most, lambda entry, _: entry)
     names = [thing["label"] for name in ("curves", "marks", "areas") for thing in scene.get(name, [])]
     if sum(map(len, names)) > ALL_NAMES:
         notes.add("Its names would cover each other. Use at most 24 characters for each, or fewer of them.")
-    if variables:
-        scene["vars"] = list(variables.values())
+    if sliders:
+        scene["vars"] = sliders
     scene["y"] = _up(raw.get("y"), scene, _settings(raw.get("steps"), variables, scene), notes)
 
     # The curve of a mark or of an area has to be there when they appear.
@@ -111,9 +125,13 @@ def _plot(raw, scene, context, notes):
 
     def extra(raw_step, step, notes):
         nonlocal dot
-        values.update(step.get("set", {}))
-        moved = ", ".join(f"{key} = {value:g}" for key, value in step.get("set", {}).items())
-        at = _dot(raw_step.get("at"), values, scene, notes)
+        # A slider that is not in the picture has been reported, or nobody misses it.
+        moves = {key: value for key, value in step.pop("set", {}).items() if variables[key] in sliders}
+        if moves:
+            step["set"] = moves
+        values.update(moves)
+        moved = ", ".join(f"{key} = {value:g}" for key, value in moves.items())
+        at = _dot(raw_step.get("at"), values, scene, told(raw_step.get("at"), "curve"))
         if at:
             step["at"] = dot = at
         elif moved and dot and not math.isfinite(_height_of(dot, scene, values)):
@@ -133,24 +151,25 @@ def _plot(raw, scene, context, notes):
     return list(dict.fromkeys(keys)), dict(variables=variables, extra=extra)
 
 
-def _settle_sliders(variables, curves, raw_curves, notes):
-    """Keep the sliders that move something, and no more than there is room for."""
+def _sliders(variables, curves, raw_curves, moved_keys, notes):
+    """The sliders that bend a curve, as many as there is room for. Steps move `moved_keys`."""
     used, meant = (
         set(re.findall(r"[A-Za-z_]\w*", " ".join(str(curve.get("expr", "")) for curve in some)))
         for some in (curves, [curve for curve in raw_curves if isinstance(curve, dict)])
     )
-    for key in [key for key in variables if key not in used]:
-        if key not in meant:  # otherwise its curve has been reported
+    for key in variables:
+        # Nobody misses a slider that no step moves. And when its curve was lost, that has been reported.
+        if key in moved_keys and key not in used | meant:
             notes.add(f"Slider “{key}” is in none of the formulas, so moving it changes nothing.")
-        del variables[key]
-    if len(variables) > 2:
-        notes.add(f"It has {len(variables)} sliders. Use at most 2.")
-    for key in list(variables)[2:]:
+    sliders = [variable for key, variable in variables.items() if key in used]
+    if len(sliders) > 2:
+        notes.add(f"It has {len(sliders)} sliders. Use at most 2.")
+    for variable in sliders[2:]:
         # Its curves stay as they are at the start.
-        value = variables.pop(key)["value"]
         for curve in curves:
             if "expr" in curve:
-                curve["expr"] = re.sub(rf"\b{key}\b", f"({value})", curve["expr"])
+                curve["expr"] = re.sub(rf"\b{variable['k']}\b", f"({variable['value']})", curve["expr"])
+    return sliders[:2]
 
 
 def _entries(raw):
