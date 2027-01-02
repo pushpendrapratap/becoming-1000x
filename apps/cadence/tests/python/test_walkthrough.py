@@ -399,6 +399,43 @@ class WholeRunTests(Fixture):
         self.assertEqual(set(self.index()["ready"]), {"w0", "w1", "w2", "w4"})
         self.assertEqual(self.walk()[0], 0, "the bad answer was not kept")
 
+    def test_a_chapter_that_only_could_not_be_saved_keeps_its_answer(self):
+        add = tutor.Index.add
+
+        def full_disk(index, lesson):
+            if lesson["id"] == "w2":
+                raise OSError("disk full")
+            add(index, lesson)
+
+        with patch.object(tutor.Index, "add", full_disk):
+            self.assertEqual(self.walk()[0], 1)
+        status, printed = self.walk()
+        self.assertEqual((status, printed[-1]), (0, "DONE"), printed)
+        # Only the journey, which is told anew with the chapter that was missing.
+        self.assertFalse(any("about one part" in call["prompt"] for call in self.calls()))
+
+    def test_the_first_chapter_is_kept_with_the_answers_that_belong_to_it(self):
+        self.walk()
+        file = self.repo / "lessons/w0.js"
+        file.write_text(lesson_format.to_script("w0", dict(self.lesson("w0"), made="2026-01-01")))
+        self.assertEqual(self.walk()[0], 0)
+        self.assertEqual(self.lesson("w0")["made"], "2026-01-01")
+
+    def test_a_limit_is_the_reason_shown_and_nothing_more_is_started(self):
+        ask = tutor.Tutor._ask
+
+        def limited(helper, prompt, explore, effort):
+            if "about one part" in prompt:
+                raise tutor.AccountFailure(tutor.LIMIT)
+            return ask(helper, prompt, explore, effort)
+
+        with patch.object(tutor.Tutor, "_ask", limited), patch.object(tutor, "at_a_time", return_value=1):
+            status, printed = self.walk()
+        self.assertEqual(status, 1)
+        self.assertTrue(printed[-1].endswith(tutor.LIMIT), printed)
+        # The survey was the only helper: the journey had none after the limit was known.
+        self.assertEqual(len(self.calls()), 1)
+
     def test_an_unexpected_error_costs_one_chapter(self):
         check = lesson_format.check
 

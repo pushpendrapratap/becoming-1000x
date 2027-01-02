@@ -30,14 +30,14 @@ def activity(**changes):
         title="Can one worker keep up?", goal="Predict the queue length.",
         prerequisite="Count arrivals and departures over the same minute.",
         predict=dict(question="Starting empty, how many jobs wait after a minute?",
-                     options=["Five", "Ten", "Fifteen"], answer=0,
+                     options=["Ten", "Fifteen", "Five"], answer=2,
                      why="Ten of the fifteen jobs leave.",
                      repair="Pair each departure with an arrival. Count the unpaired arrivals."),
         visual=dict(kind="sequence", steps=[dict(label="In", detail="Add fifteen."),
                                             dict(label="Out", detail="Remove ten.")]),
         explain="The difference accumulates while arrivals exceed capacity.",
         apply=dict(question="Suppose nine arrive per minute. How many wait after one minute?",
-                   options=["One", "Nine", "None"], answer=2,
+                   options=["One", "None", "Nine"], answer=1,
                    why="Spare capacity cannot make a queue negative.",
                    repair="Try crossing out ten jobs when you have only nine."),
         teach="Why does subtracting fail when the queue empties?",
@@ -109,7 +109,7 @@ class ActivityTests(unittest.TestCase):
             with self.subTest(valid=extra.get("discovery", {}).get("scene")):
                 context = lesson_format.BookContext([(8, TEXT, 5, "Queues")], minimum=1)
                 request = tutor.Request("c0p1", "Queues", "prompt", context, False, dict(ch=0))
-                helper, index = Mock(provider="codex"), Mock()
+                helper, index = Mock(provider="codex"), Mock(teaching=dict(k="general"))
                 helper.ask.return_value = json.dumps(dict(scenes=[scene()], **extra)), "model"
                 saved = tutor.write_lesson(request, helper, index, lambda message: None)
                 helper.ask.assert_called_once()
@@ -148,6 +148,35 @@ class ActivityTests(unittest.TestCase):
             raw["scenes"][0]["ref"] = dict(proof, anchor="wrong line here")
             self.assertNotIn("discovery", lesson_format.check(raw, context)[0])
 
+    def test_the_right_answer_does_not_stay_where_the_tutor_put_it(self):
+        seats = []
+        for number in range(30):
+            question = dict(activity()["predict"], question=f"Case {number}: how many wait?",
+                            options=["Five", "Ten", "Fifteen"], answer=0,
+                            feedback=["On five.", "On ten.", "On fifteen."])
+            made = book_check(activity(predict=question))[0]["discovery"]["predict"]
+            self.assertEqual(made["options"][made["answer"]], "Five")
+            self.assertEqual(made["feedback"][made["answer"]], "On five.")
+            # Checking what was made once more must not move anything, or progress would be lost.
+            again = book_check(activity(predict=made))[0]["discovery"]["predict"]
+            self.assertEqual(again, made)
+            seats.append(made["answer"])
+        self.assertEqual(set(seats), {0, 1, 2})
+
+    def test_types_and_measurements_with_units_are_accepted(self):
+        for goal in ["Tell a List<String> from a Map<String, Integer>.", "Why is a<b and c>d here?"]:
+            self.assertEqual(book_check(activity(goal=goal))[0]["discovery"]["goal"], goal)
+        chart = dict(kind="compare", labels=["Before", "After"], unit="ms", condition="Same load.")
+        for text, values in [("Latency fell from 200ms to 50ms on the 16GB card.", [200, 50]),
+                             ("A 7B model scored 61% and was 1.5x faster than before.", [7, 1.5]),
+                             ("A store of 1,234,567 keys grew to 2,000,000 keys.", [1234567, 2000000])]:
+            with self.subTest(text=text):
+                made, problems = book_check(activity(visual=dict(chart, values=values)), text=text)
+                self.assertEqual(made["discovery"]["visual"]["values"], values, problems)
+        for text, values in [("The H100 runs v2 of build 1234_5 in release 1.2.3 today.", [100, 2]),
+                             ("The H100 runs v2 of build 1234_5 in release 1.2.3 today.", [1234, 5])]:
+            self.assertNotIn("discovery", book_check(activity(visual=dict(chart, values=values)), text=text)[0])
+
     def assert_rejected(self, data):
         lesson, problems = book_check(data)
         self.assertNotIn("discovery", lesson)
@@ -157,7 +186,7 @@ class ActivityTests(unittest.TestCase):
     def test_outside_data_cannot_sneak_in_a_broken_activity(self):
         question = activity()["predict"]
         for data in [[], activity(scene=False), activity(scene=-1), activity(title="x" * 400),
-                     activity(goal="<script>run()</script>"), activity(criteria=[]),
+                     activity(goal="one\x07two"), activity(criteria=[]),
                      activity(apply=question), activity(visual=dict(kind="trace", steps=[])),
                      activity(visual=dict(kind="html")), activity(visual=dict(kind="tiles"))]:
             with self.subTest(data=str(data)[:40]):

@@ -28,7 +28,27 @@ FEWEST_COLUMN_LINES = 3  # fewer can be the headings of a table
 SENTENCE_END = re.compile(
     r"[.!?。！？؟۔][\"'”’»)\]]*$|(?<!\d)[.!?][\"'”’»)\]]*\s?[\d*†‡¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3}$"
 )
-NEW_ITEM = re.compile(r"([•·▪◦‣*-]|\(?\d{1,3}[.)]|\(?[a-z]\))\s")
+# A symbol that can only be a bullet needs no space after it. A dash starts an item only before a
+# capital, because in running text a line can begin with a dash in the middle of a sentence.
+NEW_ITEM = re.compile(r"[•▪◦‣■□●○]|([·*-]|\(?\d{1,3}[.)]|\(?[a-z]\))\s|[–—]\s+(?=[A-Z])")
+
+# Bullets from Wingdings or a publisher's symbol font, which have no meaning outside that font.
+PRIVATE_USE = re.compile("[\ue000-\uf8ff]")
+
+# After these a full stop is part of the word. A single capital letter is an initial, unless a word
+# follows that starts sentences, as after "the server answers with B. The client".
+ABBREVIATION = re.compile(
+    r"(?<![\w.])(?:Dr|Mr|Mrs|Ms|Prof|Fig|Eq|et al|e\.g|i\.e|vs|cf|No|(?:[A-Z]\.)*[A-Z])\.$"
+)
+INITIAL = re.compile(r"(?<![\w.])(?:[A-Z]\.)+$")
+STARTER = re.compile(r"(?:The|This|That|These|It|In|As|If|For|We|But|So|When|Then|Each|Now)\b")
+
+# A caption, not a sentence about a figure such as "Figure 1-2 shows". The number is matched
+# possessively (++ and *+), so that "Figure 2.1 shows" cannot be read as "Figure 2" and ".".
+CAPTION = re.compile(
+    r"^(?i:Figure|Fig\.?|Table|Example|Listing|Algorithm)\s+"
+    r"(?:[A-Z]\.?)?\d++(?:[.-]\d+)*+(?:[.:|]|\s(?![a-z])|$)"
+)
 
 
 class Row(NamedTuple):
@@ -49,8 +69,41 @@ class Paragraph(NamedTuple):
     is_unfinished: bool  # the last of the main text, and may continue on the next page
 
 
+def plain_symbols(text):
+    """Turn a private-use bullet at the start into "•" and drop the other private-use characters."""
+    if not PRIVATE_USE.search(text):
+        return text
+    start = len(text) - len(text.lstrip())
+    bullet = bool(PRIVATE_USE.match(text, start))
+    return ("• " if bullet else "") + PRIVATE_USE.sub("", text).lstrip()
+
+
 def line_text(line):
-    return "".join(span["text"] for span in line["spans"])
+    return plain_symbols("".join(span["text"] for span in line["spans"]))
+
+
+def split_sentences(text):
+    """The sentences of a paragraph, wherever a stop is followed by what can start one."""
+    sentences, start = [], 0
+    # Chinese and Japanese stops are not followed by a space.
+    for stop in re.finditer(r"[.!?][\"'”’»)\]]*\s+|[。！？][”’」』）]*\s*", text):
+        following = text[stop.end() : stop.end() + 1]
+        before = text[start : stop.start() + 1]
+        if not following:
+            continue
+        if stop[0][0] in ".!?":
+            if stop[0][0] == "." and ABBREVIATION.search(before):
+                if not (INITIAL.search(before) and STARTER.match(text, stop.end())):
+                    continue
+            # A digit starts a sentence only after a real word, not as in "p. 5" or "approx. 40".
+            if following.isdigit():
+                if not re.search(r"[^\W\d_]{4}[.!?]$", before):
+                    continue
+            elif not (following.isupper() or following in "“\"‘'«([¿¡"):
+                continue
+        sentences.append(text[start : stop.end()].rstrip())
+        start = stop.end()
+    return [*sentences, text[start:]]
 
 
 def split_columns(blocks):
