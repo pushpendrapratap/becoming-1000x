@@ -253,12 +253,24 @@ class WorkerTests(unittest.TestCase):
 
     def test_it_ends_when_idle(self):
         """The app keeps stdin open, so only the idle time can end the worker here."""
-        with tempfile.TemporaryDirectory() as folder, self.start(folder, 0.5) as worker:
+        with tempfile.TemporaryDirectory() as folder, self.start(folder, 0.5, "--m4a") as worker:
             worker.stdin.write("[0]\n")
             worker.stdin.flush()
             self.assertEqual(worker.stdout.readline().strip(), "0")
             self.assertEqual(worker.wait(timeout=10), 0, worker.stderr.read())
             self.assertEqual(worker.stderr.read(), "")
+
+    def test_it_waits_for_an_older_app(self):
+        """Such an app would be stopped by macOS when it writes to a worker that has left."""
+        with tempfile.TemporaryDirectory() as folder, self.start(folder, 0.3) as worker:
+            worker.stdin.write("[0]\n")
+            worker.stdin.flush()
+            self.assertEqual(worker.stdout.readline().strip(), "0")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                worker.wait(timeout=1.5)
+            worker.stdin.close()
+            worker.stderr.read()
+            self.assertEqual(worker.wait(timeout=10), 0)
 
 
 class ShrinkTests(unittest.TestCase):

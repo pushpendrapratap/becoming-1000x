@@ -703,11 +703,23 @@ dialog.wide {
   transform: translateX(-50%);
   background: var(--toast);
   color: var(--on-dark);
-  border-radius: 30px;
+  border-radius: 22px;
+  width: max-content;
+  max-width: min(620px, 90vw);
   font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
   box-shadow: 0 3px 10px var(--shade);
   z-index: 10;
   pointer-events: none;
+}
+/* An open dialog covers everything else, so the message moves into it (toast in app.js). */
+dialog #toast {
+  bottom: 24px;
+}
+dialog.theater #toast {
+  top: 24px;
+  bottom: auto;
 }
 #toast:not(:empty) {
   padding: 12px 20px;

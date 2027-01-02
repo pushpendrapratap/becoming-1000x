@@ -10,8 +10,8 @@ list, most urgent first, and replaces the list before it. An entry is a passage 
 "<lesson id>:<step>" for one step of an animated lesson, counting the steps of all its scenes
 from 0. For each entry the worker prints it back once the file exists. It prints
 "failed <entry>" when only that entry cannot be spoken, and "error" when the voice itself does
-not work. It exits when stdin closes, or after 10 minutes with nothing to do, because the loaded
-voice holds several hundred megabytes. The app starts a new one when it needs one.
+not work. It exits when stdin closes, or with --m4a after 10 minutes with nothing to do, because
+the loaded voice holds several hundred megabytes. The app starts a new one when it needs one.
 
 A recording is <id>.m4a (AAC, about seven times smaller than WAV), or <id>.wav if it could not
 be encoded or was made before. Either one is used as long as it is whole. Without --m4a every new
@@ -200,7 +200,9 @@ def serve(items, audio_folder, lessons, m4a):
     while True:
         if not wanted or not requests.empty():
             try:
-                wanted = requests.get(timeout=IDLE_SECONDS)
+                # An app from before --m4a does not expect its worker to leave, and would be
+                # stopped by macOS when it writes to one that has.
+                wanted = requests.get(timeout=IDLE_SECONDS if m4a else None)
             except queue.Empty:
                 return
             if wanted is None:

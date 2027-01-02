@@ -372,10 +372,11 @@ window.Discovery = (() => {
         $('dcNext').onclick = () => finished() ? render('result') : study(false)
       } else {
         const next = $('dcNext')
-        dispose = DiscoveryReason.mount($('dcReason'), a, r, () => {
+        dispose = DiscoveryReason.mount($('dcReason'), a, r, (typing) => {
           next.disabled = !r.reason.completed
           if (r.reason.completed && !r.review) schedule(!missed())
-          persist()
+          // Not at every key: the whole progress is written each time.
+          typing && !row.sample ? saveSoon(1500) : persist()
         })
         next.disabled = !r.reason.completed
         next.onclick = () => done ? (row.sample ? path() : start()) : render('result')
