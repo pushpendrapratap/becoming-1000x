@@ -103,12 +103,16 @@ const placeLost = !A[S.i]
 if (placeLost) Object.assign(S, { i: clamp(Math.trunc(S.i) || 0, 0, A.length - 1), at: 0 })
 if (S.returnTo && !A[S.returnTo.i]) delete S.returnTo
 let saveIssue = false,
-  sessionVoice = '',
+  saveTimer,
+  saveDue = 0 // when saveSoon will save, or 0 when everything is saved
+let sessionVoice = '',
   offerTimer
 const voiceNow = () => sessionVoice || S.voice
 const cur = () => A[S.i],
   end = (c) => C[c + 1]?.at ?? A.length,
   save = () => {
+    clearTimeout(saveTimer)
+    saveDue = 0
     if (progressLost && window.progressUnreadable) return saveFailed()
     const value = JSON.stringify(S)
     if (bridge) send('save', { value, retry: saveIssue })
@@ -120,6 +124,17 @@ const cur = () => A[S.i],
         saveFailed()
       }
   }
+// For what changes all the time, such as the place while the voice reads, or text while it is typed.
+function saveSoon(ms = 15000) {
+  const due = Date.now() + ms
+  if (saveDue && saveDue <= due) return
+  clearTimeout(saveTimer)
+  saveDue = due
+  saveTimer = setTimeout(save, ms)
+}
+const saveNow = () => saveDue && save()
+document.addEventListener('visibilitychange', () => document.hidden && saveNow())
+window.addEventListener?.('pagehide', saveNow)
 let playing = false,
   loading = false,
   tab = 0,
@@ -681,7 +696,7 @@ function start() {
   S.start ??= today()
   playing = true
   S.wait = false
-  save()
+  saveSoon()
   send('playing', { active: true, title: cur().sec })
   send('speaking') // pauses the other windows
   if (voiceNow() === 'heart' && bridge) {
@@ -816,13 +831,10 @@ function mark() {
   side()
 }
 au.ontimeupdate = () => {
-  if (playing && loaded === S.i) {
-    if (Math.floor(S.at) !== Math.floor(au.currentTime)) {
-      S.at = au.currentTime
-      save()
-    }
-    tick()
-  }
+  if (!playing || loaded !== S.i) return
+  S.at = au.currentTime
+  saveSoon()
+  tick()
 }
 $('seek').oninput = (e) => {
   dragging = true
