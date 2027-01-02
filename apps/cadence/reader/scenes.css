@@ -378,6 +378,12 @@
 .sc-message.sc-now {
   color: var(--sc-gold);
 }
+/* A name lies on its line. If all of it became paler, the line would run through its letters, so only these do. */
+.sc-focus .sc-edge-label.sc-on:not(.sc-now),
+.sc-focus .sc-message.sc-on:not(.sc-now) {
+  color: color-mix(in srgb, var(--sc-ink) 80%, transparent);
+  opacity: 1;
+}
 .sc-actor {
   overflow: hidden;
   font-size: calc(30px * var(--sc-scale, 1));

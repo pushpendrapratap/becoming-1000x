@@ -549,11 +549,13 @@
   // ---- derive: where every piece of a line comes from
 
   const isContent = (leaf) => leaf.is !== 'sign' && leaf.is !== 'bracket'
-  /** What two pieces must share to be the same thing. In a word, capitals and commas do not count. */
-  const faceOf = ({ is, text: shown }) =>
+  /** A word without its capitals and commas. */
+  const bare = ({ is, text: shown }) =>
     (is === 'words' || is === 'name') && shown.length > 1 && /[\p{L}\p{N}]/u.test(shown)
       ? shown.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
       : shown
+  /** What two pieces must share to be the same thing: "6 baskets cost" and "1 basket costs" share two words. */
+  const faceOf = (leaf) => bare(leaf).replace(/(?<=\p{L}{3})s$/u, '')
 
   /** The number of the leaf that holds the line together, such as its equals sign, or -1. */
   function middleOf(tree) {
@@ -737,9 +739,14 @@
       used.add(i)
     }
 
-    const named = line.leaves.filter((leaf) => isContent(leaf) && leaf.is !== 'number'),
-      known = named.filter((leaf) => source.leaves.some((other) => other.face === leaf.face))
-    line.starts = best.worth <= 0 && line.middle !== 0 && named.length > 0 && known.length * 2 < named.length
+    // That all humans are mortal and that Socrates is a human are two facts, so here the forms of a word count.
+    const isSame = (one, other) => isContent(one) && bare(one) === bare(other),
+      named = line.leaves.filter((leaf) => isContent(leaf) && leaf.is !== 'number'),
+      known = named.filter((leaf) => source.leaves.some((other) => isSame(leaf, other))),
+      isNear = best.worth > 0 && best.pairs.some(([i, j]) => isSame(line.leaves[j], source.leaves[i]))
+    line.starts = !isNear && line.middle !== 0 && named.length > 0 && known.length * 2 < named.length
+    const isLike = (one, other) => one.face === other.face && (!line.starts || bare(one) === bare(other))
+    for (const [i, j] of best.pairs) if (!isLike(source.leaves[i], line.leaves[j])) line.leaves[j].from = null
 
     const sideOf = ({ leaves, middle }, isLeft) =>
       isLeft ? leaves.slice(0, Math.max(0, middle)) : leaves.slice(middle + 1)
@@ -759,7 +766,7 @@
     function broughtFrom(leaf, neighbour) {
       // A number must not turn from a power into a factor: the 2 of x^2 = 4 is not the 2 of x = 2.
       const isNumber = leaf.is === 'number',
-        same = (other) => other.face === leaf.face && (!isNumber || other.small === leaf.small),
+        same = (other) => isLike(other, leaf) && (!isNumber || other.small === leaf.small),
         places = [...source.leaves.keys()].filter((i) => same(source.leaves[i])),
         free = places.filter((i) => !used.has(i)),
         next = neighbour?.[0] === best.at ? neighbour[1] + 1 : -1
@@ -1641,13 +1648,32 @@
       x: plate(layers.dot),
       y: plate(layers.dot),
     }
+    const plateWidth = (content) => widthOf(content) * 30 + 22
     function setPlate({ group, back, number: shown }, x, y, content, right) {
-      const w = widthOf(content) * 30 + 22
+      const w = plateWidth(content)
       shown.textContent = content
       shown.setAttribute('x', round(w / 2))
       back.setAttribute('width', round(w))
       group.setAttribute('transform', 'translate(' + round(right ? x - w : x - w / 2) + ' ' + round(y) + ')')
-      return w
+    }
+    /** The places of the numbers at which a mark stands that can be seen: the words are about them. */
+    function markedNumbers(isLevel) {
+      const marks = things.filter((thing) => thing.is === 'mark' && thing.name.classList.contains('sc-shown')),
+        places = marks.map(({ at }) => (at.isPoint || at.isLevel === isLevel ? (isLevel ? at.y : at.x) : NaN))
+      return numbers
+        .filter((one) => (one.side === 'end') === isLevel)
+        .map((one) => ({ w: one.w, at: isLevel ? one.y - 8 : one.x }))
+        .filter((one) => places.some((place) => Math.abs(place - one.at) < 1))
+    }
+    /**
+     * How far a value steps aside for such a number, which needs this much `room` between the two middles.
+     * It steps no further than `most`, so that it still lies at its dot. Nearer than that the number goes, and
+     * the value comes back to the middle, without a jump.
+     */
+    function stepAside(from, { at }, room, most) {
+      const gap = Math.abs(from - at),
+        way = Math.max(0, gap >= room - most ? room - gap : (most * gap) / (room - most))
+      return from < at ? -way : way
     }
 
     // ---- From numbers to the picture
@@ -1971,11 +1997,17 @@
         cy = py(y)
       for (const part of [dot.guide, dot.halo, dot.point, dot.y.group])
         part.style.display = isShown ? '' : 'none'
-      const w = setPlate(dot.x, cx, box.bottom + 7, xText(here.x))
+      const w = plateWidth(xText(here.x)),
+        beside = ({ w: own }) => (w + own) / 2 + 3
+      const plateX = cx + sum(markedNumbers(false).map((one) => stepAside(cx, one, beside(one), w / 2 - 12))),
+        plateY = cy + sum(markedNumbers(true).map((one) => stepAside(cy, one, 31, 13)))
+      setPlate(dot.x, plateX, box.bottom + 7, xText(here.x))
       // A number at an axis that the plate would cover in part is hidden.
-      for (const { x, y, side, w: own, element } of numbers)
-        if (side === 'end' ? isShown && Math.abs(y - 8 - cy) < 31 : Math.abs(x - cx) < (w + own) / 2 + 3)
-          element.style.visibility = 'hidden'
+      for (const one of numbers) {
+        const isUp = one.side === 'end',
+          free = isUp ? Math.abs(one.y - 8 - plateY) - 31 : Math.abs(one.x - plateX) - beside(one)
+        if (free < -0.01 && (isShown || !isUp)) one.element.style.visibility = 'hidden'
+      }
       const { slope } = towards(here, seen.values),
         isSteep = here.tangent > 0 && isShown && Number.isFinite(slope)
       input.value = here.x
@@ -1985,7 +2017,7 @@
       for (const part of [dot.touch, dot.slope]) part.style.display = isSteep ? '' : 'none'
       if (!isShown) return
       for (const part of [dot.halo, dot.point]) place2(part, cx, cy)
-      setPlate(dot.y, box.left - 8, cy - 19, figure(y, tall), true)
+      setPlate(dot.y, box.left - 8, plateY - 19, figure(y, tall), true)
       const spot = round(cx) + ' ' + round(cy)
       dot.guide.setAttribute('d', 'M' + spot + 'V' + box.bottom + 'M' + spot + 'H' + round(box.left))
       if (isSteep) renderTangent(here, cx, cy)

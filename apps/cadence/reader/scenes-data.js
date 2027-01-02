@@ -181,7 +181,7 @@
   function keyLayout(states) {
     const entries = KEYED.map((as) => {
       const all = states.map((state) => state.means[as]).filter(Boolean)
-      return all.length && { as, w: 42 + most(all.map(bold)) * 24 }
+      return all.length && { as, w: (as === 'old' ? 56 : 42) + most(all.map(bold)) * 24 }
     }).filter(Boolean)
     if (!entries.length) return { entries, h: 0 }
     const wide = sum(entries.map((entry) => entry.w + 36)) - 36
@@ -1047,8 +1047,11 @@
           // What a new value is worked out from has a thin ring, and the value itself a strong one.
           if (isIn(spots)) classes.push(isIn(sources) ? 'sc-grid-source' : 'sc-hit')
           else if (focus && !lit.rows.includes(r) && !lit.columns.includes(c)) classes.push('sc-grid-dim')
-          const was = order < 0 || h < 84 ? '' : wrote[order].was,
-            change = () => dress(one, state.cells[r][c], classes, was === state.cells[r][c].text ? '' : was)
+          // What was there stays in a corner, unless the new text still has it, as "● 3" has the "●".
+          const before = order < 0 || h < 84 ? '' : wrote[order].was,
+            now = state.cells[r][c].text.split(' '),
+            was = before.split(' ').every((word) => now.includes(word)) ? '' : before,
+            change = () => dress(one, state.cells[r][c], classes, was)
           if (!next || order < 0) {
             change()
             return moveTo(moves, one.ink, { o: 1, y: 0 }, 0, motion.mark)
@@ -1107,13 +1110,15 @@
   /**
    * After step n: the line that has just run, counted from 0 in the code that is shown, and the one before
    * it; what each variable holds, with its earlier values, the newest first; and all that was printed.
-   * `same` names the variables that hold one object, and `sameBefore` those that did before this step.
+   * `same` names the variables that hold one object, and `holder` the one of them that shows its box.
+   * `sameBefore` and `holderBefore` are the same from before this step.
    */
   function traceState(scene, n) {
     const count = Math.min(list(scene?.code).length, MOST_CODE),
       names = [...new Set(list(scene?.vars).filter(isKey).map(String))].slice(0, MOST_VARS)
     const vars = names.map((name) => ({ name, value: '', before: [], changed: false, asked: false })),
-      state = { line: -1, last: -1, vars, out: [], printed: false, same: [], sameBefore: [] }
+      state = { line: -1, last: -1, vars, out: [], printed: false }
+    Object.assign(state, { same: [], holder: '', sameBefore: [], holderBefore: '' })
     for (const step of list(scene?.steps).slice(0, n + 1)) {
       state.last = state.line
       if (Number.isInteger(step?.line) && step.line > 0 && step.line <= count) state.line = step.line - 1
@@ -1128,8 +1133,9 @@
       }
       state.printed = !!text(step?.out)
       if (state.printed) state.out.push(text(step.out))
-      state.sameBefore = state.same
+      Object.assign(state, { sameBefore: state.same, holderBefore: state.holder })
       state.same = oneObject(vars, state.same, list(step?.same).map(String))
+      state.holder = holderOf(vars, state.same, state.holder)
     }
     return state
   }
@@ -1146,6 +1152,12 @@
     const untouched = before.find((name) => !vars.find((one) => one.name === name).changed),
       left = sharing(before, valueOf(untouched ?? before[0]))
     return left.length > 1 ? left : []
+  }
+
+  /** Of the variables that hold one object, the one that had it first. It shows the box for all of them. */
+  function holderOf(vars, names, before) {
+    if (names.includes(before)) return before
+    return names.find((name) => !vars.find((one) => one.name === name).changed) ?? names[0] ?? ''
   }
 
   /** The lines as they are shown: a tab is four spaces, and what all lines are set in by is left out. */
@@ -1191,7 +1203,7 @@
 
   /**
    * The order in which the variables stand: as the lesson names them, except that those which hold one object
-   * at some step stand together, so that the line between their boxes crosses no other box.
+   * at some step stand together, so that the arrows to its box cross no other box.
    */
   function standing(names, groups) {
     const order = [...names]
@@ -1239,43 +1251,37 @@
       w = Math.min(widest, gutter + longest * MONO * size + 34),
       // If not all of the code fits, its frame is as high as some whole lines.
       h = Math.min(rows.length, Math.floor((tallest - 28) / lead)) * lead + 28,
-      // What stands beside the name of a joined box reaches further right, so the picture stands further left.
-      groups = list(scene?.steps)
-        .map((_, i) => traceState(scene, i).same)
-        .filter((names) => names.length),
-      x = (W - w - gap - side - (groups.length ? 36 : 0)) / 2,
+      x = (W - w - gap - side) / 2,
       y = top + (tallest - h) / 2,
       left = x + w + gap
 
     // Each variable has its name above its value. What was printed stands below them.
-    // Boxes that hold one object are joined by a line, and `band` is the room below the upper one for the
-    // words. Where there are too many variables for that, the words stand beside the box instead.
     const names = vars.map((one) => one.name),
-      order = standing(names, groups),
-      room = (H - 72 - (out.length ? 130 : 0)) / Math.max(1, vars.length),
-      band = groups.length && room >= 124 ? 30 : 0,
-      crowded = groups.length > 0 && !band
-
+      groups = list(scene?.steps).map((_, i) => traceState(scene, i).same),
+      order = standing(
+        names,
+        groups.filter((group) => group.length),
+      )
     const printed = out.length ? 130 : 0,
-      each = Math.min(160 + band, room),
-      box = Math.min(84, each - 38 - band),
-      big = limit(Math.min((side - (crowded ? 174 : 120)) / (letters * MONO), box * 0.6), SMALLEST, 50),
-      wide = limit(letters * MONO * big + 36, 110, crowded ? side - 130 : side),
+      each = Math.min(160, (H - 72 - printed) / Math.max(1, vars.length)),
+      box = Math.min(84, each - 38),
+      big = limit(Math.min((side - 120) / (letters * MONO), box * 0.6), SMALLEST, 50),
+      wide = limit(letters * MONO * big + 36, 110, side),
       tall = vars.length * each + printed,
       first = (H - tall) / 2,
-      slots = names.map((name) => first + order.indexOf(name) * each)
+      slots = names.map((name) => first + order.indexOf(name) * each),
+      byName = vars.map(({ name }, i) => {
+        const free = Math.min(beforeAt(name), side * 0.6)
+        return { x: left + free, y: slots[i] - 2, w: side - free, h: 32 }
+      })
     return {
       ...{ x, y, w, h, size, lead, gutter, rows, lines, start, side, left, big },
-      band,
-      order,
       boxes: slots.map((at) => ({ x: left, y: at + 32, w: wide, h: box })),
       // Earlier values stand beside the value, or beside the name if the value takes all the width.
-      past: vars.map(({ name }, i) => {
-        const at = slots[i],
-          free = Math.min(beforeAt(name), side * 0.6)
-        if (!crowded && side - wide >= 110) return { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box }
-        return { x: left + free, y: at - 2, w: side - free, h: 32 }
-      }),
+      past: slots.map((at, i) =>
+        side - wide >= 110 ? { x: left + wide + 16, y: at + 32, w: side - wide - 16, h: box } : byName[i],
+      ),
+      byName,
       out: printed ? { x: left, y: first + tall - 106, w: side, h: 106 } : null,
     }
   }
@@ -1358,42 +1364,49 @@
       board.append(put(label, { x: plan.left, y: plan.boxes[i].y - 34, w: plan.side }), box, past)
       const ink = thing({ x: 0, y: 0, o: 1 }, onStage(value)),
         old = thing({ x: 0, y: 0, o: 1 }, onStage(past))
-      return { box, value, label, past, ink, old, room: plan.past[i].w }
+      return { box, value, label, past, ink, old }
     })
     const output = plan.out && board.appendChild(put(make('div', 'sc-trace-out'), plan.out))
-    // The line lies under the boxes, so that it never runs over what one of them holds.
-    const joint = make('div', 'sc-trace-same'),
-      bracket = thing({ x: 0, y: 0, o: 1 }, onStage(joint))
-    board.prepend(joint)
-    let tied = '' // the names that the line joins on the screen
+    // Variables that hold one object have one box for it. The others have an arrow from their name to it.
+    const arrows = make('div', 'sc-trace-same'),
+      ties = thing({ x: 0, y: 0, o: 1 }, onStage(arrows))
+    board.prepend(arrows)
+    let tied = '' // what the arrows say on the screen
+    const placeOfName = (name) => plan.boxes[vars.findIndex((one) => one.name === name)]
 
-    /** Join the boxes of these variables with a line, and say what it means. */
-    function tie(names) {
-      joint.replaceChildren()
-      if (names.length < 2) return
-      const boxes = names
-          .map((name) => plan.boxes[vars.findIndex((one) => one.name === name)])
-          .sort((a, b) => a.y - b.y),
-        [upper] = boxes,
-        x = upper.x + 18,
-        lines = sheet('sc-trace-bracket')
-      const parts = boxes.slice(1).flatMap((box, i) => ['M', x, boxes[i].y + boxes[i].h, 'V', box.y])
-      lines.append(shape('path', { d: path(...parts) }))
-      const place = plan.band
-        ? { x: x + 14, y: upper.y + upper.h, w: 160, h: plan.band }
-        : { x: upper.x + upper.w + 12, y: upper.y + upper.h / 2 - 30, w: 90, h: 60 }
-      joint.append(lines, put(make('div', 'sc-trace-one', 'one object'), place))
+    /** Draw an arrow from each of these names to the box of the holder. What this step says has the gold. */
+    function tie(names, holder, isNews) {
+      arrows.replaceChildren()
+      const others = names.filter((name) => name !== holder)
+      if (!others.length) return
+      const lines = sheet('sc-trace-ties' + (isNews ? ' sc-hit' : '')),
+        goal = placeOfName(holder),
+        x = plan.left + 18
+      for (const name of others) {
+        const from = placeOfName(name).y - 18, // the middle of the name
+          way = from > goal.y ? -1 : 1, // up to a box above it, or down
+          end = way < 0 ? goal.y + goal.h + 5 : goal.y - 5
+        lines.append(
+          shape('path', { d: path('M', x + 14, from, 'h', -6, 'q', -8, 0, -8, 8 * way, 'V', end - 12 * way) }),
+          shape('path', { class: 'sc-data-head', d: path('M', x, end, 'l', -8, -13 * way, 'h', 16, 'z') }),
+        )
+      }
+      arrows.append(lines)
     }
 
     // A question stays answered once its "?" was clicked, also when the learner comes back to it.
     const answered = new Set()
     if (steps.some((step) => step?.ask)) view.interactive = true
 
-    /** Show what a variable holds, and beside it its earlier values, as many as there is room for. */
-    function dress(one, { box, value, past, room }, asking, reveal) {
+    /**
+     * Show what a variable holds, and beside it its earlier values, as many as there is room for. One that is
+     * `tied` has no box, and of its earlier values only the one that it gave up for this object counts.
+     */
+    function dress(one, { box, value, past }, { asking, reveal, isTied, room, earlier }) {
       const names = ['sc-trace-box' + tones.get(one.name)]
       if (one.changed) names.push('sc-hit')
       if (!one.value) names.push('sc-trace-unset')
+      if (isTied) names.push('sc-trace-tied')
       box.className = names.join(' ')
       value.replaceChildren(asking ? '' : one.value)
       if (asking) {
@@ -1404,8 +1417,9 @@
         value.append(button)
       }
       past.replaceChildren()
-      let free = room
-      one.before.forEach((words, i) => {
+      put(past, room)
+      let free = room.w
+      earlier.forEach((words, i) => {
         free -= (words.length + 2) * MONO * SMALLEST + 20
         if (i && free < 0) return
         past.append(make('i', '', '←'), make('span', one.changed && !i ? 'sc-data-struck' : '', words))
@@ -1438,7 +1452,16 @@
         moves = []
       shown = n
       questions = []
-      for (const one of [cursor, slide, bracket, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
+      for (const one of [cursor, slide, ties, ...places.flatMap(({ ink, old }) => [ink, old])]) rest(one)
+      // While a value of theirs is asked for, the arrows stay as they were, or they would give the answer away.
+      const isAnswered = (i) => answered.has(n + ' ' + vars[i].name),
+        asks = (i) => state.vars[i].asked && !isAnswered(i),
+        secret = vars.some(({ name }, i) => asks(i) && [...state.same, ...state.sameBefore].includes(name)),
+        same = secret ? state.sameBefore : state.same,
+        holder = secret ? state.holderBefore : state.holder,
+        isTied = (i) => same.includes(vars[i].name) && vars[i].name !== holder && !asks(i),
+        // Whether the object itself is another one or has changed, and not only who holds it.
+        isOther = state.vars.some((one) => one.name === holder && one.changed)
       board.classList.toggle('sc-on', n >= 0)
       rows.forEach((row) => row.element.classList.toggle('sc-hit', row.line === line))
       wires.replaceChildren()
@@ -1479,7 +1502,10 @@
       }
       if (line >= 0) {
         const middle = (box) => box.y + box.h / 2
-        state.vars.forEach((one, i) => one.changed && wire(middle(plan.boxes[i])))
+        state.vars.forEach((one, i) => {
+          if (one.changed && !isTied(i)) wire(middle(plan.boxes[i]))
+          else if (one.changed && !isOther) wire(plan.boxes[i].y - 18) // to its name, which gets the arrow
+        })
         if (state.printed) wire(middle(plan.out))
       }
       state.vars.forEach((one, i) => {
@@ -1495,7 +1521,19 @@
           view.options.revealed?.()
         }
         if (one.asked) questions.push({ question, reveal })
-        const change = () => dress(one, place, one.asked && !answered.has(question), reveal)
+        // An arrow to a box further down passes the name of the holder, which makes way like the others.
+        const passed = one.name === holder && same.some((name) => placeOfName(name).y < plan.boxes[i].y),
+          indent = isTied(i) || passed ? 36 : 0,
+          room = isTied(i) || plan.past[i].y < plan.boxes[i].y ? plan.byName[i] : plan.past[i]
+        const look = {
+          ...{ asking: asks(i), reveal, isTied: isTied(i) },
+          room: room === plan.byName[i] ? { ...room, x: room.x + indent, w: room.w - indent } : room,
+          earlier: !isTied(i) ? one.before : one.changed && !isOther ? one.before.slice(0, 1) : [],
+        }
+        const change = () => {
+          dress(one, place, look)
+          put(place.label, { x: plan.left + indent, w: plan.side - indent })
+        }
         if (next && one.changed) {
           // The old value moves out of the box to the side, and the new one takes its place.
           moveTo(moves, place.old, { o: 0 }, Math.max(0, arrival - 130), 130)
@@ -1503,33 +1541,22 @@
           replace(moves, place.ink, arrival, change)
           moveTo(moves, place.old, { x: 0, o: 1 }, arrival, motion.enter)
         } else {
-          change()
+          // A box that comes or goes does so together with the arrow.
+          const waits = next && isTied(i) !== place.box.classList.contains('sc-trace-tied')
+          doAt(moves, waits ? arrival : 0, change)
           for (const part of [place.ink, place.old]) moveTo(moves, part, { x: 0, y: 0, o: 1 }, 0, motion.mark)
         }
       })
       if (output) doAt(moves, next && state.printed ? arrival : 0, () => print(state))
-      // While a value of theirs is asked for, the bracket stays as it was, or it would give the answer away.
-      const isAnswered = (i) => answered.has(n + ' ' + vars[i].name),
-        secret = state.vars.some(
-          (one, i) => one.asked && !isAnswered(i) && [...state.same, ...state.sameBefore].includes(one.name),
-        ),
-        same = secret ? state.sameBefore : state.same,
-        join = () => tie(same)
-      // The line runs through the names of the lower boxes, which therefore step to the right. So does what
-      // stands beside such a name, into the margin, so that it keeps its room.
-      const lower = plan.order.filter((name) => same.includes(name)).slice(1)
-      places.forEach(({ label, past }, i) => {
-        const indent = lower.includes(vars[i].name) ? 36 : 0,
-          beside = plan.past[i].y < plan.boxes[i].y
-        label.style.left = round(plan.left + indent) + 'px'
-        past.style.left = round(plan.past[i].x + (beside ? indent : 0)) + 'px'
-      })
-      if (next && tied !== same.join('\n')) replace(moves, bracket, arrival, join)
+      const isNews = !secret && state.same.join() !== state.sameBefore.join(),
+        says = [holder, ...same].join(' '),
+        draw = () => tie(same, holder, isNews)
+      if (next && tied !== says) replace(moves, ties, arrival, draw)
       else {
-        doAt(moves, 0, join)
-        moveTo(moves, bracket, { o: 1, y: 0 }, 0, motion.mark)
+        doAt(moves, 0, draw)
+        moveTo(moves, ties, { o: 1, y: 0 }, 0, motion.mark)
       }
-      tied = same.join('\n')
+      tied = says
       play(view, moves, instant)
       describe(view, n < 0 ? [] : traceWords({ ...state, same }, plan, isAnswered))
     }

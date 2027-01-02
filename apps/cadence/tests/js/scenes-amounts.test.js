@@ -477,6 +477,15 @@ function fit(name, boxes) {
   assert.equal(number(), '0')
   assert.deepEqual(sim.words('.sc-sim-before'), ['before: 1,000', 'empty after 20 minutes'])
 
+  // A tank is drawn up to its brim if the level comes near it. Far below it, the curve would be squashed.
+  const axisOf = (change) => {
+    const stocks = [{ k: 'x', label: 'Water', start: 0, min: 0, max: 100, change }],
+      tank = draw({ ...queue, stocks, vars: [], steps: steps({ run: true }) })
+    tank.go(0)
+    return Math.max(...tank.words('.sc-amount-tick').map(Number))
+  }
+  assert.deepEqual([axisOf('0.9'), axisOf('2')], [30, 100], 'levels of 27 and of 60, in a tank for 100')
+
   // Money stands in front of a number, also of a debt. Other units stand behind it. A debt hangs from zero,
   // and is no more exact than savings are.
   const debt = draw({

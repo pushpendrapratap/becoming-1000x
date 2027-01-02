@@ -206,6 +206,11 @@ console.log('PASS a formula becomes one MathML element, whatever it is, and can 
       ['', 'mortal@0'],
       ['', 'Socrates is'],
     ],
+    'one and many': [
+      ['1 hour gives 12 bowls', '6 baskets cost 12 bowls', '1 basket costs 2 bowls'],
+      ['6 baskets cost', '1 2'],
+      ['12 bowls', 'basket costs bowls'],
+    ],
   }
   for (const [name, [texts, changed, stays]] of Object.entries(cases)) {
     const lines = linesOf(...texts).slice(1)
@@ -511,6 +516,47 @@ console.log('PASS the learner can take over the dot and the sliders, and a step 
   )
 }
 console.log('PASS a scene can be heard, step by step')
+
+// ---- The value of the dot makes way for the number at which a mark stands
+{
+  const marks = [{ k: 'm', label: 'Her own cost', x: 2 }, { k: 'half', label: 'Half', y: 0.5 }, { k: 'later', label: 'Later', x: 1 }] // prettier-ignore
+  const at = (x) => ({ at: { curve: 'gain', x } })
+  const view = draw({
+    kind: 'plot',
+    title: 't',
+    x: { label: 'price', min: 0.5, max: 2.5 },
+    y: { label: 'gain', min: -0.6, max: 1.6 },
+    curves: [{ k: 'gain', label: 'gain', expr: '2 - x' }],
+    marks,
+    steps: [{ show: ['gain', 'm', 'half'], ...at(1.9) }, ...[1.96, 2, 1.61, 1.05].map(at)],
+  })
+  const number = (shown) => view.all('.sc-plane-tick').find((tick) => tick.textContent === shown),
+    isSeen = (shown) => number(shown).style.visibility !== 'hidden'
+  /** The left and right edge, and the upper and lower one, of a value beside an axis. */
+  const plate = (n) => {
+    const group = view.all('.sc-plot-plate')[n],
+      [x, y] = group.getAttribute('transform').match(/-?[\d.]+/g).map(Number)
+    return { left: x, right: x + Number(group.children[0].getAttribute('width')), top: y, bottom: y + 38 }
+  }
+  const dotAt = () => Number(view.all('.sc-plot-point')[0].getAttribute('cx'))
+
+  view.apply(0, true)
+  assert.ok(isSeen('2.0'), 'the number of the mark stays')
+  const two = Number(number('2.0').getAttribute('x')) - (widthOf('2.0') * 25) / 2
+  assert.ok(plate(0).right <= two, `and nothing covers it: ${plate(0).right} ≤ ${two}`)
+  assert.ok(plate(0).right >= dotAt() + 8, 'the value still lies under its dot')
+  view.apply(1, true)
+  assert.ok(!isSeen('2.0'), 'very near it, only one of the two has room')
+  view.apply(2, true)
+  const middle = (plate(0).left + plate(0).right) / 2
+  assert.ok(Math.abs(middle - dotAt()) < 0.5, 'at the mark itself, the value says it')
+  view.apply(3, true)
+  assert.ok(isSeen('0.5'), 'the same holds for a level')
+  assert.ok(plate(1).top >= Number(number('0.5').getAttribute('y')) + 2)
+  view.apply(4, true)
+  assert.ok(!isSeen('1.0'), 'a mark that is not there yet keeps no number')
+}
+console.log('PASS the value of the dot makes way for the number of a mark')
 
 // ---- The worst case: as many things as the checker lets pass, with names as long as it asks for
 {
