@@ -1,5 +1,5 @@
 /* Styles for today.js: the next step, and every chapter with its four marks. Also the rows with these
-   marks on the page of a chapter. Colours have names in theme.css. */
+   marks on the page of a chapter. At the end come the figures and spoken answers of extras.js and oral.js. Colours have names in theme.css. */
 
 #panel:has(#today) {
   padding: 22px 26px 16px;
@@ -269,4 +269,17 @@
 #panel .td-hint {
   margin-top: 12px;
   text-align: center;
+}
+
+/* ---- Figures and spoken answers. They have no sheet of their own, because an edition that
+   was imported earlier names its sheets itself, and would not load a new one. */
+/* A figure alone is shown whole. Its frame is 56vh high, less the space around the figure. */
+#panel .gallery:not(.zoom) > svg {
+  max-height: calc(56vh - 26px);
+}
+#oralStatus + .alternative {
+  margin: 10px 0 14px;
+}
+.continueReview {
+  margin-left: auto; /* in a line of its own it stays where the main button always is */
 }

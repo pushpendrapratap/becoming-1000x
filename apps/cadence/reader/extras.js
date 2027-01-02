@@ -6,16 +6,40 @@ function panel(title, html, wide = false, readOnly = false, lessonView) {
   // Browsing coverage should not write new defaults into an older progress file.
   if (readOnly && !playing && !loading) quiet()
   else pause()
+  const pressed = focusedAction()
   dlg.classList.toggle('wide', wide === true)
   dlg.classList.toggle('theater', wide === 'theater')
+  dlg.setAttribute('aria-label', title)
   $('panel').innerHTML =
     '<div class="row"><div class="label">' +
     esc(title) +
     '</div><button class="close" aria-label="Close" onclick="closePanel()">×</button></div>' +
     html
   if (!dlg.open) dlg.showModal()
+  else {
+    // The content with the focus is gone. Go on at the same button, or at the beginning of what is new.
+    const same = pressed && Array.from($('panel').querySelectorAll(STEADY)).find((b) => actOf(b) === pressed)
+    if (same && !same.disabled) same.focus({ preventScroll: true })
+    else focusText($('panel').querySelector?.('.label'))
+  }
   if (saveIssue) showSaveIssue()
   dlg.scrollTop = 0
+  if (timeIsUp) endSitting()
+}
+// What may be in the next panel again and then do the same, such as “next page” or a speed. An answer may
+// not: in the next question, the same place is a different answer.
+const STEADY = 'button:not(.answer),select'
+const actOf = (control) => control.getAttribute('onclick') || control.getAttribute('onchange')
+function focusedAction() {
+  const focus = document.activeElement
+  return $('panel').contains?.(focus) && focus.matches(STEADY) ? actOf(focus) : null
+}
+/** Put the keyboard, and with it VoiceOver, at the beginning of a text. It is no button, so it gets no ring. */
+function focusText(element) {
+  if (!element) return
+  element.tabIndex = -1
+  element.style.outline = 'none'
+  element.focus({ preventScroll: true })
 }
 function closePanel() {
   window.lessonClosed?.()
@@ -24,6 +48,7 @@ function closePanel() {
   dlg.close()
   if (saveIssue) showSaveIssue()
   draw()
+  if (timeIsUp) endSitting()
 }
 dlg.oncancel = (e) => {
   e.preventDefault()
@@ -32,6 +57,20 @@ dlg.oncancel = (e) => {
 const btn = (s, act, cls = 'ghost') => '<button class="' + cls + '" onclick="' + act + '">' + s + '</button>'
 const line = (s, detail, act) =>
   btn('<span>' + esc(s) + '</span><span>' + esc(detail) + '</span>', act, 'line')
+/** ‹ and ›. The arrow keys press them, so they work wherever these buttons are, and nowhere else. */
+function turnButtons(what, act, first = false, last = false) {
+  const turn = (n, sign, word, key, off) =>
+    '<button class="ghost ' + (n < 0 ? 'turnBack' : 'turnOn') + '" aria-label="' + word + what + '" title="' + word + what +
+    '  ' + key + '" onclick="' + act(n) + '"' + (off ? ' disabled' : '') + '>' + sign + '</button>'
+  return { back: turn(-1, '‹', 'Previous ', '←', first), on: turn(1, '›', 'Next ', '→', last) }
+}
+const enlargeButton = '<button class="ghost" id="enlarge" aria-pressed="false" onclick="enlarge()">Zoom in</button>'
+/** Enlarge the page or the figure: with its button, or with a click on the picture. */
+function enlarge() {
+  const large = $('panel').querySelector('.pdfpage,.gallery').classList.toggle('zoom')
+  $('enlarge').setAttribute('aria-pressed', String(large))
+  $('enlarge').textContent = large ? 'Zoom out' : 'Zoom in'
+}
 let pageNo = 1,
   returnPage = null
 function readExample() {
@@ -53,25 +92,27 @@ function page(p = cur().p, back = null) {
   if (book.code) return codeSource(p, back)
   pageNo = clamp(Number(p) || 1, 1, pageCount)
   returnPage = back
+  const turn = turnButtons('page', (n) => 'page(pageNo' + (n < 0 ? '-' : '+') + '1,returnPage)')
   panel(
     'Original PDF · ' + pageNo + ' of ' + pageCount,
     '<div class="row" style="margin:2px 0 10px"><div class="row">' +
-      btn('‹', 'page(pageNo-1,returnPage)') +
+      turn.back +
       '<input type="number" aria-label="Page" min="1" max="' +
       pageCount +
       '"  value="' +
       pageNo +
       '" onchange="page(this.value,returnPage)">' +
-      btn('›', 'page(pageNo+1,returnPage)') +
+      turn.on +
       '</div><div class="row">' +
       (back ? btn('‹ Back', 'returnPage()') : '') +
+      enlargeButton +
       (pageReading(pageNo) ? btn(icon('sound', 16) + ' Read page', 'sayText(pageReading(pageNo))') : '') +
       btn('Stop', 'stopSpeech()') +
       (bridge ? btn('Share', 'shareMoment()') : '') +
       (bridge
         ? btn('Open PDF ↗', "send('pdf')")
         : '<a href="' + pdfFile + '"  target="_blank">Open PDF</a>') +
-      '</div></div><div class="pdfpage" onclick="this.classList.toggle(\'zoom\')"><img alt="Page ' +
+      '</div></div><div class="pdfpage" onclick="enlarge()"><img alt="Page ' +
       pageNo +
       '" src="pages/' +
       pageNo +
@@ -119,6 +160,13 @@ function chapter(ch, today = false) {
 }
 function looks(ch = -1) {
   if (book.code) return codeStops(ch)
+  if (!stopIds.length)
+    return panel(
+      'Visual library',
+      '<h2>No visual stops</h2><p>This book is read from beginning to end without one. You can still look at every page.</p><div class="actions">' +
+        btn('Close', 'closePanel()') + btn('Open page ' + cur().p, 'page()', 'solid') + '</div>',
+    )
+  region(S.i) // has the outlines of all figures read by the time one is chosen
   let ids = stopIds.filter((i) => ch === -1 || A[i].ch === ch)
   const first = ids.find((i) => i > S.i)
   panel(
@@ -147,8 +195,14 @@ function looks(ch = -1) {
   )
   if (first !== undefined) $('look' + first).scrollIntoView({ block: 'nearest' })
 }
+let previewed = -1
 function preview(i) {
-  let q = A[i]
+  previewed = i
+  const q = A[i],
+    crops = q.crops || [],
+    at = stopIds.indexOf(i),
+    part = crops.length === 1 && region(i), // only the figure, as on the main screen
+    turn = turnButtons('visual', (n) => 'nextPreview(' + n + ')', at < 1, at === stopIds.length - 1)
   panel(
     'Visual preview · p. ' + q.p,
     '<h2>' +
@@ -157,14 +211,21 @@ function preview(i) {
       esc(q.focus) +
       '</p><div class="actions">' +
       btn('‹ All visuals', 'looks()') +
-      btn('Full page', 'page(' + q.p + ')') +
+      '<span>' + turn.back + ' ' + turn.on + '</span>' +
+      enlargeButton +
+      btn('Full page', 'page(' + q.p + ',()=>preview(' + i + '))') +
       btn('Play from here', 'jump(' + i + ',true)', 'solid') +
-      '</div><div class="gallery multi" style="max-height:56vh;margin-top:20px" onclick="this.classList.toggle(\'zoom\')">' +
+      '</div><div class="gallery' + (part ? '' : ' multi') + '" style="max-height:56vh;margin-top:20px" onclick="enlarge()">' +
       (q.fig ? '<img src="figures/' + q.fig + '.png" alt="Figure">' : '') +
-      q.crops.map(([n]) => '<img src="pages/' + n + '.webp" alt="Page ' + n + '">').join('') +
+      (part
+        ? cutOut('pages/' + q.p + '.webp', part, q.title)
+        : crops.map(([n]) => '<img src="pages/' + n + '.webp" alt="Page ' + n + '">').join('')) +
       '</div>',
     true,
   )
+}
+function nextPreview(n) {
+  preview(stopIds[stopIds.indexOf(previewed) + n])
 }
 /** A long sitting reads better in hours: "3 h 10 min". Short ones stay in minutes, as everywhere else. */
 function sittingTime(seconds) {
@@ -277,7 +338,8 @@ function settings() {
         .join('') +
       '</select><p class="summary" style="margin:12px 0">' +
       (sessionVoice
-        ? 'Mac voice is active for this session. ' + btn('Retry Heart', "sessionVoice='';settings()")
+        ? (heartLate ? 'A Mac voice reads until Heart is ready. ' : 'Mac voice is active for this session. ') +
+          btn('Retry Heart', "sessionVoice='';settings()")
         : S.voice === 'heart'
           ? 'The first play of a new passage may take a few seconds. Audio is generated and saved on this Mac.'
           : 'The system voice restarts the current passage when resumed.') +
@@ -293,7 +355,9 @@ function settings() {
       '</div>',
   )
 }
+let resumeAfter = false // the timer was opened while the course was playing
 function timerMenu() {
+  resumeAfter = playing
   panel(
     'Focus timer',
     '<h2>One sitting</h2><p class="summary">Pause at your current position when the timer runs out. Time spent looking at visuals counts too.</p><div class="choices">' +
@@ -304,17 +368,26 @@ function timerMenu() {
 function setTimer(v) {
   clearTimeout(timeout)
   alarm = v ? Date.now() + v * 60000 : 0
+  timeIsUp = false
   if (v)
     timeout = setTimeout(() => {
       alarm = 0
-      if (!dlg.open) {
-        pause()
-        toast('Focus time complete. Your place is saved.')
-      }
+      endSitting()
       stats()
     }, v * 60000)
   closePanel()
   if (v) toast('Timer set for ' + v + ' minutes')
+  if (resumeAfter) start()
+  resumeAfter = false
+}
+/** The sitting is over, also in a lesson or another panel: whatever speaks stops where it is. An answer that
+    is being recorded or checked is not cut off. panel() and closePanel() come back here after it. */
+let timeIsUp = false
+function endSitting() {
+  timeIsUp = oralBusy
+  if (timeIsUp) return
+  quietForOtherWindow()
+  toast('Focus time complete. Your place is saved.')
 }
 setInterval(() => {
   if (alarm) stats()
@@ -323,9 +396,9 @@ function help() {
   if (book.code) return codeHelp()
   panel(
     'Cadence',
-    '<h2>Eyes up on cue</h2><p>When you hear a page number, the book will wait. Inspect the visual and press Space. For multi-page examples, scroll inside the image.</p><h3>Keyboard</h3><p>Space &nbsp; Play, pause or continue<br>← / → &nbsp; Previous or next passage<br>R &nbsp; Replay this passage or cue<br>B &nbsp; Save or remove a bookmark<br>P &nbsp; Show the PDF page<br>Esc &nbsp; Close a panel</p><h3>What counts</h3><p class="summary">Use PDF to inspect all ' +
+    '<h2>Eyes up on cue</h2><p>When you hear a page number, the book will wait. Inspect the visual and press Space. For multi-page examples, scroll inside the image.</p><h3>Keyboard</h3><p>Space &nbsp; Play, pause or continue<br>← / → &nbsp; Previous or next passage, page or visual<br>R &nbsp; Replay this passage or cue<br>B &nbsp; Save or remove a bookmark<br>P &nbsp; Show the PDF page<br>Esc &nbsp; Close a panel</p><h3>Remembering</h3><p>Today shows your next step and what you have seen, tried, explained and remembered. Recall asks your questions again shortly before you would forget them.</p><h3>What counts</h3><p class="summary">Use PDF to inspect all ' +
       pageCount +
-      ' pages. Visual pauses highlight material to inspect. Only finished audio and confirmed stops count toward coverage. Tests and notes save locally. Coached or deferred answers return tomorrow. The examiner checks your explanation and a new case. Use Record answer or type, then check the transcript before submitting.</p><div class="actions">' +
+      ' pages. Visual pauses highlight material to inspect. Only finished audio and confirmed stops count toward coverage. Tests and notes save on this Mac. Coached or deferred answers return tomorrow. The examiner checks your explanation and a new case. Use Record answer or type, then check the transcript before submitting.</p><div class="actions">' +
       btn('Visual library', 'looks()') +
       btn('Listening plan', 'week()') +
       btn('Got it', 'closePanel()', 'solid') +
@@ -421,13 +494,6 @@ function question() {
     body,
   )
   focusText($('panel').querySelector?.('.question'))
-}
-/** Put the keyboard, and with it VoiceOver, at the beginning of a text. It is no button, so it gets no ring. */
-function focusText(element) {
-  if (!element) return
-  element.tabIndex = -1
-  element.style.outline = 'none'
-  element.focus({ preventScroll: true })
 }
 function answer(k) {
   if (session.answered || !session.order.includes(k)) return
@@ -626,17 +692,15 @@ function completeChapter() {
   else advance()
 }
 document.addEventListener('keydown', (e) => {
-  if (e.key === ' ' && e.target.matches('#zoom,#saveWarning button,#voiceOffer button')) return
+  if (e.key === ' ' && e.target.closest?.('button,a,summary')) return // it presses them, as everywhere else
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key // Caps Lock changes no shortcut
   if (e.altKey || e.metaKey || e.ctrlKey || e.target.matches('input:not([type=range]),textarea,select'))
     return
   if (dlg.open) {
     if (window.lessonKey?.(e)) return // lesson.js: the keys of the lesson player
     if (window.Recall?.key(e) || window.Today?.key(e)) return // recall.js and today.js
-    // Other wide panels have no pages to turn.
-    if ($('panel').querySelector('.pdfpage') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
-      page(pageNo + (e.key === 'ArrowLeft' ? -1 : 1), returnPage)
-      return
-    }
+    if (key === 'ArrowLeft') return $('panel').querySelector('.turnBack')?.click()
+    if (key === 'ArrowRight') return $('panel').querySelector('.turnOn')?.click()
     // Press the button itself: tests, offline cases and file practice each handle their own answers.
     const choice = /^[123]$/.test(e.key) && !e.repeat && dlg.querySelectorAll('.answer')[e.key - 1]
     if (choice && !choice.disabled && choice.offsetParent !== null) choice.click()
@@ -650,7 +714,7 @@ document.addEventListener('keydown', (e) => {
     p: () => page(),
     b: mark,
     '?': help,
-  }[e.key]
+  }[key]
   if (fn) {
     e.preventDefault()
     if (!e.repeat) fn()
@@ -762,7 +826,7 @@ function lab() {
             '"></b></label>',
         )
         .join('') +
-      '<div class="feedback" id="calculation"></div><div class="actions">' +
+      '<div class="feedback" id="calculation" role="status"></div><div class="actions">' +
       btn('Reset values', 'lab()') +
       btn('Back to visual', 'closePanel()', 'solid') +
       '</div>',
