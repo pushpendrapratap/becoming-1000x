@@ -1209,9 +1209,22 @@ class TutorTests(unittest.TestCase):
         ):
             self.assertEqual(read(text), text)
             self.assertEqual(read(text.replace("\\", r"\\")), text, "written as JSON wants it")
+        # Each alone, without another command that shows what is meant.
+        for text in (
+            r"A^\top b", r"x^{\top} y", r"$\top$", r"(\top)", r"a \nmid b", r"if $a \nmid b$", r"x \nleq y", r"x \ngeq 2",
+            r"x \not= y", r"$\not\in S$", r"a\not\in S", r"\triangle ABC", r"\top \vdash p", r"p \nmid n and p \leq 2",
+        ):
+            self.assertEqual(read(text), text)
         # In code these are a name after a tab or a line break.
-        for text in (r"x := 1\n\text := path.Ext(x)", r"{\n\to := 2\n}", r"a = 1\nu = 2\ne = 3", r"\treturn a\n", r"\ttop = 1\nnot a"):
-            self.assertEqual(read(text), text.replace(r"\n", "\n").replace(r"\t", "\t"))
+        for code in (
+            "x := 1\n\text := path.Ext(x)", "{\n\to := 2\n}", "a = 1\nu = 2\ne = 3", "\treturn a\n", "\ttop = 1\nnot a",
+            "lo = 0\nmid = 3", "f(a) \nmid = len(a) // 2", "a = [1]\nmid: int = 0", "x\nmid, y", "n = 1\nleq = a <= n",
+            "\top := <-queue", "\top->next = NULL;", "{\n\top.Run()\n\top++\n}", "case ADD:\n\top = '+'", "rate = 1\not = 2",
+        ):
+            self.assertEqual(read(json.dumps(code)[1:-1]), code)
+        # A formula beside the code shows that some of it is TeX, and the code still reads as it was written.
+        for code in ("lo = 0\nmid = 3", "\top := table[t]\n\top.Run()"):
+            self.assertEqual(read(r"\sqrt{n} steps: " + json.dumps(code)[1:-1]), r"\sqrt{n} steps: " + code)
 
     # ---- narration of a lesson
 
