@@ -27,7 +27,7 @@ from typing import NamedTuple
 import paths
 import vllm_course
 import walkthrough
-from edition import Question, QuestionBanks, edition_html, write_script
+from edition import Question, QuestionBanks, edition_html, sweep_abandoned, write_script
 from repo_files import (
     MAX_FILE,
     Skipped,
@@ -75,6 +75,7 @@ def install(location, library=None, branch=""):
     """Add the repository to the library unless it is there already. Returns its key."""
     library = library or paths.LIBRARY
     library.mkdir(parents=True, exist_ok=True)
+    sweep_abandoned(library, ".building-")
     skipped = Skipped()
     title, revision, entries = open_repository(location, skipped, branch)
     files, source, key = read_source(title, revision, entries, skipped)

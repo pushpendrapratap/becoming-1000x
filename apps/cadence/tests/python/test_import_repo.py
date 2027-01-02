@@ -444,6 +444,15 @@ class ImportRepoTests(unittest.TestCase):
         book = read_script(self.install() / "book.js")
         self.assertLess(max(len(line) for ref in book["refs"][1:] for line in ref["excerpt"]), 603)
 
+    def test_folders_of_killed_imports_are_removed(self):
+        (self.repo / "main.py").write_text("def run(job):\n    return submit(job)\n")
+        old, running = self.library / ".building-old", self.library / ".building-now"
+        for folder in (old, running):
+            folder.mkdir(parents=True)
+        os.utime(old, (0, 0))
+        self.install()
+        self.assertEqual((old.exists(), running.exists()), (False, True))
+
     def test_names_in_indented_trailers(self):
         message = (
             "Squash\n\n    Co-authored-by: Bob Sample <bob@example.com>\n"
