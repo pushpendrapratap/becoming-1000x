@@ -1,1 +1,602 @@
-/* Styles for scenes-amounts.js. Sizes are in stage units, as in scenes.css. */
+/* Styles for scenes-amounts.js. Sizes are in stage units, as in scenes.css. Nothing here is smaller than
+   24, because a small window shows the stage at two thirds of its size.
+
+   A thing has its colour in --sc-tone. What it did before, or what is not being talked about, has the same
+   colour mixed with the green of the stage, never less opacity, so that it stays easy to read. */
+
+/* ---- What all three kinds share */
+.sc-badge {
+  flex: none;
+  overflow: visible;
+  fill: var(--sc-tone, var(--sc-soft));
+}
+.sc-amount-tick {
+  fill: var(--sc-soft);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.sc-amount-ask {
+  position: absolute;
+  overflow: hidden;
+  font-size: 29px;
+  line-height: 36px;
+}
+.sc-amount-ask.sc-amount-trouble {
+  color: var(--sc-ink);
+  font:
+    600 27px/36px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+}
+.sc-amount-control {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.sc-amount-control .sc-control-head {
+  gap: 16px;
+  margin-bottom: 8px;
+  font-size: 26px;
+  line-height: 30px;
+}
+.sc-amount-control .sc-control-head b {
+  flex: none;
+  font-size: 30px;
+}
+/* Gold, because the lesson has just moved this slider and talks about it. */
+.sc-amount-control.sc-now {
+  --sc-thumb: var(--sc-gold);
+}
+.sc-amount-control.sc-now input {
+  --sc-thumb: var(--sc-gold);
+}
+.sc-amount-control.sc-now .sc-control-head b {
+  color: var(--sc-gold);
+}
+
+/* ---- sim */
+.sc-sim {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.sc-sim path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.sc-sim-now {
+  stroke: color-mix(in srgb, var(--sc-soft) 55%, var(--sc-bg));
+  stroke-width: 2;
+}
+.sc-sim .sc-sim-area {
+  fill: color-mix(in srgb, var(--sc-tone) 14%, transparent);
+}
+.sc-sim-curve {
+  stroke: var(--sc-tone);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.sc-sim-ghost,
+.sc-sim-was {
+  stroke: color-mix(in srgb, var(--sc-tone) 62%, var(--sc-bg));
+  stroke-width: 3;
+  stroke-dasharray: 3 10;
+  stroke-linecap: round;
+}
+.sc-sim-link {
+  stroke: color-mix(in srgb, var(--sc-tone) 62%, var(--sc-bg));
+  stroke-width: 2;
+}
+.sc-sim .sc-sim-tank {
+  fill: color-mix(in srgb, var(--sc-tone) 7%, #0c2d27);
+}
+.sc-sim .sc-sim-liquid {
+  fill: color-mix(in srgb, var(--sc-tone) 42%, var(--sc-bg));
+}
+.sc-sim-surface {
+  stroke: var(--sc-tone);
+  stroke-width: 6;
+}
+.sc-sim-wall {
+  stroke: color-mix(in srgb, var(--sc-tone) 62%, var(--sc-bg));
+  stroke-width: 3;
+}
+.sc-sim-trace {
+  stroke: var(--sc-ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.sc-sim .sc-sim-head {
+  fill: var(--sc-tone);
+  stroke: var(--sc-bg);
+  stroke-width: 3;
+}
+.sc-sim .sc-sim-broken {
+  fill: none;
+  stroke: var(--sc-ink);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.sc-sim-word {
+  fill: var(--sc-ink);
+  font-size: 25px;
+  font-weight: 650;
+}
+.sc-sim-readout {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.sc-sim-name {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 27px;
+  line-height: 1.1;
+}
+.sc-sim-number {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: var(--sc-soft);
+  font-size: 24px;
+  white-space: nowrap;
+}
+.sc-sim-number b {
+  color: var(--sc-ink);
+  font-size: 40px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
+}
+.sc-sim-before {
+  min-height: 32px;
+  color: var(--sc-soft);
+  font-size: 26px;
+  line-height: 32px;
+}
+/* One amount alone has the whole height for itself: its number is what the picture is about. */
+.sc-sim-alone .sc-sim-name {
+  font-size: 31px;
+}
+.sc-sim-alone .sc-sim-number {
+  display: block;
+  margin: 6px 0 10px;
+  font-size: 28px;
+}
+.sc-sim-alone .sc-sim-number b {
+  display: block;
+  font-size: 74px;
+  line-height: 1.05;
+  letter-spacing: -2px;
+}
+.sc-sim-clock {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 29px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 40px;
+  white-space: nowrap;
+}
+/* What the dotted lines are. It takes its room from the start, so that nothing moves when it appears. */
+.sc-sim-key {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--sc-soft);
+  font-size: 24px;
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity var(--sc-enter);
+}
+.sc-sim-key::before {
+  width: 40px;
+  border-top: 4px dotted var(--sc-soft);
+  content: '';
+}
+.sc-sim-key.sc-sim-has {
+  opacity: 1;
+}
+.sc-sim-play {
+  position: absolute;
+  padding: 0;
+  border: 3px solid color-mix(in srgb, var(--sc-mint) 60%, var(--sc-bg));
+  border-radius: 50%;
+  background: var(--sc-box);
+  cursor: pointer;
+}
+.sc-sim-play:hover {
+  border-color: var(--sc-mint);
+}
+.sc-sim-play:focus-visible {
+  outline: 3px solid var(--sc-gold);
+  outline-offset: 3px;
+}
+.sc-sim-play svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--sc-mint);
+  stroke: var(--sc-mint);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sc-sim-track {
+  position: absolute;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.sc-sim-track::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 8px;
+  /* The time that has passed is brighter than the time that is still to come. */
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--sc-mint) 70%, var(--sc-bg)) var(--sc-part, 0%),
+    rgba(250, 249, 244, 0.2) 0
+  );
+}
+.sc-sim-track::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  margin-top: -10px;
+  border: 3px solid var(--sc-bg);
+  border-radius: 50%;
+  background: var(--sc-mint);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  appearance: none;
+  -webkit-appearance: none;
+}
+.sc-sim-track:focus-visible {
+  outline: 3px solid var(--sc-gold);
+  outline-offset: 2px;
+}
+
+/* ---- scale */
+.sc-scale {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.sc-scale path {
+  fill: none;
+}
+/* What is not in the picture now. Everything here arrives and leaves in the same way. */
+.sc-scale-bar,
+.sc-scale-tag,
+.sc-scale-aside,
+.sc-scale-ratio,
+.sc-scale-note,
+.sc-scale-hint {
+  opacity: 0;
+  transition: opacity var(--sc-leave);
+}
+.sc-scale-bar.sc-scale-seen,
+.sc-scale-tag.sc-scale-seen,
+.sc-scale-aside.sc-scale-seen,
+.sc-scale-ratio.sc-scale-seen,
+.sc-scale-note.sc-scale-seen,
+.sc-scale-hint.sc-scale-seen {
+  opacity: 1;
+  transition-duration: var(--sc-enter);
+}
+.sc-scale-line,
+.sc-scale-axis {
+  stroke: color-mix(in srgb, var(--sc-soft) 70%, var(--sc-bg));
+  stroke-width: 3;
+}
+.sc-scale-fine,
+.sc-scale-ticks {
+  stroke: color-mix(in srgb, var(--sc-soft) 42%, var(--sc-bg));
+  stroke-width: 2;
+}
+.sc-scale-tenth {
+  stroke: color-mix(in srgb, var(--sc-soft) 70%, var(--sc-bg));
+  stroke-width: 2.5;
+}
+.sc-scale-power {
+  fill: var(--sc-soft);
+  font-size: 24px;
+}
+.sc-scale .sc-scale-bar {
+  fill: color-mix(in srgb, var(--sc-tone) 42%, var(--sc-bg));
+  stroke: var(--sc-tone);
+  stroke-width: 3;
+}
+.sc-scale-aside {
+  fill: var(--sc-ink);
+  font-size: 25px;
+}
+.sc-scale-tag {
+  position: absolute;
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  font-size: 28px;
+  line-height: 38px;
+  white-space: nowrap;
+}
+.sc-scale-tag b {
+  font-size: 32px;
+}
+.sc-scale-ratio {
+  position: absolute;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font-size: 78px;
+  font-weight: 700;
+  line-height: 84px;
+  letter-spacing: -2px;
+  white-space: nowrap;
+}
+.sc-scale-ratio svg {
+  flex: none;
+  fill: none;
+  stroke: var(--sc-soft);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sc-scale-note {
+  position: absolute;
+  color: var(--sc-soft);
+  font-size: 26px;
+  line-height: 42px;
+  text-align: right;
+  white-space: nowrap;
+}
+.sc-scale-hint {
+  position: absolute;
+  color: var(--sc-soft);
+  font-size: 24px;
+  line-height: 30px;
+  text-align: right;
+}
+.sc-scale-trace {
+  stroke: color-mix(in srgb, var(--sc-ink) 75%, var(--sc-bg));
+  stroke-width: 2.5;
+  stroke-dasharray: 5 7;
+  stroke-linecap: round;
+}
+/* Gold: this is the distance that is being talked about. */
+.sc-scale-way {
+  stroke: var(--sc-gold);
+  stroke-width: 8;
+}
+.sc-scale-lead {
+  stroke: color-mix(in srgb, var(--sc-soft) 42%, var(--sc-bg));
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity var(--sc-enter);
+}
+.sc-scale-dot {
+  fill: color-mix(in srgb, var(--sc-soft) 70%, var(--sc-bg));
+  stroke: var(--sc-bg);
+  stroke-width: 3;
+  opacity: 0;
+  transition: opacity var(--sc-enter);
+}
+.sc-scale-dot.sc-scale-chosen {
+  fill: var(--sc-tone);
+}
+.sc-scale-lead.sc-scale-chosen {
+  stroke: var(--sc-tone);
+}
+.sc-scale-lead.sc-on,
+.sc-scale-dot.sc-on {
+  opacity: 1;
+}
+.sc-scale-name {
+  position: absolute;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--sc-soft);
+  font: inherit;
+  font-size: 25px;
+  line-height: 27px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--sc-enter);
+}
+.sc-scale-name.sc-on {
+  visibility: visible;
+  opacity: 1;
+}
+.sc-scale-name.sc-scale-chosen {
+  color: var(--sc-tone);
+  font-weight: 650;
+}
+.sc-scale-name:hover {
+  background: var(--sc-box);
+  color: var(--sc-ink);
+}
+.sc-scale-name:focus-visible {
+  outline: 3px solid var(--sc-gold);
+  outline-offset: 2px;
+}
+
+/* ---- dist */
+.sc-dist {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity var(--sc-leave);
+}
+.sc-dist.sc-dist-seen {
+  opacity: 1;
+  transition-duration: var(--sc-enter);
+}
+/* A group that was not shown yet is a part of the crowd like any other: no colour, no shape. */
+.sc-dist-group path {
+  fill: color-mix(in srgb, var(--sc-soft) 62%, var(--sc-bg));
+  stroke: transparent;
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+  transition:
+    fill var(--sc-mark),
+    stroke var(--sc-mark);
+}
+.sc-dist-known path {
+  fill: var(--sc-tone, var(--sc-mint));
+}
+.sc-dist-quiet path {
+  fill: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 62%, var(--sc-bg));
+}
+/* Left of the line: not counted, so only the outline is left. */
+.sc-dist-group .sc-dist-left {
+  fill: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 12%, var(--sc-bg));
+  stroke: color-mix(in srgb, var(--sc-tone, var(--sc-mint)) 72%, var(--sc-bg));
+}
+.sc-dist-axis,
+.sc-dist-track,
+.sc-dist-name {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--sc-leave),
+    visibility 0s var(--sc-leave);
+}
+.sc-dist-piled .sc-dist-axis,
+.sc-dist-piled .sc-dist-track,
+.sc-dist-piled .sc-dist-name {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--sc-enter);
+}
+.sc-dist-floor {
+  fill: none;
+  stroke: color-mix(in srgb, var(--sc-soft) 70%, var(--sc-bg));
+  stroke-width: 3;
+}
+.sc-dist-line {
+  fill: none;
+  stroke: var(--sc-ink);
+  stroke-width: 4;
+  opacity: 0;
+  transition: opacity var(--sc-mark);
+}
+.sc-dist-mean {
+  stroke-dasharray: 12 8;
+}
+.sc-dist-median {
+  stroke-dasharray: 2 9;
+  stroke-linecap: round;
+}
+.sc-dist-flag {
+  fill: var(--sc-ink);
+  font-size: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--sc-mark);
+}
+.sc-dist-line.sc-dist-seen,
+.sc-dist-flag.sc-dist-seen {
+  opacity: 1;
+}
+.sc-dist-line.sc-now {
+  stroke: var(--sc-gold);
+}
+.sc-dist-line.sc-dist-idle {
+  stroke: color-mix(in srgb, var(--sc-soft) 60%, var(--sc-bg));
+  stroke-width: 3;
+}
+.sc-dist-flag.sc-dist-idle {
+  fill: var(--sc-soft);
+  font-size: 24px;
+  font-weight: 400;
+}
+.sc-dist-name,
+.sc-dist-each {
+  position: absolute;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--sc-soft);
+  font-size: 25px;
+  line-height: 34px;
+  white-space: nowrap;
+}
+.sc-dist-name {
+  justify-content: flex-end;
+}
+.sc-dist-head,
+.sc-dist-result {
+  position: absolute;
+  opacity: 0;
+  transition: opacity var(--sc-leave);
+}
+.sc-dist-head.sc-dist-seen,
+.sc-dist-result.sc-dist-seen {
+  opacity: 1;
+  transition-duration: var(--sc-enter);
+}
+.sc-dist-count {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  height: 86px;
+  font-size: 27px;
+  line-height: 1.08;
+}
+.sc-dist-count b {
+  font-size: 60px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1px;
+}
+.sc-dist-many .sc-dist-count {
+  gap: 9px;
+  font-size: 24px;
+}
+.sc-dist-many .sc-dist-count b {
+  font-size: 50px;
+}
+.sc-dist-counted {
+  height: 36px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 36px;
+  white-space: pre;
+}
+.sc-dist-result {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--sc-soft);
+  font-size: 26px;
+  line-height: 1.16;
+}
+.sc-dist-result b {
+  flex: none;
+  color: var(--sc-ink);
+  font-size: 84px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -3px;
+}
+.sc-dist-trace,
+.sc-dist-edge {
+  fill: none;
+  stroke: var(--sc-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.sc-dist-edge {
+  stroke: var(--sc-bg);
+  stroke-width: 9;
+}
