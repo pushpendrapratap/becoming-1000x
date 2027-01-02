@@ -66,7 +66,7 @@ def repeats(text, known):
 
 ON_THE_PAGE = re.compile(
     r"""\b(?:listing|figure|fig|table|chapter|page|excerpt|example|equation)s?\.?\ [A-Z]?\d
-      |\bappendix\ [A-Z\d]\b
+      |\b(?:appendix|column|row)\ (?:\d|(?-i:[A-Z])\b)
       |\bsections?\ \d+\.\d
       |\b(?:this|the|next|last|previous|following|preceding)
         \ (?:listing|figure|diagram|chapter|excerpt|passage|paragraph|author)s?\b
@@ -127,7 +127,10 @@ CODE = re.compile(
       |\w\.(?:java|py|js|md|sh|json|ya?ml|xml|txt|properties|scala)\b""",
     re.X,
 )
-NUMBER = re.compile(r"(?<![\w-])\d")  # a detail of one example
+# A detail of one example, such as "40 messages" or "the fourth message".
+NUMBER = re.compile(
+    r"(?<![\w-])\d|\b(?:third(?!-|\ part)|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b", re.I
+)
 
 
 def has_loose_pronoun(text):

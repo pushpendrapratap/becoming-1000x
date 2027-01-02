@@ -74,7 +74,7 @@ class RewriteTests(unittest.TestCase):
             )
         banks.write(self.folder)
         write_script(self.folder / "book.js", "book", self.book)
-        meta = dict(title="Bees", generated=self.book["generated"])
+        meta = dict(title="Bees", pages=7, generated=self.book["generated"])
         (self.folder / "meta.json").write_text(json.dumps(meta))
         for name in ("index.html", "pages.js"):
             (self.folder / name).write_text("")

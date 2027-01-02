@@ -20,7 +20,7 @@ import pdf_questions
 from edition import Question
 from import_pdf import write_tests
 from pdf_questions import write_questions
-from question_rules import flaw
+from question_rules import NUMBER, flaw
 
 FOREST = "Coastal forests protect the shoreline because their roots hold the loose sand together."
 MARSH = "Salt marshes store more carbon than most forests when the tide leaves fresh mud behind."
@@ -134,6 +134,16 @@ class TextTests(unittest.TestCase):
         for q in self.ask(*HIVE):
             self.assertNotRegex(" ".join(map(str, q)), r"Figure|chapter \d|smoker")
 
+    def test_a_place_in_an_example_or_a_table_is_no_answer(self):
+        example = (
+            "If the scouts of a swarm agree on a tree, the fourth scout leads the swarm to its new home."
+            " If the bees of a hive are counted at the entrance, column B shows the size of the colony."
+        )
+        for q in self.ask(*HIVE, (9, example)):
+            self.assertNotRegex(" ".join(map(str, q)), r"fourth scout|[Cc]olumn B")
+        # A third party is somebody, not the third of something.
+        self.assertFalse(NUMBER.search("A third-party hive, and a hive from a third party"))
+
     def test_sentences_of_other_tests_are_not_asked_about_again(self):
         first = self.ask(*HIVE)
         again = self.ask(*HIVE, avoid=[q.reason for q in first])
@@ -226,6 +236,8 @@ class RuleTests(unittest.TestCase):
             ("points at the page", dict(prompt="Why does the smoker in figure 4.2 calm the bees?")),
             ("points at the page", dict(prompt="According to the text, why does the queen leave?")),
             ("points at the page", dict(answer="The cells in figure 4.2 are still closed")),
+            ("points at the page", dict(wrong="The winter stores in column B are empty")),
+            ("points at the page", dict(other="Appendix A explains what they bring her")),
             ("is not a question", dict(prompt="The old queen leaves the hive first.")),
             ("asks for a fact", dict(prompt="Who first saw the old queen leave the hive?")),
             ("asks for a fact", dict(prompt="Is the old queen the first to leave the hive?")),
