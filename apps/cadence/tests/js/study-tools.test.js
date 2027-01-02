@@ -191,7 +191,7 @@ async function main() {
   await check(
     'one enormous line does not freeze the file viewer',
     `
-    const [name] = named.keys()
+    const [name] = named().keys()
     $('sourceView').querySelector = () => ({ offsetTop: 0 })
     files[0].size = 3
     showing = { i: 0, n: 2, lines: ['a'.repeat(100000), name + ' (1)', 'b'.repeat(100000)] }

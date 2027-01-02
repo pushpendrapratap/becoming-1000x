@@ -141,6 +141,7 @@
           document.getElementById('scenes').append(section)
 
           const view = Scenes.draw(host, scene, {
+            tones: Scenes.tones(lesson),
             images: (item) => (item === 2 ? [samplePage] : []),
             open: (at) => (say.textContent = 'Would open file ' + at.file + ' at line ' + at.line + '.'),
             part: (key) => (say.textContent = 'Would open the part ' + key + '.'),
