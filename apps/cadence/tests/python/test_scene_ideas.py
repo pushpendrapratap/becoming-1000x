@@ -436,10 +436,13 @@ class PassageTests(Case):
 
     def test_marks(self):
         quote = self.FERRY[:118]
-        # Words that were left out in the middle are underlined as well.
-        marks = ["nobody spoke of it.", "laid for four every evening", "laid for the whole family"]
+        # Words that a tutor left out in the middle are underlined as well, and a word that it changed is put right.
+        marks = ["nobody spoke of it.", "laid for four every evening", "the table was set for four", "laid for the whole family"]
         scene = self.kept(self.passage(quote, *marks), "“laid for the whole family” are not in the quote")
-        self.assertEqual([mark["words"] for mark in scene["marks"]], ["Nobody spoke of it.", "laid for four, as it had been every evening"])
+        self.assertEqual(
+            [mark["words"] for mark in scene["marks"]],
+            ["Nobody spoke of it.", "laid for four, as it had been every evening", "the table was laid for four"],
+        )
         for at, words in ((0, "We"), (33, "laid for four")):
             self.assertEqual(self.kept(self.passage(quote, words))["marks"][0]["at"], at)
         scene = self.passage(quote, *["evening"] * 6)

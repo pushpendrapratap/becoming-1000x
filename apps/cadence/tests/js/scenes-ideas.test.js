@@ -27,7 +27,8 @@ const copy = (value) => JSON.parse(JSON.stringify(value))
 const sample = (kind, n = 0) => copy(samples.scenes.filter((scene) => scene.kind === kind)[n])
 const sum = (numbers) => numbers.reduce((total, n) => total + n, 0)
 
-// The same numbers in every run, so that a failure can be seen again.
+// The same numbers in every run, so that a failure can be seen again. The parts below that need them begin anew,
+// so that one more check in one part does not change the others.
 let seed = 11
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const upTo = (n) => Math.floor(random() * (n + 1))
@@ -245,6 +246,9 @@ function checkTimeline(scene) {
       smallest = Math.min(smallest, ...[...plan.events.values()].map((thing) => thing.style.label))
     }
   }
+  // The name of a scale stands beside one of its numbers and needs room that the next number would take.
+  for (const unit of ['million years', 'generations of bees'])
+    checkTimeline({ ...timeline({ events: 4 }), title: unit, unit, from: -900, to: -100, events: [-800, -500, -450, -200].map((at, i) => ({ k: 'e' + i, at, label: 'Event ' + i })) }) // prettier-ignore
   assert.ok(flags > 40, 'a few moments stand on one line: ' + flags)
   assert.equal(smallest, SMALLEST, 'the fullest lines are among them')
 
@@ -292,6 +296,7 @@ function checkTimeline(scene) {
 console.log(`PASS ${samples.standing.length} arguments stand or fall by the same rule as in scene_ideas.py`)
 
 // ---- argument: every shape that a tree of parts can have
+seed = 11
 /** All shapes of trees with so many parts, each as the list of what the parts belong to. 0 is the claim. */
 function shapes(count) {
   const found = new Map()
@@ -356,12 +361,25 @@ function checkArgument(scene) {
     }
   // When every text is as long as it may be, a few crooked trees are too much. They lose the end of some texts,
   // and the page shows the whole text as a hint.
-  assert.ok(Math.min(...short) > 4 && short.length <= count / 20, `${short.length} of ${count} trees lose words`)
+  assert.ok(Math.min(...short) > 4 && short.length <= count / 12, `${short.length} of ${count} trees lose words`)
   // A scene that no checker has seen: far too much text, and still every box has its place.
   const scene = argument([0, 1, 2, 3, 4, 5, 6])
   for (const part of scene.parts) part.text = wordsOf(400)
   scene.claim.text = wordsOf(600)
   assert.equal(checkArgument(scene), false)
+  // Nothing is cut before its box is full, and never in the middle of a word. The claim is the last to lose any.
+  for (const [tree, length] of [[[0, 1, 2, 3, 3, 3, 2], 40], [[0, 1, 2, 3, 3, 3], 75]]) { // prettier-ignore
+    const crowded = argument(tree)
+    for (const part of crowded.parts) part.text = wordsOf(length)
+    crowded.claim.text = wordsOf(108)
+    assert.equal(checkArgument(crowded), false)
+    const { boxes } = Scenes.argumentLayout(crowded)
+    assert.equal(boxes.get('c').lines.join(' '), crowded.claim.text)
+    for (const { k, text } of crowded.parts) {
+      const shown = boxes.get(k).lines.join(' ').trim().split(' —')[0]
+      assert.ok(shown === text || (shown.length > length * 0.6 && (text + ' ').startsWith(shown.replace('…', ' '))), `“${text}” is shown as “${shown}”`) // prettier-ignore
+    }
+  }
   for (const scene of samples.scenes.filter(({ kind }) => kind === 'argument')) assert.ok(checkArgument(scene))
   console.log(`PASS ${count} shapes of arguments have room, ${count - short.length} of them for the longest texts, and no link runs through a part`)
 }
@@ -397,6 +415,8 @@ function checkArgument(scene) {
   assert.equal(without('r e r', 1), 'The claim still stands on 2 of 3 supports.')
   assert.equal(without('r o a', 2), 'An objection stands against the claim, and nobody answers it.')
   assert.equal(without('r o a', 1), 'The claim still stands on its only reason.')
+  assert.equal(without('r r o', 2), 'The claim still stands on both reasons.')
+  assert.equal(without('r r r o', 3), 'The claim still stands on all 3 reasons.')
   assert.equal(without('r r u', 2), 'The claim needs what it assumes. Without that it does not hold.')
   assert.equal(without('u', 0), 'The claim needs what it assumes. Without that it does not hold.')
   assert.equal(without('o', 0), 'The claim stands alone here.')
@@ -410,6 +430,7 @@ function checkArgument(scene) {
 console.log('PASS a learner can take parts of an argument away, and sees what still stands')
 
 // ---- passage: the notes in the margin
+seed = 11
 {
   const marks = Array.from({ length: 5 }, (_, i) => ({ k: 'm' + i, note: wordsOf(90) })),
     spots = (...ys) => new Map(ys.map((y, i) => ['m' + i, { x: 300, y }]))
@@ -504,9 +525,11 @@ console.log('PASS a passage is the quotation itself, its words are underlined li
   assert.deepEqual(focus(['a', 'b'], ['d', 'a'], ['d']), [1, 0, 3], 'the last one that a step names')
   assert.deepEqual(focus(['c'], ['a']), [2, 3], 'nobody skips a level, and in the end every level was seen')
   assert.deepEqual(Scenes.nestState({ levels, steps: [{ show: ['c'] }] }, 0).on, ['a', 'b', 'c', 'd'])
+  assert.deepEqual(Scenes.nestState({ levels, steps: [{ show: ['c'] }, { show: ['d'] }] }, 0).on, ['a', 'b', 'c'], 'nobody gets in without passing the outer levels')
 }
 
 // ---- nest: levels with the longest names
+seed = 11
 function nest(count, others, length = 32) {
   const levels = Array.from({ length: count }, (_, j) => ({ k: 'l' + j, label: wordsOf(length), note: wordsOf(60), ...(j && others && { also: Array.from({ length: others }, () => wordsOf(length)) }) })) // prettier-ignore
   return { kind: 'nest', title: count + ' levels', levels, steps: levels.map(({ k }) => ({ show: [k] })) }
@@ -589,6 +612,7 @@ function nest(count, others, length = 32) {
 console.log('PASS a learner can leave a level and come back, and the next step goes on where the lesson is')
 
 // ---- Every way leads to the same picture
+seed = 11
 const largest = [
   timeline({ events: 10, links: 6, close: 0.003 }),
   timeline({ events: 10, links: 6, lanes: 4, long: 0.8 }),
@@ -624,6 +648,7 @@ for (const scene of [...samples.scenes, ...largest]) {
 console.log(`PASS ${samples.scenes.length + largest.length} scenes look the same forwards, backwards, by a jump, in a hurry and without motion`)
 
 // ---- Damaged scenes
+seed = 11
 {
   const ODD = () => [undefined, null, true, 0, -1, 7.5, 1e9, 1e300, -1e300, '', ' ', '12', 'claim', 'x'.repeat(300), '<b>x</b>', '→😀', [], {}, [null], [[]], [{}], { k: 'a' }, { label: 'x' }] // prettier-ignore
   /** Every place in a scene where something stands: what holds it and the name by which it does. */

@@ -14,7 +14,7 @@
 // The first two need no page, so tests/js/scenes-ideas.test.js can check them in Node.
 ;(() => {
   const { list, text, isKey, limit, round, make, shape, place, arrowHead, axis, plain, decimalsOf } = Scenes.kit
-  const { still, motion, animate } = Scenes.kit
+  const { motion, animate } = Scenes.kit
   const W = Scenes.width,
     H = Scenes.height,
     EDGE = 48, // nothing but a background comes closer to the edge of the stage
@@ -772,7 +772,7 @@
       }
       view.stage.classList.toggle('sc-time-told', !!about)
       caption.classList.toggle('sc-time-quiet', !state.on.length)
-      if (!instant && !still()) caption.classList.add('sc-time-wait')
+      caption.classList.add('sc-time-wait') // until the playhead is there, which is at once when nothing moves
       say(view, heardTimeline(plan, state, told))
 
       const from = cursor ?? parts.from,
@@ -921,7 +921,7 @@
       attacked = (k) => kids.get(k).some(strikes)
     let plan = null
     // Only a scene that nobody checked has more words than fit. Then they are cut, and the page keeps them as a hint.
-    for (const longest of [Infinity, 60, 44, 30, 16])
+    for (const longest of [Infinity, 60, 52, 44, 37, 30, 16])
       for (const style of CARDS)
         // Cards with only a few letters on a line read badly, so they are taken only when nothing else fits.
         for (const thin of [16, 0]) if ((plan ??= arrange(style, longest, thin))) return { ...plan, claim, parts, style, weighed }
@@ -948,13 +948,27 @@
         boxes = new Map([[claim.k, { ...slab, x: EDGE, y, w: W - 2 * EDGE }]])
       for (const box of made.boxes) {
         const part = parts.find(({ k }) => k === box.k)
-        boxes.set(box.k, { ...box, lines: linesOf(part, box.w), lead: leadOf(part), x: box.x + EDGE, y: box.y + y + slab.h + zone + more, gap: box.gap || zone + more })
+        const lines = filled(part.text, linesOf(part, box.w).length, (words) => linesOf({ ...part, text: words }, box.w, Infinity))
+        boxes.set(box.k, { ...box, lines, lead: leadOf(part), x: box.x + EDGE, y: box.y + y + slab.h + zone + more, gap: box.gap || zone + more })
       }
       return { boxes, links: linksOf(boxes) }
 
-      /** A text that is not longer than `longest`. */
-      function cut(words) {
-        return words.length > longest ? words.slice(0, longest - 1).trimEnd() + '…' : words
+      /** A text that is not longer than `most`, and ends with a whole word. */
+      function cut(words, most = longest) {
+        return words.length > most ? words.slice(0, most).replace(/\s+\S*$/, '') + '…' : words
+      }
+      /** The lines of a text with as many of its words as `rows` lines have room for. `written` breaks it into lines. */
+      function filled(words, rows, written) {
+        const whole = written(words)
+        if (whole.length <= rows) return whole
+        let fits = 0,
+          over = words.length
+        while (over - fits > 1) {
+          const middle = Math.floor((fits + over) / 2)
+          if (written(cut(words, middle)).length <= rows) fits = middle
+          else over = middle
+        }
+        return written(cut(words, fits))
       }
       /** The claim: its name on the left, its words in the largest letters that need two lines, and a place for the verdict. */
       function slabOf() {
@@ -962,26 +976,29 @@
         for (const large of [42, 38, 34, 32, 30, 28]) {
           // The claim is larger than what belongs to it, but never so large that there is no room for that.
           if (large > size + 10 && large > 32) continue
-          const lines = wrap(cut(claim.text), (W - 2 * EDGE - 250) / large),
+          const written = (words) => even(words, (W - 2 * EDGE - 250) / large),
+            whole = written(claim.text).length,
+            // The verdict stands under the name, or at the end when there is only one line.
+            beside = whole < 2 && ems(claim.text) * large < W - 2 * EDGE - 250 - (judged ? 150 : 0)
+          if (large > 28 && (whole > 2 || (whole < 2 && !beside))) continue
+          // A claim that needs more than two lines in the smallest letters loses its end only if that gives room.
+          const lines = filled(claim.text, longest < Infinity ? 2 : 4, written),
             words = Math.max(1, lines.length) * Math.round(large * 1.2)
-          // The verdict stands under the name, or at the end when there is only one line.
-          const beside = lines.length < 2 && ems(claim.text) * large < W - 2 * EDGE - 250 - (judged ? 150 : 0)
-          if (large > 28 && (lines.length > 2 || (lines.length < 2 && !beside))) continue
-          return { k: claim.k, lines: lines.slice(0, 4), size: large, beside, h: Math.max(words, judged && !beside ? 70 : 0) + 28 }
+          return { k: claim.k, lines, size: large, beside, h: Math.max(words, judged && !beside ? 70 : 0) + 28 }
         }
       }
       /** What a part says and who says it. The name stays on one line if it can. */
-      function saidBy(part, room = Infinity) {
+      function saidBy(part, room = Infinity, most = longest) {
         const by = part.by && '—\u00a0' + part.by.replaceAll(' ', '\u00a0')
-        return [cut(part.text), ems(by) > room ? by.replaceAll('\u00a0', ' ') : by].filter(Boolean).join(' ')
+        return [cut(part.text, most), ems(by) > room ? by.replaceAll('\u00a0', ' ') : by].filter(Boolean).join(' ')
       }
       /** How much of the first line the role takes where it has no line of its own: its icon and its word. */
       function leadOf(part) {
         return style.head ? 0 : ems(ROLES[part.role].word) * 1.03 + 1.45
       }
-      function linesOf(part, w) {
+      function linesOf(part, w, most) {
         const room = (w - 38) / size
-        return wrap(saidBy(part, room), room, leadOf(part))
+        return wrap(saidBy(part, room, most), room, leadOf(part))
       }
       /** How high a part is at this width. */
       function highOf(part, w) {
@@ -1703,16 +1720,19 @@
         beside = x - 2 * PAD
       inner.slot = { x, y, w, h }
       inner.door = fitted(inner.label, w - 2 * PAD, h - 20, [40, 36, 32, 28, SMALLEST])
-      // What else is there: one on the right, one on the left, and a third under the first. The two on the right
-      // are as high together as the level beside them, or higher if their names need it.
+      // What else is there: one on the left, as in a list of them, and one or two on the right. Two are as high
+      // together as the level beside them, or higher if their names need it. One alone stands on the right.
       const named = (label, high) => ({ label, ...fitted(label, beside - 24, high - 8, [28, 26, SMALLEST]) }),
-        right = [0, 2].map((i) => inner.also[i]).filter(Boolean),
+        left = inner.also.length > 1 ? 1 : 0,
+        right = inner.also.slice(left),
         fits = (high) => right.map((label) => named(label, high)).every(({ size, lines }) => lines.length * size * 1.2 <= high - 8),
         half = [h, free].map((all) => (all - 16) / 2).find(fits) || (free - 16) / 2
       outer.others = inner.also.map((label, i) => {
-        const high = right.length > 1 && i !== 1 ? half : h,
-          middle = y + h / 2 + (high === h ? 0 : (i ? 1 : -1) * (half / 2 + 8))
-        return { ...named(label, high), x: i === 1 ? PAD : x + w + PAD, y: middle - high / 2, w: beside, h: high }
+        const row = i - left, // -1 is the one on the left
+          two = row >= 0 && right.length > 1,
+          high = two ? half : h,
+          middle = y + h / 2 + (two ? (row ? 1 : -1) * (half / 2 + 8) : 0)
+        return { ...named(label, high), x: row < 0 ? PAD : x + w + PAD, y: middle - high / 2, w: beside, h: high }
       })
     })
     return { levels }
