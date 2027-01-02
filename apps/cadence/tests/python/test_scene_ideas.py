@@ -291,7 +291,10 @@ class TimelineTests(Case):
         scene = self.kept(self.line(*events, links=["e2>e3"], steps=steps), "“e9”, which is not an element")
         # A link brings its ends along, and what no step showed comes at the end.
         self.assertEqual([step["show"] for step in scene["steps"]], [["e1", "e2"], ["e2>e3"], ["e4", "e5"]])
-        self.kept(self.line(*events, steps=says(["e1", "e2", "e3", "e4"], ["e5"])), "4 events with notes, and three fit")
+        # The page has room for four lines of notes at a time.
+        self.kept(self.line(*events, steps=says(["e1", "e2", "e3", "e4"], ["e5"])))
+        long = [event | dict(note="A note that is almost as long as it may be, and not more.") for event in events]
+        self.kept(self.line(*long, steps=says(["e1", "e2"], ["e3", "e4", "e5"])), "A step shows 3 events, and their notes do not fit")
 
 
 class ArgumentTests(Case):
@@ -310,6 +313,10 @@ class ArgumentTests(Case):
         # What belongs where is clear from what came before.
         self.assertEqual(self.tree(("r", "Reason", None), ("o", "objection", "r"), ("a", "reply", None), ("e", "evidence", None)), good)
         self.assertEqual(self.tree(("r", "premise", "claim"), ("o", "counterargument", "r"), ("a", "rebuttal", "o"), ("e", "proof", "r")), good)
+        # A reason without a place holds up the claim, and not what stands before it. What an objection attacks
+        # is for the tutor to say.
+        self.assertEqual(self.tree(good[0], ("s", "reason", "")), [good[0], ("s", "reason", "c")])
+        self.assertEqual(self.tree(good[0], ("o", "objection", None), problem=["needs an “of”"]), [good[0], ("o", "objection", "c")])
         # A reply that names what was attacked, and one that is itself attacked.
         self.assertEqual(self.tree(*good[:2], ("a", "reply", "r"), good[3]), good)
         self.assertEqual(self.tree(*good[:3], ("b", "reply", "a"))[-1], ("b", "objection", "a"))

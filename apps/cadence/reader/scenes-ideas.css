@@ -2,7 +2,10 @@
 
    These pictures decide by themselves when a thing appears, because it may have to wait for a playhead or for a
    camera. So they have classes of their own for it: "-on" is there, "-now" belongs to the current step. What
-   belongs to an earlier step gets a dimmer colour and not less opacity, or lines would shine through words. */
+   belongs to an earlier step gets a dimmer colour and not less opacity, or lines would shine through words.
+
+   Words whose lines scenes-ideas.js has measured keep the size that it gives them, at least 24 units. Only
+   words with room around them grow in a very small window (--sc-least). */
 
 /* ---- timeline */
 .sc-kind-timeline {
@@ -32,7 +35,7 @@
 .sc-time-number {
   position: absolute;
   color: var(--sc-soft);
-  font-size: 24px;
+  font-size: max(var(--sc-least), 24px);
   line-height: 28px;
   font-variant-numeric: tabular-nums;
   white-space: pre;
@@ -84,15 +87,22 @@ circle.sc-time-head {
 .sc-time-name,
 .sc-time-link-name {
   --sc-thing: var(--sc-tone, var(--sc-c1));
+  visibility: hidden;
   opacity: 0;
-  transition: opacity var(--sc-leave) ease;
+  transition:
+    opacity var(--sc-leave) ease,
+    transform var(--sc-leave) ease,
+    visibility 0s var(--sc-leave);
 }
 .sc-time-event.sc-time-on,
 .sc-time-link.sc-time-on,
 .sc-time-flag.sc-time-on,
 .sc-time-name.sc-time-on {
+  visibility: visible;
   opacity: 1;
-  transition-duration: var(--sc-enter);
+  transition:
+    opacity var(--sc-enter) ease,
+    visibility 0s;
 }
 .sc-time-dot,
 .sc-time-bar {
@@ -126,14 +136,15 @@ circle.sc-time-head {
   line-height: 1.2;
   white-space: pre;
   transform: translateY(8px);
-  transition:
-    opacity var(--sc-leave) ease,
-    transform var(--sc-enter) var(--sc-ease),
-    color var(--sc-mark);
 }
 .sc-time-flag.sc-time-on,
 .sc-time-name.sc-time-on {
   transform: none;
+  transition:
+    opacity var(--sc-enter) ease,
+    transform var(--sc-enter) var(--sc-ease),
+    color var(--sc-mark),
+    visibility 0s;
 }
 /* A link may have to pass behind a name on its way. The dark rim keeps the letters clear of it. */
 .sc-time-name {
@@ -201,131 +212,12 @@ circle.sc-time-head {
   fill: var(--sc-gold);
 }
 .sc-time-link-name {
-  --sc-thing: var(--sc-tone, var(--sc-c1));
-  opacity: 0;
-  transition: opacity var(--sc-leave) ease;
-}
-.sc-time-event.sc-time-on,
-.sc-time-link.sc-time-on,
-.sc-time-flag.sc-time-on,
-.sc-time-name.sc-time-on {
-  opacity: 1;
-  transition-duration: var(--sc-enter);
-}
-.sc-time-dot,
-.sc-time-bar {
-  fill: var(--sc-thing);
-  transition: fill var(--sc-mark);
-}
-.sc-time-told .sc-time-event:not(.sc-time-now) :is(.sc-time-dot, .sc-time-bar) {
-  fill: color-mix(in srgb, var(--sc-thing) 62%, var(--sc-bg));
-}
-.sc-time-ring {
-  fill: none;
-  stroke: var(--sc-gold);
-  stroke-width: 3;
-  opacity: 0;
-  transition: opacity var(--sc-mark);
-}
-.sc-time-now .sc-time-ring {
-  opacity: 1;
-}
-.sc-time-pole {
-  stroke: color-mix(in srgb, var(--sc-thing) 55%, var(--sc-bg));
-}
-.sc-time-now .sc-time-pole {
-  stroke: var(--sc-gold);
-}
-.sc-time-flag,
-.sc-time-name {
-  position: absolute;
-  color: var(--sc-ink);
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: pre;
-  transform: translateY(8px);
-  transition:
-    opacity var(--sc-leave) ease,
-    transform var(--sc-enter) var(--sc-ease),
-    color var(--sc-mark);
-}
-.sc-time-flag.sc-time-on,
-.sc-time-name.sc-time-on {
-  transform: none;
-}
-/* A link may have to pass behind a name on its way. The dark rim keeps the letters clear of it. */
-.sc-time-name {
-  text-shadow:
-    0 0 4px var(--sc-bg),
-    0 0 4px var(--sc-bg),
-    0 0 7px var(--sc-bg);
-}
-.sc-time-left {
-  text-align: right;
-}
-.sc-time-date {
-  display: block;
-  color: var(--sc-thing);
-  font-weight: 700;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-  transition: color var(--sc-mark);
-}
-.sc-time-now .sc-time-date {
-  color: var(--sc-gold);
-}
-.sc-time-flat {
-  display: flex;
-  gap: 12px;
-}
-.sc-time-flat .sc-time-date {
-  line-height: 1.2;
-}
-.sc-time-flat.sc-time-left {
-  justify-content: flex-end;
-}
-.sc-time-told .sc-time-flag:not(.sc-time-now),
-.sc-time-told .sc-time-name:not(.sc-time-now) {
-  color: var(--sc-quiet);
-}
-
-.sc-time-link path {
-  fill: none;
-  stroke: #7f9c91;
-  stroke-width: 3.5;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transition:
-    stroke-dashoffset var(--sc-leave) ease,
-    stroke var(--sc-mark);
-}
-.sc-time-link .sc-head {
-  fill: #7f9c91;
-  stroke: none;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.sc-time-link.sc-time-on path {
-  stroke-dashoffset: 0;
-  transition-duration: 0.5s, var(--sc-mark);
-}
-.sc-time-link.sc-time-on .sc-head {
-  opacity: 1;
-  transition-delay: 0.42s;
-}
-.sc-time-link.sc-time-now path {
-  stroke: var(--sc-gold);
-}
-.sc-time-link.sc-time-now .sc-head {
-  fill: var(--sc-gold);
-}
-.sc-time-link-name {
   position: absolute;
   padding: 1px 12px 3px;
   border-radius: 9px;
   background: var(--sc-bg);
   color: var(--sc-gold);
-  font-size: 24px;
+  font-size: max(var(--sc-least), 24px);
   font-weight: 600;
   line-height: 30px;
   white-space: pre;
@@ -333,9 +225,11 @@ circle.sc-time-head {
 }
 /* The name of a link is said once. Later the link alone is enough, and its place may be needed. */
 .sc-time-link-name.sc-time-on.sc-time-now {
+  visibility: visible;
   opacity: 1;
-  transition-duration: var(--sc-enter);
-  transition-delay: 0.3s;
+  transition:
+    opacity var(--sc-enter) ease 0.3s,
+    visibility 0s;
 }
 
 .sc-time-caption {
@@ -385,9 +279,9 @@ circle.sc-time-head {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  line-height: 1.25;
-  text-wrap: balance;
+  gap: 3px;
+  line-height: 1.22;
+  white-space: pre;
 }
 .sc-time-since,
 .sc-time-notes {
@@ -616,11 +510,6 @@ circle.sc-time-head {
   font-size: max(var(--sc-least), 24px);
   font-weight: 400;
 }
-@media (prefers-reduced-motion: reduce) {
-  .sc-kind-argument * {
-    transition: none !important;
-  }
-}
 
 /* ---- passage: ink on paper, so it has colours of its own */
 .sc-kind-passage {
@@ -666,7 +555,7 @@ circle.sc-time-head {
 .sc-read-by {
   margin: 0.5em 0 0;
   color: var(--sc-faded);
-  font-size: max(24px, 0.8em);
+  font-size: max(var(--sc-least), 24px, 0.8em);
   font-style: italic;
   text-align: right;
 }
@@ -675,7 +564,7 @@ circle.sc-time-head {
   right: 74px;
   bottom: 40px;
   color: var(--sc-faded);
-  font: 24px/1 Georgia, serif;
+  font: max(var(--sc-least), 24px) / 1 Georgia, serif;
 }
 .sc-read-piece {
   border-radius: 4px;
@@ -747,11 +636,6 @@ circle.sc-time-head {
 }
 .sc-read-note.sc-read-now::before {
   background: var(--sc-pen);
-}
-@media (prefers-reduced-motion: reduce) {
-  .sc-kind-passage * {
-    transition: none !important;
-  }
 }
 
 /* ---- nest: everything that moves is placed by scenes-ideas.js for each moment of the way */

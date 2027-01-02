@@ -537,18 +537,12 @@
       end = plan.x(link.arrives)
     if (plan.kind === 'rows') {
       const down = b.y >= a.y ? 1 : -1,
-        // A little before the effect starts, so that the arrow can turn towards it.
-        start = link.back || link.leaves < link.arrives ? plan.x(link.leaves) : Math.max(a.x, end - 12),
-        from = { x: start, y: a.y + (down * a.h) / 2 }
-      if (link.back) {
-        const to = { x: end, y: b.y - down * (b.h / 2 + 3) }
-        return { d: curve(from, from, to, to), tip: { ...to, angle: (down * Math.PI) / 2 } }
-      }
-      const to = { x: end - 4, y: b.y }
-      return {
-        d: curve(from, { x: start, y: mix(from.y, to.y, 0.7) }, { x: to.x - limit((to.x - start) * 0.6, 34, 90), y: to.y }, to),
-        tip: { ...to, angle: 0 },
-      }
+        edge = a.y + (down * a.h) / 2
+      if (link.back) return wayOf([[end, edge], [end, b.y - down * (b.h / 2 + 3)]])
+      // Down to the row of the effect and into its bar from the left. It leaves a little early, because the arrow
+      // needs room for the turn. A cause that starts only then is left at its own left end.
+      const at = Math.min(plan.x(link.leaves), end - 28)
+      return wayOf([...(at < a.x ? [[a.x - 4, a.y], [at, a.y]] : [[at, edge]]), [at, b.y], [end - 4, b.y]])
     }
     // From the top of one thing over to the top of the other.
     const start = plan.x(link.leaves),
@@ -586,10 +580,36 @@
     const order = [...parts.links].sort((a, b) => Math.abs(a.arrives - a.leaves) - Math.abs(b.arrives - b.leaves)),
       highest = plan.arcs * 1.1,
       links = new Map(order.map((link, i) => [link.k, linkPath(link, plan, mix(highest * 0.55, highest, (i + 1) / order.length))]))
-    return { ...plan, parts, clock, links }
+    // The captions of the empty stage and of every step. Their notes begin behind the widest date of them all, so
+    // they never move sideways.
+    const said = [-1, ...Array(Math.max(1, list(scene?.steps).length)).keys()].map((n) => timelineCaption({ parts, clock, links }, timelineState(scene, n))),
+      wide = ({ date: [a, b, c], since }) => Math.max(ems(b) * 64 + (ems(a) + ems(c)) * 32 + 30, ems(since) * 28),
+      column = limit(most(said.filter((one) => one.notes.length + one.names.length).map(wide)) + 60, 260, 660),
+      captions = said.map((one) => ({ ...one, beside: notesBeside(one, W - 2 * EDGE - column) }))
+    return { ...plan, parts, clock, links, column, captions }
   }
 
-  /** What the lowest part of the stage says: a date, how long after the last one, and the notes. */
+  // From few notes in large letters to as many lines as there is room for under the picture.
+  const NOTES = [
+    { size: 32, rows: 2 },
+    { size: 28, rows: 3 },
+    { size: SMALLEST, rows: 4 },
+  ]
+  /**
+   * The notes of a step in lines that have room beside its date. If there are too many, the names of links go first
+   * and then the last notes. The things themselves are named in the picture.
+   */
+  function notesBeside({ notes, names }, room) {
+    for (let all = [...notes, ...names.map((name) => '→ ' + name)]; all.length; all = all.slice(0, -1))
+      for (const { size, rows } of NOTES) {
+        const lines = all.map((note) => even(note, room / size)),
+          last = all.length < 2 && size === SMALLEST
+        if (last || sum(lines.map(({ length }) => length)) <= rows) return { size, notes: lines.map((one) => one.slice(0, rows)) }
+      }
+    return { size: SMALLEST, notes: [] }
+  }
+
+  /** What the lowest part of the stage says: a date, how long after the last one, the notes and the names of links. */
   function timelineCaption({ parts, clock, links }, state) {
     const current = parts.events.filter(({ k }) => state.now.includes(k)),
       // The name of a link stands at the link if there is room for it, or else here.
@@ -597,8 +617,8 @@
     if (!state.stretch) {
       const first = Math.min(...parts.events.map((event) => event.at)),
         last = most(parts.events.map((event) => event.end))
-      if (!state.on.length) return { date: ['', '', ''], since: '', notes: [] }
-      return { date: clock.stretch(first, last), since: clock.length(first, last) + ' in all', notes: [] }
+      if (!state.on.length) return { date: ['', '', ''], since: '', notes: [], names: [] }
+      return { date: clock.stretch(first, last), since: clock.length(first, last) + ' in all', notes: [], names: [] }
     }
     const [start, end] = state.stretch,
       lasts = clock.length(start, end),
@@ -608,7 +628,8 @@
     return {
       date: clock.stretch(start, end),
       since: !lasts ? since : current.length ? [since, how + lasts].filter(Boolean).join(', ') : lasts + ' apart',
-      notes: [...names, ...current.filter(({ note }) => note).map(({ label, note }) => (current.length > 1 ? label + ': ' + note : note))],
+      notes: current.filter(({ note }) => note).map(({ label, note }) => (current.length > 1 ? label + ': ' + note : note)),
+      names,
     }
   }
 
@@ -711,7 +732,6 @@
       : shape('path', { class: 'sc-time-head', d: 'M0 ' + (plan.y - 2) + 'l-12 -18h24z' })
     lines.append(playhead)
 
-    // The caption. Its notes begin behind the widest date of the scene, so they never move sideways.
     const caption = make('div', 'sc-time-caption'),
       [before, large, after] = ['small', 'span', 'small'].map((tag) => make(tag)),
       date = make('div', 'sc-time-when'),
@@ -720,16 +740,7 @@
     date.append(before, large, after)
     caption.append(date, since, notes)
     view.stage.append(caption)
-    const captions = [-1, ...list(scene.steps).keys()].map((n) => timelineCaption(plan, timelineState(scene, n))),
-      wide = ({ date: [a, b, c], since }) => Math.max(ems(b) * 64 + (ems(a) + ems(c)) * 32 + 30, ems(since) * 28),
-      column = limit(most(captions.filter((one) => one.notes.length).map(wide)) + 60, 260, 660)
-    place(notes, { x: column, y: 0, w: W - 2 * EDGE - column })
-    /** The largest letters with which these notes stay inside the caption. */
-    const sizeOf = (all) =>
-      [32, 28, SMALLEST].find((size) => {
-        const rows = sum(all.map((note) => wrap(note, (W - 2 * EDGE - column) / size).length))
-        return rows * size * 1.25 + (all.length - 1) * 4 <= 106
-      }) || SMALLEST
+    place(notes, { x: plan.column, y: 0 })
     const write = ([a, b, c]) => {
       before.textContent = a
       large.textContent = b
@@ -740,7 +751,7 @@
     let cursor = null // the moment at which the playhead stands on the screen
     view.after = (now, instant, step) => {
       const state = timelineState(scene, step),
-        told = timelineCaption(plan, state),
+        told = plan.captions[limit(step + 1, 0, plan.captions.length - 1)],
         about = state.stretch,
         [start, end] = about || [parts.from, parts.to],
         fresh = state.now.filter((k) => !shown.has(k))
@@ -797,9 +808,8 @@
         write(done || !about ? told.date : arrived ? clock.stretch(start, turn(cursor)) : clock.moment(turn(cursor)))
         if (!arrived) return
         since.textContent = told.since
-        const said = told.notes.slice(0, 3)
-        notes.replaceChildren(...said.map((note) => make('div', '', note)))
-        notes.style.fontSize = sizeOf(said) + 'px'
+        notes.replaceChildren(...told.beside.notes.map((lines) => block('', lines)))
+        notes.style.fontSize = told.beside.size + 'px'
         caption.classList.remove('sc-time-wait')
       })
       if (!about) cursor = null
@@ -1691,22 +1701,18 @@
         x = (outer.frame.w - w) / 2,
         y = top + (free - h) / 2,
         beside = x - 2 * PAD
-      // What else is there: one on the right, one on the left, and a third under the first.
-      const places = [[1, 0], [-1, 0], [1, 1]].slice(0, inner.also.length),
-        both = inner.also.length > 2
       inner.slot = { x, y, w, h }
       inner.door = fitted(inner.label, w - 2 * PAD, h - 20, [40, 36, 32, 28, SMALLEST])
+      // What else is there: one on the right, one on the left, and a third under the first. The two on the right
+      // are as high together as the level beside them, or higher if their names need it.
+      const named = (label, high) => ({ label, ...fitted(label, beside - 24, high - 8, [28, 26, SMALLEST]) }),
+        right = [0, 2].map((i) => inner.also[i]).filter(Boolean),
+        fits = (high) => right.map((label) => named(label, high)).every(({ size, lines }) => lines.length * size * 1.2 <= high - 8),
+        half = [h, free].map((all) => (all - 16) / 2).find(fits) || (free - 16) / 2
       outer.others = inner.also.map((label, i) => {
-        const [side, row] = places[i],
-          high = side > 0 && both ? (h - 16) / 2 : h
-        return {
-          label,
-          ...fitted(label, beside - 24, high - 8, [28, 26, SMALLEST]),
-          x: side > 0 ? x + w + PAD : PAD,
-          y: y + row * (high + 16),
-          w: beside,
-          h: high,
-        }
+        const high = right.length > 1 && i !== 1 ? half : h,
+          middle = y + h / 2 + (high === h ? 0 : (i ? 1 : -1) * (half / 2 + 8))
+        return { ...named(label, high), x: i === 1 ? PAD : x + w + PAD, y: middle - high / 2, w: beside, h: high }
       })
     })
     return { levels }

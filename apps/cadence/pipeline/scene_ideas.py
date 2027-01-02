@@ -5,7 +5,8 @@ and how to write it. reader/scenes-ideas.js draws them.
 
 A problem that is noted makes the tutor answer once more, which costs the learner time. So whatever
 can be understood is put right without a word, and a note says only what was lost or what the tutor
-has to decide. The page can draw everything that is let through here without cutting a word.
+has to decide. What is let through here has room on the page. Only a crooked argument of five or more
+parts, all of them with the longest texts, can lose the end of a text there.
 """
 
 import re
@@ -93,7 +94,7 @@ def _text(value, limit, notes, what):
 
 def _key_finder(things, root=None):
     """A function that gives the key of a thing, named by its key or, as a slip, by its label."""
-    names = {clean_text(thing.get("label"), 200).casefold(): thing["k"] for thing in reversed(things)}
+    names = {thing["label"].casefold(): thing["k"] for thing in reversed(things) if "label" in thing}
     keys = {thing["k"] for thing in things} | ({root} if root else set())
 
     def find(value):
@@ -176,9 +177,11 @@ def _timeline(raw, scene, context, notes):
         scene["links"] = links
 
     def crowd(raw_step, step, notes):
+        """The notes of a step stand under the picture in four lines of about 45 characters."""
         noted = [made for made in events if made["k"] in step["show"] and "note" in made]
-        if len(noted) > 3:
-            notes.add(f"A step shows {len(noted)} events with notes, and three fit. Show one or two per step.")
+        lines = sum(-(-len(f"{made['label']}: {made['note']}") // 45) for made in noted)
+        if len(noted) > 1 and lines > 4:
+            notes.add(f"A step shows {len(noted)} events, and their notes do not fit together. Shorten them or show fewer events.")
 
     return [made["k"] for made in events + links], dict(is_diagram=True, extra=crowd)
 
@@ -341,10 +344,12 @@ def _plant(parts, root, notes):
         return next((made["k"] for made in reversed(earlier) if made["role"] == role), root)
 
     for part in parts:
-        goal = find(part["of"])
-        if part["of"] is not None and goal in (None, part["k"]):
-            notes.add(f"“{part['k']}” is “of” “{clean_text(part['of'], 24)}”, which is no other part and not the claim.")
+        goal, named = find(part["of"]), clean_text(part["of"], 24)
         if goal in (None, part["k"]):
+            if named:
+                notes.add(f"“{part['k']}” is “of” “{named}”, which is no other part and not the claim.")
+            elif part["role"] == "objection":
+                notes.add(f"The objection “{part['k']}” needs an “of” that says what it attacks.")
             usual = {"reply": "objection", "evidence": "reason"}.get(part["role"])
             goal = before(part, usual) if usual else root
         part["of"] = goal

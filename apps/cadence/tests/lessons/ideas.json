@@ -37,14 +37,14 @@
         {"k": "wait", "at": 0, "label": "Waits for the page", "lane": 0, "until": 300},
         {"k": "build", "at": 20, "label": "Builds the page", "lane": 1, "until": 280, "note": "It asks two others for what it needs."},
         {"k": "price", "at": 40, "label": "Finds the prices", "lane": 2, "until": 55, "note": "Memory answers almost at once."},
-        {"k": "orders", "at": 40, "label": "Reads the orders", "lane": 3, "until": 240, "note": "Both started together. Everyone waits for this one."}
+        {"k": "orders", "at": 40, "label": "Reads the orders", "lane": 3, "until": 240, "note": "Everyone waits for this one."}
       ],
       "lanes": ["Browser", "Shop service", "Price cache", "Database"],
       "from": 0,
       "to": 320,
       "links": [
         {"k": "wait>build", "from": "wait", "to": "build"},
-        {"k": "build>orders", "from": "build", "to": "orders", "label": "asks for the orders"},
+        {"k": "build>orders", "from": "build", "to": "orders"},
         {"k": "build>price", "from": "build", "to": "price"},
         {"k": "orders>build", "from": "orders", "to": "build", "label": "the answer comes back"}
       ],
