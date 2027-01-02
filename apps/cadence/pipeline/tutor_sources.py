@@ -37,6 +37,8 @@ QUESTION_WORDS = 25_000
 # question. A passage has at most 245 characters, so these take a few pages.
 MOST_ELSEWHERE = 12
 ELSEWHERE = "From other parts of the book"
+# How import_pdf.py begins its question at a stop with code on it, whether or not it has a title.
+CODE_FOCUS = "Trace the steps"
 
 # Everything a tutor is sent about a repository fits in this many characters, about 55,000
 # tokens. That leaves room for the answer with every model the helpers offer.
@@ -103,6 +105,11 @@ class Edition:
         if self._files is None:
             self._files = read_script(self.folder / "pages.js")
         return self._files
+
+    @property
+    def page_texts(self):
+        """The text of each page of a book, by its number, which it has in place of files."""
+        return self.files
 
     def text(self, file):
         """The text of one file of a repository edition."""
@@ -283,10 +290,24 @@ def listing(item, lines):
     its title, because code that runs over a page goes on in the next stop, under another title.
     """
     text = lines if isinstance(lines, str) else "\n".join(lines)
-    # The importer asks this about every stop with code on it, whether or not it has a title.
-    is_code = (item.get("focus") or "Trace the steps").startswith("Trace the steps")
+    is_code = (item.get("focus") or CODE_FOCUS).startswith(CODE_FOCUS)
     opening, closing = ("Code", "End of code") if is_code else ("In the figure", "End of figure")
     return [f"{opening} on page {item['p']}:", text, closing]
+
+
+def _unspoken(edition, page):
+    """What is printed on a page and not read aloud: its code, and little else.
+
+    In an edition from before the importer kept the code of a stop, only the text of the page has
+    it. The lines run into each other there. The tutor is asked to restore the breaks, and the check
+    of a code scene ignores white space.
+    """
+    rest = edition.page_texts[page]
+    for item in edition.book["items"]:
+        # The words of a short heading may stand in the code as well.
+        if item["p"] == page and len(item["t"].split()) > 3:
+            rest = rest.replace(item["t"], "\n")
+    return "\n".join(line.strip() for line in rest.splitlines() if line.strip())
 
 
 def figure_list(items, stops):
@@ -320,8 +341,13 @@ def _book_text(edition, start, end, minimum, edges=None, elsewhere=()):
         item = items[number]
         if "quiz" in item:
             continue
+        words = item.get("excerpt")
+        if not words and item.get("focus", "").startswith(CODE_FOCUS):
+            # A second stop on the page would only repeat it.
+            if not any(items[told]["p"] == item["p"] for told in code):
+                words = _unspoken(edition, item["p"])
         # Nobody can say what there is to see at a stop without a title and without words.
-        nameless = item.get("title") in (None, "", "Page detail") and not item.get("excerpt")
+        nameless = item.get("title") in (None, "", "Page detail") and not words
         if item.get("focus") and nameless and not any(number in stretch for stretch in silent):
             continue
         if item["sec"] != section:
@@ -335,9 +361,9 @@ def _book_text(edition, start, end, minimum, edges=None, elsewhere=()):
             lines.append(
                 f"[Figure {label} on page {item['p']}: {item.get('title') or 'page detail'}]"
             )
-            if item.get("excerpt"):
-                code[number] = item["excerpt"]
-                lines += listing(item, item["excerpt"])
+            if words:
+                code[number] = words
+                lines += listing(item, words)
         else:
             lines.append(item["t"])
             passages.append((number, item["t"], item["p"], section))

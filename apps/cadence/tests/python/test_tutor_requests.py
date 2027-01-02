@@ -21,6 +21,8 @@ from edition import write_script
 
 FAKE = str(support.APP / "tests/fake_tutor.py")
 CODE = "def take(jobs):\n    return jobs.pop(0)"
+# This is what import_pdf.py asks at every stop with code on it.
+TRACE = "Trace the steps and predict the result before continuing."
 LEASE = "A lease is a lock that expires by itself when its owner no longer renews it."
 
 
@@ -33,9 +35,7 @@ def stop(page, title, section="Queues", focus="What does this show about Queues?
 
 
 def listing(page, title, code=CODE, section="Queues"):
-    # This is what import_pdf.py asks at every stop with code on it.
-    focus = "Trace the steps and predict the result before continuing."
-    return stop(page, title, section, focus, excerpt=code)
+    return stop(page, title, section, TRACE, excerpt=code)
 
 
 def quiz(page=1):
@@ -95,6 +95,37 @@ class BookSourceTests(EditionTests):
         # A quote still has to come from the prose, but copied code is no longer called invented.
         self.assertEqual([number for number, *_ in source.context.passages], [0])
         self.assertEqual(self.problems(source, CODE.splitlines()), [])
+        self.assertEqual(len(self.problems(source, ["def drop(jobs):"])), 1)
+
+    def test_an_older_edition_gets_its_code_from_the_text_of_the_page(self):
+        # Its importer did not keep the code. Importing the PDF again keeps the old text, so this is
+        # the only place that has it, with its lines run together and among everything else.
+        later = "Only then does the worker tell the broker that the job is done."
+        code = " ".join(f"{CODE} # Taking a job".split())
+        edition = self.edition(
+            Queues=[
+                passage("Taking a job", 3),  # a heading whose words are in the code as well
+                passage(self.PROSE, 3),
+                stop(3, "Worked example", focus=TRACE),
+                stop(3, "Listing 2.2 The same once more", focus=TRACE),
+                stop(3, "Figure 2.3 The path of a job"),
+                passage(later, 3),
+                quiz(3),
+            ]
+        )
+        page = f"Chapter 2 {self.PROSE} {code} Taking a job {later} 41"
+        write_script(edition.folder / "pages.js", "pageText", ["", "", "", page])
+        source = self.whole(edition)
+        self.assertEqual(source.text.count(" on page 3:\n"), 1)  # once, although it has three stops
+        self.assertIn(
+            "[Figure F1 on page 3: Worked example]\n"
+            f"Code on page 3:\nChapter 2\n{code} Taking a job\n41\nEnd of code",
+            source.text,
+        )
+        for text in (self.PROSE, later):
+            self.assertEqual(source.text.count(text), 1)
+        # The tutor is asked to restore the lines, and may do so.
+        self.assertEqual(self.problems(source, f"{CODE} # Taking a job".splitlines()), [])
         self.assertEqual(len(self.problems(source, ["def drop(jobs):"])), 1)
 
     def test_a_stop_that_nobody_could_describe_is_not_offered(self):
