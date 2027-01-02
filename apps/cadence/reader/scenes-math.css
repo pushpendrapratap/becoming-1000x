@@ -8,12 +8,16 @@
 
 /* ---- derive: the lines of a derivation, each with its reason */
 
+/* Like .sc-el in scenes.css: what is not there yet keeps its place, and is out of reach. */
 .sc-derived,
 .sc-derived-why {
   position: absolute;
+  visibility: hidden;
   opacity: 0;
   color: var(--sc-ink);
-  transition: opacity var(--sc-leave) ease-in;
+  transition:
+    opacity var(--sc-leave) ease-in,
+    visibility var(--sc-leave);
 }
 .sc-derived {
   font-size: var(--sc-letters, 48px);
@@ -21,14 +25,16 @@
   white-space: nowrap;
 }
 .sc-derived-why {
-  font-size: var(--sc-why, 28px);
+  font-size: max(var(--sc-why, 28px), var(--sc-least));
   line-height: 1.2;
   text-wrap: balance;
 }
 .sc-derived.sc-shown,
 .sc-derived-why.sc-shown,
 .sc-derived-arrows.sc-shown {
+  visibility: visible;
   opacity: 1;
+  transition-duration: var(--sc-leave), 0s;
 }
 /* A line that has been explained steps back with a darker colour, and stays easy to read. */
 .sc-derived.sc-past,
@@ -109,13 +115,13 @@
 }
 .sc-plane-tick {
   fill: var(--sc-soft);
-  font-size: 24px;
+  font-size: max(24px, var(--sc-least));
   font-variant-numeric: tabular-nums;
 }
 .sc-plane-name {
   position: absolute;
   color: var(--sc-soft);
-  font-size: 26px;
+  font-size: max(26px, var(--sc-least));
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -331,10 +337,7 @@
 }
 .sc-plot-controls .sc-control-head {
   margin-bottom: 6px;
-  font-size: 26px;
-}
-.sc-plot-controls .sc-control-head b {
-  font-size: 32px;
+  text-wrap: balance;
 }
 /* The slider that this step moves. */
 .sc-plot-controls .sc-current b {

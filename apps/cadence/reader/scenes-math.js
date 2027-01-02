@@ -2,7 +2,8 @@
 // Pictures of mathematics. Loads after scenes.js, which explains how a kind of scene is added.
 //
 //   Scenes.kit.math(text)       a formula set as in a book, from the small notation described below
-//   Scenes.kit.mathTree(text)   what that formula is made of, for tests
+//   Scenes.kit.mathWords(text)  the same formula as one reads it aloud
+//   Scenes.kit.mathTree(text)   what it is made of, for tests
 //   derive                      a derivation: every line comes out of a line above it
 //   plot                        curves on axes that bend, with a dot, a tangent and areas
 //
@@ -94,6 +95,7 @@
     !SHORT.has(name) &&
     !SHORT.has(name.toLowerCase()) &&
     !FUNCTIONS.has(name) &&
+    !own(GREEK, name) &&
     (name.length === 2 || (name.length === 3 && /[a-z][A-Z]|^[b-df-hj-np-tv-xz]{3}$/.test(name)))
 
   function tokensOf(line) {
@@ -133,10 +135,20 @@
       else {
         // A unit follows a number, as in 5 kg, or another unit, as in 5 kg m. But 3 m g h is a product.
         const follows = before?.is === 'number' || (before?.isUnit && before.raw.length > 1)
-        if (!token.spaced || !follows) return
-        if (token.raw.length === 1 ? next?.is === 'name' : next?.text === '(') return
+        if (!token.spaced || !follows || next?.text === '(') return
+        if (token.raw.length === 1 && next?.is === 'name') return
       }
       Object.assign(token, { is: 'words', isUnit: true })
+    })
+    // In v^2/(2 g) the g is no gram. A quantity on the same side of the equals sign says that this is algebra.
+    let side = 0
+    for (const token of tokens) token.side = token.is === 'sign' && RELATIONS.has(token.text) ? ++side : side
+    const isSlash = (token) => token?.raw === '/' && token.is === 'words',
+      isQuantity = ({ is, text: shown }) => is === 'name' && /^[^πe]$/u.test(shown)
+    tokens.forEach((token, i) => {
+      if (!token.isUnit || token.raw.length > 1 || isSlash(tokens[i - 1]) || isSlash(tokens[i + 1])) return
+      if (tokens.some((other) => other.side === token.side && isQuantity(other)))
+        Object.assign(token, { is: 'name', isUnit: false })
     })
     // Between two words, the "a" of "once a year" is a word as well.
     const isLong = (token) => token?.is === 'name' && (token.text.length > 2 || SHORT.has(token.text))
@@ -241,7 +253,7 @@
       if (node.base && LIMITS.has(name)) node.limits = true
       if (FUNCTIONS.has(name) && goesOn(end) && !node.limits) {
         const nodes = [node]
-        if (tokens[at].partner) nodes.push(atom(end))
+        if (tokens[at].partner) nodes.push(unit(end))
         else {
           do nodes.push(unit(end))
           while (touches(end))
@@ -323,6 +335,102 @@
     return [...inside(node.base), ...leavesOf(node.sub, true, below), ...leavesOf(node.sup, true, below)]
   }
 
+  // ---- Formulas: from the tree to words, for people who hear the picture
+
+  // prettier-ignore
+  const SAID = {
+    '=': 'equals', '≈': 'is about', '≠': 'is not', '<': 'is less than', '>': 'is greater than', '≤': 'is at most',
+    '≥': 'is at least', '→': 'goes to', '⇒': 'implies', '⇔': 'is the same as', '+': 'plus', '−': 'minus',
+    '±': 'plus or minus', '·': 'times', '×': 'times', '÷': 'divided by', '/': 'over', '|': 'given', '!': 'factorial',
+    '′': 'prime', '∞': 'infinity', '%': 'percent', '∑': 'the sum of', '∏': 'the product of', '∫': 'the integral of',
+    sin: 'sine', cos: 'cosine', tan: 'tangent', ln: 'natural log', lim: 'the limit', exp: 'the exponential',
+    ...Object.fromEntries(Object.entries(GREEK).map(([name, letter]) => [letter, name])),
+  }
+  const FENCED = { '|': 'the absolute value of ', '⌊': 'the floor of ', '⌈': 'the ceiling of ' }
+  const MARKED = { '^': ' hat', '‾': ' bar', '˙': ' dot' }
+  const SHARES = ['', '', 'half', 'third', 'quarter', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+  /** 1/2 is “1 half” and 3/4 is “3 quarters”. Gives nothing for any other fraction. */
+  const shareOf = ({ over, under }) => {
+    const share = over?.is === 'number' && under.is === 'number' && SHARES[under.text]
+    return share && over.text + ' ' + (over.text === '1' ? share : share.replace(/f$/, 've') + 's')
+  }
+  /** A part with a sign in it, such as a + b. Heard alone, nobody would know where it ends. */
+  const isLong = (node) => leavesOf(node).some((leaf) => leaf.is === 'sign')
+  /** A sum, an integral or a limit is no factor of what follows it. */
+  const isOperator = (node) => /^([∑∏∫]|lim)$/.test((node.base || node).text)
+  /** A part that ends with a pause where its end could be missed. */
+  const closed = (node) => wordsOf(node) + (isLong(node) ? ',' : '')
+
+  function wordsOf(node) {
+    if (!node) return ''
+    // The slash in 25 m/s is not that of a fraction.
+    if (node.is === 'words') return node.text === '/' ? 'per' : own(SAID, node.text) || node.text
+    if (node.is) return own(SAID, node.text) || node.text
+    if (node.row) return inTurnOf(node)
+    if (node.group) {
+      const fenced = own(FENCED, node.open)
+      return fenced ? fenced + closed(node.group) : 'open bracket ' + wordsOf(node.group) + ' close bracket'
+    }
+    if (node.over)
+      return (
+        shareOf(node) ||
+        (isLong(node.over) ? closed(node.over) + ' all over ' : wordsOf(node.over) + ' over ') +
+          (isLong(node.under) ? 'all of ' : '') +
+          closed(node.under)
+      )
+    if (node.root) return 'the square root of ' + closed(node.root)
+    if (node.on)
+      return node.mark === '→' ? 'vector ' + wordsOf(node.on) : wordsOf(node.on) + MARKED[node.mark]
+    const { base, sub, sup } = node,
+      big = /^[∑∏∫]$/.test(base.text)
+    if (big && sub && sup)
+      return wordsOf(base).replace(/of$/, 'from ' + wordsOf(sub) + ' to ' + closed(sup)) + ' of'
+    if (big || base.text === 'lim')
+      return wordsOf(base).replace(/ of$/, '') + (big ? ' over ' : ' as ') + wordsOf(sub || sup) + ' of'
+    const power = { 2: ' squared', 3: ' cubed' }[sup?.text] || (sup ? ' to the power of ' + closed(sup) : '')
+    return (
+      wordsOf(base) +
+      (base.text === 'log' && sub ? ' to the base' : '') +
+      (sub ? ' ' + wordsOf(sub) : '') +
+      power
+    )
+  }
+  /** The parts of a row one after the other. f(x) is “f of x”, and $5 stays together. */
+  function inTurnOf({ row, call }) {
+    const joined = (node, before) => {
+      if (!before) return ''
+      const name = leavesOf(before)[0],
+        isOpen = node.group && /[({]/.test(node.open) && !node.spaced,
+        isValue = name?.is === 'name' && (/^[fghFGPE]$/.test(name.text) || !isLong(node))
+      if (call ? before === row[0] : isOpen && isValue) return ' of '
+      // Where a fraction ends could not be heard: a/b c is not a/(b c).
+      const isProduct = before.is !== 'sign' && node.is !== 'sign' && !isOperator(before) && !shareOf(before)
+      if (isProduct && (before.over || node.over)) return before.over ? ', times ' : ' times '
+      return before.is === 'words' && /^[$€£¥₹]$/.test(before.text) && !node.spaced ? '' : ' '
+    }
+    return row
+      .map((node, i) => {
+        const link = joined(node, row[i - 1]),
+          // What a function is applied to needs no brackets.
+          inside = link === ' of ' && node.group && /[({]/.test(node.open) ? node.group : null
+        return link + (inside ? closed(inside) : link === ' of ' ? closed(node) : wordsOf(node))
+      })
+      .join('')
+  }
+  /** A formula as one reads it aloud: x^2 is “x squared”, and (a + b)/c is “a plus b, all over c”. */
+  function mathWords(value) {
+    try {
+      const said = wordsOf(mathTree(value))
+      return said
+        .replace(/\s+/g, ' ')
+        .replace(/ (?=[,.;:?])/g, '')
+        .replace(/,(?=[,.;:?]|$)/g, '')
+        .trim()
+    } catch {
+      return text(value)
+    }
+  }
+
   // ---- Formulas: from the tree to the page
 
   const MATHML = 'http://www.w3.org/1998/Math/MathML'
@@ -383,7 +491,8 @@
         pieces.push(element)
         return element
       }
-      return tag('mrow', [fence(node.open, 'prefix'), inner(node.group), fence(node.close, 'postfix')])
+      const parts = [fence(node.open, 'prefix'), inner(node.group), fence(node.close, 'postfix')]
+      return tag('mrow', parts, { class: 'sc-math-tall' })
     }
     if (node.over) return tag('mfrac', [inner(node.over), inner(node.under)])
     if (node.root) return tag('msqrt', [inner(node.root)])
@@ -391,7 +500,7 @@
       const on = inner(node.on),
         mark = tag('mo', [node.mark], node.mark === '˙' ? { stretchy: 'false' } : {})
       pieces.push(mark)
-      return tag('mover', [on, mark], { accent: 'true' })
+      return tag('mover', [on, mark], { accent: 'true', class: 'sc-math-tall' })
     }
     const { base, sub, sup, limits } = node,
       both = limits ? 'munderover' : 'msubsup',
@@ -401,7 +510,8 @@
 
   /**
    * A formula as one <math> element, set in the size and the colour of the place it is put in. Whatever
-   * the text is, this gives an element that shows it. `pieces` receives the element of every leaf.
+   * the text is, this gives an element that shows it. `pieces` receives the element of every leaf. Its
+   * text alone would say x2 for x², so its label has the words of mathWords.
    */
   function math(value, pieces = []) {
     let inside
@@ -411,9 +521,9 @@
       inside = tag('mtext', [text(value)])
       pieces.splice(0, Infinity, inside)
     }
-    return tag('math', [inside], { class: 'sc-math', displaystyle: 'true' })
+    return tag('math', [inside], { class: 'sc-math', displaystyle: 'true', 'aria-label': mathWords(value) })
   }
-  Object.assign(Scenes.kit, { math: (value) => math(value), mathTree })
+  Object.assign(Scenes.kit, { math: (value) => math(value), mathWords, mathTree })
 
   // ---- derive: where every piece of a line comes from
 
@@ -462,15 +572,24 @@
     return pairs
   }
 
+  /**
+   * True when one side of a line has become a single number that was worked out. Then it is not the same
+   * number as any above, even if an equal one stood there: the 2 in x = 2 is not that of x = 4 - 2. After
+   * a 0 or a 1, though, it came over from the other side: x - 5 = 0 becomes x = 5.
+   */
+  function isResult(before, after) {
+    const was = before.filter(isContent),
+      is = after.filter(isContent)
+    if (is.length !== 1 || is[0].is !== 'number' || !was.length) return false
+    return was.length > 1 || !['0', '1', is[0].text].includes(was[0].text)
+  }
+
   /** The pieces that stay where they are between two lines: on the left, in the middle, on the right. */
   function keptPieces(above, line) {
     const part = (from, to, start, end) => {
       const before = above.leaves.slice(from, to),
-        after = line.leaves.slice(start, end),
-        left = after.filter(isContent)
-      // When a side has become a single number, that number was worked out, even if it stood there before.
-      if (left.length === 1 && left[0].is === 'number' && before.filter(isContent).length > 1) return []
-      return common(before, after).map(([i, j]) => [i + from, j + start])
+        after = line.leaves.slice(start, end)
+      return isResult(before, after) ? [] : common(before, after).map(([i, j]) => [i + from, j + start])
     }
     const pairs = [
       ...part(0, Math.max(0, above.middle), 0, Math.max(0, line.middle)),
@@ -503,7 +622,11 @@
       const tree = mathTree(content),
         leaves = leavesOf(tree)
       for (const leaf of leaves) Object.assign(leaf, { face: faceOf(leaf), from: null, changed: false })
-      lines.push({ k: entry.k, text: content, why: text(entry.why).trim(), leaves, middle: middleOf(tree) })
+      // A reason is made of words, but it may speak of x^2.
+      const why = text(entry.why)
+        .trim()
+        .replace(/\^(\d+)/g, (_, power) => [...power].map((digit) => RAISED[digit]).join(''))
+      lines.push({ k: entry.k, text: content, why, leaves, middle: middleOf(tree) })
     }
     lines.forEach((line, n) => {
       line.uses = []
@@ -532,11 +655,17 @@
       known = named.filter((leaf) => source.leaves.some((other) => other.face === leaf.face))
     line.starts = best.worth <= 0 && line.middle !== 0 && named.length > 0 && known.length * 2 < named.length
 
+    const sideOf = ({ leaves, middle }, isLeft) =>
+      isLeft ? leaves.slice(0, Math.max(0, middle)) : leaves.slice(middle + 1)
+    const [isLeftNew, isRightNew] = [true, false].map((isLeft) =>
+      isResult(sideOf(source, isLeft), sideOf(line, isLeft)),
+    )
     line.leaves.forEach((leaf, j) => {
       if (leaf.from) return
       // The first equals sign of a chain says nothing by itself.
       leaf.changed = !line.starts && !(j === line.middle && source.middle < 0)
       if (!isContent(leaf) || (leaf.is === 'words' && leaf.face.length < 4)) return
+      if (leaf.is === 'number' && (j < line.middle ? isLeftNew : isRightNew)) return
       leaf.from = broughtFrom(leaf, line.leaves[j - 1]?.from)
       if (leaf.from && leaf.changed) line.uses.push(leaf.from)
     })
@@ -625,8 +754,7 @@
       const pieces = [],
         row = { ...line, pieces, formula: make('div', 'sc-derived'), time: 1 }
       row.formula.append(math(line.text, pieces))
-      const isStretched = (piece) => piece.hasAttribute('fence') || piece.parentNode.localName === 'mover'
-      row.stretched = new Set(pieces.filter(isStretched).map((piece) => piece.parentNode))
+      row.stretched = [...row.formula.querySelectorAll('.sc-math-tall')]
       row.reason = make('div', 'sc-derived-why', line.why)
       // A line that takes nothing from above only has to appear.
       row.travels = line.leaves.some((leaf) => leaf.from)
@@ -876,6 +1004,10 @@
         })
         stretch(row)
       })
+      const told = rows
+        .slice(0, shown)
+        .map((row) => [mathWords(row.text), row.why].filter(Boolean).join(', '))
+      if (view.words) view.words.textContent = told.join('. ')
       if (!arranged) return
       // Lines that are still on their way go on from where they are.
       const coming = rows.filter((row) => row.formula.classList.contains('sc-shown') && row.time < 1)
@@ -887,7 +1019,6 @@
     }
 
     view.fit.push(() => {
-      if (arranged) return
       arrange()
       show(latest[0], true)
     })
@@ -913,6 +1044,8 @@
       low = number(scene?.x?.min),
       high = number(scene?.x?.max)
     const x = high > low ? { low, high } : { low: 0, high: 10 }
+    // 1,990 is a number of things, and 1990 is a year.
+    x.isYear = /\b(year|date)\b/i.test(text(scene?.x?.label)) && x.low >= 1000 && x.high <= 3000
     const curves = keyed(scene?.curves)
       .map(({ k, label, expr, points, shape: form }) => ({
         k: String(k),
@@ -1153,25 +1286,90 @@
       right = (heightAt(curve, x + step, values) - here) / step
     return Math.abs(right - left) * wide > tall / 20 ? NaN : (left + right) / 2
   }
-  Object.assign(Scenes, { plotState, plotRange, traceCurve })
-
-  // ---- plot: the picture
-
-  /** A label that reads like a formula is set like one. */
-  const named = (element, label) => {
-    if (/[\^_=]|sqrt\(/.test(label)) element.append(math(label))
-    else element.textContent = label
-    return element
-  }
-  const namesOf = (expr) => expr.match(/[A-Za-z_]\w*/g) || []
   /** A number with as many decimals as can be told apart on an axis of this length. */
   function figure(n, span) {
     const decimals = limit(Math.ceil(-Math.log10(span / 300)), 0, 6),
       value = Number(n.toFixed(decimals)) + 0
     const grouped = value.toLocaleString('en-US', { maximumFractionDigits: decimals }),
-      shown = Math.abs(value) >= 1e6 ? compact(value) : grouped
-    return shown.replace('-', '−')
+      short = Math.abs(value) >= 1e6 ? compact(value) : grouped
+    return short.replace('-', '−')
   }
+  /** A label that reads like a formula is set like one, and read aloud like one. */
+  const isFormula = (label) => /[\^_=]|sqrt\(/.test(label),
+    sayLabel = (label) => (isFormula(label) ? mathWords(label) : label)
+  const figureAcross = (x, { low, high, isYear }) => (isYear ? String(Math.round(x)) : figure(x, high - low))
+  /** How steep a curve is, in three digits. A slope that nobody could see is none. */
+  const slopeText = (slope, flat) =>
+    'slope ' +
+    (Math.abs(slope) < flat ? 0 : Number(slope.toPrecision(3)))
+      .toLocaleString('en-US', { maximumFractionDigits: 6 })
+      .replace('-', '−')
+
+  /**
+   * What a plot shows after a step, for people who hear it: where each curve begins and ends and how far
+   * it goes in between, and then what is marked. `values` and `dot` are those of plotState, or what the
+   * learner has made of them. `up` is what plotRange gives.
+   */
+  function plotWords(scene, { on, values, dot }, up = plotRange(scene)) {
+    const plot = plotOf(scene),
+      tall = up.high - up.low,
+      nameOf = (thing) => sayLabel(thing.label) || 'without a name',
+      atX = (x) => figureAcross(x, plot.x),
+      atY = (y) => figure(y, tall),
+      place = (x, y) => atY(y) + ' at ' + atX(x)
+    const isShown = ({ k }) => on.has(k)
+    const curves = plot.curves.filter(isShown).map((curve) => {
+      const points = curve.expr
+        ? spread(plot.x.low, plot.x.high, SAMPLES).map((x) => [x, heightAt(curve, x, values)])
+        : curve.points
+      const real = points.filter(([, y]) => Number.isFinite(y))
+      if (!real.length) return 'Curve ' + nameOf(curve) + ': no height'
+      const first = real[0],
+        last = real.at(-1),
+        most = real.reduce((a, b) => (b[1] > a[1] ? b : a)),
+        least = real.reduce((a, b) => (b[1] < a[1] ? b : a)),
+        // Only a turn that stands out is worth a word.
+        turns = (far) => far > tall / 50
+      return [
+        'Curve ' + nameOf(curve) + ': from ' + place(...first) + ' to ' + place(...last),
+        turns(most[1] - Math.max(first[1], last[1])) && 'highest ' + place(...most),
+        turns(Math.min(first[1], last[1]) - least[1]) && 'lowest ' + place(...least),
+      ]
+        .filter(Boolean)
+        .join(', ')
+    })
+    const marks = plot.marks.filter(isShown).map((mark) => {
+      const y = mark.on ? heightAt(plot.curve(mark.on), mark.x, values) : mark.y,
+        where = [Number.isFinite(mark.x) && 'at ' + atX(mark.x), Number.isFinite(y) && 'height ' + atY(y)]
+      return nameOf(mark) + ': ' + where.filter(Boolean).join(', ')
+    })
+    const areas = plot.areas.filter(isShown).map((area) => {
+      const [under, above] = [area.under, area.above].map((k) => k && nameOf(plot.curve(k)))
+      const between = above ? 'between ' + under + ' and ' + above : 'under ' + under
+      return nameOf(area) + ': the area ' + between + ' from ' + atX(area.from) + ' to ' + atX(area.to)
+    })
+    const axes = [scene?.x?.label, scene?.y?.label].map((label) => sayLabel(text(label)))
+    return [
+      (axes[0] || 'Across') + ' from ' + atX(plot.x.low) + ' to ' + atX(plot.x.high),
+      (axes[1] || 'Up') + ' from ' + atY(up.low) + ' to ' + atY(up.high),
+      ...curves,
+      ...marks,
+      ...areas,
+      dot && on.has(dot.curve) && 'The dot is on ' + nameOf(plot.curve(dot.curve)) + ' at ' + atX(dot.x),
+    ]
+      .filter(Boolean)
+      .join('. ')
+  }
+  Object.assign(Scenes, { plotState, plotRange, plotWords, traceCurve })
+
+  // ---- plot: the picture
+
+  const named = (element, label) => {
+    if (isFormula(label)) element.append(math(label))
+    else element.textContent = label
+    return element
+  }
+  const namesOf = (expr) => expr.match(/[A-Za-z_]\w*/g) || []
   const ticksBetween = (low, high, wanted) => {
     const scale = axis(low, high, wanted),
       near = (high - low) * 1e-6
@@ -1189,21 +1387,23 @@
       xTicks = ticksBetween(across.low, across.high, 7),
       yTicks = ticksBetween(up.low, up.high, 7),
       xName = text(scene.x?.label),
-      // 1,990 is a number of things, and 1990 is a year.
-      isYear = /\b(year|date)\b/i.test(xName) && across.low >= 1000 && across.high <= 3000,
+      xText = (x) => figureAcross(x, across),
       tickText = (tick, step) => compact(tick, step).replace('-', '−')
-    const xText = (x) => (isYear ? String(Math.round(x)) : figure(x, wide))
     // The words beside the axes decide how much of the stage is left for the curves.
     const roomFor = (labels, size, most) => Math.min(most, Math.max(0, ...labels.map(widthOf)) * size),
       hasDot = list(scene.steps).some((step) => step?.at),
       plates = hasDot ? [1 / 3, 11 / 15].map((share) => figure(up.low + tall * share, tall)) : [],
       yNumbers = yTicks.at.map((tick) => tickText(tick, yTicks.step)),
       curveNames = plot.curves.map((curve) => curve.label)
+    const sliderNames = plot.vars.map((v) => text(v.label) || String(v.k)),
+      // Beside the name of a slider stands its number. A name without enough room takes a second line.
+      nameRoom = Math.min(560, (W - 2 * PAD - 56) / Math.max(1, sliderNames.length)) - 100,
+      controlsAt = H - (roomFor(sliderNames, 25, 999) > nameRoom ? 126 : 96)
     const box = {
       left: Math.max(PAD + 62, PAD + 18 + roomFor(yNumbers, 25, 130), 40 + roomFor(plates, 30, 190)),
       right: W - 30 - Math.max(18, roomFor(curveNames, 31, 220)),
       top: 92,
-      bottom: H - (plot.vars.length ? 182 : 100),
+      bottom: sliderNames.length ? controlsAt - 86 : H - 100,
     }
     const px = (x) => box.left + ((x - across.low) / wide) * (box.right - box.left),
       py = (y) => limit(box.bottom - ((y - up.low) / tall) * (box.bottom - box.top), -4000, 4000),
@@ -1230,13 +1430,17 @@
     })
     for (const tick of xTicks.at) {
       draw(svg, 'path', { d: upright(px(tick)), class: 'sc-plane-grid' })
-      addTick(px(tick), box.bottom + 34, 'middle', isYear ? xText(tick) : tickText(tick, xTicks.step))
+      addTick(px(tick), box.bottom + 34, 'middle', across.isYear ? xText(tick) : tickText(tick, xTicks.step))
     }
     draw(svg, 'path', { d: flat(isIn(0) ? py(0) : box.bottom), class: 'sc-plane-axis' })
     const origin = 0 >= across.low && 0 <= across.high ? px(0) : box.left
     draw(svg, 'path', { d: upright(origin), class: 'sc-plane-axis' })
+    // The words in the picture are for the eyes. This paragraph tells the same to people who hear it.
+    const words = make('p', 'sc-hidden')
+    view.stage.append(words)
     const add = (className, label) => {
       const element = named(make('div', className), label)
+      element.setAttribute('aria-hidden', 'true')
       view.stage.append(element)
       return element
     }
@@ -1245,7 +1449,7 @@
     if (xName)
       place(add('sc-plane-name sc-plane-across', xName), {
         x: box.left,
-        y: box.bottom + 46,
+        y: box.bottom + 50,
         w: box.right - box.left,
       })
 
@@ -1406,10 +1610,12 @@
           const ring = [...top, ...base.reverse().filter(([, y]) => Number.isFinite(y))]
           thing.fill.setAttribute('d', ring.length > 2 ? pathOf([ring]) + 'Z' : '')
           thing.frame.uncover(from, to)
-          const { at = (thing.from + thing.to) / 2, w, h = 34 } = thing.words || {},
+          const { at = (thing.from + thing.to) / 2, share = 0.5, w, h = 34 } = thing.words || {},
             { a, b } = edgesOf(thing, at, seen.values)
           // Where the area is too flat for its name, the name stands above it.
-          place(thing.name, { x: px(at), y: b - a < h ? a - 8 - h / 2 : (a + b) / 2, w })
+          const middle = b - a < h ? a - 8 - h / 2 : a + (b - a) * share
+          place(thing.name, { x: px(at), y: middle, w })
+          thing.spot = w ? { x: px(at) - w / 2, y: middle - h / 2, w, h } : null
           thing.name.style.opacity = thing.drawn > 0.9 ? '' : 0
         } else {
           const y = thing.on ? heightOf(thing.on, thing.x) : thing.y,
@@ -1480,11 +1686,11 @@
       }
     }
 
-    /** What words should not hide: curves and lines as points, and other words as boxes. */
-    function crowdOf(values, here) {
+    /** What words should not hide: curves and lines as points, and the words of these things as boxes. */
+    function crowdOf(values, here, others = things) {
       const points = plot.curves.flatMap((curve) => piecesOf(curve, values).flat()),
         ink = points.map(([x, y]) => [px(x), py(y)]),
-        boxes = things.flatMap((thing) => thing.spot || [])
+        boxes = others.flatMap((thing) => thing.spot || [])
       const line = (x1, y1, x2, y2) => {
         const count = Math.min(200, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 8)) || 1
         for (const share of spread(0, 1, count)) ink.push([x1 + (x2 - x1) * share, y1 + (y2 - y1) * share])
@@ -1508,25 +1714,49 @@
       }
       return { ink, boxes }
     }
+    /** What it costs when one of two places hides the other. */
+    const clash = (a, b) =>
+      b.x < a.x + a.w + 6 && a.x < b.x + b.w + 6 && b.y < a.y + a.h + 4 && a.y < b.y + b.h + 4 ? 400 : 0
     /** How bad a place for words is. To hide other words is worst, and to leave the picture comes next. */
-    function costOf({ x, y, w, h, extra = 0 }, { ink, boxes }) {
-      const hides = ([a, b]) => a > x - 7 && a < x + w + 7 && b > y - 6 && b < y + h + 6,
-        meets = (other) =>
-          other.x < x + w + 6 && x < other.x + other.w + 6 && other.y < y + h + 4 && y < other.y + other.h + 4
+    function costOf(spot, { ink, boxes }) {
+      const { x, y, w, h, extra = 0 } = spot,
+        hides = ([a, b]) => a > x - 7 && a < x + w + 7 && b > y - 6 && b < y + h + 6
       const isOut = x < box.left + 4 || x + w > W - 20 || y < 40 || y + h > box.bottom - 2,
         isBeside = x + w > box.right
       return (
         ink.filter(hides).length * 3 +
-        boxes.filter(meets).length * 400 +
+        sum(boxes.map((box) => clash(spot, box))) +
         (isOut ? 1000 : isBeside ? 10 : 0) +
         extra
       )
     }
-    /** The best of these places. Where two are equally good, the first one looks best. */
-    const bestOf = (spots, crowd) =>
-      spots
-        .map((spot, i) => ({ ...spot, cost: costOf(spot, crowd) + i }))
-        .reduce((a, b) => (b.cost < a.cost ? b : a))
+    /**
+     * The number of one place for each of these words. Where two places are equally good, the first one
+     * looks best. Any two words choose together, because one alone often cannot get out of the way.
+     */
+    function choose(spots, crowd) {
+      const alone = spots.map((places) => places.map((spot, i) => costOf(spot, crowd) + i)),
+        chosen = alone.map((costs) => costs.indexOf(Math.min(...costs)))
+      for (let round = 0, isBetter = true; isBetter && round < 5; round++) {
+        isBetter = false
+        for (let i = 1; i < spots.length; i++)
+          for (let j = 0; j < i; j++) {
+            const rest = spots.map((places, k) => places[chosen[k]]).filter((_, k) => k !== i && k !== j),
+              [a, b] = [i, j].map((n) =>
+                alone[n].map((cost, p) => cost + sum(rest.map((other) => clash(spots[n][p], other)))),
+              ),
+              both = (p, q) => a[p] + b[q] + clash(spots[i][p], spots[j][q])
+            for (const p of a.keys())
+              for (const q of b.keys())
+                if (both(p, q) < both(chosen[i], chosen[j])) {
+                  chosen[i] = p
+                  chosen[j] = q
+                  isBetter = true
+                }
+          }
+      }
+      return chosen
+    }
 
     /**
      * Where the words go: beside what they name, where they hide neither a curve nor other words. This is
@@ -1536,23 +1766,18 @@
       const before = { ...seen }
       Object.assign(seen, { values, dot: null })
       render()
-      const crowd = crowdOf(values, here),
-        named = things.filter((thing) => thing.label && thing.is !== 'curve'),
-        spots = named.map((thing) => (thing.is === 'area' ? spotsInside(thing, values) : spotsBeside(thing))),
-        found = []
-      // The first words choose without knowing where the others will be, so all of them choose again.
-      const others = (i) => found.filter((_, j) => j !== i)
-      for (let round = 0; round < 3; round++)
-        spots.forEach((places, i) => {
-          found[i] = bestOf(places, { ink: crowd.ink, boxes: [...crowd.boxes, ...others(i)] })
-        })
+      const isCurve = (thing) => thing.is === 'curve',
+        crowd = crowdOf(values, here, things.filter(isCurve)),
+        named = things.filter((thing) => thing.label && !isCurve(thing)),
+        spots = named.map((thing) => (thing.is === 'area' ? spotsInside(thing, values) : spotsBeside(thing)))
+      if (here?.tangent) spots.push(spotsOfSlope(here, values))
+      const chosen = choose(spots, crowd)
+      dot.side = here?.tangent ? chosen.at(-1) : null
       named.forEach((thing, i) => {
-        const { at, x, y, w, h } = found[i]
-        thing.words = thing.is === 'area' ? { at, w, h } : { x: x - thing.at.x, y: y - thing.at.y, w, h }
+        const { at, share, x, y, w, h } = spots[i][chosen[i]]
+        thing.words =
+          thing.is === 'area' ? { at, share, w, h } : { x: x - thing.at.x, y: y - thing.at.y, w, h }
       })
-      crowd.boxes.push(...found)
-      dot.side = null
-      if (here?.tangent) dot.side = sideOf(here, values, crowd)
       Object.assign(seen, before)
     }
     /** Places for the name of an area: inside it, from the middle outwards, in one line or in two. */
@@ -1560,15 +1785,18 @@
       const { one, two } = widthsOf(area.label, 29)
       const inLines = (w, h) => {
         const reach = Math.min(((w / 2 + 9) / (box.right - box.left)) * wide, (area.to - area.from) / 2)
-        return [4, 3, 5, 2, 6, 1, 7, 0, 8].map((i) => {
+        return [4, 3, 5, 2, 6, 1, 7, 0, 8].flatMap((i) => {
           const at = area.from + reach + ((area.to - area.from - 2 * reach) * i) / 8,
+            x = px(at) - w / 2,
             { a, b } = edgesOf(area, at, values)
-          if (b - a < h) return { at, x: px(at) - w / 2, y: a - 8 - h, w, h, extra: 50 }
-          // Inside, it is enough when no corner sticks out far.
-          const y = (a + b - h) / 2,
-            sides = [at - reach, at + reach].map((x) => edgesOf(area, x, values)),
-            out = Math.max(0, ...sides.flatMap((side) => [side.a + 4 - y, y + h + 4 - side.b]))
-          return { at, x: px(at) - w / 2, y, w, h, extra: out }
+          if (b - a < h) return { at, x, y: a - 8 - h, w, h, extra: 50 }
+          const sides = [at - reach, at + reach].map((end) => edgesOf(area, end, values))
+          return [0.5, 0.25, 0.75].map((share) => {
+            const y = a + (b - a) * share - h / 2,
+              // It is enough when no corner sticks out far.
+              out = Math.max(0, ...sides.flatMap((side) => [side.a + 4 - y, y + h + 4 - side.b]))
+            return { at, share, x, y, w, h, extra: share === 0.5 ? out : out + 10 }
+          })
         })
       }
       return [...inLines(one, 34), ...(two < one * 0.8 ? inLines(two, 64) : [])]
@@ -1590,13 +1818,16 @@
         [-w - 10 - d, -h / 2],
       ]
       const places = at.isPoint
-        ? [8, 40, 80].flatMap(around)
+        ? [8, 40, 80, 120].flatMap(around)
         : at.isLevel
           ? spread(-w - 8, box.left - box.right + 8, 8).flatMap((x) => [-h - 5, 7].map((y) => [x, y]))
           : spread(6, box.bottom - box.top - h - 8, 8).flatMap((y) => [11, -w - 11].map((x) => [x, y]))
       return places.map(([x, y]) => ({ x: at.x + x, y: at.y + y, w, h }))
     }
-    function putNote({ name, at, words: { x, y, w, h }, line }) {
+    function putNote(thing) {
+      const { name, at, line } = thing,
+        { x, y, w, h } = thing.words
+      thing.spot = { x: at.x + x, y: at.y + y, w, h }
       place(name, { x: at.x + x, y: at.y + y, w })
       // The words end where the mark begins, or begin where it ends.
       name.style.textAlign = x >= 0 ? 'left' : x + w <= 0 ? 'right' : 'center'
@@ -1627,12 +1858,12 @@
       for (const { x, y, side, w: own, element } of numbers)
         if (side === 'end' ? isShown && Math.abs(y - 8 - cy) < 31 : Math.abs(x - cx) < (w + own) / 2 + 3)
           element.style.visibility = 'hidden'
+      const { slope } = towards(here, seen.values),
+        isSteep = here.tangent > 0 && isShown && Number.isFinite(slope)
       input.value = here.x
-      input.setAttribute(
-        'aria-valuetext',
-        xText(here.x) + ', ' + (Number.isFinite(y) ? 'height ' + figure(y, tall) : 'no value'),
-      )
-      const isSteep = here.tangent > 0 && isShown && Number.isFinite(towards(here, seen.values).slope)
+      const height = Number.isFinite(y) ? 'height ' + figure(y, tall) : 'no height',
+        told = [xText(here.x), height, isSteep && saySlope(slope)]
+      input.setAttribute('aria-valuetext', told.filter(Boolean).join(', '))
       for (const part of [dot.touch, dot.slope]) part.style.display = isSteep ? '' : 'none'
       if (!isShown) return
       for (const part of [dot.halo, dot.point]) place2(part, cx, cy)
@@ -1649,14 +1880,11 @@
         scale = 165 / Math.hypot(x, y)
       return { slope, dx: x * scale, dy: y * scale }
     }
-    const slopeText = (slope) => {
-      const number = Math.abs(slope) < (tall / wide) * 0.004 ? 0 : Number(slope.toPrecision(3))
-      return 'slope ' + number.toLocaleString('en-US', { maximumFractionDigits: 6 }).replace('-', '−')
-    }
+    const saySlope = (slope) => slopeText(slope, (tall / wide) * 0.004)
     /** Places for the words of the slope: at the two ends of the tangent, and around the dot. */
     function spotsOfSlope(here, values) {
       const { slope, dx, dy } = towards(here, values),
-        w = widthOf(slopeText(slope)) * 33,
+        w = widthOf(saySlope(slope)) * 33,
         x = px(here.x),
         y = py(heightAt(plot.curve(here.curve), here.x, values)),
         spot = (left, top) => ({ x: left, y: top, w, h: 36 })
@@ -1670,8 +1898,9 @@
       ]
     }
     /** The number of the best of these places. The one that is in use stays as long as it is good enough. */
-    function sideOf(here, values, crowd = crowdOf(values, here)) {
-      const costs = spotsOfSlope(here, values).map((spot, i) => costOf(spot, crowd) + i),
+    function sideOf(here, values) {
+      const crowd = crowdOf(values, here),
+        costs = spotsOfSlope(here, values).map((spot, i) => costOf(spot, crowd) + i),
         best = Math.max(0, costs.indexOf(Math.min(...costs)))
       return costs[dot.side] <= costs[best] + 30 ? dot.side : best
     }
@@ -1680,7 +1909,7 @@
         { x, y } = spotsOfSlope(here, seen.values)[dot.side || 0],
         end = (side) => round(cx + side * dx * here.tangent) + ' ' + round(cy + side * dy * here.tangent)
       dot.touch.setAttribute('d', 'M' + end(-1) + 'L' + end(1))
-      dot.slope.textContent = slopeText(slope)
+      dot.slope.textContent = saySlope(slope)
       dot.slope.setAttribute('x', round(x))
       dot.slope.setAttribute('y', round(y + 28))
       dot.slope.style.opacity = here.tangent
@@ -1707,27 +1936,26 @@
     const exact = (step) => axis(0, wide, 200).step || step,
       snap = (n, low, high, step) =>
         limit(Number((Math.round((n - low) / step) * step + low).toPrecision(12)), low, high)
-    /** The learner has taken over: finish what the step began, and then follow the hand. */
+    let latest = -1,
+      isHeld = false // the learner has moved something since this step
+    /** The learner takes over: finish what the step began, and from then on follow the hand. */
     function take(change) {
-      const { values, x } = held,
-        { side } = dot,
-        wanted = plotState(scene, latest).values
-      show(latest, true)
-      seen.values = { ...values }
-      if (seen.dot && x != null) seen.dot.x = x
+      if (!isHeld) show(latest, true)
+      isHeld = true
+      seen.trace = null
       change()
-      held = { values: { ...seen.values }, x: seen.dot?.x }
-      dot.side = side
+      const state = plotState(scene, latest),
+        isAway = Object.keys(state.values).some((k) => state.values[k] !== seen.values[k])
       if (seen.dot?.tangent) dot.side = sideOf(seen.dot, seen.values)
-      seen.ghost = Object.keys(wanted).some((k) => wanted[k] !== seen.values[k]) ? wanted : null
+      seen.ghost = isAway ? state.values : null
       setSliders()
       render()
+      renderTrace()
+      words.textContent = plotWords(scene, { ...state, values: seen.values, dot: seen.dot }, up)
     }
-    let latest = -1,
-      held = { values: {}, x: null }
     const input = make('input', 'sc-plot-x')
     Object.assign(input, { type: 'range', min: across.low, max: across.high, step: exact(wide / 100) })
-    input.setAttribute('aria-label', 'Move the dot along the curve' + (xName ? ': ' + xName : ''))
+    input.setAttribute('aria-label', 'Move the dot along the curve' + (xName ? ': ' + sayLabel(xName) : ''))
     input.addEventListener('input', () => {
       const x = number(input.value)
       take(() => seen.dot && (seen.dot.x = x))
@@ -1754,7 +1982,7 @@
     zone.addEventListener('pointermove', (event) => pulling && pull(event))
     for (const end of ['pointerup', 'pointercancel']) zone.addEventListener(end, () => (pulling = false))
 
-    const sliders = plot.vars.map((v) => {
+    const sliders = plot.vars.map((v, i) => {
       const low = number(v.min),
         high = number(v.max),
         step = number(v.step) > 0 ? number(v.step) : (high - low) / 100
@@ -1762,9 +1990,9 @@
         head = make('div', 'sc-control-head'),
         shown = make('b'),
         slider = make('input')
-      head.append(named(make('span'), text(v.label) || String(v.k)), shown)
+      head.append(named(make('span'), sliderNames[i]), shown)
       Object.assign(slider, { type: 'range', min: low, max: high, step })
-      slider.setAttribute('aria-label', text(v.label) || String(v.k))
+      slider.setAttribute('aria-label', sayLabel(sliderNames[i]))
       slider.addEventListener('input', () => {
         const value = snap(number(slider.value), low, high, step)
         take(() => (seen.values[v.k] = value))
@@ -1775,7 +2003,7 @@
     if (sliders.length) {
       const controls = make('div', 'sc-plot-controls')
       controls.append(...sliders.map(({ control }) => control))
-      place(controls, { x: box.left, y: H - 96, w: box.right - box.left })
+      place(controls, { x: PAD, y: controlsAt, w: W - 2 * PAD })
       view.stage.append(controls)
     }
     function setSliders() {
@@ -1792,7 +2020,8 @@
       latest = step
       const state = plotState(scene, step),
         { values, before } = state
-      held = { values, x: state.dot?.x ?? null }
+      isHeld = false
+      words.textContent = plotWords(scene, state, up)
       findPlaces(state)
       // What this step is about keeps its full colour. Everything else steps back.
       const lit = new Set(state.now),

@@ -1,0 +1,558 @@
+// Checks reader/scenes-math.js without a browser: how a formula is understood, set and read aloud, where the
+// terms of a derivation come from, what a plot shows after each step, and what the learner can move. How it
+// looks has to be judged by eye, with tests/lessons/demo.html and the scenes of tests/lessons/math.json.
+//
+// Run with: node tests/js/scenes-math.test.js
+
+'use strict'
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { fakePage } = require('./fake-page')
+
+const root = path.join(__dirname, '..', '..')
+const source = path.join(root, 'reader', 'scenes-math.js')
+const page = fakePage()
+globalThis.Scenes = require(path.join(root, 'reader', 'scenes.js'))
+const before = { globals: Object.keys(globalThis), scenes: Object.keys(Scenes), kit: Object.keys(Scenes.kit) }
+require(source)
+const { math, mathTree, mathWords, widthOf } = Scenes.kit
+
+const samples = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'lessons', 'math.json'), 'utf8'))
+const [growth, valley, stone, penguin] = samples.scenes
+const [fullPlot, fullDerivation] = samples.largest
+
+// A scene that cannot be drawn says so in the console and on the stage. Here that is a failure.
+const problems = []
+console.error = (problem) => problems.push(String(problem))
+function draw(scene) {
+  const host = document.createElement('div')
+  page.body.replaceChildren(host)
+  const view = Scenes.draw(host, scene, { open() {}, images: () => [] })
+  return { ...view, host, all: (selector) => host.querySelectorAll(selector) }
+}
+/** Random numbers that are the same in every run, so that a failure can be repeated. */
+function numbersFrom(seed) {
+  return (below) => {
+    seed = (seed * 48271) % 2147483647
+    return seed % below
+  }
+}
+
+// ---- A formula as a tree
+
+/** A tree on one line: {a / b} is a fraction, √{x} a root, x^{2} a power, and [m] a word that stands upright. */
+const flat = (node) => {
+  if (node.is) return node.is === 'words' ? '[' + node.text + ']' : node.text
+  if (node.row) return node.row.map(flat).join(' ')
+  if (node.group) return node.open + flat(node.group) + node.close
+  if (node.over) return '{' + flat(node.over) + ' / ' + flat(node.under) + '}'
+  if (node.root) return '√{' + flat(node.root) + '}'
+  if (node.on) return node.mark + '{' + flat(node.on) + '}'
+  return flat(node.base) + (node.sub ? '_{' + flat(node.sub) + '}' : '') + (node.sup ? '^{' + flat(node.sup) + '}' : '')
+} // prettier-ignore
+const trees = {
+  // Products, and names that are words
+  'x + 3 = 7': 'x + 3 = 7',
+  '2*x - 1': '2 · x − 1',
+  'mc^2': 'm c^{2}',
+  mgh: 'm g h',
+  'speed = distance/time': 'speed = {distance / time}',
+  // Powers and indices
+  'e^(-k t)': 'e^{− k t}',
+  'x^-1': 'x^{− 1}',
+  'x²': 'x^{2}',
+  'x^2^3': 'x^{2^{3}}',
+  'x_1^2 + v_max': 'x_{1}^{2} + v_{max}',
+  'sin(x)^2': 'sin (x)^{2}',
+  // Fractions. a/2g can be read in two ways, so it stays as it was written.
+  '(a + b)/c': '{a + b / c}',
+  '2x/3': '{2 x / 3}',
+  '1/2mv^2': '{1 / 2} m v^{2}',
+  'a/2g': 'a / 2 g',
+  'a/b/c': '{{a / b} / c}',
+  // Roots, distances, sums, limits and arrows
+  'sqrt(x) + sqrt 2': '√{x} + √{2}',
+  'abs(x - 1)': '|x − 1|',
+  'sum_(i=1)^n i': '∑_{i = 1}^{n} i',
+  'sum = 12': 'sum = 12',
+  'int_a^b f(x) dx': '∫_{a}^{b} f (x) d x',
+  'lim_(x->0) 1/x': 'lim_{x → 0} {1 / x}',
+  'vec(v) + hat(x) + bar(y) + dot(z)': '→{v} + ^{x} + ‾{y} + ˙{z}',
+  // Greek letters, also those with a name of two letters, and signs
+  'A = pi r^2': 'A = π r^{2}',
+  'alpha + mu - Omega': 'α + μ − Ω',
+  'Delta v/Delta t': '{Δ v / Δ t}',
+  'a <= b >= c != d ~ e': 'a ≤ b ≥ c ≠ d ≈ e',
+  'a -> inf => c +- 2': 'a → ∞ ⇒ c ± 2',
+  '1,000.50 + .5': '1,000.50 + .5',
+  // Units stand upright after a number. In algebra the same letters are quantities.
+  '25 m/s': '25 [m] [/] [s]',
+  '90 km/h = (90000 m)/(3600 s)': '90 [km] [/] [h] = {90000 [m] / 3600 [s]}',
+  'd = 20 m/s * 5 s': 'd = 20 [m] [/] [s] · 5 [s]',
+  'A = pi (3 m)^2': 'A = π (3 [m])^{2}',
+  'E = 3 m g h': 'E = 3 m g h',
+  'E = 1/2 m (g t)^2': 'E = {1 / 2} m (g t)^{2}',
+  'h = v^2/(2 g)': 'h = {v^{2} / 2 g}',
+  // Words
+  '"any words" = 1': '[any] [words] = 1',
+  'If it rains, the street is wet.': '[If] [it] [rains,] [the] [street] [is] [wet.]',
+  '$5 + 3%': '[$] 5 + 3 [%]',
+  // What is no formula stays as it is
+  '[0, 1)': '[0 , 1)',
+  '((a': '( ( a',
+  'a/ + ^2': 'a / + ^ 2',
+  '<b>x</b>': '< b > x < / b >',
+  '': '',
+}
+for (const [line, tree] of Object.entries(trees)) assert.equal(flat(mathTree(line)), tree, line)
+console.log('PASS ' + Object.keys(trees).length + ' formulas are understood, from powers to units')
+
+// Whatever a tutor writes, no letter, no number and no sign may get lost on the way. Brackets, slashes and ^
+// can turn into a fraction or a power, so they are not counted.
+{
+  const next = numbersFrom(7),
+    parts = ['a', 'b', 'x', 'yz', 'K', '7', '42', '0.5', ' ', ' ', '+', '<', '!', ',', '%', '^', '_', '/', '(', ')', '[', '{', '}', '√', '²', '₁'] // prettier-ignore
+  const usual = { '²': '2', '₁': '1' },
+    counted = (line) => [...line].map((c) => usual[c] || c).filter((c) => /[a-zK\d.+<!,%]/.test(c)).sort().join('') // prettier-ignore
+  for (let i = 0; i < 4000; i++) {
+    const line = Array.from({ length: 1 + next(14) }, () => parts[next(parts.length)]).join('')
+    const pieces = math(line).textContent
+    assert.equal(counted(pieces), counted(line), JSON.stringify(line) + ' became ' + JSON.stringify(pieces))
+  }
+}
+console.log('PASS 4000 random lines keep every letter, number and sign')
+
+// ---- A formula on the page, and read aloud
+{
+  /** The tags of an element and of what it contains. */
+  const tags = (element) => {
+    const inside = element.children.filter((child) => child.tagName !== '#text').map(tags)
+    return element.tagName + (inside.length ? '(' + inside.join(' ') + ')' : '')
+  }
+  const formula = math('x^2 + 1/2')
+  assert.equal(tags(formula), 'math(mrow(msup(mi mn) mo mfrac(mn mn)))')
+  assert.deepEqual(
+    [formula.className, formula.getAttribute('displaystyle'), formula.getAttribute('aria-label')],
+    ['sc-math', 'true', 'x squared plus 1 half'],
+  )
+  assert.equal(tags(math('sum_(i=1)^n i')), 'math(mrow(munderover(mo mrow(mi mo mn) mi) mspace mi))')
+  // Anything gives one element that shows the text, and never an error.
+  for (const odd of [null, undefined, {}, [], 42, '', '   ', '('.repeat(290), 'x^'.repeat(140) + 'x', 'word '.repeat(2000)]) {
+    const element = math(odd)
+    assert.equal(element.tagName, 'math')
+    assert.ok(mathTree(odd), 'the parser alone knows what to do with it')
+    if (typeof odd === 'string') assert.equal(element.textContent.replace(/\s/g, ''), odd.replace(/[\s^]/g, ''))
+    assert.equal(typeof mathWords(odd), 'string')
+  } // prettier-ignore
+  assert.equal(math('<img src=x onerror=alert(1)>').children.length, 1, 'markup is only text')
+}
+const spoken = {
+  'x^2 + y^3 - z^n': 'x squared plus y cubed minus z to the power of n',
+  'x^(n + 1) - 1': 'x to the power of n plus 1, minus 1',
+  'x = (-b +- sqrt(b^2 - 4 a c))/(2 a)':
+    'x equals minus b plus or minus the square root of b squared minus 4 a c, all over 2 a',
+  'a/(b + c)': 'a over all of b plus c',
+  'a b/c d': 'a times b over c, times d',
+  '3/4 - 5/12': '3 quarters minus 5 over 12',
+  'f(x) = b (c + d)': 'f of x equals b open bracket c plus d close bracket',
+  'lim_(x->0) sin(x)/x = 1': 'the limit as x goes to 0 of sine of x over x equals 1',
+  'sum_(i=1)^n i': 'the sum from i equals 1 to n of i',
+  'vec(F) = m vec(a)': 'vector F equals m vector a',
+  'abs(x - 1) <= 5': 'the absolute value of x minus 1, is at most 5',
+  'v = 25 m/s': 'v equals 25 m per s',
+  'A = pi r^2': 'A equals pi r squared',
+  'All humans are mortal': 'All humans are mortal',
+}
+for (const [line, said] of Object.entries(spoken)) assert.equal(mathWords(line), said, line)
+console.log('PASS a formula becomes one MathML element, whatever it is, and can be read aloud')
+
+// ---- A derivation: what stays, what is new and where it came from
+{
+  const linesOf = (...texts) => Scenes.derivation({ lines: texts.map((text, i) => ({ k: 'l' + i, text })) })
+  /** The new pieces of a line. One that came from somewhere else has the number of that line behind it. */
+  const fresh = (line) =>
+    line.leaves.filter((leaf) => leaf.changed).map((leaf) => leaf.text + (leaf.from ? '@' + leaf.from[0] : '')).join(' ') // prettier-ignore
+  const kept = (line) => line.leaves.filter((leaf) => leaf.from && !leaf.changed).map((leaf) => leaf.text).join(' ') // prettier-ignore
+  const cases = {
+    algebra: [
+      ['x + 5 = 7', 'x = 7 - 5', 'x = 2'],
+      ['− 5@0', '2'], // the five changes sides, and the two was worked out
+      ['x = 7', 'x ='],
+    ],
+    physics: [
+      ['E = 1/2 m v^2', 'v = g t', 'E = 1/2 m (g t)^2'],
+      ['', '( g@1 t@1 )'], // a second fact starts anew, and then it is put into the first one
+      ['v =', 'E = 1 2 m 2'],
+    ],
+    units: [
+      ['90 km/h', '= (90000 m)/(3600 s)', '= 25 m/s'],
+      ['90000 m 3600 s', '25 /'],
+      ['', '= m s'],
+    ],
+    interest: [
+      ['A = P (1 + r)^n', 'A = 1000 (1 + 0.05)^2', 'A = 1102.50'],
+      ['1000 0.05 2', '1102.50'],
+      ['A = ( 1 + )', 'A ='],
+    ],
+    logic: [
+      ['All humans are mortal', 'Socrates is a human', 'Socrates is mortal'],
+      ['', 'mortal@0'],
+      ['', 'Socrates is'],
+    ],
+  }
+  for (const [name, [texts, changed, stays]] of Object.entries(cases)) {
+    const lines = linesOf(...texts).slice(1)
+    assert.deepEqual(lines.map(fresh), changed, name + ': what is new')
+    assert.deepEqual(lines.map(kept), stays, name + ': what stays')
+  }
+  assert.deepEqual(linesOf(...cases.physics[0]).map((line) => line.starts), [true, true, false]) // prettier-ignore
+  // A number that was worked out is new, although an equal one stood there. A number that came over is not.
+  assert.equal(fresh(linesOf('x = 4 - 2', 'x = 2')[1]), '2')
+  assert.equal(fresh(linesOf('2 x = 4', 'x = 2')[1]), '2')
+  assert.equal(fresh(linesOf('x - 5 = 0', 'x = 5')[1]), '5@0')
+  assert.equal(
+    fresh(linesOf('y = (a) (b)', 'y = (a b)')[1]),
+    '( )',
+    'a bracket never moves without its partner',
+  )
+  assert.equal(fresh(linesOf('y = x^2', 'x = sqrt(y)')[1]), 'x@0 y@0', 'the two sides change places')
+  const [, moved] = linesOf('x + 5 = 7', 'x = 7 - 5')
+  assert.deepEqual(moved.uses, [[0, 2], [0, 1], [0, 2]], 'the plus and the five above turn into something else') // prettier-ignore
+  assert.equal(linesOf('x = 1', 'x^2 = 1')[1].why, '')
+  assert.equal(
+    Scenes.derivation({ lines: [{ text: 'x = 1', why: 'because x^2 = 1' }] })[0].why,
+    'because x² = 1',
+  )
+}
+{
+  const at = (scene, step) => Object.values(Scenes.deriveState(scene, step))
+  assert.deepEqual([-1, 0, 1, 2, 3].map((step) => at(stone, step)), [[0, -1], [1, 0], [2, 1], [3, 2], [4, 3]]) // prettier-ignore
+  assert.deepEqual(at(penguin, 99), [3, 2], 'a step that does not exist shows the last one')
+  assert.deepEqual(at({ lines: 'none', steps: null }, 3), [0, -1])
+}
+console.log(
+  'PASS terms of a derivation stay, change sides or are new, in algebra, physics, units, money and logic',
+)
+
+// ---- A plot after each step, always worked out from the start
+{
+  const at = (step) => Scenes.plotState(growth, step)
+  assert.deepEqual(at(-1), { on: new Set(), now: new Set(), values: { rate: 3 }, dot: null, moved: false, before: { values: null, dot: null } }) // prettier-ignore
+  assert.deepEqual([...at(4).on].sort(), ['flat', 'gain', 'grow', 'ten'])
+  assert.deepEqual([at(2).values, at(3).values, at(5).values], [{ rate: 3 }, { rate: 5 }, { rate: 5 }])
+  assert.deepEqual(at(3).before.values, { rate: 3 }, 'the step that bends a curve knows what it was before')
+  assert.equal(at(4).before.values, null, 'and the next one has forgotten it')
+  assert.deepEqual(at(5).dot, { curve: 'grow', x: 30, tangent: true, step: 5 })
+  const walk = (step) => Scenes.plotState(valley, step)
+  assert.deepEqual(
+    [2, 3, 4].map((step) => walk(step).dot.x),
+    [0.7, 2.2, 3.2],
+  )
+  assert.equal(walk(3).before.dot.x, 0.7, 'the dot comes from where the last step left it')
+  // Odd values: outside the axis, no number, no such curve.
+  const odd = { ...growth, steps: [{ at: { curve: 'grow', x: 99 }, set: { rate: 99 } }, { at: { curve: 'no', x: 1 } }, { at: { curve: 'flat', x: 'four' } }] } // prettier-ignore
+  const last = Scenes.plotState(odd, 2)
+  assert.deepEqual([last.dot.curve, last.dot.x, last.values], ['grow', 40, { rate: 8 }])
+  const start = (value) => Scenes.plotState({ vars: [{ k: 'a', min: 1, max: 2, value }] }, -1).values.a
+  assert.deepEqual([start(9), start(-9), start('1.5'), start('odd'), start(undefined)], [2, 1, 1.5, 1, 1])
+}
+for (const { about, x, y, curves, marks, areas, vars, steps, low, high } of samples.ranges) {
+  const scene = {
+    x: { min: x[0], max: x[1] },
+    y,
+    curves: curves.map((curve, i) => ({
+      k: 'c' + (i + 1),
+      [typeof curve === 'string' ? 'expr' : 'points']: curve,
+    })),
+    marks,
+    areas,
+    vars,
+    steps,
+  }
+  const range = Scenes.plotRange(scene),
+    near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
+  assert.ok(near(range.low, low) && near(range.high, high), about + ': ' + JSON.stringify(range))
+}
+console.log(
+  'PASS a plot after each step, and ' + samples.ranges.length + ' heights that the Python side finds as well',
+)
+
+// ---- A curve is not drawn where it has no value, and jumps without a line
+{
+  const pieces = (height, from = -2, to = 2, tall = 10) => Scenes.traceCurve(height, from, to, tall)
+  const pole = pieces((x) => (x === 0 ? NaN : 1 / x))
+  assert.equal(pole.length, 2, '1/x has two branches')
+  assert.ok(pole[0].every(([x]) => x < 0) && pole[1].every(([x]) => x > 0))
+  const [log] = pieces((x) => (x > 0 ? Math.log(x) : NaN))
+  assert.ok(log[0][0] > 0 && log[0][0] < 1e-9, 'ln x begins right at zero, and not at the next sample')
+  assert.equal(pieces(Math.floor, 0.5, 3.5).length, 4, 'a staircase is in one piece for every step')
+  assert.equal(pieces((x) => 1000 * x).length, 1, 'a steep curve is still one curve')
+  assert.equal(pieces((x) => Math.atan(200 * x)).length, 1, 'and so is a sudden rise')
+  assert.deepEqual(
+    pieces(() => NaN),
+    [],
+    'no value at all',
+  )
+}
+console.log('PASS curves have gaps where they have no value')
+
+// ---- Every way through a scene ends in the same picture
+
+/** What can be seen on a stage, as text. What is hidden may still be as it was when it was hidden. */
+function look(element) {
+  const { classes, style, attributes } = element,
+    waits = ['curve', 'area', 'mark', 'label'].some((name) => classes.has('sc-plot-' + name)) ||
+      ['', '-why', '-arrows'].some((name) => classes.has('sc-derived' + name)) // prettier-ignore
+  if ((waits && !classes.has('sc-shown')) || style.display === 'none' || style.visibility === 'hidden')
+    return ''
+  const isInput = element.tagName === 'input',
+    // A padding that changes with every movement makes WebKit draw tall brackets anew.
+    styles = Object.entries(style).filter(([name, value]) => name !== 'paddingRight' && value !== '')
+  if (isInput && element.disabled) return 'a slider that is off'
+  return JSON.stringify([element.tagName, [...classes].sort(), Object.entries(attributes).sort(), styles.sort(), element.words, isInput && String(element.value), element.children.map(look)]) // prettier-ignore
+}
+for (const calm of [false, true]) {
+  page.calm = calm
+  for (const scene of [...samples.scenes, ...samples.largest]) {
+    const { host, apply, destroy } = draw(scene),
+      steps = [...scene.steps.keys()],
+      name = (how, step) => `${scene.title}: ${how}, step ${step + 1}` + (calm ? ', calm' : '')
+    apply(-1, true)
+    const first = look(host),
+      wanted = steps.map((step) => (apply(step, true), look(host)))
+    assert.equal(
+      new Set([first, ...wanted]).size,
+      steps.length + 1,
+      scene.title + ': every step shows something new',
+    )
+    for (const step of steps.toReversed()) assert.equal((apply(step, true), look(host)), wanted[step], name('back', step)) // prettier-ignore
+    for (const from of steps)
+      for (const to of steps) {
+        apply(from, true)
+        assert.equal((apply(to, true), look(host)), wanted[to], name('from ' + (from + 1), to))
+      }
+    apply(-1, true)
+    assert.equal(look(host), first, name('back to the start', -1))
+    for (const step of steps) {
+      apply(step)
+      if (calm) assert.equal(page.waiting, 0, name('nothing moves', step))
+      else if (step === 0) assert.notEqual(look(host), wanted[0], name('it is on its way', step))
+      page.later(2500) // no step may take longer than this
+      assert.equal(page.waiting, 0, name('at rest', step))
+      assert.equal(look(host), wanted[step], name('played', step))
+    }
+    apply(-1, true)
+    for (const step of steps) (apply(step), page.later(120)) // faster than anything can arrive
+    page.later(2500)
+    assert.equal(look(host), wanted.at(-1), name('in a hurry', steps.at(-1)))
+    destroy()
+    assert.deepEqual(problems.splice(0), [], scene.title)
+  }
+}
+console.log('PASS played, in a hurry, backwards and by a jump, a scene ends in the same picture')
+
+// Without movement, a thin arrow shows where the dot came from.
+{
+  const traces = [false, true].map((calm) => {
+    page.calm = calm
+    const { all, apply } = draw(valley)
+    apply(2, true)
+    apply(3, true)
+    return all('.sc-plot-trace')[0].children.length
+  })
+  page.calm = false
+  assert.deepEqual(traces, [0, 3])
+}
+console.log('PASS with less motion, a trace takes the place of the movement')
+
+// ---- The learner moves the dot and the sliders
+{
+  const { host, all, apply } = draw(growth),
+    dot = all('.sc-plot-x')[0],
+    slider = all('input').find((input) => input !== dot),
+    move = (input, value) => ((input.value = String(value)), input.fire('input')),
+    shown = () => [dot.getAttribute('aria-valuetext'), all('.sc-plot-slope')[0].textContent, slider.value]
+  apply(4, true)
+  assert.equal(dot.disabled, true, 'there is no dot yet')
+  apply(5)
+  move(dot, 20) // in the middle of the movement
+  assert.equal(page.waiting, 0, 'nothing pulls the dot out of the hand')
+  // 1000 × 1.05^20 = 2653, and it grows by ln(1.05) × 2653 = 129 a year.
+  assert.deepEqual(shown(), ['20, height 2,653, slope 129', 'slope 129', 5])
+  move(slider, 7)
+  assert.deepEqual(
+    shown(),
+    ['20, height 3,870, slope 262', 'slope 262', 7],
+    'the dot stays where the learner put it',
+  )
+  assert.equal(
+    all('.sc-plot-ghost').filter((ghost) => ghost.getAttribute('d')).length,
+    2,
+    'a ghost shows the lesson',
+  )
+  move(slider, 7.3)
+  assert.equal(slider.value, 7.5, 'a slider moves in its steps')
+  apply(4, true)
+  apply(5, true)
+  assert.deepEqual(shown(), ['30, height 4,322, slope 211', 'slope 211', 5], 'the next step takes over again')
+
+  // The dot can be pulled along the curve itself. The small page says that the picture is 100 wide.
+  const zone = all('.sc-plot-zone')[0]
+  Object.assign(zone, { setPointerCapture() {} })
+  zone.fire('pointermove', { clientX: 10 })
+  assert.match(shown()[0], /^30,/, 'pointing at it is not enough')
+  zone.fire('pointerdown', { clientX: 50, pointerId: 1 })
+  assert.match(shown()[0], /^20,/)
+  zone.fire('pointermove', { clientX: 500, pointerId: 1 })
+  assert.match(shown()[0], /^40,/, 'it stops at the end of the axis')
+  zone.fire('pointerup')
+  zone.fire('pointermove', { clientX: 10 })
+  assert.match(shown()[0], /^40,/)
+  assert.ok(host.querySelectorAll('input').every((input) => input.getAttribute('aria-label')))
+}
+console.log('PASS the learner can take over the dot and the sliders, and a step takes them back')
+
+// ---- People who hear a scene get what it shows so far, and no more
+{
+  const told = (scene) => {
+    const { host, all, apply } = draw(scene)
+    return [...scene.steps.keys()].map((step) => {
+      apply(step, true)
+      const stage = all('.sc-stage')[0],
+        id = stage?.getAttribute('aria-describedby'),
+        described =
+          id && [...host.all()].find((element) => element.getAttribute('id') === id || element.id === id)
+      return (described || all('.sc-hidden').at(-1)).textContent
+    })
+  }
+  const [first, second] = told(stone)
+  assert.equal(first, 'm g h equals 1 half m v squared, the height turns into speed')
+  assert.equal(second, first + '. g h equals 1 half v squared, divide both sides by m')
+  const plots = told(growth)
+  assert.equal(plots[0], 'years in the bank from 0 to 40. euros from 0 to 8,000. Curve interest is paid out: from 1,000 at 0 to 2,200 at 40') // prettier-ignore
+  assert.ok(
+    !/stays in|ten years|interest on interest|dot/.test(plots[0]),
+    'what comes later is not given away',
+  )
+  assert.match(plots[1], /Curve interest stays in: from 1,000 at 0 to 3,262 at 40/)
+  assert.match(plots[2], /ten years: at 10/)
+  assert.match(
+    plots[4],
+    /to 7,040 at 40.*the area between interest stays in and interest is paid out from 0 to 40/,
+  )
+  assert.match(plots[5], /The dot is on interest stays in at 30$/)
+  assert.match(told(valley)[1], /Curve true error: from 11.24 at 0 to 8.84 at 6, lowest 1 at 3.2/)
+  // The labels on the stage are for the eyes only, so nothing is heard twice or too early.
+  const { all } = draw(growth)
+  assert.ok(all('.sc-plot-label').every((label) => label.getAttribute('aria-hidden') === 'true'))
+  // 1990 is a year, and 1,990 would be a number of things.
+  const since = { ...growth, x: { label: 'year', min: 1990, max: 2020 } }
+  assert.match(Scenes.plotWords(since, Scenes.plotState(since, 0)), /^year from 1990 to 2020\. /)
+}
+console.log('PASS a scene can be heard, step by step')
+
+// ---- The worst case: as many things as the checker lets pass, with names as long as it asks for
+{
+  /** The boxes of all names that can be seen. Where they stand is worked out from the widths of letters. */
+  const boxesOf = (all) =>
+    all('.sc-plot-label')
+      .filter((element) => element.classes.has('sc-shown') && element.style.visibility !== 'hidden')
+      .map((element) => {
+        const isInside = element.classes.has('sc-plot-inside'),
+          whole =
+            widthOf(element.textContent) * (isInside ? 29 : element.classes.has('sc-plot-note') ? 27 : 30),
+          [x, y, most = 220] = ['left', 'top', 'width'].map((side) => parseFloat(element.style[side] ?? NaN) || undefined), // prettier-ignore
+          w = Math.min(most, whole),
+          h = 31 * Math.ceil(whole / (most + 1))
+        // The name of an area is placed by its middle.
+        return { name: element.textContent, w, h, x: isInside ? x - w / 2 : x, y: isInside ? y - h / 2 : y }
+      })
+  function checkNames(all, about) {
+    const boxes = boxesOf(all),
+      isApart = (a, b) => a.x + a.w <= b.x + 2 || b.x + b.w <= a.x + 2 || a.y + a.h <= b.y + 2 || b.y + b.h <= a.y + 2 // prettier-ignore
+    for (const a of boxes) {
+      for (const b of boxes) assert.ok(a === b || isApart(a, b), `${about}: “${a.name}” covers “${b.name}”`)
+      const isOn = a.x >= 0 && a.y >= 0 && a.x + a.w <= Scenes.width && a.y + a.h <= Scenes.height
+      assert.ok(isOn, `${about}: “${a.name}” leaves the stage`)
+    }
+    return boxes.length
+  }
+  // Three curves, four marks, two areas and two sliders with names on two lines, and then a tangent.
+  const { all, apply } = draw(fullPlot)
+  for (const step of fullPlot.steps.keys()) {
+    apply(step, true)
+    checkNames(all, 'step ' + (step + 1))
+  }
+  assert.equal(checkNames(all, 'at the end'), 9)
+  // Three curves that end at one place, at the top of the picture and at its bottom.
+  for (const expr of ['x', '10 - x']) {
+    const curves = ['a', 'b', 'c'].map((k) => ({
+      k,
+      label: k + ' name that is as long as it can be here',
+      expr,
+    }))
+    const together = draw({
+      kind: 'plot',
+      x: { min: 0, max: 10 },
+      curves,
+      steps: [{ show: ['a', 'b', 'c'] }],
+    })
+    together.apply(0, true)
+    assert.equal(checkNames(together.all, expr), 3)
+  }
+  // Seven lines with fractions and roots, and reasons of 70 letters. Their sizes need a browser to be seen.
+  const lines = Scenes.derivation(fullDerivation)
+  assert.equal(lines.length, 7)
+  assert.ok(lines.every((line) => line.why.length >= 65))
+  assert.deepEqual(problems.splice(0), [])
+}
+console.log('PASS the fullest plot has room for all its names')
+
+// ---- Fields that are missing or odd: what can be drawn is drawn, and nothing breaks
+{
+  const say = [{ say: 'a' }],
+    line = { k: 'a', expr: 'x' }
+  const odd = [
+    { kind: 'plot' },
+    { kind: 'plot', x: null, y: 5, curves: 'no', steps: say },
+    { kind: 'plot', curves: [null, {}, { k: 'a' }, { k: 'b', expr: 'x +' }, { k: 'c', expr: 5 }, { k: 'd', points: [1, [2], ['x', 1], [1, null]] }], steps: [{ show: ['b', 'c'] }, { at: { curve: 'b', x: 2, tangent: true } }] },
+    { kind: 'plot', x: { min: 5, max: 1 }, curves: [{ k: 'a', expr: '1/0' }], marks: [null, { k: 'm' }, { k: 'n', x: 3 }, { k: 'o', x: '4', y: 'zz', on: 'a' }], areas: [{}, { k: 'z', under: 'a' }], steps: [{ show: ['a', 'n', 'o', 'z'] }, { at: { curve: 'a', x: '3' } }, { at: {} }, { at: 7 }, null, { set: null }, { set: { q: 3 } }] },
+    { kind: 'plot', x: { min: 0, max: 1e-9 }, curves: [line], vars: [null, { k: '(' }, { k: '(', min: 0, max: 1 }, { k: 'b', min: '0', max: '2', value: '1' }], steps: [{ show: ['a'] }, { set: { '(': 1, b: 2 }, at: { curve: 'a', x: 5e-10, tangent: true } }] },
+    { kind: 'plot', x: { min: -1e300, max: 1e300 }, curves: [{ k: 'a', expr: 'x * 1e10' }], steps: [{ show: ['a'], at: { curve: 'a', x: 0, tangent: true } }] },
+    { kind: 'plot', x: { label: { a: 1 } }, y: { label: ['x'] }, curves: [{ ...line, label: { b: 1 } }, line], marks: [{ k: 'a', label: null, x: 2, on: 'a' }], steps: [{ show: ['a'] }, { at: { curve: 'a', x: 99, tangent: 'yes' } }] },
+    { kind: 'plot', curves: [{ k: 'constructor', label: 'toString', expr: 'x' }], vars: [{ k: '__proto__', min: 0, max: 1 }], steps: [{ show: ['constructor', 'toString'] }] },
+    { kind: 'derive' },
+    { kind: 'derive', lines: 'no', steps: say },
+    { kind: 'derive', lines: [null, {}, { k: 'a' }, { text: 'x = 1' }, { k: 'b', text: 5 }, { k: 'c', text: '((((', why: 7 }, { k: 'd', text: { a: 1 } }], steps: [{ show: ['b'] }, null, { show: 'c' }, { show: [null, {}] }] },
+    { kind: 'derive', lines: [{ k: 'a', text: 'x = 1' }, { k: 'a', text: 'x = 2', why: 'the same key twice' }], steps: [{ show: ['a'] }] },
+    { kind: 'derive', lines: [{ k: 'constructor', text: 'a + '.repeat(60), why: 'on and '.repeat(40) }, { k: 'b', text: '<img src=x onerror=alert(1)>', why: '<b>no</b>' }], steps: [{ show: ['constructor'] }, { show: ['b'] }] },
+  ] // prettier-ignore
+  for (const scene of odd) {
+    const name = JSON.stringify(scene).slice(0, 120),
+      { host, apply, destroy } = draw(scene)
+    for (const step of [-1, 0, 1, 6, 3, 99, -1]) {
+      apply(step)
+      page.later(700)
+    }
+    for (const input of host.querySelectorAll('input'))
+      for (const end of ['min', 'max']) ((input.value = input[end]), input.fire('input'))
+    page.later(2500)
+    assert.deepEqual([problems.splice(0), page.waiting], [[], 0], name)
+    assert.equal(look(host).match(/.{0,60}(NaN|undefined|Infinity|\[object).{0,20}/)?.[0], undefined, name)
+    assert.equal(host.querySelectorAll('img').length + host.querySelectorAll('b').filter((b) => b.textContent === 'no').length, 0) // prettier-ignore
+    destroy()
+  }
+}
+console.log('PASS scenes with missing and odd fields are drawn as far as they can be')
+
+// ---- The file keeps to itself
+{
+  const added = (now, then) => now.filter((key) => !then.includes(key)).sort()
+  assert.deepEqual(added(Object.keys(globalThis), before.globals), [], 'no global name is added')
+  assert.deepEqual(added(Object.keys(Scenes), before.scenes), ['derivation', 'deriveState', 'plotRange', 'plotState', 'plotWords', 'traceCurve']) // prettier-ignore
+  assert.deepEqual(added(Object.keys(Scenes.kit), before.kit), ['math', 'mathTree', 'mathWords'])
+  const code = fs.readFileSync(source, 'utf8')
+  assert.ok(!/\beval\s*\(|\bFunction\s*\(|innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(code))
+}
+console.log('PASS scenes-math.js adds no global name and never turns text into code or HTML')

@@ -77,6 +77,65 @@
       ]
     }
   ],
+  "largest": [
+    {
+      "kind": "plot",
+      "title": "Which bus should the city buy?",
+      "x": { "label": "how many kilometres a bus drives in a whole year", "min": 0, "max": 120000 },
+      "curves": [
+        { "k": "diesel", "label": "diesel bus with a filter", "expr": "20000 * price + 0.9 * fuel * x" },
+        { "k": "electric", "label": "electric bus, slow power", "expr": "55000 + 0.35 * fuel * x" },
+        { "k": "seen", "label": "measured in eight cities", "points": [[10000, 31000], [22000, 38000], [35000, 51000], [47000, 66000], [60000, 80000], [72000, 83000], [90000, 99000], [110000, 131000]], "shape": "dots" }
+      ],
+      "marks": [
+        { "k": "even", "label": "from here diesel is more", "x": 63636, "on": "diesel" },
+        { "k": "town", "label": "a bus in some small town", "x": 40000 },
+        { "k": "limit", "label": "the most a city will pay", "y": 100000 },
+        { "k": "old", "label": "a bus that never departs", "x": 100000, "y": 20000 }
+      ],
+      "areas": [
+        { "k": "left", "label": "here the diesel bus wins", "under": "electric", "above": "diesel", "from": 0, "to": 63636 },
+        { "k": "right", "label": "the electric bus is best", "under": "diesel", "above": "electric", "from": 63636, "to": 120000 }
+      ],
+      "vars": [
+        { "k": "fuel", "label": "price of fuel and power, compared with last year", "min": 0.5, "max": 1.5, "value": 1, "step": 0.05 },
+        { "k": "price", "label": "price of a diesel bus, compared with last year's", "min": 0.5, "max": 1.5, "value": 1, "step": 0.05 }
+      ],
+      "y": { "label": "what this bus costs the city in the year, euros", "min": 0, "max": 200000 },
+      "steps": [
+        { "say": "A diesel bus is cheap to buy and costs a lot on the road.", "id": "000000000000000141", "show": ["diesel"] },
+        { "say": "An electric bus is the other way round.", "id": "000000000000000142", "show": ["electric"] },
+        { "say": "Eight cities wrote down what their buses really cost.", "id": "000000000000000143", "show": ["seen"] },
+        { "say": "In a small town a bus drives little, and money is short.", "id": "000000000000000144", "show": ["town", "limit"] },
+        { "say": "Left of this point the diesel bus wins, and right of it the electric one.", "id": "000000000000000145", "show": ["even", "left", "right"] },
+        { "say": "A bus that stands around costs money as well.", "id": "000000000000000146", "show": ["old"] },
+        { "say": "Now fuel gets dearer, and the line of the diesel bus gets steeper.", "id": "000000000000000147", "show": [], "set": { "fuel": 1.4 } },
+        { "say": "On a busy route, every further kilometre costs 1.26 euros.", "id": "000000000000000148", "show": [], "at": { "curve": "diesel", "x": 90000, "tangent": true } }
+      ]
+    },
+    {
+      "kind": "derive",
+      "title": "Where the formula for quadratic equations comes from",
+      "lines": [
+        { "k": "start", "text": "a x^2 + b x + c = 0", "why": "a, b and c can be any numbers, only a must not be zero, or x^2 is gone" },
+        { "k": "divide", "text": "x^2 + b/a x + c/a = 0", "why": "divide everything by a, so that the square stands there on its own now" },
+        { "k": "move", "text": "x^2 + b/a x = -c/a", "why": "take the last term to the right side, because it has no x in it at all" },
+        { "k": "fill", "text": "x^2 + b/a x + b^2/(4 a^2) = b^2/(4 a^2) - c/a", "why": "add the corner that is missing to make a whole square, on both sides" },
+        { "k": "square", "text": "(x + b/(2 a))^2 = (b^2 - 4 a c)/(4 a^2)", "why": "the left side is a square now, and the right side is a single fraction" },
+        { "k": "root", "text": "x + b/(2 a) = +-sqrt(b^2 - 4 a c)/(2 a)", "why": "take the root of both sides, which can be positive or negative here" },
+        { "k": "done", "text": "x = (-b +- sqrt(b^2 - 4 a c))/(2 a)", "why": "take away what still stands beside x, and the two fractions become one" }
+      ],
+      "steps": [
+        { "say": "This is the equation in its most general form.", "id": "000000000000000151", "show": ["start"] },
+        { "say": "Divide by a, and the square of x stands on its own.", "id": "000000000000000152", "show": ["divide"] },
+        { "say": "Move what has no x in it to the other side.", "id": "000000000000000153", "show": ["move"] },
+        { "say": "Now comes the trick. Add one more term on both sides, and the left side can become a whole square.", "id": "000000000000000154", "show": ["fill"] },
+        { "say": "Write it as a square, and put the right side over one denominator.", "id": "000000000000000155", "show": ["square"] },
+        { "say": "A root takes the square away, and it can have two signs.", "id": "000000000000000156", "show": ["root"] },
+        { "say": "What is left is the formula that so many people learn by heart.", "id": "000000000000000157", "show": ["done"] }
+      ]
+    }
+  ],
   "ranges": [
     { "about": "a curve from zero", "x": [0, 5], "curves": ["x^2"], "low": 0, "high": 25 },
     { "about": "a pole at the edge", "x": [0, 5], "curves": ["1 / x"], "low": 0, "high": 3 },

@@ -59,6 +59,9 @@ Write x^2, x_1, (a + b)/c, sqrt(x), 2 * 3, sum_(i=1)^n, int_a^b, vec(v), alpha, 
 
 # A tutor is asked for shorter texts than these. A few characters more still fit.
 NAME, WHY = 36, 70
+# All names of a plot together. In random plots with everything in them, one in twenty had a name that
+# covered another one below this length, and one in six above it.
+ALL_NAMES = 240
 MOST_POINTS = 60
 SAMPLES = 120  # plotRange in reader/scenes-math.js uses the same number
 MOST_HIGH = 1e15  # no axis could name a larger number, so it counts as no value
@@ -92,6 +95,9 @@ def _plot(raw, scene, context, notes):
         made = [build(entry, start, scene, notes) for entry in _entries(raw.get(name))]
         if any(made):
             scene[name] = elements(made, notes, name, 1, most, lambda entry, _: entry)
+    names = [thing["label"] for name in ("curves", "marks", "areas") for thing in scene.get(name, [])]
+    if sum(map(len, names)) > ALL_NAMES:
+        notes.add("Its names would cover each other. Use at most 24 characters for each, or fewer of them.")
     if variables:
         scene["vars"] = list(variables.values())
     scene["y"] = _up(raw.get("y"), scene, _settings(raw.get("steps"), variables, scene), notes)
