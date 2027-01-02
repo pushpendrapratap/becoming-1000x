@@ -35,6 +35,7 @@ from edition import (
     is_complete,
     missing_files,
     read_script,
+    set_questions_aside,
     start_over,
     sweep_abandoned,
     write_script,
@@ -891,6 +892,8 @@ def make_missing(missing, edition, pdf, folder, use_ai=True):
         banks, written_by_ai = write_tests(sources_of(book), use_ai)
         banks.write(folder)
         book |= _about_tests(written_by_ai)
+        if note := set_questions_aside(folder, edition):
+            book["newQuestions"] = note
     write_script(folder / "book.js", "book", book)
     _write_meta(folder, book)
     if "regions.js" in missing:
@@ -1016,8 +1019,9 @@ def install(pdf):
                 )
         elif missing:
             make_missing(missing, destination, copy, edition)
-            if "tests.js" in missing:  # these say who wrote them
-                missing += [name for name in ("book.js", "meta.json") if name not in missing]
+            if "tests.js" in missing:
+                # These two say who wrote them. book.js goes first, as it also says that they are new.
+                missing = list(dict.fromkeys(["book.js", *missing, "meta.json"]))
             fill_in(missing, edition, destination)
     return key
 

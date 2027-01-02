@@ -328,6 +328,38 @@ try {
   `)
   fs.writeFileSync(bookFile, withProblems)
 
+  // ---- Questions that were made again, because one of their files was lost (set_questions_aside in edition.py)
+  fs.appendFileSync(
+    bookFile,
+    "\nbook.problems = []; book.newQuestions = { date: '2027-01-02-101530', kept: ['tests-2027-01-02-101530.js'] }\n",
+  )
+  const answered = {
+    ...JSON.parse(run('JSON.stringify(S)')),
+    seen: { 0: true },
+    notes: { 0: 'Mine' },
+    tests: { 1: [{ choice: 0, correct: true }] },
+    oral: { '1-1': { stage: 'answer' } },
+    cards: { '1-0': { level: 2, due: 1 } },
+  }
+  const fresh = loadEdition(copy, answered)
+  const { newQuestions, oldAnswers, ...rest } = JSON.parse(fresh.sent.findLast(({ op }) => op === 'save').value)
+  assert.deepEqual([rest.tests, rest.retakes, rest.oral, rest.cards], [{}, {}, {}, {}], 'they answer other questions')
+  assert.deepEqual(oldAnswers['2027-01-02-101530'].tests, answered.tests, 'and are kept')
+  assert.deepEqual(oldAnswers['2027-01-02-101530'].cards, answered.cards)
+  assert.equal(rest.notes[0], 'Mine')
+  fresh.run(`
+    assert.match($('panel').innerHTML, /new questions.*answers.*no longer count.*progress\\.json.*tests-2027-01-02-101530\\.js/)
+    ;(0, eval)($('panel').innerHTML.match(/class="solid" onclick="([^"]+)"/)[1])
+    assert.ok(!dlg.open)
+  `)
+  const later = { ...rest, newQuestions, oldAnswers, tests: { 1: [{ choice: 1 }] } }
+  const next = loadEdition(copy, later)
+  next.run(`assert.ok(!dlg.open, 'it says so once')`)
+  assert.deepEqual(JSON.parse(next.run('JSON.stringify(S.tests)')), later.tests, 'new answers count')
+  // Somebody who has answered nothing only hears where the old questions are.
+  loadEdition(copy, state).run(`assert.doesNotMatch($('panel').innerHTML, /answers/)`)
+  fs.writeFileSync(bookFile, withProblems)
+
   // ---- Files that are missing or damaged, for example after a copy to another Mac that stopped half way
   // A page goes on with its next script when one has failed, and DOMContentLoaded comes after all of them.
   const { createContext, runInContext } = vm
@@ -366,7 +398,7 @@ try {
     fs.renameSync(path.join(copy, 'away'), path.join(copy, name))
     return page.run(`$('panel').innerHTML`)
   }
-  assert.match(advice('tests.js'), /tests\.js to the Trash and import the same PDF again.*adds what is missing/)
+  assert.match(advice('tests.js'), /tests\.js to the Trash and import the same PDF again.*all questions again.*no longer count/)
   assert.doesNotMatch(advice('tests.js'), /beginning/)
   assert.match(advice('book.js'), /book\.js to the Trash and import the same PDF again.*beginning.*new names/)
   // The importer would add an ordinary book beside the hand-made one, and leave that broken.

@@ -102,6 +102,16 @@ let S = {
 const placeLost = !A[S.i]
 if (placeLost) Object.assign(S, { i: clamp(Math.trunc(S.i) || 0, 0, A.length - 1), at: 0 })
 if (S.returnTo && !A[S.returnTo.i]) delete S.returnTo
+// The importer made all questions again, because one of their files was lost (set_questions_aside in
+// pipeline/edition.py). An answer has only the number of its question, which is now that of another one. So the
+// old answers are kept apart and no longer count.
+const madeAgain = book.newQuestions?.date,
+  hasNewQuestions = !!madeAgain && S.newQuestions !== madeAgain
+if (hasNewQuestions) {
+  const { tests, retakes, oral, cards } = S
+  S.oldAnswers = { ...S.oldAnswers, [madeAgain]: { tests, retakes, oral, cards } }
+  Object.assign(S, { newQuestions: madeAgain, tests: {}, retakes: {}, oral: {}, cards: {} })
+}
 let saveIssue = false,
   saveTimer,
   saveDue = 0 // when saveSoon will save, or 0 when everything is saved

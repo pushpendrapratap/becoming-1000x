@@ -176,12 +176,8 @@ def start_over(built, destination):
     gets another name, with the date, and is never deleted. Returns these names. They are also in
     book["setAside"], so that the page can say where the old progress is.
     """
-    date = time.strftime("%Y-%m-%d-%H%M%S")
-    aside = {
-        name: Path(name).stem + f"-{date}" + Path(name).suffix
-        for name in COUNT_PASSAGES
-        if (destination / name).exists()
-    }
+    date = _now()
+    aside = {name: _dated(name, date) for name in COUNT_PASSAGES if (destination / name).exists()}
     if aside:
         book = read_script(built / "book.js")
         write_script(built / "book.js", "book", {**book, "setAside": list(aside.values())})
@@ -196,6 +192,32 @@ def start_over(built, destination):
     for name in last:
         _move(name, built, destination)
     return list(aside.values())
+
+
+def set_questions_aside(built, destination):
+    """Keep copies of the question files that are left, because new ones are about to replace them.
+
+    A tutor may have written them. And a saved answer has only the number of its question, so it
+    belongs to them as well. Returns what book["newQuestions"] says about it, for the page to set the
+    answers aside, or None when the questions are the same as before.
+    """
+    left = [name for name in QUESTION_FILES if (destination / name).exists()]
+    if left and all((destination / name).read_bytes() == (built / name).read_bytes() for name in left):
+        return None
+    date = _now()
+    for name in left:
+        shutil.copyfile(destination / name, destination / _dated(name, date))
+    # An import that was stopped can have kept some before.
+    copies = [file.name for name in QUESTION_FILES for file in destination.glob(_dated(name, "*"))]
+    return dict(date=date, kept=sorted(copies))
+
+
+def _now():
+    return time.strftime("%Y-%m-%d-%H%M%S")
+
+
+def _dated(name, date):
+    return Path(name).stem + f"-{date}" + Path(name).suffix
 
 
 def _move(name, built, destination):

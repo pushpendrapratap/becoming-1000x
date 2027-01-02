@@ -70,6 +70,7 @@ A passage in `book.items`:
 | `field` | The way of teaching you chose instead of the suggested one, a key of `fields` in `lessons/index.js` |
 | `walked` | Which walkthrough the places in `w0`, `w1` … belong to. They are cleared when another one replaces it |
 | `start`, `returnTo` | First day of study, and where the return arrow goes |
+| `newQuestions`, `oldAnswers` | The date in `book.newQuestions` that the page has dealt with, and by that date the answers to the questions before it |
 | `opened` | The day on which this edition was last opened. Today opens by itself on the first visit of another day |
 
 Dates are whole days since 1 January 1970, local time. A miss or a coached answer is due in 1 day. Each independent answer in a row waits about twice as long as the one before: 3, 7, 16, 35, 90 and then 180 days. Tests, lessons, repository files and interactive practice all take these steps from `daysUntilReview` in `reader/extras.js`. An independent answer before the due date changes nothing. A card that is due on day 100000 belongs to a question you don’t want to be asked again.
@@ -391,7 +392,7 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 
 Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. What a killed import left behind is removed by the next one, once it is a day old. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 
-Importing the same PDF again makes what its edition lacks, also a single page image, and leaves everything else as it is. An existing `book.js` or `pages.js` is never replaced, because the saved progress, the lessons and the listening notes count the passages of that `book.js`. Missing questions are written from the same passages. Without `book.js` the book is made again and starts at the beginning. `progress.json`, `lessons/`, `listening.js` and `regions.js` then get the date in their names. `book.setAside` lists these names, and the page shows them until you start listening. If a repair is stopped, the next import finishes it.
+Importing the same PDF again makes what its edition lacks, also a single page image, and leaves everything else as it is. An existing `book.js` or `pages.js` is never replaced, because the saved progress, the lessons and the listening notes count the passages of that `book.js`. Missing questions are written from the same passages. The four question files belong together, so the loss of one makes all of them anew. Those that are left are copied first to names with the date, because a tutor may have written them. `book.newQuestions` holds the date and these names. A saved answer has only the number of its question, so the page then moves your answers from `tests`, `retakes`, `oral` and `cards` to `oldAnswers`, and says so once. When the new questions are the same as before, none of this happens. Without `book.js` the book is made again and starts at the beginning. `progress.json`, `lessons/`, `listening.js` and `regions.js` then get the date in their names. `book.setAside` lists these names, and the page shows them until you start listening. If a repair is stopped, the next import finishes it.
 
 ## Rules worth keeping
 

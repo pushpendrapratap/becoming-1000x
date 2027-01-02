@@ -182,7 +182,9 @@ class ImportPDFTests(TemporaryLibrary):
         self.install()
         self.assertEqual((edition / "pages.js").read_bytes(), kept)
         written = [False] * len(book["generated"])
-        self.assertEqual(read_script(edition / "book.js"), {**book, "generated": written})
+        made = read_script(edition / "book.js")
+        self.assertEqual(len(made.pop("newQuestions")["kept"]), 3)
+        self.assertEqual(made, {**book, "generated": written})
         tests = read_script(edition / "tests.js")
         self.assertEqual(len(tests), len(book["chapters"]) + 1)
         for name in ("rubrics.js", "repairs.js", "cases.js"):
@@ -195,6 +197,29 @@ class ImportPDFTests(TemporaryLibrary):
         meta = json.loads((edition / "meta.json").read_text())
         self.assertEqual((meta["title"], meta["hue"], meta["generated"]), ("My book", 200, written))
         self.assertNotIn("items", meta)
+
+    def test_questions_that_are_made_again_keep_the_old_ones(self):
+        """A tutor may have written them, and a saved answer only has the number of its question."""
+        write_book(self.pdf)
+        edition = self.library / self.install()
+        rubrics = read_script(edition / "rubrics.js")
+        rubrics[1][0][2] = "What does the tutor ask?"
+        write_script(edition / "rubrics.js", "rubrics", rubrics)
+        before = contents(edition)
+        (edition / "cases.js").unlink()
+        self.assertTrue(self.stop_at(3))  # when two of the new files are in their places
+        self.install()
+        note = read_script(edition / "book.js")["newQuestions"]
+        self.assertRegex(note["date"], r"^20\d\d-\d\d-\d\d-\d{6}$")
+        for name in ("tests.js", "rubrics.js", "repairs.js"):
+            kept = [n for n in note["kept"] if n.startswith(name.removesuffix(".js") + "-20")]
+            self.assertIn(before[name], [(edition / n).read_bytes() for n in kept], name)
+        self.assertEqual(missing_files(edition, 4), [])
+        self.assertNotIn("the tutor", (edition / "rubrics.js").read_text())
+        # The next repair of something else leaves the note as it is.
+        (edition / "regions.js").unlink()
+        self.install()
+        self.assertEqual(read_script(edition / "book.js")["newQuestions"], note)
 
     def lose_book(self):
         """An edition without its book.js, and what its reader has made with it."""

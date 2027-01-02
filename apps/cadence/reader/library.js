@@ -112,7 +112,9 @@ function incompleteText(file) {
       ' to the Trash and import the same PDF again. ' +
       (file === 'book.js'
         ? 'Cadence then makes the book again, and it starts at the beginning. Your progress and lessons count the passages of the lost file, so they stay in the folder of the book under new names.'
-        : 'Cadence then adds what is missing.')
+        : /^(tests|rubrics|repairs|cases)/.test(file)
+          ? 'Cadence then makes all questions again. Your answers to the old ones no longer count, and both stay in the folder of the book.'
+          : 'Cadence then adds what is missing.')
   return (
     '<h2>This edition is incomplete</h2><p class="summary">Its file ' +
     file +
@@ -202,6 +204,29 @@ function showSetAside() {
   )
 }
 
+// Said once, about the answers that app.js has just set aside.
+function showNewQuestions() {
+  save()
+  const { date, kept } = book.newQuestions
+  const answered = Object.values(S.oldAnswers[date]).some((answers) => Object.keys(answers ?? {}).length)
+  panel(
+    'Check this book',
+    '<h2>This book has new questions</h2><p class="summary">One of the files with its questions was missing, so all of them were made again.</p>' +
+      (answered ? '<p>Your answers to the old questions no longer count. They are kept in progress.json.</p>' : '') +
+      (kept.length
+        ? '<p>The folder of this book still has the old questions, under new names:</p><p style="overflow-wrap:anywhere">' +
+          kept.map(esc).join('<br>') +
+          '</p>'
+        : '') +
+      '<div class="actions">' +
+      btn('Continue', 'closePanel()', 'solid') +
+      btn('Show folder', "send('showProgress')") +
+      '</div>',
+    false,
+    true,
+  )
+}
+
 // progress.json is there but damaged or locked. The app saves nothing until one of these is chosen.
 function showUnreadable() {
   panel(
@@ -226,6 +251,7 @@ const unread = brokenFile({ 'rubrics.js': () => rubrics, 'repairs.js': () => rep
 if (window.progressUnreadable) showUnreadable()
 else if (unread) panel('Cadence library', incompleteText(unread), false, true)
 else if (book.setAside && !Object.keys(S.seen).length) showSetAside()
+else if (hasNewQuestions) showNewQuestions()
 else if (book.problems?.length && !Object.keys(S.seen).length) showProblems()
 else if (window.newPDF) prepareBook('import')
 
