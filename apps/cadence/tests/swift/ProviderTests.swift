@@ -10,6 +10,7 @@ import JavaScriptCore
         pageVisits()
         audioFiles()
         await narration()
+        await transcription()
         try graders()
         lessonRequests()
         tutorArguments()
@@ -302,6 +303,78 @@ import JavaScriptCore
         missing.ask(for: passages([5]))
         precondition(heard == [.broken])
         print("PASS narration")
+    }
+
+    /// A recording is deleted when its words are known and when nobody wants them, and never before.
+    @MainActor static func transcription() async {
+        typealias Result = Transcription.Result
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: folder) }
+        func record(_ name: String) -> URL {
+            let file = folder.appendingPathComponent(name)
+            try! Data(name.utf8).write(to: file)
+            return file
+        }
+        var script = ""
+        var heard: [Result] = []
+        func transcription(limit: Duration = .seconds(20)) -> Transcription {
+            heard = []
+            return Transcription(limit: limit) { file in
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: script.isEmpty ? "/nowhere" : "/bin/sh")
+                process.arguments = ["-c", script, "sh", file.path]
+                return process
+            }
+        }
+        func until(_ ready: () -> Bool) async {
+            for _ in 0..<400 where !ready() { try! await Task.sleep(for: .milliseconds(10)) }
+        }
+        func isThere(_ file: URL) -> Bool { fm.fileExists(atPath: file.path) }
+
+        var speech = transcription()
+        for (words, result) in [(" Twelve, because…\n", Result.text("Twelve, because…")), ("\n", .silence)] {
+            let answer = record("answer")
+            script = "printf '\(words)'"
+            speech.start(answer) { heard.append($0) }
+            precondition(speech.isRunning && isThere(answer))
+            await until { !speech.isRunning }
+            precondition(heard.last == result && !isThere(answer), "\(heard)")
+            precondition(!speech.startAgain { heard.append($0) }, "nothing is left to transcribe")
+        }
+
+        // It fails in each way there is. The recording stays, and the next try finds its words.
+        for (way, limit, result) in [
+            ("echo half an answer; exit 1", Duration.seconds(20), Result.failed), ("kill -9 $$", .seconds(20), .failed),
+            ("", .seconds(20), .failed), ("echo half an answer; exec sleep 30", .milliseconds(200), .tooSlow),
+        ] {
+            let answer = record("the whole answer")
+            speech = transcription(limit: limit)
+            script = way
+            speech.start(answer) { heard.append($0) }
+            await until { !heard.isEmpty }
+            precondition(heard == [result] && !speech.isRunning && isThere(answer), "\(way): \(heard)")
+            script = "cat \"$1\""
+            precondition(speech.startAgain { heard.append($0) })
+            await until { heard.count == 2 }
+            precondition(heard.last == .text("the whole answer") && !isThere(answer), "\(way): \(heard)")
+        }
+
+        // Stopped by the learner, by the page when it gives up first, and by a new recording.
+        speech = transcription(limit: .milliseconds(300))
+        script = "sleep 0.2; echo late"
+        let (first, second) = (record("first"), record("second"))
+        speech.start(first) { heard.append($0) }
+        speech.stop(keepRecording: true)
+        precondition(!speech.isRunning && isThere(first))
+        speech.start(second) { heard.append($0) }
+        precondition(!isThere(first) && isThere(second), "the new one takes its place")
+        speech.stop(keepRecording: false)
+        precondition(!speech.isRunning && !isThere(second))
+        try! await Task.sleep(for: .milliseconds(500))
+        precondition(heard.isEmpty, "nothing is heard from one that was stopped")
+        print("PASS transcription")
     }
 
     /// Setup must never say "signed in" without having been told so, nor promise that a request uses

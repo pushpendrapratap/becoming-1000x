@@ -49,8 +49,12 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
     // unless its token is still current, so a cancelled task can never change the screen.
     var oralToken = -1
     var recorder: AVAudioRecorder?
+    /// The file of the recording in progress. A finished one belongs to `transcription`.
     var recordingURL: URL?
-    var transcriber: Process?
+    /// The page gives up after 90 seconds. The app is faster, so it can say that the recording is kept.
+    let transcription = Transcription(limit: .seconds(80)) {
+        Locations.pythonProcess("transcribe.py", [$0.path])
+    }
     var grading: Task<Void, Never>?
 
     // Lessons. The job that writes them belongs to the app. Listing them is quick and is done here.

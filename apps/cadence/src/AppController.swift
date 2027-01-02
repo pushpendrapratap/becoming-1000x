@@ -17,6 +17,7 @@ import MediaPlayer
 ///   Narration.swift          read aloud with the neural voice or a Mac system voice
 ///   NarrationWorker.swift    keep the script of the neural voice running, recognize its files
 ///   OralAssessment.swift     record, transcribe and grade spoken answers
+///   Transcription.swift      turn a recording into text, and keep it until that worked
 ///   SharedMoments.swift      links that other apps use to return to a passage
 ///   Tutor.swift              have a Claude or ChatGPT account write animated lessons
 ///   TutorMessages.swift      check the lesson messages of the page and the scripts

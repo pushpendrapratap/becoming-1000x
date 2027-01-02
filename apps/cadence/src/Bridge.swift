@@ -69,7 +69,8 @@ extension ReaderWindow {
         // Spoken answers
         case "record": if let token = data["token"] as? Int { beginAnswer(token) }
         case "finishAnswer": if data["token"] as? Int == oralToken { recorder?.stop() }
-        case "cancelOral": cancelOral()
+        case "transcribeAgain": if let token = data["token"] as? Int { transcribeAgain(token) }
+        case "cancelOral": cancelOral(keepRecording: data["keep"] as? Bool == true)
         case "assess": if let token = data["token"] as? Int { examine(token, data) }
         case "examSettings": examSettings()
 

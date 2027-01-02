@@ -112,7 +112,6 @@
                 let copy = build.appendingPathComponent("answer-copy.wav")
                 try? FileManager.default.removeItem(at: copy)
                 try! FileManager.default.copyItem(at: build.appendingPathComponent("answer.wav"), to: copy)
-                recordingURL = copy
                 transcribe(copy, oralToken)
             case "snap":
                 guard let name = data["name"] as? String else { return true }
