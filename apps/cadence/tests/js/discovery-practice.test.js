@@ -138,3 +138,15 @@ const headed = build(pdf(['3.1 Planning a harbour crossing', 'How to load the fe
 assert.match(headed.predict.question, /estuary|ferry|parcels|carries/)
 assert.doesNotMatch(headed.predict.question, /ramps|3\.1/)
 console.log('PASS listings and headings are not questions')
+
+// The title stands above both cases, so it may answer neither of them.
+const harbour = () => pdf([[1, queue], [9, unrelated], [12, near]])
+for (const part of ['predict', 'apply']) {
+  const named = harbour()
+  const answer = right(build(harbour(), 0)[part])
+  named.book.chapters[0].name = answer
+  const made = build(named, 0)
+  assert.equal(right(made[part]), answer, 'the name changed no question')
+  assert.equal(made.title, 'Chapter 0', part)
+}
+console.log('PASS no title shows the answer of either case')

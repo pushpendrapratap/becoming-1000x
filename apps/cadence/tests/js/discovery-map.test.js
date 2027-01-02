@@ -169,11 +169,74 @@ if (require.main === module) {
   again.map()
   const row = again.html.match(/Fog[^\]]*\|Discovery\.start\((\d+)\)/)[1]
   again.run('Discovery.start(' + row + ')')
-  assert.match(again.title, /^Review/, 'older records are not scheduled')
+  assert.match(again.title, /^Review/, 'an older record that is not due shows its review')
   again.click('dcRetry')
   again.choose((second.answer + 1) % 3)
   assert.deepEqual({ ...old.review }, { day: 111, level: 0 })
   console.log('PASS a missed result can be tried again')
+
+  // A record made when the exercise asked something else stays, and today's question is its recall.
+  const older = extra => ({ prediction: 2, studied: 90, deferred: false, applied: true, day: 90, last: 2,
+    tries: 1, reason: { draft: 'My own words', answer: 'My own words', first: true, completed: true }, ...extra })
+  const opened = (record, day = 100) => {
+    const page = reader({ discovery: { version: 1, records: { 'c1-7': record } } }, { chapters })
+    page.day = day
+    page.S.i = 2
+    const map = page.map()
+    const row = map.match(/Fog<\/span><small>([^<]*) ›<\/small>\|Discovery\.start\((\d+)\)/)
+    return { page, record, state: row[1], open: () => page.run('Discovery.start(' + row[2] + ')') }
+  }
+  const done = opened(older())
+  assert.equal(done.state, 'Practised', 'a finished exercise does not turn into a new one')
+  assert.deepEqual({ ...done.record.review }, { day: 103, level: 1 }, 'and comes back')
+  assert.ok(done.page.saves > 0, 'the review day is saved')
+  done.open()
+  assert.match(done.page.html, /My own words/)
+  assert.equal(done.page.answers().length, 0, 'the old choice means nothing in the new question')
+  done.page.click('dcRecall')
+  assert.match(done.page.title, /^From memory/)
+  done.page.choose((second.answer + 1) % 3)
+  assert.match(done.page.html, /My own words/)
+  assert.ok(done.page.html.includes(second.why), "today's question is answered")
+  assert.deepEqual({ ...done.record.review }, { day: 101, level: 0 }, 'a miss comes back tomorrow')
+  assert.equal(done.record.applied, true, 'the first answer stays')
+  assert.deepEqual(Object.keys(done.page.S.discovery.records), ['c1-7'])
+
+  const owed = opened(older({ review: { day: 100, level: 1 } }))
+  assert.equal(owed.state, 'Recall now')
+  owed.open()
+  assert.match(owed.page.title, /^From memory/)
+  owed.page.choose(second.answer)
+  assert.match(owed.page.html, /Your choice fits[\s\S]*My own words/)
+  assert.deepEqual({ ...owed.record.review }, { day: 107, level: 2 })
+
+  const missed = opened(older({ applied: false }))
+  assert.deepEqual({ ...missed.record.review }, { day: 101, level: 0 })
+
+  // "Test me tomorrow" is a promise too.
+  const promise = { prediction: 2, studied: 99, deferred: true }
+  assert.equal(opened({ ...promise, studied: 100 }).state, 'Ready tomorrow')
+  const kept = opened({ ...promise })
+  assert.equal(kept.state, 'Recall now')
+  kept.open()
+  assert.match(kept.page.title, /^From memory/)
+  kept.page.choose(second.answer)
+  assert.match(kept.page.title, /^Explain/)
+  kept.page.explain(true)
+  assert.equal(kept.record.reason.completed, true)
+  assert.ok(kept.record.review)
+
+  // A prediction alone left nothing to keep: the exercise starts afresh.
+  assert.equal(opened({ prediction: 0 }).state, 'Explore')
+
+  // A finished record whose exercise did not change gets its review day as well.
+  const plain = JSON.parse(JSON.stringify(day1.S.discovery))
+  delete Object.values(plain.records)[0].review
+  const same = reader({ discovery: plain }, { chapters })
+  same.day = 200
+  same.map()
+  assert.deepEqual({ ...Object.values(plain.records)[0].review }, { day: 201, level: 0 })
+  console.log('PASS an exercise done before its questions changed is kept and comes back')
 
   // With no second case, the day after asks the first question again.
   const single = [sentences[0], ['Porters stack the wet crates beside the harbour crane.']]

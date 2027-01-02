@@ -69,7 +69,7 @@ The voice takes a short breath between passages, and a longer one before a new s
 
 **Interactive lessons** → **Try it** → **Predict** → **Explore** → **Explain**
 
-Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. It follows the order of the book and starts with the chapter you are reading. Questions of a chapter test stay out of it until you have taken that test. Open **See scope** for the chapters sampled and gaps.
+Open any edition and use the mint button in the sidebar. Practice is prepared on this Mac. It follows the order of the book and starts with the chapter you are reading. For a book, questions of a chapter test stay out of it until you have taken that test. Open **See scope** for the chapters sampled and gaps.
 
 | What you bring | What to try |
 |---|---|
@@ -181,7 +181,7 @@ Practicing again before a question is due does not postpone it. **Review tomorro
 ## Repositories
 
 - **At a stop,** predict the hidden line, then press Space for the explanation.
-- **Files** searches by path or symbol, and **Search inside files** finds any text in the snapshot. **Links** shows imports that Cadence could match, and every line that uses a name. Dynamic calls are not resolved.
+- **Files** searches by path or symbol, and **Search inside files** finds any text in the snapshot. **Links** shows which files a file imports and which import it, as far as Cadence could match them. Dynamic calls are not resolved.
 - **Practice file** asks you to recall a name in context. **Resume practice** takes due files first.
 
 Changed code creates a new edition, so old bookmarks still point at the lines you studied. Your file practice comes along for files that did not change. For vLLM, Cadence adds hand-written chapters when the expected code is present.
@@ -262,4 +262,4 @@ If that file is `meta.json`, the library lists the book as **Unreadable edition*
 
 - Recordings are temporary and deleted after transcription.
 - Your answers and notes are stored as plain text in `progress.json`.
-- A repository import skips files that usually hold secrets, such as `.env` and key files, and any file with a private key in it. **Help** lists what was left out and why. No filter catches every secret.
+- A repository import skips files that usually hold secrets, such as `.env` and key files, and any file with a private key in it, except source code, where the tests of real projects keep throwaway keys. **Help** counts what was left out and why, and names the first 200 files. No filter catches every secret.
