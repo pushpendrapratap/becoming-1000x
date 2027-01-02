@@ -158,6 +158,20 @@ console.log('PASS an excerpt from deep inside a file starts at the left')
 }
 console.log('PASS a figure shows the part that is being explained')
 
+// ---- For people who hear the picture: what it shows so far, and nothing of what is still to come
+{
+  const nodes = [{ k: 'p', label: 'Producer', note: 'sends orders' }, { k: 'b', label: 'Broker' }, { k: 'c', label: 'Consumer' }],
+    edges = [{ k: 'send', from: 'p', to: 'b', label: 'append' }, { k: 'read', from: 'b', to: 'c' }]
+  const scene = { kind: 'diagram', title: 'd', layout: 'flow', nodes, edges, steps: [{ say: '1', show: ['send'] }, { say: '2', show: ['read'] }] } // prettier-ignore
+  const view = draw(scene),
+    stage = view.host.querySelector('.sc-stage')
+  const heard = (n) => (view.apply(n), view.host.querySelector('.sc-hidden').textContent)
+  assert.equal(heard(0), 'Producer, sends orders. Broker. Producer to Broker: append')
+  assert.equal(heard(1), 'Producer, sends orders. Broker. Consumer. Producer to Broker: append. Broker to Consumer')
+  assert.equal(stage.getAttribute('aria-describedby'), view.host.querySelector('.sc-hidden').id)
+}
+console.log('PASS a picture can be heard, as far as it has come')
+
 // ---- Less motion: everything is there at once
 {
   page.calm = true
