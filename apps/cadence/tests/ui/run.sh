@@ -2,8 +2,8 @@
 # Drive the real app window with scripted input, in a disposable copy with its own library.
 # A window appears briefly for each test. Your library and settings are never used.
 #
-#   tests/ui/run.sh                       setup, library, legacy, repository, save, damaged, lesson, chapter,
-#                                         windows, keeps, stopped, import-options and settings (under a minute)
+#   tests/ui/run.sh                       setup, library, legacy, repository, save, damaged, lesson, chapter, scenes,
+#                                         windows, keeps, stopped, import-options and settings (about a minute)
 #   tests/ui/run.sh course offline        need the Evals edition (see evals-edition/README.md)
 #   tests/ui/run.sh oral retry            also need Apple Intelligence and take a few minutes
 #   tests/ui/run.sh repository ~/code/x   use another repository as the fixture
@@ -14,7 +14,7 @@ names=() repository=""
 for argument in "$@"; do
     if [[ -d "$argument" ]]; then repository="${argument:A}"; else names+=("$argument"); fi
 done
-(( ${#names} )) || names=(setup library legacy repository save damaged lesson chapter windows keeps stopped import-options settings)
+(( ${#names} )) || names=(setup library legacy repository save damaged lesson chapter scenes windows keeps stopped import-options settings)
 
 mkdir -p build/module-cache
 swiftc -target arm64-apple-macos26.0 -D UITEST -module-cache-path build/module-cache src/*.swift ../../shared/*.swift -o build/ui-test
@@ -142,6 +142,17 @@ PY
             course) launch course; launch course ;;
             lesson) FAKE_TUTOR=discovery CADENCE_TUTOR=claude launch $name ;;
             settings) CADENCE_TUTOR=claude launch $name ;;
+            scenes)
+                # A page may not read these files, so the sample lessons go into the script itself.
+                .venv/bin/python3 - "$app/tests/lessons" <<'PY' || exit 1
+import json, sys
+from pathlib import Path
+samples = {file.stem: json.loads(file.read_text()) for file in sorted(Path(sys.argv[1]).glob("*.json"))}
+lessons = {name: lesson for name, lesson in samples.items() if "scenes" in lesson}
+script = Path("tests/ui/scenes.js")
+script.write_text(f"window.sampleLessons = {json.dumps(lessons)}\n{script.read_text()}")
+PY
+                launch scenes ;;
             setup)
                 touch tests/signed-out
                 launch $name ;;

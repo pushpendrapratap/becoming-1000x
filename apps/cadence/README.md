@@ -74,7 +74,7 @@ The JavaScript decides what to show. The Swift app does what a web page cannot: 
 | Change what a tutor asks in chapter tests | `pipeline/tutor_tests.py`, and `ask` in the fields of `pipeline/fields.py`. Try a change on chapters of several fields, and compare the tests with the earlier ones without knowing which is which |
 | Change what a tutor is given | `pipeline/tutor_sources.py`: how a chapter and its optional deep dives are selected, and which files of a repository are sent. `walkthrough_sources.py` for a walkthrough |
 | Change which chapters a walkthrough has | `pipeline/walkthrough.py`: the limits at the top, the first chapter, and what counts as read |
-| Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`, which also explain what every kind shares. The kinds for running programs and data are in `scenes-data`, maths in `scenes-math`, quantities in `scenes-amounts`, and time, arguments, texts and levels in `scenes-ideas`. Open `tests/lessons/demo.html` to see every kind |
+| Change how a scene looks or moves | `reader/scenes.js` and `reader/scenes.css`, which also explain what every kind shares. The kinds for running programs and data are in `scenes-data`, maths in `scenes-math`, quantities in `scenes-amounts`, and time, arguments, texts and levels in `scenes-ideas`. Open `tests/lessons/demo.html` to see every kind, and run `tests/ui/run.sh scenes` to find words that are cut off or covered |
 | Change when questions come back, or what **Today** suggests | `daysUntilReview` in `reader/extras.js`, then `reader/recall.js` and `ideas` in `reader/today.js`. See [Recall and Today](docs/architecture.md#recall-and-today) |
 | Change interactive lessons | `reader/discovery.js` connects the map to the player. `discovery-source.js` selects local activities, `pipeline/discovery.py` checks optional tutor activities. See [Interactive lessons](docs/architecture.md#interactive-lessons) |
 | Add a kind of scene | A kind lives in two files of the same name: `pipeline/scene_….py` checks it and describes it to the tutor (`BUILDERS`, `WHEN` and `FORMAT`), and `reader/scenes-….js` draws it (`Scenes.add`). Add a scene to the file of that name in `tests/lessons/`, a row to the table in `docs/architecture.md`, and name the kind in `CHOICES` of `tutor_prompts.py` and in the pictures of the fields it suits. What only a walkthrough has is in `lesson_format.py`, `scenes.js` and `walkthrough_prompts.py` |
@@ -99,7 +99,8 @@ For a manual Swift rebuild, run `./build.sh` once Cadence has quit. Leave the li
 ```sh
 ./test.sh                          # about half a minute: Python, JavaScript and Swift logic, side by side
 tests/ui/run.sh                    # opens windows: import, study, save and reopen, two windows at once
-tests/ui/run.sh chapter              # synthetic book, existing lesson and whole-book generation
+tests/ui/run.sh chapter            # synthetic book, existing lesson and whole-book generation
+tests/ui/run.sh scenes             # every kind of picture: is each word whole, uncovered and large enough to read
 tests/ui/run.sh course offline     # same, for the Evals edition
 tests/swift/grading.sh             # grades known answers with Apple Intelligence
 ```
