@@ -597,6 +597,13 @@ async function main() {
     assert.match(words(), /Done for now Solid for now ✓ .* in 7 days Back tomorrow/)
     same(card(key), [2, 7])
     assert.equal(Recall.waiting().words, undefined)
+    // Without a tutor the cases of Cadence ask instead. The card keeps its step, but this was no miss.
+    S.cards = { '1-3': { level: 0, due: day } }
+    Recall.explain('1-3')
+    recordResult(true, { offline: true })
+    nextQuestion()
+    same(card('1-3'), [0, 3])
+    assert.match(words(), /Solid for now ✓ .* in 7 days ✓ .* in 3 days Back tomorrow ↻ [^↻]*$/)
     // The review that was there before still ends with its own words.
     S.cards = { '1-0': { level: 0, due: day } }
     review()
@@ -636,6 +643,22 @@ async function main() {
     assert.match(words(), /Solid for now ✓ Title c2p11 in 3 days/)
     await Recall.open()
     assert.match(words(), /Nothing to recall today The next question comes back in 3 days\\./)
+    // So can what is answered in your own words, one after the other.
+    Object.assign(S.cards, { '2-3': { level: 1, due: day + 5 }, '1-3': { level: 1, due: day + 5 } })
+    await Recall.open(2)
+    reply(true)
+    assert.match(words(), /Done for now .* Explain one in your own words/)
+    press('Explain one in your own words')
+    assert.equal(currentQuestion().key, '2-3')
+    recordResult(true)
+    nextQuestion()
+    same(card('2-3'), [1, 5], 'before its day a success changes nothing')
+    assert.match(words(), /in 5 days/)
+    assert.doesNotMatch(words(), /Explain one/)
+    delete S.recall['c2p1:1']
+    await Recall.open(1)
+    assert.match(words(), /One thing to recall .*Explain one in your own words/)
+    S.cards = {}
     Recall.button()
     assert.equal($('due').innerHTML, '')
     same(Recall.memories().get(2), { count: 1, remembered: false, due: day + 3 })

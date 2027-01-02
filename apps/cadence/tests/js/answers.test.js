@@ -116,6 +116,17 @@ check(
 `,
 )
 check(
+  'an online examiner that asks nothing leaves the question of the test',
+  `
+  explain()
+  type('Everything at once')
+  assessed([{ ...online('one'), followUp: '' }, met, met])
+  assert.match(words(), /Tutor feedback Gap one/)
+  assert.doesNotMatch(shown(), /<strong><\\/strong>/)
+  assert.equal(session.script, 'Gap one ' + oralTask().prompt, 'Hear question has a question')
+`,
+)
+check(
   'the explanation of a wrong choice is not above the question that it answers',
   `
   const [, , why] = tests[1][0]
@@ -253,6 +264,15 @@ check(
   test(1)
   assert.equal(activeOral().localStep, 0)
   assert.match(words(), /Offline case · 1 \\/ 3/)
+  // The first idea was done then. Going on with the third step would give credit for an idea that was never asked about.
+  Object.assign(activeOral(), { localStep: 2, caseLength: undefined })
+  test(1)
+  assert.match(words(), /Offline case · 1 \\/ 3/)
+  // One of this version goes on where it was left.
+  chooseCase(caseSteps()[0].correct)
+  closePanel()
+  test(1)
+  assert.match(words(), /Offline case · 2 \\/ 3/)
 
   // A case of its own is asked in full.
   bank[3] = ['Do this', 'Do that', 'It works.', 'It does not.']

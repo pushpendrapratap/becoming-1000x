@@ -226,7 +226,9 @@ window.Recall = (() => {
     }
     const queue = mix(await gather(list.filter(quick)))
     if (token !== L.navigation) return // something else was opened in the meantime
-    round = { queue, at: 0, planned: queue.length, answers: [] }
+    // What a chapter asks in your own words takes longer, so it comes at the end.
+    const words = place === undefined ? [] : list.filter((item) => !quick(item)).map(({ key }) => key)
+    round = { queue, at: 0, planned: queue.length, answers: [], words }
     queue.length ? show() : finish()
   }
   /** Where a question comes from. */
@@ -381,19 +383,20 @@ window.Recall = (() => {
       solid = kept.filter((item) => item.picked === item.right),
       back = kept.filter((item) => item.picked !== item.right),
       rest = waiting(),
+      words = round.words[0] ?? rest.words,
       all = cards()
     let heading = 'Done for now',
       text = ''
     if (!round.answers.length) {
-      heading = rest.words || rest.practice ? 'One thing to recall' : unread.size ? 'Recall has to wait' : 'Nothing to recall today'
+      heading = words || rest.practice ? 'One thing to recall' : unread.size ? 'Recall has to wait' : 'Nothing to recall today'
       if (heading.startsWith('Nothing'))
         text = all.length
           ? 'The next question comes back ' + when(Math.min(...all.map(({ card }) => card.due)) - today()) + '.'
           : 'Questions from the lessons you watch and the tests you take come back here, a little later each time.'
     }
     // What takes longer comes after the short questions, one at a time.
-    const long = rest.words
-      ? btn('Explain one in your own words', "Recall.explain('" + rest.words + "')", 'solid')
+    const long = words
+      ? btn('Explain one in your own words', "Recall.explain('" + words + "')", 'solid')
       : rest.practice
         ? btn('Try “' + esc(lessonReady(rest.practice).title) + '” from memory', "Discovery.tutor('" + rest.practice + "')", 'solid')
         : ''
@@ -413,10 +416,12 @@ window.Recall = (() => {
   }
   /** One question that is answered in your own words. The spoken review of extras.js and oral.js asks it. */
   function explain(key) {
-    round ??= { queue: [], at: 0, planned: 0, answers: [] }
+    round ??= { queue: [], at: 0, planned: 0, answers: [], words: [] }
+    round.words = round.words.filter((other) => other !== key)
     const after = () => {
       const { level, due } = S.cards[key]
-      round.answers.push({ title: title(key), days: due - today(), right: 0, picked: level ? 0 : -1 })
+      // The offline case leaves a new card at the first step, but only a miss comes back tomorrow.
+      round.answers.push({ title: title(key), days: due - today(), right: 0, picked: level || due > today() + 1 ? 0 : -1 })
       finish()
     }
     session = { keys: [key], index: 0, review: true, correct: 0, after }

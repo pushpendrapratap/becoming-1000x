@@ -185,9 +185,9 @@ function oralScreen(edit = false) {
       esc(feedback.source) +
       ' feedback</b><p>' +
       esc(feedback.reason) +
-      '</p><strong>' +
-      esc(feedback.followUp) +
-      '</strong></div>'
+      '</p>' +
+      (feedback.followUp ? '<strong>' + esc(feedback.followUp) + '</strong>' : '') +
+      '</div>'
   // Two misses in one sitting are enough. Those from before a deferral do not count.
   const recent = o.history.slice(o.priorTurns || 0)
   const limitReached = retry && sameTask(recent.at(-2)) && !recent.at(-2).pass
@@ -229,7 +229,7 @@ function oralScreen(edit = false) {
           : o.stage === 'probe'
             ? 'Let’s check one point. '
             : ''
-  let script = feedback ? feedback.reason + ' ' + feedback.followUp : prefix + task.prompt
+  let script = feedback ? feedback.reason + ' ' + (feedback.followUp || task.prompt) : prefix + task.prompt
   session.script = script
   const microphone =
     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>'
@@ -582,7 +582,9 @@ function showCase(hint = false) {
   o.localStep ??= 0
   o.caseOrder ??= Array.from({ length: 6 }, () => Math.floor(Math.random() * 2))
   const steps = caseSteps()
-  if (!steps[o.localStep]) o.localStep = 0 // saved when this case still had more steps
+  // Left half done in an earlier version, which asked about each idea twice. The same number is another step now.
+  if (o.caseLength !== steps.length) o.localStep = 0
+  o.caseLength = steps.length
   const item = steps[o.localStep]
   const context = item.about ?? (['initial', 'probe'].includes(o.stage) ? q : '')
   save()
@@ -611,6 +613,7 @@ function leaveCase() {
   const o = activeOral()
   delete o.localStep
   delete o.caseOrder
+  delete o.caseLength
   save()
   oralScreen(true)
 }
@@ -638,6 +641,7 @@ function chooseCase(i) {
   }
   delete o.localStep
   delete o.caseOrder
+  delete o.caseLength
   delete o.examError
   assessed(findings, local)
 }
