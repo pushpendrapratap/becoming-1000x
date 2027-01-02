@@ -272,6 +272,34 @@ function saveRecovered() {
   $('saveWarning').hidden = true
   toast('Progress saved')
 }
+/**
+ * Where on its page the figure of passage i is, or undefined for the whole page. pdf_figures.py finds it.
+ * The file is asked for late, because an older book gets one only while it is open.
+ */
+let regionsAsked = false
+function region(i) {
+  if (typeof regions !== 'undefined') return regions[i]
+  if (regionsAsked || !book.title) return
+  regionsAsked = true
+  const script = document.createElement('script')
+  script.src = 'regions.js'
+  script.onload = () => cur().focus && draw()
+  script.onerror = () => (regionsAsked = false) // the next stop asks again
+  document.head.append(script)
+}
+/** That part of a page, as large as it fits. */
+function cutOut(page, [left, top, right, bottom, form], name) {
+  const tall = 1000,
+    wide = tall * form,
+    w = (right - left) * wide,
+    h = (bottom - top) * tall
+  // The outer picture fits the room, and the inner one cuts off what lies beside the figure.
+  return (
+    `<svg role="img" aria-label="${esc(name)}" viewBox="0 0 ${w} ${h}">` +
+    `<svg width="${w}" height="${h}" viewBox="${left * wide} ${top * tall} ${w} ${h}">` +
+    `<image href="${page}" width="${wide}" height="${tall}"/></svg></svg>`
+  )
+}
 function toggleZoom() {
   const enlarged = document.querySelector('.gallery').classList.toggle('zoom')
   $('zoom').setAttribute('aria-pressed', String(enlarged))
@@ -444,8 +472,10 @@ function draw() {
   if (q.focus || q.scan || note?.image) {
     let imgs = q.fig ? '<img alt="' + esc(q.title) + '" src="figures/' + q.fig + '.png">' : ''
     if (!q.focus) imgs = '<img alt="Original figure" src="pages/' + q.p + '.webp">'
-    const crops = q.crops || []
-    for (let j = 0; j < crops.length; j++)
+    const crops = q.crops || [],
+      part = crops.length === 1 && region(S.i)
+    if (part) imgs += cutOut('pages/' + q.p + '.webp', part, q.title)
+    else for (let j = 0; j < crops.length; j++)
       imgs +=
         '<img id="crop' +
         j +

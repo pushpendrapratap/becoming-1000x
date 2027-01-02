@@ -2103,10 +2103,35 @@ const Scenes = (() => {
     }
   }
 
+  /**
+   * One picture of a figure: a file, or { page, region } for a part of a page, as large as it fits. The
+   * region is [left, top, right, bottom] in shares of the page, and the page's width divided by its height.
+   */
+  function pictureOf(source, name) {
+    if (typeof source === 'string') {
+      const picture = make('img')
+      picture.alt = name
+      picture.src = source
+      return [picture, picture]
+    }
+    const [left, top, right, bottom, form] = source.region,
+      tall = 1000,
+      wide = tall * form,
+      width = round((right - left) * wide),
+      height = round((bottom - top) * tall)
+    // The outer picture fits the room, and the inner one cuts off what lies beside the figure.
+    const picture = shape('svg', { role: 'img', 'aria-label': name, viewBox: '0 0 ' + width + ' ' + height }),
+      part = shape('svg', { width, height, viewBox: [round(left * wide), round(top * tall), width, height].join(' ') }),
+      page = shape('image', { href: source.page, width: round(wide), height: tall })
+    part.append(page)
+    picture.append(part)
+    return [picture, page]
+  }
+
   function drawFigure(view, scene) {
     let pictures = []
     try {
-      pictures = list(view.options.images?.(scene.item)).filter((address) => typeof address === 'string')
+      pictures = list(view.options.images?.(scene.item)).filter((picture) => typeof (picture?.page ?? picture) === 'string')
     } catch {
       pictures = []
     }
@@ -2131,11 +2156,9 @@ const Scenes = (() => {
         along = /top/.test(look) ? far : /bottom/.test(look) ? -far : 0
       frame.style.setProperty('--sc-look', look ? 'translate(' + aside + '%,' + along + '%) scale(1.76)' : 'none')
     }
-    for (const address of pictures.slice(0, 3)) {
-      const picture = make('img')
-      picture.alt = text(scene.title) || 'Figure from the book'
-      picture.onerror = missing
-      picture.src = address
+    for (const source of pictures.slice(0, 3)) {
+      const [picture, file] = pictureOf(source, text(scene.title) || 'Figure from the book')
+      file.onerror = missing
       frame.append(picture)
     }
     view.stage.append(frame)
@@ -2437,6 +2460,29 @@ const Scenes = (() => {
    * Fill `host` with the scene. `apply(step)` then shows the state after that step, forwards or
    * backwards, and `destroy()` lets go of everything.
    */
+  /**
+   * What the picture shows so far, in words, for people who hear it: what is on each thing, then what
+   * leads where. elements are the parts of the picture with their keys, on the keys that are shown.
+   */
+  function inWords(scene, elements, on) {
+    const isOn = (key) => on.has(String(key))
+    const lists = Object.values(scene).filter(Array.isArray).flat()
+    const names = new Map(lists.filter((item) => item?.label).map((item) => [String(item.k), text(item.label)]))
+    const arrows = lists.filter((item) => item && isKey(item.from) && isKey(item.to) && isKey(item.k))
+    const named = new Set(arrows.map((arrow) => String(arrow.k)))
+    const said = []
+    for (const [element, keys] of elements) {
+      if (!keys.some(isOn) || keys.some((key) => named.has(key))) continue
+      const own = [...(element.children || [])].map((part) => part.textContent.trim()).filter(Boolean)
+      said.push(own.length ? own.join(', ') : element.textContent.trim())
+    }
+    for (const { k, from, to, label } of arrows)
+      if (isOn(k) && names.has(String(from)) && names.has(String(to)))
+        said.push(names.get(String(from)) + ' to ' + names.get(String(to)) + (label ? ': ' + text(label) : ''))
+    return [...new Set(said.filter(Boolean))].join('. ')
+  }
+
+  let scenesDrawn = 0
   function draw(host, scene, options = {}) {
     scene = scene && typeof scene === 'object' ? scene : {}
     const frame = make('div', 'sc-frame')
@@ -2483,6 +2529,10 @@ const Scenes = (() => {
     if (!view.interactive) {
       stage.setAttribute('role', 'img')
       stage.setAttribute('aria-label', text(scene.title) || 'Illustration')
+      view.words = make('p', 'sc-hidden')
+      view.words.id = 'sc-words-' + ++scenesDrawn
+      stage.setAttribute('aria-describedby', view.words.id)
+      frame.append(view.words)
     }
     host.replaceChildren(frame)
 
@@ -2505,6 +2555,7 @@ const Scenes = (() => {
       // The stage always has the same size inside, so its text is fitted once, when it is first seen.
       if (fitted) return
       fitted = true
+      stage.style.setProperty('--sc-zoom', scale.toFixed(3))
       for (const fit of view.fit) fit()
     }
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
@@ -2527,6 +2578,7 @@ const Scenes = (() => {
           )
         }
         stage.classList.toggle('sc-focus', now.size > 0)
+        if (view.words) view.words.textContent = inWords(scene, elements, on)
         view.move?.(values, instant)
         view.after?.(now, instant, Number.isInteger(step) ? step : -1)
         if (instant) {
