@@ -14,7 +14,6 @@ from unittest.mock import patch
 import pymupdf
 
 import support  # noqa: F401
-import narrate
 import pdf_figures
 from edition import read_script, write_script
 from import_pdf import compile_book
@@ -408,22 +407,6 @@ class RegionTests(PageTests):
         subprocess.run(search, check=True)
         files = sorted(file.name for file in folder.iterdir())
         self.assertEqual(files, ["book.js", "regions.js", "source.pdf"])
-
-    def test_older_book_gets_its_regions_when_it_is_opened(self):
-        self.prose(60)
-        self.boxes(100, 200, 500, 330)
-        with tempfile.TemporaryDirectory() as folder:
-            folder = Path(folder)
-            self.document.save(folder / "source.pdf")
-            pause = dict(p=1, title="Page detail", focus="What is this?", crops=[[1, 0]])
-            write_script(folder / "book.js", "book", dict(items=[pause]))
-            narrate.find_figures(folder)
-            deadline = time.monotonic() + 30
-            while not (folder / "regions.js").exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertEqual(list(read_script(folder / "regions.js")), ["0"])
-            with patch("narrate.subprocess.Popen", side_effect=AssertionError("once is enough")):
-                narrate.find_figures(folder)
 
 
 class NarrationTests(PageTests):

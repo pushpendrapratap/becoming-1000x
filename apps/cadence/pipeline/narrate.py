@@ -237,25 +237,11 @@ def recordings(edition, items):
     return items + data["tracks"]
 
 
-def find_figures(edition):
-    """Have the place of each figure on its page found, for a book imported before that was done."""
-    if (edition / "source.pdf").exists() and not (edition / "regions.js").exists():
-        script = Path(__file__).with_name("pdf_figures.py")
-        # Takes seconds, in its own process so that the voice does not wait. Its output must not
-        # mix with what this worker tells the app.
-        subprocess.Popen(
-            ["/usr/bin/nice", "-n", "10", sys.executable, str(script), str(edition)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-        )
-
-
 def main():
     arguments = [a for a in sys.argv[1:] if a not in ("--warm", "--m4a")]
     edition = Path(arguments[0]) if arguments else paths.EVALS
     m4a = "--m4a" in sys.argv
     book = read_script(edition / "book.js")
-    find_figures(edition)
     if "--warm" in sys.argv:
         warm(book, edition / "audio", m4a)
     else:
