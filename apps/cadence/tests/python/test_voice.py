@@ -120,9 +120,9 @@ class RecordingTests(unittest.TestCase):
     def names(self):
         return sorted(file.name for file in self.audio.iterdir())
 
-    def make(self, name="passage", text="Listen.", samples=None):
+    def make(self, name="passage", text="Listen.", samples=None, **how):
         with patch("narrate.synthesize", return_value=samples or tone()) as spoken:
-            narrate.create_audio(dict(id=name, t=text), self.audio)
+            narrate.create_audio(dict(id=name, t=text), self.audio, **how)
         return spoken.call_count
 
     def test_a_recording_is_compressed(self):
@@ -131,6 +131,12 @@ class RecordingTests(unittest.TestCase):
         self.assertTrue(narrate.is_whole(self.audio / "passage.m4a"))
         self.assertLess((self.audio / "passage.m4a").stat().st_size, len(tone()) / 3)
         self.assertEqual(self.make(), 0)
+
+    def test_an_app_that_only_knows_wav_gets_wav(self):
+        self.make()
+        self.assertEqual(self.make(m4a=False), 1)
+        self.assertEqual(self.names(), ["passage.m4a", "passage.wav"])
+        self.assertEqual(self.make(m4a=False), 0)
 
     def test_wav_remains_when_compression_fails(self):
         for failure in (subprocess.CalledProcessError(1, "afconvert"), FileNotFoundError("afconvert")):
@@ -184,7 +190,7 @@ class RecordingTests(unittest.TestCase):
         spoken = [tone(), ValueError("Nothing to synthesize"), tone()]
         with patch("narrate.synthesize", side_effect=spoken):
             with redirect_stdout(io.StringIO()) as said, redirect_stderr(io.StringIO()):
-                narrate.warm(dict(items=items, chapters=[]), self.audio)
+                narrate.warm(dict(items=items, chapters=[]), self.audio, True)
         self.assertEqual(said.getvalue().split("\n")[:3], ["0", "failed 1", "2"])
 
 
@@ -208,11 +214,11 @@ narrate.main()
 
 
 class WorkerTests(unittest.TestCase):
-    def start(self, folder, idle):
+    def start(self, folder, idle, *flags):
         items = [dict(id=f"p{i}", t=text) for i, text in enumerate(("good", "bad", "broken"))]
         write_script(Path(folder) / "book.js", "book", dict(items=items, chapters=[]))
         return subprocess.Popen(
-            [sys.executable, "-c", WORKER, str(support.APP / "pipeline"), str(idle), folder],
+            [sys.executable, "-c", WORKER, str(support.APP / "pipeline"), str(idle), folder, *flags],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -230,6 +236,18 @@ class WorkerTests(unittest.TestCase):
             worker.stdin.close()
             worker.stderr.read()
             self.assertEqual(worker.wait(timeout=10), 0)
+
+    def test_the_app_says_which_kind_it_can_play(self):
+        for flags, name in ((), "p0.wav"), (("--m4a",), "p0.m4a"):
+            with self.subTest(flags), tempfile.TemporaryDirectory() as folder:
+                with self.start(folder, 60, *flags) as worker:
+                    worker.stdin.write("[0]\n")
+                    worker.stdin.flush()
+                    self.assertEqual(worker.stdout.readline().strip(), "0")
+                    worker.stdin.close()
+                    worker.stderr.read()
+                    worker.wait(timeout=10)
+                self.assertEqual([file.name for file in (Path(folder) / "audio").iterdir()], [name])
 
     def test_it_ends_when_idle(self):
         """The app keeps stdin open, so only the idle time can end the worker here."""

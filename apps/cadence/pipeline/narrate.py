@@ -3,6 +3,7 @@
     narrate.py EDITION            worker used by the app; reads requests from stdin
     narrate.py EDITION --warm     create the first passages and all chapter openings now
     (without EDITION: the hand-made edition)
+    --m4a                         write compressed recordings; the app passes this
 
 The worker stays running because loading the voice takes seconds. Each input line is a JSON
 list, most urgent first, and replaces the list before it. An entry is a passage number, or
@@ -13,7 +14,8 @@ not work. It exits when stdin closes, or after 10 minutes with nothing to do, be
 voice holds several hundred megabytes. The app starts a new one when it needs one.
 
 A recording is <id>.m4a (AAC, about seven times smaller than WAV), or <id>.wav if it could not
-be encoded or was made before. Either one is used as long as it is whole.
+be encoded or was made before. Either one is used as long as it is whole. Without --m4a every new
+one is a WAV: an app that was built before this file was updated only looks for those.
 """
 
 import json
@@ -82,30 +84,31 @@ def encode(wav, m4a):
     subprocess.run(command, check=True, capture_output=True, timeout=120)
 
 
-def save(samples, audio_folder, name):
+def save(samples, audio_folder, name, m4a=True):
     """Publish a recording as <name>.m4a, or as <name>.wav if it cannot be encoded.
 
     The app plays a file as soon as it exists, so each one appears complete.
     """
-    try:
-        with paths.preparing(audio_folder / (name + ".m4a")) as unfinished:
-            pcm = unfinished.with_suffix(".wav")
-            write_wav(pcm, samples)
-            encode(pcm, unfinished)
-        return
-    except (OSError, subprocess.SubprocessError) as error:
-        reason = getattr(error, "stderr", None) or error
-        print(f"Kept {name} as WAV, because it could not be compressed: {reason}", file=sys.stderr)
+    if m4a:
+        try:
+            with paths.preparing(audio_folder / (name + ".m4a")) as unfinished:
+                pcm = unfinished.with_suffix(".wav")
+                write_wav(pcm, samples)
+                encode(pcm, unfinished)
+            return
+        except (OSError, subprocess.SubprocessError) as error:
+            reason = getattr(error, "stderr", None) or error
+            print(f"Kept {name} as WAV, because it could not be compressed: {reason}", file=sys.stderr)
     with paths.preparing(audio_folder / (name + ".wav")) as unfinished:
         write_wav(unfinished, samples)
 
 
-def create_audio(item, audio_folder):
+def create_audio(item, audio_folder, m4a=True):
     """Make the recording of one passage unless a whole one exists already."""
     name = item["id"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError("Invalid audio name.")
-    files = [audio_folder / (name + suffix) for suffix in (".m4a", ".wav")]
+    files = [audio_folder / (name + suffix) for suffix in ((".m4a", ".wav") if m4a else (".wav",))]
     whole = [is_whole(file) for file in files]
     if not any(whole):
         # Punctuation alone, such as ">–", gives the voice nothing to say and it would fail.
@@ -116,7 +119,7 @@ def create_audio(item, audio_folder):
         else:
             samples = SILENCE
         try:
-            save(samples, audio_folder, name)
+            save(samples, audio_folder, name, m4a)
         except OSError as error:  # a full or locked disk stops every recording, not just this one
             raise VoiceUnavailable(f"The recording could not be saved: {error}") from error
         whole = [is_whole(file) for file in files]
@@ -126,10 +129,10 @@ def create_audio(item, audio_folder):
             file.unlink(missing_ok=True)
 
 
-def attempt(entry, find, audio_folder):
+def attempt(entry, find, audio_folder, m4a):
     """Make one recording and say on stdout how it went. find() returns what to speak."""
     try:
-        create_audio(find(), audio_folder)
+        create_audio(find(), audio_folder, m4a)
         print(entry, flush=True)
     except VoiceUnavailable:
         traceback.print_exc()
@@ -139,7 +142,7 @@ def attempt(entry, find, audio_folder):
         print(f"failed {entry}", flush=True)
 
 
-def warm(book, audio_folder):
+def warm(book, audio_folder, m4a):
     """Create what a new listener reaches first, so that nothing has to load."""
     items = book["items"]
     order = [
@@ -150,7 +153,7 @@ def warm(book, audio_folder):
     ]
     for i in order:
         if i < len(items):
-            attempt(i, lambda: items[i], audio_folder)
+            attempt(i, lambda: items[i], audio_folder, m4a)
 
 
 def read_requests(requests):
@@ -189,7 +192,7 @@ class LessonSteps:
         return dict(t=step["say"], id=step["id"])
 
 
-def serve(items, audio_folder, lessons):
+def serve(items, audio_folder, lessons, m4a):
     """Work through the newest list, checking for a newer one before each passage."""
     requests = queue.Queue()
     threading.Thread(target=read_requests, args=(requests,), daemon=True).start()
@@ -205,7 +208,7 @@ def serve(items, audio_folder, lessons):
             if not requests.empty() or not wanted:
                 continue
         i = wanted.pop(0)
-        attempt(i, lambda: lessons.find(i) if isinstance(i, str) else items[i], audio_folder)
+        attempt(i, lambda: lessons.find(i) if isinstance(i, str) else items[i], audio_folder, m4a)
 
 
 def recordings(edition, items):
@@ -232,13 +235,14 @@ def recordings(edition, items):
 
 
 def main():
-    arguments = [a for a in sys.argv[1:] if a != "--warm"]
+    arguments = [a for a in sys.argv[1:] if a not in ("--warm", "--m4a")]
     edition = Path(arguments[0]) if arguments else paths.EVALS
+    m4a = "--m4a" in sys.argv
     book = read_script(edition / "book.js")
     if "--warm" in sys.argv:
-        warm(book, edition / "audio")
+        warm(book, edition / "audio", m4a)
     else:
-        serve(recordings(edition, book["items"]), edition / "audio", LessonSteps(edition))
+        serve(recordings(edition, book["items"]), edition / "audio", LessonSteps(edition), m4a)
 
 
 if __name__ == "__main__":
