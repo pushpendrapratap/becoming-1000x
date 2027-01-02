@@ -449,6 +449,12 @@ console.log('PASS the learner can take over the dot and the sliders, and a step 
   // 1990 is a year, and 1,990 would be a number of things.
   const since = { ...growth, x: { label: 'year', min: 1990, max: 2020 } }
   assert.match(Scenes.plotWords(since, Scenes.plotState(since, 0)), /^year from 1990 to 2020\. /)
+  // Near a pole there is no highest or lowest place, only the edge of the picture where the curve leaves it.
+  const pole = { kind: 'plot', x: { min: -2, max: 2 }, curves: [{ k: 'a', label: 'share', expr: '1/x' }], steps: [{ say: 'a', show: ['a'] }] } // prettier-ignore
+  assert.equal(
+    Scenes.plotWords(pole, Scenes.plotState(pole, 0)).split('. ')[2],
+    'Curve share: from −0.5 at −2 to 0.5 at 2, leaves the picture at the top near 0.03, leaves the picture at the bottom near −0.03',
+  )
 }
 console.log('PASS a scene can be heard, step by step')
 

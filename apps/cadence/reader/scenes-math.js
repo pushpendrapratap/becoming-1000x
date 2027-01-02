@@ -1329,11 +1329,16 @@
         most = real.reduce((a, b) => (b[1] > a[1] ? b : a)),
         least = real.reduce((a, b) => (b[1] < a[1] ? b : a)),
         // Only a turn that stands out is worth a word.
-        turns = (far) => far > tall / 50
+        turns = (far) => far > tall / 50,
+        // Near zero 1/x has no highest place. It leaves the picture there.
+        peak = (name, edge, [x, y]) =>
+          limit(y, up.low - tall * 1e-6, up.high + tall * 1e-6) === y
+            ? name + ' ' + place(x, y)
+            : 'leaves the picture at the ' + edge + ' near ' + atX(x)
       return [
         'Curve ' + nameOf(curve) + ': from ' + place(...first) + ' to ' + place(...last),
-        turns(most[1] - Math.max(first[1], last[1])) && 'highest ' + place(...most),
-        turns(Math.min(first[1], last[1]) - least[1]) && 'lowest ' + place(...least),
+        turns(most[1] - Math.max(first[1], last[1])) && peak('highest', 'top', most),
+        turns(Math.min(first[1], last[1]) - least[1]) && peak('lowest', 'bottom', least),
       ]
         .filter(Boolean)
         .join(', ')
@@ -1791,11 +1796,11 @@
             { a, b } = edgesOf(area, at, values)
           if (b - a < h) return { at, x, y: a - 8 - h, w, h, extra: 50 }
           const sides = [at - reach, at + reach].map((end) => edgesOf(area, end, values))
-          return [0.5, 0.25, 0.75].map((share) => {
+          return [0.5, 0.6, 0.4, 0.75, 0.25].map((share) => {
             const y = a + (b - a) * share - h / 2,
-              // It is enough when no corner sticks out far.
+              // The middle looks best, and it is enough when no corner sticks out far.
               out = Math.max(0, ...sides.flatMap((side) => [side.a + 4 - y, y + h + 4 - side.b]))
-            return { at, share, x, y, w, h, extra: share === 0.5 ? out : out + 10 }
+            return { at, share, x, y, w, h, extra: out + Math.abs(share - 0.5) * 40 }
           })
         })
       }
