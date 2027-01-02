@@ -18,21 +18,22 @@ Each part can be run alone. You can import from a terminal, open an edition's `i
 |---|---|
 | `meta.json` | Title and counts for the library list. A folder without it is ignored |
 | `index.html` | Copy of `reader/edition.html`. Loads shared code from `../../` and data from this folder |
-| `book.js` | `book`: chapters, passages and, for repositories, source references. For a PDF, `book.problems` lists what may have been read badly, and the app shows it when the book opens |
+| `book.js` | `book`: chapters, passages and, for repositories, source references. For a PDF, `book.problems` lists what may have been read badly, and the app shows it when the book opens. For a repository, `book.skippedFiles` names what was left out and why, and `book.drills` holds your file practice from an earlier import of the same project |
 | `pages.js` | `pageText` (text of every page), or `files` for a repository |
 | `tests.js` | `tests[chapter][question]` = `[page, question, explanation, correct, wrong, wrong]`. The fourth question has no options: it is explained aloud |
 | `rubrics.js` | `rubrics[chapter][idea]` = `[skill, what a good answer contains, follow-up question, page or source reference]`. The last value is absent in the Evals edition and in older ones. The reader then uses the page of the test question |
 | `repairs.js` | `repairs[chapter][question]` = `[question, criterion]`, asked after a wrong answer |
 | `cases.js` | `caseBank[chapter][n]` = `[action, wrong action, reason, misconception]` for offline cases |
 | `pages/`, `figures/` | Page images and the cover |
+| `regions.js` | `regions[passage]` = `[left, top, right, bottom, form]`: where on its page the figure, listing or table of a visual stop is, in shares of the page, and the page’s width divided by its height. Written by `pdf_figures.py` at import, or when an older book is opened. A stop that is missing here shows the whole page |
 | `source/` | Repository text in chunks, loaded when a file is opened |
-| `audio/<id>.wav` | Narration, generated as you listen |
+| `audio/<id>.m4a` or `.wav` | Narration, generated as you listen. `shrink_audio.py` turns older WAV files into M4A |
 | `listening.js` | Optional private PDF listening notes. Preserve this file when copying an edition |
 | `history.json` | Repositories only: up to 400 commits, newest first, as `{id, date, subject, body, files}`, without merges, author names or addresses. Absent for a GitHub download and outside Git |
 | `lessons/` | Animated lessons written by a tutor. See [Lessons](#lessons) |
 | `progress.json` | Your progress. Preserve it when moving or repairing an edition |
 
-The data files are `const name = <JSON>` so that they load from disk without a server.
+The data files are `const name = <JSON>` so that they load from disk without a server. The large ones, `book.js` and `pages.js`, are `const name = JSON.parse('…')`, which WebKit reads about five times faster. Python reads either form with `edition.read_script`.
 
 A passage in `book.items`:
 
@@ -75,13 +76,13 @@ Adding a field is safe if the reader handles it being absent (`S.newField ??= {}
 
 The optional local `listening.js` has the same format as other edition scripts. Write it with `edition.write_script` using the name `listening` and an object with `count` (original passage count) and `tracks`. Each track has an original zero-based index `i`, page `p`, original audio ID `source`, spoken text `t`, and `id` from `voice.audio_id(t)`. Optional `excerpt` holds the extracted example. Set `image` for a figure description. Read page joins that page’s descriptions in track order.
 
-The reader and worker reserve audio slots starting at `count` in track order. Only audio requests use these numbers. All progress, tests, citations, chapter boundaries and shared links retain their original indices and IDs. The worker checks the source anchors and recomputes each audio ID before synthesis. The reader keeps the original track for offsets saved before the change. Replaying starts at zero on the new track. The script comparison in Check coverage keeps its original inputs so descriptions never count as exact quotations.
+The reader and worker reserve audio slots starting at `count` in track order. Only audio requests use these numbers. All progress, tests, citations, chapter boundaries and shared links retain their original indices and IDs. The worker checks the source anchors, and that each audio ID is 18 hexadecimal digits, before synthesis. The reader keeps the original track for offsets saved before the change. Replaying starts at zero on the new track. The script comparison in Check coverage keeps its original inputs so descriptions never count as exact quotations.
 
 ## Source coverage
 
 On PDF import, `pdf_coverage.py` reads each page’s embedded text separately from paragraph extraction. `book.sourceAudit[p-1]` holds nonblank `lines`, zero-based `extracted` and `spoken` matches, plus `visual`, `ocr` and `unread` flags. Matching folds whitespace and consumes spans once in order, with 4,096 characters of lookahead. `Narration.spoken_on` accounts for cross-page joins and actual caption text, omitting generated cues. The check concerns the script, before speech synthesis. Both text paths use PyMuPDF and share its limitations.
 
-The matcher folds selected ligatures, ellipses, nonbreaking hyphens and fraction glyphs. It preserves case, signs and exponents. It can consume up to eight consecutive lines joined at hyphenated word breaks when the whole span matches. For multi-line table cells the importer checks alignment and line spacing before joining paragraphs across rows.
+The matcher folds selected ligatures, ellipses, nonbreaking hyphens and fraction glyphs. It preserves case, signs and exponents. It can consume up to eight consecutive lines joined at hyphenated word breaks when the whole span matches, and it knows that the script writes a raised 2 as `x^2`. For multi-line table cells the importer checks alignment and line spacing before joining paragraphs across rows.
 
 Two optional index lists explain differences in page text. `reordered` covers both cells only if swapping adjacent, horizontally separated PDF blocks with aligned tops and bottoms accounts for the entire transcript in order. `watermarks` covers omitted imprint lines only for the hand-made edition with the expected PDF digest. Both are separate from `extracted` and neither grants credit in `spoken`.
 
@@ -224,7 +225,7 @@ A lab's `expr` may use numbers, the scene's variables, `pi`, `+ - * / ^`, parent
 
 | Function | Purpose |
 |---|---|
-| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (picture addresses for a `figure`), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`) |
+| `Scenes.draw(host, scene, options)` | Fill `host` with the scene. Returns `{apply(step, instant), destroy()}`. `apply` shows the state after that step. `options` has `images(item)` (for a `figure`: picture addresses, or `{page, region}` to show that part of a page), `open(at)` (a source link was pressed), `part(k)` (a part of the map was pressed), `pick(choice)` and `picked` (for a `quiz`) |
 | `Scenes.flatten(lesson)` | Every step in order, as `{scene, step, say, id}`. Position in this list is the step number used by `warmLesson` and `narrate.py` |
 | `Scenes.evaluate(expr, values)` | The value of a lab formula |
 | `Scenes.layout(scene)` | Where a diagram, sequence or system map puts its boxes, for tests |
@@ -324,14 +325,16 @@ The app runs them with `.venv/bin/python3` and reads their output line by line.
 | `pdf_coverage.py EDITION` | None | JSON report in page order. Never writes to the edition |
 | `import_repo.py FOLDER_OR_URL [--branch NAME]` | | Same. Without a branch it reads the files on disk, or the default branch on GitHub |
 | `import_repo.py FOLDER_OR_URL --inspect` | | Imports nothing. One line of JSON, `{branches, suggested, disk, reach}`, or `ERROR <reason>`. `reach` is `null` for GitHub |
-| `narrate.py EDITION` | One JSON list per line. An entry is a recording slot (passage or listening note), or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, or `error` |
+| `narrate.py EDITION [--m4a]` | One JSON list per line. An entry is a recording slot (passage or listening note), or `"<lesson id>:<step>"` for a step of a lesson | Each entry when its audio is ready, `failed <entry>` when only that one cannot be spoken, or `error` when the voice does not work. Ends after 10 minutes with nothing to do, and the app starts a new one when it needs one |
+| `pdf_figures.py EDITION` | None | Writes `regions.js`. Takes a few seconds for a book |
+| `shrink_audio.py [EDITION]` | None | What it saved. Turns WAV recordings into M4A, about seven times smaller. It can be stopped and run again |
 | `tutor.py plan EDITION` | | Writes `lessons/index.js` if it is missing or out of date, then `DONE` |
-| `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]`, or `--walk essentials\|thorough [--large]` | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
+| `tutor.py make EDITION --provider claude\|codex --helper PATH [--model NAME]` then lesson ids, or `--file N`, or `--ask TEXT --chapter N [--passage I]`, or `--walk essentials\|thorough [--large]`. `--field KEY` says how to teach a book, and `--again` writes saved lessons anew | | Progress lines, `READY <id>` after each saved lesson, then `DONE` or `ERROR <reason>`. The question is passed as one argument, `--ask=TEXT`, so that a question starting with a dash is not read as an option. Exit code 0 after `DONE`, 1 after `ERROR`, 2 when the app stopped it. Lessons saved before a stop or an error stay |
 | `transcribe.py FILE.wav` | 16 kHz mono recording | The transcript |
 
 `import_pdf.py` and `import_repo.py` only control the steps. The `pdf_*` and `repo_*` modules beside them do the reading and write the questions. `edition.py` describes the files of an edition, and `paths.py` holds every location. `tutor.py` likewise only controls the steps: `tutor_sources.py` decides what the tutor is given, `tutor_prompts.py` holds the instructions, and `lesson_format.py` checks every answer. A walkthrough has `walkthrough_sources.py` and `walkthrough_prompts.py` for the same two jobs, and `walkthrough.py` for everything that follows from the survey by rule.
 
-Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
+Imports are built in a hidden `.building-…` folder and renamed when complete, so a cancelled import leaves nothing half-finished in the library. What a killed import left behind is removed by the next one, once it is a day old. Importing the same PDF again repairs an edition in which files are missing and keeps its text, progress, lessons and recordings. A PDF is copied there first, and its id is made from that copy. Rebuilding the Evals edition keeps the old files in `evals/.previous` until all new ones are in place.
 
 ## Rules worth keeping
 

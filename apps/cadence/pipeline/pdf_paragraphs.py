@@ -43,6 +43,13 @@ ABBREVIATION = re.compile(
 INITIAL = re.compile(r"(?<![\w.])(?:[A-Z]\.)+$")
 STARTER = re.compile(r"(?:The|This|That|These|It|In|As|If|For|We|But|So|When|Then|Each|Now)\b")
 
+# A caption, not a sentence about a figure such as "Figure 1-2 shows". The number is matched
+# possessively (++ and *+), so that "Figure 2.1 shows" cannot be read as "Figure 2" and ".".
+CAPTION = re.compile(
+    r"^(?i:Figure|Fig\.?|Table|Example|Listing|Algorithm)\s+"
+    r"(?:[A-Z]\.?)?\d++(?:[.-]\d+)*+(?:[.:|]|\s(?![a-z])|$)"
+)
+
 
 class Row(NamedTuple):
     """One printed line. Footnote marks and formulas can split it into several PDF lines."""
