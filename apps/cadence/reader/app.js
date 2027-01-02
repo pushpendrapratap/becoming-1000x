@@ -10,7 +10,6 @@
 // `book.title` is missing only in the hand-made Evals edition. `book.code` is true for repositories.
 // The shape of S, the edition files and every message are described in docs/architecture.md.
 const $ = (id) => document.getElementById(id),
-  { chapters: C, items: A } = book,
   au = $('audio'),
   dlg = $('modal')
 const bridge = window.webkit?.messageHandlers?.cadence,
@@ -21,6 +20,29 @@ const esc = (t) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
+// An edition is a folder of files, and a copy to another Mac can stop half way. What cannot be read is
+// never taken for empty. Returns the first file of `wanted` whose data is missing.
+function brokenFile(wanted) {
+  return Object.keys(wanted).find((file) => {
+    try {
+      return !wanted[file]()
+    } catch {
+      return true
+    }
+  })
+}
+const broken = brokenFile({
+  'book.js': () => book.items[0] && book.chapters[0],
+  'pages.js': () => (book.code ? files : pageText),
+  'tests.js': () => tests,
+})
+if (broken) {
+  // Nothing on this page works without it. library.js, the last script, explains that. Stopping here also
+  // means that nothing is saved over the progress.
+  document.addEventListener('DOMContentLoaded', () => explainBroken(broken))
+  throw Error('This edition is incomplete: ' + broken)
+}
+const { chapters: C, items: A } = book
 const glyphs = {
   book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
   eye: 'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',

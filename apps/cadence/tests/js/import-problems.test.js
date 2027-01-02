@@ -1,8 +1,10 @@
-// Imports as the page shows them: while one runs, and when it read the book badly.
+// Imports as the page shows them: while one runs, when it read the book badly, and when files of an
+// edition are missing.
 //   node tests/js/import-problems.test.js EDITION_FOLDER
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const vm = require('node:vm')
 const assert = require('node:assert/strict')
 const { loadEdition } = require('./load-edition')
 
@@ -129,7 +131,64 @@ try {
   // Not again once the listener has started.
   const state = run('JSON.parse(JSON.stringify({ ...S, seen: { 0: true } }))')
   loadEdition(copy, state).run(`assert.ok(!$('modal').open)`)
-  console.log('PASS import panel, GitHub addresses and scan warnings')
+
+  // ---- Files that are missing or damaged, for example after a copy to another Mac that stopped half way
+  // A page goes on with its next script when one has failed, and DOMContentLoaded comes after all of them.
+  const { createContext, runInContext } = vm
+  let ready
+  vm.createContext = (globals) => {
+    ready = () => {}
+    globals.document.addEventListener = (type, listener) => type === 'DOMContentLoaded' && (ready = listener)
+    return createContext(globals)
+  }
+  vm.runInContext = (code, context, options) => {
+    try {
+      return runInContext(code, context, options)
+    } catch (error) {
+      if (!options.filename) throw error
+    }
+  }
+  const open = (name, content) => {
+    fs.writeFileSync(path.join(copy, name), content)
+    const page = loadEdition(copy, state)
+    ready()
+    page.run(`
+      assert.ok(dlg.open, 'explained')
+      assert.ok($('panel').innerHTML.includes(${JSON.stringify(name)}), 'by name')
+      assert.match($('panel').innerHTML, /incomplete.*progress is in a file of its own.*showProgress/)
+    `)
+    assert.ok(!page.sent.some((message) => message.op === 'save'), 'nothing is saved over the progress')
+    return page
+  }
+  for (const name of ['book.js', 'pages.js', 'tests.js', 'rubrics.js', 'repairs.js', 'cases.js']) {
+    const whole = fs.readFileSync(path.join(edition, name), 'utf8')
+    const damaged = ['', whole.slice(0, whole.length / 2), whole.replace(/=[^]*/, `= JSON.parse('{"items":[')`)]
+    for (const content of damaged) {
+      const { run, sent } = open(name, content)
+      if (['rubrics.js', 'repairs.js', 'cases.js'].includes(name)) {
+        // Only the tests need these. The book can still be heard.
+        run(`closePanel(); S.voice = 'system'; start(); assert.ok(playing)`)
+        continue
+      }
+      // Nothing of the page works, but the app can still repair this book or open another one.
+      assert.deepEqual(sent.map((message) => message.op), ['library'])
+      run(`
+        shelf([{ key: 'abc', title: 'A < B', detail: '30%' }, { key: 'this', title: 'This one', detail: '' }], 'this')
+        const list = $('otherBooks').innerHTML
+        assert.ok(list.includes('A &lt; B') && !list.includes('This one'), list)
+        ;(0, eval)(list.match(/onclick="([^"]+)"/)[1])
+        importing('Reading page 5 of 300', false)
+        assert.equal($('importStatus').textContent, 'Reading page 5 of 300')
+        closePanel()
+        assert.ok(dlg.open && $('panel').innerHTML.includes('incomplete'), 'there is nothing behind it')
+        panel('Import failed', '<h2>No</h2>')
+        assert.equal($('importStatus').innerHTML, '<h2>No</h2>')
+      `)
+      assert.equal(sent.at(-1).key, 'abc')
+    }
+    fs.writeFileSync(path.join(copy, name), whole)
+  }
+  console.log('PASS import panel, GitHub addresses, scan warnings, incomplete editions')
 } finally {
   fs.rmSync(copy, { recursive: true })
 }

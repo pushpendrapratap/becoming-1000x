@@ -85,6 +85,41 @@ function importing(status, code) {
   $('importStatus').textContent = status
 }
 
+// What to do when `file` of this edition is missing or damaged.
+function incompleteText(file) {
+  return (
+    '<h2>This edition is incomplete</h2><p class="summary">Its file ' +
+    file +
+    ' is missing or damaged. Your progress is in a file of its own, and Cadence hasn’t changed it.</p><p style="margin-top:14px">Copy the whole folder of the edition again, or get it back from a backup such as Time Machine. A book can also be repaired: move ' +
+    file +
+    ' to the Trash and import the same PDF again. Cadence then adds what is missing.</p><div class="actions">' +
+    btn('Show folder', "send('showProgress')") +
+    btn('Import PDF', "send('import')") +
+    '</div>'
+  )
+}
+// app.js stopped because of that file, and no panel works without it. The app still can import and open
+// other books, so here are simple versions of what it calls meanwhile.
+function explainBroken(file) {
+  $('panel').innerHTML =
+    incompleteText(file) + '<div id="importStatus" role="status" style="margin-top:14px"></div><div id="otherBooks"></div>'
+  const say = (text) => ($('importStatus').textContent = text)
+  Object.assign(window, {
+    toast: say,
+    importing: say,
+    closePanel: () => say(''),
+    panel: (title, html) => ($('importStatus').innerHTML = html),
+    shelf: (books, current) => {
+      const others = books.filter(({ key }) => key !== current)
+      $('otherBooks').innerHTML =
+        (others.length ? '<h3>Your other books</h3>' : '') +
+        others.map(({ title, key, detail }) => line(title, detail, "send('select',{key:'" + key + "'})")).join('')
+    },
+  })
+  dlg.showModal()
+  send('library')
+}
+
 // Signs of a badly read PDF, found by find_problems in import_pdf.py. Shown until you start
 // listening, because it is better to know before spending hours on the book.
 function showProblems() {
@@ -144,7 +179,10 @@ function progressReset(name) {
   save()
   toast('Started over. The old file is now ' + name)
 }
+// Without these the book can be heard, but its tests cannot be taken. app.js checks the other files.
+const unread = brokenFile({ 'rubrics.js': () => rubrics, 'repairs.js': () => repairs, 'cases.js': () => caseBank })
 if (window.progressUnreadable) showUnreadable()
+else if (unread) panel('Cadence library', incompleteText(unread), false, true)
 else if (book.problems?.length && !Object.keys(S.seen).length) showProblems()
 else if (window.newPDF) prepareBook('import')
 
