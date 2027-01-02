@@ -58,7 +58,7 @@ function draw(scene, options = {}) {
  */
 function look(element) {
   const name = element.className.split(' ').sort().join(' '),
-    waits = /sc-scale-(bar|aside|tag|ratio|note|hint)|sc-dist-(head|result|line|flag)/.test(name)
+    waits = /sc-scale-(bar|aside|tag|ratio|note|hint)|sc-dist-(head|result|line|flag|share)/.test(name)
   if (waits && !name.includes('-seen')) return ['hidden']
   const attributes = Object.entries(element.attributes).filter(([, value]) => value !== '')
   return [
@@ -636,6 +636,90 @@ function fit(name, boxes) {
     )
   }
   console.log('PASS a learner can move the line, and every dot is counted on the right side of it')
+}
+
+// ---- dist: a dot may stand for several, and the numbers are those of what the dots stand for
+{
+  const town = { kind: 'dist', title: 'The town', each: 'five people', worth: 5, units: 200, groups: [{ k: 'well', label: 'Healthy', count: 198 }, { k: 'ill', label: 'Ill', count: 2 }], steps: steps({ show: ['well', 'ill'] }) } // prettier-ignore
+  const drawn = draw(town)
+  drawn.go(0, true)
+  const heads = (scene) => scene.find('.sc-dist-count').map((count) => count.querySelectorAll('b')[0].textContent)
+  assert.deepEqual(heads(drawn), ['990', '10'])
+  assert.ok(drawn.host.textContent.includes('200 dots, each five people. 990 Healthy. 10 Ill'), drawn.host.textContent)
+
+  // At a line, and in the answer beside it.
+  const tested = draw({ ...medical, worth: 5 })
+  tested.go(3, true)
+  assert.deepEqual(tested.words('.sc-dist-counted'), ['✓ 20 found  ✗ 0 missed', '✗ 60 false alarms'])
+  assert.equal(tested.words('.sc-dist-result')[0], '25%of the 80 right of the line are “Sick”')
+  // Large numbers are written short, and the line under one head ends before the next head.
+  const many = { ...medical, worth: 1000 }
+  assert.deepEqual(heads(draw(many)), ['4,000', '196K'])
+  const [first, second] = Scenes.distLayout(many).heads
+  assert.ok(second.row - first.row >= 400, `${second.row - first.row} pixels for “✓ 2,000 found  ✗ 2,000 missed”`)
+  assert.equal(Scenes.distLayout(medical).heads[1].row, 410, 'where short numbers stand as before')
+  // Half a person is a number like any other, and a wrong "worth" counts the dots.
+  assert.deepEqual(heads(draw({ ...town, worth: 0.5 })), ['99', '1'])
+  for (const worth of [0, -2, 'many', null]) assert.deepEqual(heads(draw({ ...town, worth })), ['198', '2'])
+  console.log('PASS a dot may stand for several, and every number counts what the dots stand for')
+}
+
+// ---- dist: the share that a scene is about stands on the picture
+{
+  const letters = {
+    kind: 'dist', title: 'Letters', each: 'one letter', units: 59,
+    groups: [{ k: 'well', label: 'To healthy people', count: 50 }, { k: 'ill', label: 'To ill people', count: 9 }],
+    steps: steps({ show: ['well'], share: 'ill' }, { show: ['ill'] }, { share: 'ill' }, { arrange: 'crowd' }, { arrange: 'groups' }, { share: 'ill' }, { share: null }, { share: 'well' }),
+  } // prettier-ignore
+  assert.deepEqual(letters.steps.map((_, n) => Scenes.distState(letters, n).share), ['ill', 'ill', 'ill', 'ill', null, 'ill', null, 'well']) // prettier-ignore
+  const drawn = draw(letters),
+    shown = () => drawn.find('.sc-dist-share').filter((share) => share.classList.contains('sc-dist-seen')).map((share) => share.textContent) // prettier-ignore
+  drawn.go(0, true)
+  assert.deepEqual(shown(), [], 'not before its group is shown')
+  drawn.go(2, true)
+  assert.deepEqual(shown(), ['9 of 59 = 15%'])
+  assert.match(drawn.find('.sc-dist-share')[0].children[0].className, /sc-tone\d/)
+  assert.ok(drawn.host.textContent.includes('9 of 59 are “To ill people”: 15%'), drawn.host.textContent)
+  drawn.go(4, true)
+  assert.deepEqual(shown(), [])
+  drawn.go(7, true)
+  assert.deepEqual(shown(), ['50 of 59 = 85%'])
+  const fives = draw({ ...letters, worth: 5 })
+  fives.go(2, true)
+  assert.equal(fives.words('.sc-dist-share')[0], '45 of 295 = 15%')
+
+  // With a line it counts what the line counts, also while the learner moves it.
+  const tested = { ...medical, steps: steps({ show: ['sick', 'well'], arrange: 'histogram' }, { cut: 60, share: 'sick' }) } // prettier-ignore
+  const line = draw(tested)
+  line.go(0, true)
+  line.go(1, true)
+  assert.equal(line.words('.sc-dist-share')[0], '4 of 16 = 25%')
+  assert.ok(!line.find('.sc-dist-result')[0].classList.contains('sc-dist-seen'), 'the same share is not there twice')
+  line.pull('Move the line', 14)
+  assert.equal(line.words('.sc-dist-share')[0], '2 of 4 = 50%')
+
+  // It has room of its own, from the beginning, and only where a step asks for it.
+  for (const scene of [letters, { ...largestDist(), steps: tested.steps.concat({ id: 'x', say: '…', share: 'g0' }) }]) {
+    const at = Scenes.distLayout(scene)
+    fit(scene.title, { share: at.share, field: at.field, ...Object.fromEntries(at.heads.map((head, i) => ['head' + i, { ...head, x: head.row }])) }) // prettier-ignore
+  }
+  assert.equal(Scenes.distLayout(medical).share, null)
+  console.log('PASS the share that a scene is about stands on the picture')
+}
+
+// ---- dist: the key shows one sign of each shape that the dots have
+{
+  const scene = { kind: 'dist', title: 'T', each: 'one person', groups: [{ k: 'a', label: 'A', count: 20 }, { k: 'b', label: 'B', count: 20 }, { k: 'c', label: 'C', count: 20 }], steps: steps({}, { show: ['a'] }, { show: ['b', 'c'] }) } // prettier-ignore
+  const drawn = draw(scene),
+    signs = () => drawn.find('.sc-dist-each')[0].querySelectorAll('.sc-badge').filter((badge) => !badge.classList.contains('sc-dist-unused')).map((badge) => badge.children[0].getAttribute('d')), // prettier-ignore
+    dots = () => new Set(drawn.find('.sc-dist-group').flatMap((group) => group.children.map((dot) => dot.getAttribute('d').replace(/\d+(\.\d+)?/g, '')))) // prettier-ignore
+  for (const n of [0, 1, 2]) {
+    drawn.go(n, true)
+    assert.equal(signs().length, dots().size, `step ${n}`)
+    assert.equal(new Set(signs().map((d) => d.replace(/\d+(\.\d+)?/g, ''))).size, signs().length)
+  }
+  assert.equal(signs().length, 3)
+  console.log('PASS the key shows every shape that the dots have')
 }
 
 // ---- In every scene of a lesson a thing has one colour and one outline, wherever it stands
