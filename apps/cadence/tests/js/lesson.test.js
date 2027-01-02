@@ -1526,6 +1526,169 @@ const cases = {
     run(`assert.deepEqual([L.play.ended, L.play.n, L.play.id], [false, 0, 'c1p1'])`)
   },
 
+  async 'the list has one button for what comes next, and the others are quiet'() {
+    const { run } = await saved(['c0p1', 'c1p1', 'c2p1'])
+    run(`
+      S.rate = 1
+      var loud = () => [...$('panel').innerHTML.matchAll(/<button class="solid" onclick="([^"]*)">([^<]*)/g)].map((m) => m[1] + ' ' + m[2])
+      var ids = L.index.plan.map((part) => part.id).filter((id) => L.index.ready[id])
+      S.i = C[1].at
+      openLessons()
+      assert.deepEqual(loud(), ["watchLesson('c1p1') ▶ Watch · 4 min"], 'the chapter you are in')
+      if (ids.includes('c2p1')) {
+        S.i = C[2].at
+        openLessons()
+        assert.deepEqual(loud(), ["watchLesson('c2p1') ▶ Watch · 4 min"], 'not the first one that was left out')
+        S.i = C[1].at
+      }
+      S.lessons.c1p1 = { scene: 5, step: 0, done: false, picks: {} }
+      openLessons()
+      assert.deepEqual(loud(), ["watchLesson('c1p1') Continue · 2 min left"])
+      S.lessons.c1p1 = { scene: 0, step: 0, done: true, picks: {} }
+      openLessons()
+      const after = loud()
+      assert.equal(after.length, 1)
+      assert.match(after[0], ids.includes('c2p1') ? /c2p1/ : /c0p1/, 'then the next one, and at the end what was left out')
+      assert.match($('panel').innerHTML, /class="ghost" onclick="watchLesson\\('c1p1'\\)">✓ Watch again · 4 min</)
+      S.lessons.c1p1.scene = 5
+      openLessons()
+      assert.match($('panel').innerHTML, /class="ghost" onclick="watchLesson\\('c1p1'\\)">✓ Continue · 2 min left</, 'it opens there, not at its start')
+      assert.match(lessonOffer()[0], /Continue the animated lesson/)
+      for (const id of ids) S.lessons[id] = { scene: 0, step: 0, done: true, picks: {} }
+      openLessons()
+      assert.deepEqual(loud().filter((text) => /watch/i.test(text.split(')')[0])), [], 'nothing presses you on when everything was watched')
+    `)
+  },
+
+  async 'how a book is taught is shown, can be changed, and goes with every request'() {
+    const { run } = await saved([])
+    run(`
+      var fields = [['computer-systems', 'Computer <systems>', 'Break the simple design.'], ['law-policy', 'Law', 'Argue both sides.'], ['general', 'General', 'By what it holds.']]
+      var index = (field) => lessonIndex({ version: 1, plan: planned, ready: {}, ...(field && { field, fields }) })
+      var guess = { k: 'computer-systems', name: 'Computer <systems>', sure: true }
+      var words = () => $('panel').innerHTML.replace(/<select.*?<\\/select>/gs, '').replace(/<[^>]*>/g, '')
+      var last = () => ops('lessonMake').at(-1)
+      updateTutor('Claude')
+
+      // An app from before this could not pass the choice on.
+      index(guess)
+      S.field = 'law-policy'
+      openLessons()
+      assert.doesNotMatch(words(), /Taught as/)
+      createLessons(['c1p1'])
+      assert.deepEqual(last(), { op: 'lessonMake', ids: ['c1p1'], tutor: 'Claude' })
+      L.job = null
+      delete S.field
+
+      window.canChooseField = true
+      openLessons()
+      assert.match(words(), /Taught as Computer &lt;systems&gt;: Break the simple design\\. Change/)
+      assert.match(words(), /lessons written from now on/)
+      assert.match($('panel').innerHTML, /<option value="computer-systems" selected>Computer &lt;systems&gt; \\(suggested\\)<\\/option><option value="law-policy">Law<\\/option>/)
+      createLessons(['c1p1'])
+      assert.equal(last().field, undefined, 'the tutor knows its own suggestion')
+      L.job = null
+
+      const before = ops('save').length
+      lessonTeach('law-policy')
+      assert.equal(S.field, 'law-policy')
+      assert.ok(ops('save').length > before)
+      assert.match(words(), /Taught as Law: Argue both sides\\. Change/)
+      createLessons(['c1p1'])
+      assert.deepEqual(last(), { op: 'lessonMake', ids: ['c1p1'], tutor: 'Claude', field: 'law-policy' })
+      L.job = null
+      askLesson()
+      $('lsQuestion').value = 'Why does it work?'
+      sendQuestion()
+      assert.deepEqual([last().question, last().field], ['Why does it work?', 'law-policy'])
+      L.job = null
+      if (book.code) {
+        explainFile(0)
+        assert.deepEqual([last().file, last().field], [0, 'law-policy'])
+        L.job = null
+      }
+      // Back to the suggestion, which may become a better one later.
+      lessonTeach('computer-systems')
+      assert.ok(!('field' in S))
+      // A newer Cadence can have stored a way of teaching that this one does not know.
+      S.field = 'astrology'
+      openLessons()
+      assert.match(words(), /Taught as Computer/)
+      createLessons(['c1p1'])
+      assert.equal(last().field, undefined)
+      L.job = null
+      delete S.field
+      index({ k: 'general', name: 'General', sure: false })
+      openLessons()
+      assert.match(words(), /Taught as General, because the subject was not clear: By what it holds\\. Change/)
+      assert.doesNotMatch($('panel').innerHTML, /suggested/)
+
+      // A list that an older Cadence made does not say it. It is made again, once.
+      const plans = ops('lessonPlan').length
+      L.planAsked = false // as when the edition has just been opened
+      index(null)
+      openLessons()
+      openLessons()
+      assert.doesNotMatch(words(), /Taught as/)
+      assert.equal(ops('lessonPlan').length, plans + 1)
+    `)
+  },
+
+  async 'a saved lesson can be written again, and stays until the new one has arrived'() {
+    const { run } = await saved(['c1p1', 'c2p1', 'c1p7', 'q1'])
+    run(`
+      updateTutor('Claude')
+      var offered = () => [...$('panel').innerHTML.matchAll(/onclick="lessonRewrite\\('([^']*)'\\)"/g)].map((m) => m[1]).join()
+      openLessons()
+      assert.equal(offered(), '', 'an app from before this could not do it')
+      window.canChooseField = true
+      L.index.field = { k: 'general', name: 'General', sure: true }
+      L.index.fields = [['general', 'General', 'By what it holds.'], ['law-policy', 'Law', 'Argue both sides.']]
+      S.field = 'law-policy'
+      openLessons()
+    `)
+    // A repository has its walkthrough, which has its own way to start again.
+    if (run('!!book.code')) return run(`assert.equal(offered(), '')`)
+    run(`
+      assert.equal(offered(), L.index.plan.map((part) => part.id).filter((id) => L.index.ready[id]).join(), 'only what the plan still offers')
+      assert.match(offered(), /c1p1/)
+      S.lessons.c1p1 = { scene: 4, step: 1, done: false, picks: { 8: 1 } } // from before places knew their text
+      lessonRewrite('c1p1')
+      assert.equal(L.view, 'confirm')
+      const said = $('panel').innerHTML.replace(/<[^>]*>/g, '')
+      assert.match(said, /Write this lesson again\\?/)
+      assert.match(said, /Claude .*taught as Law/)
+      assert.ok(said.includes(LESSON_COST))
+      assert.match(said, /stays until the new one is ready/)
+      assert.equal(ops('lessonMake').length, 0, 'asking first')
+      lessonRewrite('c1p1', true)
+      assert.deepEqual(ops('lessonMake'), [{ op: 'lessonMake', ids: ['c1p1'], again: true, tutor: 'Claude', field: 'law-policy' }])
+      assert.equal(L.view, 'progress')
+
+      // It can be watched meanwhile, and nothing else can be started.
+      openLessons()
+      assert.match($('panel').innerHTML, /Being written again…/)
+      assert.match($('panel').innerHTML, /onclick="watchLesson\\('c1p1'\\)"/)
+      assert.equal(offered(), '')
+      lessonProgressPanel()
+      lessonFinished('The connection was lost.')
+      assert.equal(L.view, 'failed')
+      assert.match($('panel').innerHTML, /The lesson you have was not changed/)
+      assert.equal(S.lessons.c1p1.scene, 4)
+
+      lessonRewrite('c1p1', true)
+      lessonScript = async (name) => { if (name === 'c1p1') lessonData('c1p1', { ...lesson, title: 'A new one' }) }
+      lessonsChanged('c1p1')
+      lessonDone('')
+    `)
+    await settle()
+    await settle()
+    run(`
+      assert.deepEqual([L.view, L.play.lesson.title], ['player', 'A new one'])
+      assert.deepEqual([S.lessons.c1p1.scene, Object.keys(S.lessons.c1p1.picks)], [0, []], 'the old place and answers belong to the old lesson')
+    `)
+  },
+
   async 'every control has a name and a tip, and the question mark lists the keys'() {
     const { run } = await saved()
     run(`watchLesson('c1p1', { paused: true })`)
@@ -2095,7 +2258,9 @@ async function main() {
     closePanel()
     assert.equal(L.play, null)
     S.i = C[1].at
-    assert.match(lessonOffer()[0], /Watch the lesson again/)
+    assert.match(lessonOffer()[0], /Continue the animated lesson · 1 min left/, 'one step back from the end is where it opens')
+    Object.assign(S.lessons.c1p1, { scene: 0, step: 0 })
+    assert.match(lessonOffer()[0], /Watch the lesson again · \\d+ min$/)
 
     // Sound off: no audio is asked for, and Space or a click on the sentence is the next step.
     L.muted = true

@@ -53,16 +53,101 @@
   margin: 2px 0 10px;
 }
 
-/* ---- The list */
+/* ---- The list. All text starts on one line on the left. The place you are in is tinted and reaches a
+   little beyond that line. */
+dialog:has(.ls-shelf) {
+  width: min(780px, 94vw);
+}
+/* A repository has a hundred rows. The way out stays in reach. */
+#panel:has(.ls-shelf) > .row:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -30px -30px 0;
+  padding: 24px 30px 12px;
+  background: var(--paper);
+}
+#panel:has(.ls-shelf) > .row:first-child::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 14px;
+  background: linear-gradient(var(--paper), transparent);
+  pointer-events: none;
+}
+#panel .ls-shelf h2 {
+  margin: 4px 0 10px;
+}
+/* Two other ways to learn from here: the exercises and a question of your own. */
+.ls-doors {
+  display: flex;
+  gap: 10px;
+  margin: 16px 0;
+}
+.ls-doors:empty {
+  display: none;
+}
+.ls-doors > button {
+  flex: 1;
+  width: auto;
+  margin: 0;
+  padding: 11px 15px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+.ls-ask {
+  justify-content: flex-start;
+  gap: 10px;
+  background: var(--tint);
+}
+.ls-ask:hover {
+  opacity: 1;
+  background: var(--tint-over);
+}
+.ls-batch {
+  justify-content: flex-start;
+  margin: 0 0 14px;
+}
+#panel .ls-field {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+.ls-field small {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+/* The word is what one sees, and the menu of the Mac lies over it. */
+.ls-change {
+  position: relative;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ls-change:has(:focus-visible) {
+  border-radius: 4px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.ls-change select {
+  position: absolute;
+  inset: -6px;
+  width: auto;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
 .ls-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 12px 3px;
+  gap: 8px;
+  padding: 11px 0;
   border-bottom: 1px solid var(--line);
 }
-.ls-row > div {
+.ls-row > div:not([popover]) {
+  flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -71,19 +156,49 @@
 }
 .ls-row small {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--muted);
 }
-.ls-row button {
-  flex-shrink: 0;
+.ls-number {
+  align-self: flex-start;
+  flex: none;
+  width: 26px;
+  padding-top: 3px;
+  color: var(--muted);
+  font:
+    12.5px/1.4 ui-monospace,
+    monospace;
+}
+.ls-row > button {
+  flex: none;
+  min-height: 38px;
+  padding: 9px 15px;
+  font-size: 13px;
   white-space: nowrap;
 }
-.ls-row .solid {
-  padding: 9px 16px;
-  min-height: 38px;
-  font-size: 13px;
+/* One width for what plays, so that the buttons stand below each other. */
+.ls-row > button:is([onclick^='watchLesson'], [onclick^='createLessons'], :disabled) {
+  min-width: 162px;
+}
+.ls-row > .ls-dots {
+  width: 32px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+}
+/* A lesson without the dots keeps their place, so that the buttons of all rows line up. */
+.ls-shelf:has(.ls-dots) .ls-row:not(:has(> .ls-dots)) {
+  padding-right: 40px;
+}
+.ls-row > .ls-dots:hover {
+  background: var(--tint-over);
+}
+.ls-row .ls-menu button {
+  padding: 7px 14px;
+  font-size: 14px;
 }
 #panel small.ls-warn {
   color: var(--warm-ink);
@@ -108,7 +223,7 @@
   color: var(--warm-ink);
 }
 .ls-start {
-  margin: 14px 0 6px;
+  margin: 14px -14px 6px;
   padding: 12px 14px 2px;
   border-radius: 14px;
   background: var(--tint);
@@ -117,34 +232,32 @@
   border: 0;
 }
 .ls-book {
-  padding: 5px 14px;
-  border-bottom: 1px solid var(--line);
+  margin: 0 -14px;
+  padding: 2px 14px;
+}
+.ls-book:not(.ls-current, :has(+ .ls-current)) {
+  background: linear-gradient(var(--line), var(--line)) 14px 100% / calc(100% - 28px) 1px no-repeat;
 }
 .ls-book.ls-current {
   background: var(--tint);
   border-radius: 14px;
-  border-color: transparent;
 }
 .ls-book > .ls-row {
   border: none;
-}
-.ls-book .ls-row {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ls-book .ls-row > div {
-  flex: 1 1 200px;
 }
 .ls-chapter summary {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 3px 10px;
+  padding: 0 0 10px;
   color: var(--accent);
   font-size: 13px;
   cursor: pointer;
   font-weight: 600;
   list-style: none;
+}
+.ls-book .ls-chapter {
+  margin-left: 34px; /* below the title, not below the number */
 }
 .ls-chapter summary::-webkit-details-marker {
   display: none;
@@ -152,7 +265,9 @@
 .ls-chapter summary span:first-child::before {
   content: '›';
   display: inline-block;
-  width: 16px;
+  width: 10px;
+  margin-right: 4px;
+  text-align: center; /* it turns around its middle */
   color: var(--accent);
   transition: transform var(--quick);
 }
@@ -166,7 +281,7 @@
   color: var(--muted);
 }
 .ls-chapter .ls-row {
-  margin-left: 16px;
+  margin-left: 14px;
 }
 .ls-chapter .ls-row:last-child {
   border: 0;
@@ -179,6 +294,9 @@
   background: var(--tint);
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+#panel .ls-aside {
+  margin: 12px 0 0;
 }
 #panel .ls-about {
   margin: -6px 0 14px;

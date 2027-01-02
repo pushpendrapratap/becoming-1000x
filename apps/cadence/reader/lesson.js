@@ -112,8 +112,10 @@ async function lessonRefresh() {
 }
 // The plan needs no tutor, but making it creates a folder in the edition. Wait until lessons are wanted.
 // An index from before walkthroughs does not say how much of a repository one can read.
+// Nor does one from before the fields say how the book is taught.
 function lessonNeedPlan() {
-  const complete = lessonParts().length && (!book.code || L.index.walk?.reach)
+  const complete =
+    lessonParts().length && (!book.code || L.index.walk?.reach) && (!window.canChooseField || L.index.field)
   if (bridge && lessonTutor() && !complete && !L.planAsked && !L.planFailed) {
     L.planAsked = true
     send('lessonPlan')
@@ -231,14 +233,17 @@ function lessonOffer() {
     mine = S.lessons[part.id],
     what = book.code && !part.ch ? 'this project' : 'this chapter'
   if (info) {
-    const text = mine?.done
-      ? 'Watch the lesson again'
-      : mine?.scene || mine?.step
-        ? 'Continue the animated lesson'
+    const text = mine?.scene || mine?.step
+      ? 'Continue the animated lesson'
+      : mine?.done
+        ? 'Watch the lesson again'
         : book.code && !part.ch
           ? 'Watch the animated map of this project'
           : 'Watch ' + what + ' as an animated lesson'
-    return ['▶  ' + text + ' · ' + lessonMinutes(info), "watchLesson('" + part.id + "')"]
+    return [
+      '▶  ' + text + ' · ' + (mine?.scene || mine?.step ? lessonRest(part.id) : lessonMinutes(info)),
+      "watchLesson('" + part.id + "')",
+    ]
   }
   if (lessonWriting(part.id)) return ['Writing the lesson for ' + what + '…', 'lessonProgressPanel()']
   if (!bridge || !lessonTutor() || L.job) return null
@@ -292,18 +297,28 @@ function lessonPanel(view, title, html, kind = false) {
 function lessonFold(ch, open) {
   L.unfolded[ch] = open
 }
-function lessonRow(id, title, sub = '') {
+/** The lesson to watch now: the walkthrough first, then the chapter you are in, or the next one that
+    is not finished. What was left out before it comes last. */
+function lessonUpNext() {
+  const chapter = window.walkNext?.()
+  if (chapter) return chapter.id
+  const open = (book.code ? lessonParts() : L.chapters).filter(({ id }) => lessonReady(id) && !S.lessons[id]?.done)
+  return (open.find(({ ch }) => ch >= cur().ch) || open[0])?.id
+}
+/** One lesson of the list. `next` is the id of the one to watch now: only its button stands out. */
+function lessonRow(id, title, { sub = '', number, next } = {}) {
   if (!lessonIdOK(id)) return ''
   const info = lessonReady(id),
     mine = S.lessons[id]
   let action = ''
   if (info)
     action = btn(
-      (mine?.done ? '✓ Watch again' : mine?.scene || mine?.step ? 'Continue' : '▶ Watch') +
-        ' · ' +
-        lessonMinutes(info),
+      (mine?.done ? '✓ ' : '') +
+        (mine?.scene || mine?.step
+          ? 'Continue · ' + lessonRest(id)
+          : (mine?.done ? 'Watch again · ' : '▶ Watch · ') + lessonMinutes(info)),
       "watchLesson('" + id + "')",
-      mine?.done ? 'ghost' : 'solid',
+      id === next ? 'solid' : 'ghost',
     )
   else if (lessonWriting(id)) action = '<button class="ghost" disabled>Writing…</button>'
   // Only what the plan offers can be created from here. The chapters of a walkthrough are written together.
@@ -311,34 +326,81 @@ function lessonRow(id, title, sub = '') {
     action = L.job
       ? '<button class="ghost" disabled>Create</button>'
       : btn('Create', "createLessons(['" + id + "'])")
+  if (info && lessonWriting(id)) sub = 'Being written again…'
+  else if (info) sub = ''
   return (
-    '<div class="ls-row"><div><b>' +
+    '<div class="ls-row">' +
+    (number == null ? '' : '<span class="ls-number">' + esc(number) + '</span>') +
+    '<div><b>' +
     esc(title) +
     '</b>' +
-    (info ? lessonHonesty(info) : sub ? '<small>' + esc(sub) + '</small>' : '') +
+    (sub ? '<small>' + esc(sub) + '</small>' : info ? lessonHonesty(info) : '') +
     '</div>' +
     (info?.discovery && window.Discovery ? btn('Try it', "Discovery.tutor('" + id + "')") : '') +
     action +
+    lessonMore(id, title) +
     '</div>'
   )
+}
+/** What can be done with a saved lesson now and then. Each menu opens below its own button. */
+function lessonMore(id, title) {
+  if (!lessonCanRewrite(id)) return ''
+  return '<button class="ls-dots" popovertarget="lsMore-' + id + '" style="anchor-name:--' + id + '" title="More" aria-label="' +
+    esc('More for ' + title) + '">' + icon('more', 18, true) + '</button>' +
+    '<div id="lsMore-' + id + '" class="ls-menu" popover style="position-anchor:--' + id + '">' +
+    btn('Write it again…', "lessonRewrite('" + id + "')", '') + '</div>'
 }
 function chapterPages(chapter) {
   const [start, last] = chapter.pages || [A[chapter.from]?.p, A[chapter.to - 1]?.p]
   return start && last ? (start === last ? 'p. ' + start : 'pp. ' + start + '–' + last) : ''
 }
-function deepDiveRows(dives, current) {
-  return dives.map((part) => lessonRow(part.id,
-    (part === current ? 'This scene · ' : '') + part.title, chapterPages(part))).join('')
+function deepDiveRows(dives, current, next) {
+  return dives.map((part) => lessonRow(part.id, (part === current ? 'This scene · ' : '') + part.title,
+    { sub: chapterPages(part), next })).join('')
 }
 function lessonMissing(parts) {
   return parts.filter((part) => lessonIdOK(part.id) && !lessonReady(part.id)).map((part) => part.id)
 }
+// ---- How the book is taught
+
+/** The ways of teaching: [key, name, line]. None with an app or a list of lessons from before them. */
+const lessonFields = () => (window.canChooseField && L.index?.field && L.index.fields) || []
+/** What the learner chose. A newer Cadence may have stored a way that this one does not know. */
+const lessonFieldChosen = () => lessonFields().find(([k]) => k === S.field)
+/** The line that says how lessons are taught from now on, with the choice of another way. */
+function lessonFieldLine() {
+  const chosen = lessonFieldChosen(),
+    guess = L.index?.field,
+    field = chosen || lessonFields().find(([k]) => k === guess.k)
+  if (!field) return ''
+  const options = lessonFields().map(([k, name]) =>
+    '<option value="' + esc(k) + '"' + (k === field[0] ? ' selected' : '') + '>' + esc(name) +
+    (k === guess.k && guess.sure ? ' (suggested)' : '') + '</option>')
+  return '<p class="ls-field">Taught as <b>' + esc(field[1]) + '</b>' +
+    (chosen || guess.sure ? '' : ', because the subject was not clear') + ': ' + esc(field[2]) +
+    ' <label class="ls-change">Change<select id="lsField" aria-label="Taught as" onchange="lessonTeach(this.value)">' +
+    options.join('') + '</select></label><small>A change counts for lessons written from now on.</small></p>'
+}
+function lessonTeach(k) {
+  // The suggestion is not kept as a choice, so that a better one can take its place later.
+  if (k === L.index.field.k) delete S.field
+  else S.field = k
+  save()
+  openLessons()
+  $('lsField')?.focus?.()
+}
+
+// ---- The list itself
+
 function openLessons() {
-  const keep = L.view === 'shelf' ? dlg.scrollTop : 0
+  const keep = L.view === 'shelf' ? dlg.scrollTop : -1
   const parts = book.code ? lessonParts() : L.chapters,
     ready = L.index?.ready || {},
-    tutor = lessonTutor()
-  let body = (window.Discovery?.offer() || '') + '<h2>Animated lessons</h2>'
+    tutor = lessonTutor(),
+    next = lessonUpNext()
+  const missing = lessonMissing(parts),
+    dives = lessonMissing(L.chapters.flatMap((chapter) => chapter.dives))
+  let body = '<h2>Animated lessons</h2>'
   if (L.job)
     body += L.job.cancelled
       ? '<div class="ls-note">Stopping… Finished lessons are kept.</div>'
@@ -363,36 +425,33 @@ function openLessons() {
       ' with pictures that build up step by step while a voice explains them. They are written by your own Claude or ChatGPT account.</p><div class="actions"><span class="summary">Nothing is sent until you ask for a lesson.</span>' +
       btn('Choose your tutor', "send('tutorSettings')", 'solid') +
       '</div>'
-  else {
-    const missing = lessonMissing(parts)
-    const dives = lessonMissing(L.chapters.flatMap(chapter => chapter.dives))
-    const chapters = btn((missing.length === parts.length ? 'Create all chapters' : 'Create remaining chapters') +
-      ' · ' + missing.length, 'createEvery()', dives.length ? 'ghost' : 'solid')
-    let batch = ''
-    if (!L.job && dives.length)
-      batch = btn((missing.length ? 'Chapters + deep dives' : 'Create remaining deep dives') +
-        ' · ' + (missing.length + dives.length), 'prepareBook()', 'solid')
-    else if (!L.job && !book.code && missing.length) batch = chapters
-    else if (!L.job && missing.length > 1) batch = btn('Create every lesson · ' + missing.length, 'createEvery()')
+  else
     body +=
       '<p class="summary">' +
-      (book.code ? 'Written by ' + esc(tutor) + ' and checked against the source.' :
-        'One animation per chapter. Create sends the chapter text to ' + esc(tutor) +
-        '. ' + LESSON_COST + ' Deep dives cover individual sections.') +
-      ' Check each scene against its source.</p><div class="actions">' +
-      btn('Ask a question', 'askLesson()') + batch + '</div>'
-    if (missing.length && dives.length && !L.job)
-      body += '<div class="actions">' + chapters +
-        btn('Create only deep dives · ' + dives.length, "prepareBook('dives')") + '</div>'
+      (book.code
+        ? 'Written by ' + esc(tutor) + ' and checked against the source.'
+        : 'One animation per chapter. Deep dives cover individual sections.') +
+      ' Check each scene against its source.' +
+      (!book.code && missing.length + dives.length
+        ? ' Create sends the chapter text to ' + esc(tutor) + '. ' + LESSON_COST
+        : '') +
+      '</p>'
+  body += '<div class="ls-doors">' + (window.Discovery?.offer() || '') +
+    (bridge && tutor ? btn(icon('ask') + ' Ask a question', 'askLesson()', 'ls-ask') : '') + '</div>'
+  if (bridge && tutor) {
+    body += lessonFieldLine()
+    if (!book.code && !L.job) body += lessonBatch(parts, missing, dives, next)
     if (!lessonParts().length)
       body += L.planFailed
         ? '<div class="ls-note ls-warn" role="status">' + LESSON_NO_PLAN + btn('Try again', 'lessonPlanAgain()') + '</div>'
         : '<p class="summary" role="status">Preparing the list of lessons…</p>'
   }
   if (book.code) {
-    body += window.walkShelf?.() ?? ''
+    body += window.walkShelf?.(next) ?? ''
+    if (bridge && tutor && !L.job && missing.length > 1)
+      body += '<div class="actions ls-batch">' + btn('Create every lesson · ' + missing.length, 'createEvery()') + '</div>'
     for (const part of parts) {
-      const row = lessonRow(part.id, (part.ch ? pad(part.ch) + ' · ' : '') + part.title)
+      const row = lessonRow(part.id, part.title, { number: part.ch ? pad(part.ch) : null, next })
       body += part.ch
         ? row
         : '<div class="ls-start"><div class="label">Start here · how it fits together</div>' + row + '</div>'
@@ -400,14 +459,13 @@ function openLessons() {
   } else {
     for (const chapter of parts) {
       const { id, ch, title, dives } = chapter
-      const label = (ch ? 'Chapter ' + pad(ch) + ' · ' : '') + title
       body += '<section class="ls-book' + (ch === cur().ch ? ' ls-current' : '') + '">' +
-        lessonRow(id, label, chapterPages(chapter))
+        lessonRow(id, title, { sub: chapterPages(chapter), number: ch ? pad(ch) : '', next })
       if (dives.length) {
         const count = dives.filter((part) => ready[part.id]).length
         body += '<details class="ls-chapter" ' + ((L.unfolded[ch] ?? ch === cur().ch) ? 'open' : '') +
           ' ontoggle="lessonFold(' + Number(ch) + ',this.open)"><summary><span>Deep dives</span><span>' +
-          count + ' of ' + dives.length + ' saved</span></summary>' + deepDiveRows(dives) + '</details>'
+          count + ' of ' + dives.length + ' saved</span></summary>' + deepDiveRows(dives, null, next) + '</details>'
       }
       body += '</section>'
     }
@@ -431,9 +489,27 @@ function openLessons() {
     body +=
       '<h3>Explained files</h3>' +
       explained.map((id) => lessonRow(id, files[id.slice(1)]?.path || ready[id].title)).join('')
-  lessonPanel('shelf', 'Lessons', body)
-  dlg.scrollTop = keep
+  lessonPanel('shelf', 'Lessons', '<div class="ls-shelf">' + body + '</div>')
+  if (keep >= 0) dlg.scrollTop = keep
+  // Your place can be far down. What went wrong, or is being written, stands at the top and comes first.
+  else if (!L.job && !L.error) {
+    const here = $('panel').querySelector('.ls-row .solid, .ls-current > .ls-row')
+    if (here && here.getBoundingClientRect().bottom > dlg.getBoundingClientRect().bottom)
+      here.scrollIntoView({ block: 'center' })
+  }
   lessonNeedPlan()
+}
+/** The buttons that write many lessons of a book at once, for what is not there yet. */
+function lessonBatch(parts, missing, dives, next) {
+  const loud = next ? 'ghost' : 'solid'
+  const chapters = missing.length &&
+    btn((missing.length === parts.length ? 'Create all chapters' : 'Create remaining chapters') + ' · ' + missing.length,
+      'createEvery()', dives.length ? 'ghost' : loud)
+  const both = dives.length &&
+    btn((missing.length ? 'Create everything' : 'Create remaining deep dives') + ' · ' + (missing.length + dives.length),
+      'prepareBook()', loud)
+  const only = chapters && both && btn('Create only deep dives · ' + dives.length, "prepareBook('dives')")
+  return chapters || both ? '<div class="actions ls-batch">' + [both, chapters, only].filter(Boolean).join('') + '</div>' : ''
 }
 
 // ---- Asking the app to write lessons
@@ -473,6 +549,8 @@ function lessonSubmit(started, message) {
   started.heard = false
   // Settings can change in another window between confirmation and the native request.
   if (started.tutor) message.tutor = started.tutor
+  const field = lessonFieldChosen()
+  if (field) message.field = field[0]
   send('lessonMake', message)
   // The app answers at once when it starts a job. Silence means it is still writing another book's
   // lessons and only showed a notice, so nothing is being written for this page.
@@ -509,6 +587,28 @@ function createLessons(ids) {
   lessonStartJob({ ids, open: ids.length === 1 ? ids[0] : '', tutor: lessonTutor(), submitted: first.length },
     { ids: first })
 }
+/** Whether a saved lesson can be written again: one that the plan of a book still offers. A walkthrough
+    has its own way to start over, and an answer can be asked for again. */
+function lessonCanRewrite(id) {
+  return !!(bridge && window.canChooseField && lessonTutor() && !L.job && lessonReady(id) &&
+    L.chapters.some((chapter) => chapter.id === id || chapter.dives.some((part) => part.id === id)))
+}
+/** Write a saved lesson again. It takes as long and costs as much as a new one, so it is asked first. */
+function lessonRewrite(id, sure = false) {
+  if (!lessonCanRewrite(id)) return lessonCanWrite() && openLessons()
+  if (sure)
+    return lessonStartJob({ ids: [id], open: id, again: true, tutor: lessonTutor() }, { ids: [id], again: true })
+  const chapter = L.chapters.find((entry) => entry.id === id || entry.dives.some((part) => part.id === id)),
+    dive = chapter.dives.find((part) => part.id === id),
+    field = lessonFieldChosen() || lessonFields().find(([k]) => k === L.index.field.k)
+  lessonPanel('confirm', 'Lessons',
+    '<h2>Write this lesson again?</h2><p class="ls-about">' + esc((dive || chapter).title) + '</p>' +
+    '<p>' + lessonWriter() + ' reads this part of the book once more and writes a new lesson' +
+    (field ? ', taught as ' + esc(field[1]) : '') + '. ' + LESSON_COST + '</p>' +
+    '<p class="summary ls-aside">The lesson you have stays until the new one is ready. Then your place in it and your answers to its questions are gone, because the new one has other scenes.</p>' +
+    '<div class="actions">' + btn('Back', 'openLessons()') +
+    btn('Write it again', "lessonRewrite('" + id + "',true)", 'solid') + '</div>')
+}
 // The import offers one decision for the whole PDF. The plan is local. Choosing a tutor
 // or receiving a late plan must never submit a request or replace an unrelated panel.
 function prepareBook(scope = 'all') {
@@ -543,8 +643,8 @@ function prepareBook(scope = 'all') {
     '<div class="ls-note"><b>' + totals + '</b></div>' +
     '<p>Cadence sends the text for these lessons to ' + lessonWriter() +
     '. ' + LESSON_COST + ' It may take many requests.</p>' +
-    '<p class="summary">Keep reading while lessons are written. Each one is available as soon as it’s ready. Saved lessons are skipped.</p>' +
-    (count > LESSON_BATCH ? '<p>Keep this book open to start each batch of 400 lessons.</p>' : '') +
+    '<p class="summary ls-aside">Keep reading while lessons are written. Each one is available as soon as it’s ready. Saved lessons are skipped.</p>' +
+    (count > LESSON_BATCH ? '<p class="ls-aside">Keep this book open to start each batch of 400 lessons.</p>' : '') +
     '<div class="actions">' + (scope === 'import' ? btn('Read without lessons', 'closePanel()') : btn('Back', 'openLessons()')) +
     btn('Create ' + count + (count === 1 ? ' lesson' : ' lessons'), 'createLessons(L.pending)', 'solid') + '</div>')
 }
@@ -666,7 +766,10 @@ async function lessonArrived(id) {
   }
   // Written again, it has other scenes. Your place and "watched" belong to the old ones, and would
   // keep the new lesson from being offered.
-  if (S.lessons[id]?.text) {
+  if (job?.again && S.lessons[id]) {
+    delete S.lessons[id]
+    save()
+  } else if (S.lessons[id]?.text) {
     await lessonScript(id)
     if (lessonForget(id)) save()
   }
@@ -728,7 +831,9 @@ function lessonFinished(error) {
               made +
               (made === 1 ? ' lesson was' : ' lessons were') +
               ' finished and kept.</p>'
-            : '') +
+            : job.again
+              ? '<p class="summary">The lesson you have was not changed.</p>'
+              : '') +
           '<div class="actions">' +
           btn('Tutor Settings', "send('tutorSettings')") +
           btn('Lessons', 'openLessons()', 'solid') +
@@ -966,6 +1071,8 @@ Object.assign(glyphs, {
   plain: 'M3 5h18v14H3ZM5 22L19 2',
   transcript: 'M4 5h16M4 10h10M4 15h16M4 20h7',
   cinema: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  ask: 'M4 4h16v12h-9l-5 4v-4H4ZM9.8 8.3q.2-1.5 2.2-1.5t2.2 1.6q0 1.1-2.2 2M12 13.1v.1',
+  more: 'M6 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0M20 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
 })
 /** A control of the player: an icon, its name where the window has room for it, and a tip with its key. */
 function lessonTool(id, action, glyph, name) {
@@ -1173,7 +1280,9 @@ function lessonDeeper() {
 }
 function showDives() {
   const { chapter, current } = L.divePanel
-  const missing = lessonMissing(chapter.dives)
+  const missing = lessonMissing(chapter.dives),
+    open = chapter.dives.filter((part) => lessonReady(part.id) && !S.lessons[part.id]?.done),
+    next = (open.includes(current) ? current : open[0])?.id
   lessonPanel(
     'dives', 'Deep dives',
     '<h2>' + esc(chapter.title) + '</h2>' +
@@ -1182,9 +1291,9 @@ function showDives() {
         ? '<div class="ls-note">' + esc(lessonTutor()) + ' writes these. ' + LESSON_COST +
           btn('Create ' + missing.length + ' deep dives', 'createLessons(lessonMissing(L.divePanel.chapter.dives))') + '</div>'
         : '') +
-      deepDiveRows(chapter.dives, current) +
+      deepDiveRows(chapter.dives, current, next) +
       '<div class="actions">' + btn('All lessons', 'openLessons()') +
-      btn('Back to chapter', "watchLesson('" + chapter.id + "',{paused:true})", 'solid') + '</div>',
+      btn('Back to chapter', "watchLesson('" + chapter.id + "',{paused:true})", next ? 'ghost' : 'solid') + '</div>',
   )
 }
 function lessonImages(i) {

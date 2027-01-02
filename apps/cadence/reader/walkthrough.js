@@ -29,21 +29,22 @@ const walkOutdated = () =>
 
 // ---- In the list of lessons
 
-/** The walkthrough's place at the top of the list. lesson.js calls this for a repository. */
-function walkShelf() {
+/** The walkthrough's place at the top of the list. lesson.js calls this for a repository, with the
+    lesson to watch now. */
+function walkShelf(next) {
   const chapters = walkChapters(),
     canStart = bridge && lessonTutor() && !L.job
   if (!chapters.length)
     return (
       '<div class="ls-start"><div class="label">Walkthrough · the whole project</div><div class="ls-row"><div><b>See how it all works</b><small>The big picture, how requests travel, then every part. Easy to follow, with the exact details one key away.</small></div>' +
-      (canStart ? btn('Create walkthrough', 'walkForm()', 'solid') : '') +
+      (canStart ? btn('Create walkthrough', 'walkForm()', next ? 'ghost' : 'solid') : '') +
       '</div></div>'
     )
   const group = (kind) =>
     chapters
       .filter((chapter) => chapter.kind === kind)
       .map((chapter) =>
-        lessonRow(chapter.id, chapter.title, L.job ? 'Not written yet' : 'Not explained yet'),
+        lessonRow(chapter.id, chapter.title, { sub: L.job ? 'Not written yet' : 'Not explained yet', next }),
       )
       .join('')
   const missing = chapters.filter((chapter) => !lessonReady(chapter.id)).length,
@@ -66,7 +67,7 @@ function walkShelf() {
           btn(
             'Try ' + (missing ? 'the missing ' : '') + walkCount(missing || outdated, 'chapter') + ' again',
             'walkAgain()',
-            'solid',
+            next ? 'ghost' : 'solid',
           )
         : walk().depth === 'essentials'
           ? btn('Go deeper', 'walkForm()')
